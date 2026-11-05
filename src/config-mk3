@@ -217,6 +217,10 @@ USB_CONNREG        = LPC_GPIO1
 USB_CONNBIT        = 18
 USB_VBUSREG        = LPC_GPIO1
 USB_VBUSBIT        = 30
+# y: P1.30 stays a GPIO instead of the USB VBUS input, so the controller sees VBUS high. The
+# LPC175x ignores bus resets while VBUS is low and this board's VBUS pin reads low: after a host
+# that stopped halfway, the device kept its address and no later host could enumerate it.
+CONFIG_USB_VBUS_INTERNAL = y
 USB_DPLUSREG       = LPC_GPIO0
 USB_DPLUSBIT       = 29
 USB_DMINUSREG       = LPC_GPIO0

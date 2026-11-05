@@ -23,6 +23,7 @@
 
 #include "config.h"
 #include "uart.h"
+#include "timer.h"
 
 #include "usb.h"
 #include "usbcfg.h"
@@ -30,6 +31,7 @@
 #include "usbhw.h"
 #include "usbcore.h"
 #include "usbuser.h"
+#include "cdcuser.h"
 
 
 #if defined (  __CC_ARM__  )
@@ -76,6 +78,21 @@ uint32_t EPAdr (uint32_t EPNum) {
 }
 
 
+/* Every wait on the device controller is bounded: an SIE command completes in a few
+   microseconds, so a bit that never comes means the controller is in a state no host
+   will get it out of, and an endless loop here (often inside the USB interrupt) would
+   take the whole USB server with it -- only a power cycle freed it. ~2 ms at 96 MHz. */
+#define USB_SPIN 200000
+
+static uint8_t usbwd_on;   /* set by USB_Init: the controller is powered (USB_Watchdog) */
+
+static int usb_wait_dev(uint32_t bit) {
+  for (uint32_t n = USB_SPIN; n; n--) {
+    if (LPC_USB->USBDevIntSt & bit) return 1;
+  }
+  return 0;
+}
+
 /*
  *  Write Command
  *    Parameters:      cmd:   Command
@@ -86,7 +103,7 @@ void WrCmd (uint32_t cmd) {
 
   LPC_USB->USBDevIntClr = CCEMTY_INT;
   LPC_USB->USBCmdCode = cmd;
-  while ((LPC_USB->USBDevIntSt & CCEMTY_INT) == 0);
+  usb_wait_dev(CCEMTY_INT);
 }
 
 
@@ -101,10 +118,10 @@ void WrCmdDat (uint32_t cmd, uint32_t val) {
 
   LPC_USB->USBDevIntClr = CCEMTY_INT;
   LPC_USB->USBCmdCode = cmd;
-  while ((LPC_USB->USBDevIntSt & CCEMTY_INT) == 0);
+  usb_wait_dev(CCEMTY_INT);
   LPC_USB->USBDevIntClr = CCEMTY_INT;
   LPC_USB->USBCmdCode = val;
-  while ((LPC_USB->USBDevIntSt & CCEMTY_INT) == 0);
+  usb_wait_dev(CCEMTY_INT);
 }
 
 
@@ -119,10 +136,10 @@ void WrCmdEP (uint32_t EPNum, uint32_t cmd){
 
   LPC_USB->USBDevIntClr = CCEMTY_INT;
   LPC_USB->USBCmdCode = CMD_SEL_EP(EPAdr(EPNum));
-  while ((LPC_USB->USBDevIntSt & CCEMTY_INT) == 0);
+  usb_wait_dev(CCEMTY_INT);
   LPC_USB->USBDevIntClr = CCEMTY_INT;
   LPC_USB->USBCmdCode = cmd;
-  while ((LPC_USB->USBDevIntSt & CCEMTY_INT) == 0);
+  usb_wait_dev(CCEMTY_INT);
 }
 
 
@@ -136,7 +153,7 @@ uint32_t RdCmdDat (uint32_t cmd) {
 
   LPC_USB->USBDevIntClr = CCEMTY_INT | CDFULL_INT;
   LPC_USB->USBCmdCode = cmd;
-  while ((LPC_USB->USBDevIntSt & CDFULL_INT) == 0);
+  usb_wait_dev(CDFULL_INT);
   return (LPC_USB->USBCmdData);
 }
 
@@ -152,7 +169,13 @@ void USB_Init (void) {
   LPC_SC->PCONP |= (1UL<<31);                /* USB PCLK -> enable USB Per.       */
 
  /* disable pull-up on fake USB_CONNECT pin, set P1.30 function to VBUS */
+#ifdef CONFIG_USB_VBUS_INTERNAL
+  /* VBUS function off: the controller then sees VBUS high. It ignores bus resets while
+     VBUS is low, and the Mk.III's VBUS pin reads low (see config-mk3) */
+  GPIO_MODE_IN(USB_VBUSREG, USB_VBUSBIT);
+#else
   GPIO_MODE_AF(USB_VBUSREG, USB_VBUSBIT, 2);
+#endif
   GPIO_PULLNONE(USB_VBUSREG, USB_VBUSBIT);
   GPIO_PULLNONE(USB_CONNREG, USB_CONNBIT);
 
@@ -167,6 +190,7 @@ void USB_Init (void) {
   USB_SetAddress(0);
   USB_CONNREG->FIOCLR = BV(USB_CONNBIT);
   BITBAND(USB_CONNREG->FIODIR, USB_CONNBIT) = 1;
+  usbwd_on = 1;
 }
 
 
@@ -207,14 +231,23 @@ void USB_Reset (void) {
 #if USB_DMA
   uint32_t n;
 #endif
+  /* A reset taken late (the interrupt was masked or busy when it came) can find the
+     host's next SETUP already in EP0: the host only sends it after the reset. Clearing
+     its interrupt with the rest lost it, and the host then got NAKs on that control
+     transfer forever (the host side has no timeout on enumeration). Keep it. */
+  uint32_t keep = 0;
+  if (LPC_USB->USBEpIntSt & 1) {
+    WrCmd(CMD_SEL_EP(0));
+    if ((RdCmdDat(DAT_SEL_EP(0)) & (EP_SEL_STP | EP_SEL_F)) == (EP_SEL_STP | EP_SEL_F)) keep = 1;
+  }
 
   LPC_USB->USBEpInd = 0;
   LPC_USB->USBMaxPSize = USB_MAX_PACKET0;
   LPC_USB->USBEpInd = 1;
   LPC_USB->USBMaxPSize = USB_MAX_PACKET0;
-  while ((LPC_USB->USBDevIntSt & EP_RLZED_INT) == 0);
+  usb_wait_dev(EP_RLZED_INT);
 
-  LPC_USB->USBEpIntClr  = 0xFFFFFFFF;
+  LPC_USB->USBEpIntClr  = 0xFFFFFFFF & ~keep;
   LPC_USB->USBEpIntEn   = 0xFFFFFFFF ^ USB_DMA_EP;
   
   //saturnu
@@ -328,7 +361,7 @@ void USB_Configure (uint32_t cfg) {
   WrCmdDat(CMD_CFG_DEV, DAT_WR_BYTE(cfg ? CONF_DVICE : 0));
 
   LPC_USB->USBReEp = 0x00000003;
-  while ((LPC_USB->USBDevIntSt & EP_RLZED_INT) == 0);
+  usb_wait_dev(EP_RLZED_INT);
   LPC_USB->USBDevIntClr = EP_RLZED_INT;
 }
 
@@ -346,7 +379,7 @@ void USB_ConfigEP (USB_ENDPOINT_DESCRIPTOR *pEPD) {
   LPC_USB->USBReEp |= (1 << num);
   LPC_USB->USBEpInd = num;
   LPC_USB->USBMaxPSize = pEPD->wMaxPacketSize;
-  while ((LPC_USB->USBDevIntSt & EP_RLZED_INT) == 0);
+  usb_wait_dev(EP_RLZED_INT);
   LPC_USB->USBDevIntClr = EP_RLZED_INT;
 }
 
@@ -454,9 +487,15 @@ uint32_t USB_ReadEP (uint32_t EPNum, uint8_t *pData) {
 
   LPC_USB->USBCtrl = ((EPNum & 0x0F) << 2) | CTRL_RD_EN;
 
-  do {
+  /* bounded: a packet that is not there (the buffer went with a bus reset) reads as none */
+  for (n = USB_SPIN; ; n--) {
     cnt = LPC_USB->USBRxPLen;
-  } while ((cnt & PKT_RDY) == 0);
+    if (cnt & PKT_RDY) break;
+    if (!n) {
+      LPC_USB->USBCtrl = 0;
+      return 0;
+    }
+  }
   cnt &= PKT_LNGTH_MASK;
 
   for (n = 0; n < (cnt + 3) / 4; n++) {
@@ -690,12 +729,112 @@ uint32_t USB_GetFrame (void) {
 
 
 /*
+ *  USB watchdog, run from the SysTick (100 Hz). It reads only status registers; what it
+ *  asks of the controller runs inside the USB interrupt (by pending it), never in the
+ *  middle of another SIE command. A healthy link never trips either rule.
+ *  (A) a device event waiting with the USB interrupt masked for 2 s: unmask it, so the
+ *      bus reset a stalled transfer waits for is taken.
+ *  (E) SOFs arriving but no SET_CONFIGURATION for 5 s while connected: soft-disconnect for
+ *      300 ms, start the controller over (address 0, endpoints, transfer state) and
+ *      reconnect. The wait doubles on every miss, up to 60 s, and starts over once
+ *      configured. A host that left the device half-enumerated gets a fresh one.
+ */
+#define USBWD_MASK_TICKS   200   /* (A) 2 s */
+#define USBWD_CFG_TICKS    500   /* (E) 5 s */
+#define USBWD_GRACE_MAX   6000   /* 60 s */
+#define USBWD_OFF_TICKS     30   /* 300 ms disconnected */
+
+static volatile uint8_t usbwd_op;     /* to the interrupt: 1 = disconnect, 2 = restart and connect */
+static volatile uint8_t usbwd_state;  /* 0 watching, 1 disconnect asked, 2 disconnected, 3 reconnect asked */
+static tick_t usbwd_off_tick;
+static tick_t usbwd_sof_tick;         /* last tick that saw a SOF */
+static tick_t usbwd_unconf_tick;      /* since when the device is not configured */
+static tick_t usbwd_grace = USBWD_CFG_TICKS;
+static uint16_t usbwd_masked;
+
+static void usbwd_run(void) {
+  uint8_t op = usbwd_op;
+  usbwd_op = 0;
+  if (op == 1) {
+    USB_Connect(0);
+    usbwd_off_tick = getticks();
+    usbwd_state = 2;
+  } else if (op == 2) {
+    /* what USB_Init and the first reset leave behind, and the transfer state with it */
+    LPC_USB->USBClkCtrl = 0x12;             /* device + AHB clocks, as USB_Init */
+    for (uint32_t n = USB_SPIN; n && (LPC_USB->USBClkSt & 0x12) != 0x12; n--);
+    LPC_SC->USBIntSt |= (1UL << 31);        /* EN_USB_INTS: the USB lines reach the NVIC */
+    USB_Configure(0);
+    USB_Reset();
+    USB_SetAddress(0);
+    USB_ResetEP(0x00);                      /* control endpoints enabled and not stalled */
+    USB_ResetEP(0x80);
+#if USB_RESET_EVENT
+    USB_Reset_Event();
+#endif
+    usbwd_state = 0;
+    USB_Connect(1);
+  }
+}
+
+void USB_Watchdog(void) {
+  if (!usbwd_on) return;
+  tick_t now = getticks();
+
+  /* SOFs since the last tick: the FRAME bit latches on each one (its interrupt is off) */
+  if (LPC_USB->USBDevIntSt & FRAME_INT) {
+    LPC_USB->USBDevIntClr = FRAME_INT;
+    usbwd_sof_tick = now;
+  }
+
+  /* (A); a request of (E) waiting for the interrupt counts as an event too */
+  if (!NVIC_GetEnableIRQ(USB_IRQn) && ((LPC_USB->USBDevIntSt & DEV_STAT_INT) || usbwd_op)) {
+    if (++usbwd_masked >= USBWD_MASK_TICKS) {
+      usbwd_masked = 0;
+      NVIC_EnableIRQ(USB_IRQn);
+    }
+  } else {
+    usbwd_masked = 0;
+  }
+
+  /* (E) */
+  switch (usbwd_state) {
+  case 0:
+    if (USB_Configuration) {
+      usbwd_unconf_tick = now;
+      usbwd_grace = USBWD_CFG_TICKS;
+    } else if (now - usbwd_sof_tick < 100 && ((USB_CONNREG->FIOPIN >> USB_CONNBIT) & 1)
+               && now - usbwd_unconf_tick >= usbwd_grace) {
+      usbwd_grace = (usbwd_grace * 2 > USBWD_GRACE_MAX) ? USBWD_GRACE_MAX : usbwd_grace * 2;
+      usbwd_state = 1;
+      usbwd_op = 1;
+      NVIC_SetPendingIRQ(USB_IRQn);
+    }
+    break;
+  case 2:
+    if (now - usbwd_off_tick >= USBWD_OFF_TICKS) {
+      usbwd_unconf_tick = now;           /* the new connection gets its own 5 s */
+      usbwd_state = 3;
+      usbwd_op = 2;
+      NVIC_SetPendingIRQ(USB_IRQn);
+    }
+    break;
+  default:   /* 1, 3: waiting for the interrupt to take the request */
+    break;
+  }
+}
+
+/*
  *  USB Interrupt Service Routine
  */
 
 void USB_IRQHandler (void) {
   uint32_t disr, val, n, m;
   uint32_t episr, episrCur;
+
+  if (usbwd_op) {                     /* the watchdog asked for a reconnect (USB_Watchdog) */
+    usbwd_run();
+  }
 
   disr = LPC_USB->USBDevIntSt;       /* Device Interrupt Status */
   /* Device Status Interrupt (Reset, Connect change, Suspend/Resume) */
@@ -727,7 +866,9 @@ void USB_IRQHandler (void) {
 #endif
       }
     }
-    goto isr_end;
+    /* a SETUP kept by USB_Reset (a late reset) is served now, it raises no new interrupt */
+    if (!(LPC_USB->USBEpIntSt & 1)) goto isr_end;
+    disr |= EP_SLOW_INT;
   }
 
 #if USB_SOF_EVENT
@@ -757,7 +898,7 @@ void USB_IRQHandler (void) {
         m = n >> 1;
   
         LPC_USB->USBEpIntClr = (1 << n);
-        while ((LPC_USB->USBDevIntSt & CDFULL_INT) == 0);
+        if (!usb_wait_dev(CDFULL_INT)) continue;
         val = LPC_USB->USBCmdData;
   
         if ((n & 1) == 0) {                 /* OUT Endpoint */
@@ -847,15 +988,15 @@ isr_end:
   return;
 }
 
+/* True when the CDC bulk IN endpoint has a free buffer for the next packet. It used to
+   select physical endpoint 2 (logical EP1 OUT, not realized), which always read as
+   ready: CDC_block_send never waited and could write into a full IN endpoint. */
 char Endpoint_IsINReady(void) {
+  uint32_t ep = EPAdr(CDC_DEP_IN);
   uint8_t SelEP_Data;
 
-  WrCmd(CMD_SEL_EP(2));
-  SelEP_Data = RdCmdDat(DAT_SEL_EP(2));
+  WrCmd(CMD_SEL_EP(ep));
+  SelEP_Data = RdCmdDat(DAT_SEL_EP(ep));
 
-  if ((SelEP_Data & 1) == 0) {
-    return 1;
-  }
-
-  return 0;
+  return (SelEP_Data & (EP_SEL_B_1_FULL | EP_SEL_B_2_FULL)) != (EP_SEL_B_1_FULL | EP_SEL_B_2_FULL);
 }

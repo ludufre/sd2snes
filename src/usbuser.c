@@ -27,6 +27,7 @@
 #include "usbcore.h"
 #include "usbuser.h"
 #include "cdcuser.h"
+#include "usbinterface.h"
 
 extern unsigned char soft_bulkin_int;
 
@@ -50,6 +51,7 @@ void USB_Power_Event (uint32_t  power) {
 #if USB_RESET_EVENT
 void USB_Reset_Event (void) {
   USB_ResetCore();
+  usbint_bus_reset();   /* a transfer still waiting here was for a host that is gone */
 }
 #endif
 
@@ -122,6 +124,9 @@ void USB_Configure_Event (void) {
     /* add your code here */
     //saturnu new - org: not there:>
 	CDC_block_conf ();
+    /* a new configuration is a new host session: drop a transfer the old host left
+       (the bus reset does the same, when one reaches us) */
+    usbint_bus_reset();
   }
 }
 #endif

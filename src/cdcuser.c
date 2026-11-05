@@ -310,14 +310,29 @@ void CDC_block_init(uint8_t *buffer, uint32_t send_size) {
 uint32_t CDC_block_send( uint8_t *buffer, uint32_t send_size )
 {
   DBG_USBHW printf("CDC_block_send(%p, %ld) cdc_bulkIN_occupied=%d\n", buffer, send_size, cdc_bulkIN_occupied);
+  /* -1 = try again; -2 = called from the USB interrupt with the endpoint busy: the IN
+     completion that would free it can never come while we are in it, so the caller gives
+     up instead of retrying forever */
+  uint32_t busy = __get_IPSR() ? (uint32_t)-2 : (uint32_t)-1;
   if ( !cdc_bulkIN_occupied ) {                 // The bulk IN endpoint is not busy
     CDC_block_init(buffer, send_size);
 
     USB_DisableIRQ();
 
     // *interrupt
-    while ( !Endpoint_IsINReady() ) {	/*-- Wait until ready --*/
-      delay_ms(1);
+    /* bounded: the USB interrupt is off here, so a host that left with the IN
+       endpoint full would otherwise hold us forever and its bus reset could
+       never be taken. The caller retries, with the interrupt back on.
+       Endpoint_IsINReady used to read as ready always, so this never waited; it does now.
+       Timed by the tick, not delay_ms: delay_ms takes over the RIT that sleep_ms in the
+       main loop waits on. Inside the USB interrupt (where the ticks stop) it does not wait. */
+    tick_t wait_t0 = getticks();
+    while (!Endpoint_IsINReady()) {	/*-- Wait until ready --*/
+      if (busy != (uint32_t)-1 || getticks() - wait_t0 > MS_TO_TICKS(500)) {
+        cdc_bulkIN_occupied = 0;
+        USB_EnableIRQ();
+        return busy;
+      }
     }
 
     // *interrupt
@@ -325,7 +340,7 @@ uint32_t CDC_block_send( uint8_t *buffer, uint32_t send_size )
     USB_EnableIRQ();
     return 1;
   }
-  return -1;
+  return busy;
 }
 
 int CDC_BulkIn_occupied(void) {

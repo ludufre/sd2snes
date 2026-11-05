@@ -169,6 +169,18 @@ volatile enum usbint_server_stream_state_e stream_state;
 static int reset_state = 0;
 volatile static int cmdDat = 0;
 volatile static unsigned connected = 0;
+/* Bumped by the USB bus reset interrupt. A transfer that is still waiting when
+   it changes was talking to a host that is gone (cable pulled, host rebooted):
+   connected only follows DTR, which such a host never drops -- and a host that
+   never raises DTR (a USB host on a microcontroller) never changes it at all --
+   so without this the server waited forever and only a power cycle freed it. */
+static volatile uint8_t usbint_bus_resets = 0;
+/* usbint_bus_resets when the command in cmd_buffer came in: a command queued before a bus
+   reset was sent by the host that is gone, and runs as if that reset came mid-transfer. */
+static volatile uint8_t usbint_cmd_gen = 0;
+/* Bumped when a transfer is abandoned, so the per-transfer byte counters in
+   usbint_recv_block and usbint_handler_dat start over. */
+static uint8_t usbint_abort_gen = 0;
 
 struct usbint_server_info_t {
   enum usbint_server_opcode_e opcode;
@@ -307,6 +319,33 @@ void usbint_set_state(unsigned open) {
     connected = open;
 }
 
+/* USB interrupt, on every bus reset: the hardware just dropped whatever the IN
+   endpoint was sending. */
+void usbint_bus_reset(void) {
+    CDC_block_conf();
+    usbint_bus_resets++;
+    /* half a command from the old host would shift every command of the next one */
+    if (!cmdDat) recv_buffer_offset = 0;
+}
+
+/* Thread mode only (it may close a file). Drops the transfer in progress and
+   leaves the server idle for the next host. */
+static void usbint_abort(void) {
+    if (server_info.space == USBINT_SERVER_SPACE_FILE
+        && (server_info.opcode == USBINT_SERVER_OPCODE_GET || server_info.opcode == USBINT_SERVER_OPCODE_PUT)) {
+        f_close(&fh);   /* a PUT keeps what it wrote; a closed file just reports an error */
+    }
+    server_state = USBINT_SERVER_STATE_IDLE;
+    server_info.data_ready = 0;
+    server_info.cmd_size = USB_BLOCK_SIZE;
+    server_info.block_size = USB_BLOCK_SIZE;
+    cmdDat = 0;
+    recv_buffer_offset = 0;
+    usbint_abort_gen++;
+    USB_EnableIRQ();
+    printf("[usb] bus reset during a transfer: aborted\n");
+}
+
 // TODO: New Design
 // - Unify interrupt handler and RAM/FILE IO
 // - Add IRQ disable/enable to other code to protect against conflict
@@ -372,6 +411,9 @@ void usbint_recv_flit(const unsigned char *in, int length) {
 
 void usbint_recv_block(void) {
     static uint32_t count = 0;
+    static uint8_t gen = 0;
+
+    if (gen != usbint_abort_gen) { gen = usbint_abort_gen; count = 0; }
 
     // check header
     if (!cmdDat) {
@@ -387,6 +429,7 @@ void usbint_recv_block(void) {
             //PRINT_MSG("[ cmd]");
 
             //PRINT_STATE(server_state);
+            usbint_cmd_gen = usbint_bus_resets;
             server_state = USBINT_SERVER_STATE_HANDLE_CMD;
             //PRINT_STATE(server_state);
 
@@ -499,8 +542,24 @@ void usbint_send_block(int blockSize) {
     tick_t wd_t0 = getticks();
     if (wd_thread) WD_SITE(WD_SITE_USB_SEND);
 #endif
+    uint8_t resets = usbint_cmd_gen;
     // FIXME: don't need to double buffer anymore if using interrupt
-    while(CDC_block_send((unsigned char*)send_buffer[send_buffer_index], blockSize) == -1) { usbint_check_connect(); }
+    for (;;) {
+        /* the check and the send under one mask: nothing of the old host's reply goes out
+           to a host that enumerated after it */
+        USB_DisableIRQ();
+        if (resets != usbint_bus_resets) {   /* that host is gone */
+            USB_EnableIRQ();
+            break;
+        }
+        /* -2: called from the USB interrupt with the endpoint busy, nothing would free it */
+        if (CDC_block_send((unsigned char*)send_buffer[send_buffer_index], blockSize) != (uint32_t)-1) break;
+        /* CDC_block_send returns at once, interrupt still masked, while the previous reply is
+           in flight: the IN completions that free it and a bus reset both come only through
+           the interrupt, so spinning here masked held the USB server forever */
+        USB_EnableIRQ();
+        usbint_check_connect();
+    }
 #ifdef GBC_WEDGE_DIAG
     if (wd_thread) {
         wd_usb_spin(WD_SITE_USB_SEND, getticks() - wd_t0);
@@ -514,6 +573,12 @@ int usbint_server_busy() {
     // LCK isn't considered busy
     // FIXME: stream locks up connection until disconnect
     return server_state == USBINT_SERVER_STATE_HANDLE_CMD || server_state == USBINT_SERVER_STATE_HANDLE_DAT || server_state == USBINT_SERVER_STATE_HANDLE_DATPUSH || server_state == USBINT_SERVER_STATE_HANDLE_STREAM;
+}
+
+// a host command the interrupt has queued and only usbint_handler() consumes (polled by
+// the menu loop's nap; the other busy states never outlive usbint_handler_cmd)
+int usbint_cmd_pending(void) {
+    return server_state == USBINT_SERVER_STATE_HANDLE_CMD;
 }
 
 int usbint_server_dat() {
@@ -562,6 +627,7 @@ int usbint_handler(void) {
 int usbint_handler_cmd(void) {
     int ret = 0;
     uint8_t *stringParam = (uint8_t *)cmd_buffer + 256;
+    uint8_t resets = usbint_cmd_gen;
 
     PRINT_FUNCTION();
     PRINT_MSG("[hcmd]");
@@ -583,6 +649,12 @@ int usbint_handler_cmd(void) {
     usbint_sram_err = 0;   /* v2.0d: fresh SRAM-timeout latch per command -- see helpers above */
 
     fiFlags = cmd_buffer[7];
+
+    // a command from a host that is gone: nothing of it runs
+    if (resets != usbint_bus_resets) {
+        usbint_abort();
+        return ret;
+    }
 
     memset((unsigned char *)send_buffer[send_buffer_index], 0, USB_BLOCK_SIZE);
 
@@ -892,11 +964,20 @@ int usbint_handler_cmd(void) {
     tick_t wd_t0 = getticks();
     WD_SITE(WD_SITE_USB_LOCK);
 #endif
-    while(server_state == USBINT_SERVER_STATE_HANDLE_LOCK || server_state == USBINT_SERVER_STATE_HANDLE_DAT || server_state == USBINT_SERVER_STATE_HANDLE_STREAM) { usbint_check_connect(); };
+    while(server_state == USBINT_SERVER_STATE_HANDLE_LOCK || server_state == USBINT_SERVER_STATE_HANDLE_DAT || server_state == USBINT_SERVER_STATE_HANDLE_STREAM) {
+        usbint_check_connect();
+        if (resets != usbint_bus_resets) break;
+    };
 #ifdef GBC_WEDGE_DIAG
     wd_usb_spin(WD_SITE_USB_LOCK, getticks() - wd_t0);
     WD_SITE_RESTORE(wd_prev);
 #endif
+
+    // the host went away mid-transfer: drop it, and nothing after the data runs
+    if (resets != usbint_bus_resets && server_state != USBINT_SERVER_STATE_IDLE) {
+        usbint_abort();
+        return ret;
+    }
 
     // if the execute bit is set then perform operation
     if (server_info.flags & USBINT_SERVER_FLAGS_SETX) {
@@ -917,9 +998,11 @@ int usbint_handler_cmd(void) {
 int usbint_handler_dat(void) {
     int ret = 0;
     static int count = 0;
+    static uint8_t gen = 0;
     int bytesSent = 0;
     int streamEnd = 0;
 
+    if (gen != usbint_abort_gen) { gen = usbint_abort_gen; count = 0; }
     if (!server_info.data_ready) return ret;
 
     switch (server_info.opcode) {

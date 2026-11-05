@@ -692,8 +692,12 @@ uint8_t menu_main_loop() {
         gameinfo_crc_step();
         if(!cmd && !get_snes_reset()) cmd = snes_get_mcu_cmd();
       } while(!cmd && getticks() < until);
-    } else if(!mod_busy) {
-      sleep_ms(20);              /* a module with work queued (a copy) runs again at once */
+    } else if(!mod_busy) {     /* a module with work queued (a copy) runs again at once */
+      /* The 20 ms nap goes in 1 ms steps and ends as soon as the USB interrupt has queued a
+         host command: usbint_handler() only runs after the nap, so a host talking to the menu
+         waited up to 20 ms on every command. The test is a RAM flag the interrupt sets, never
+         a PSRAM read; with no host the loop still turns once every ~20 ms. */
+      for(int ms = 20; ms && !usbint_cmd_pending(); ms--) sleep_ms(1);
     }
     cli_entrycheck();
     if (!cmd) {

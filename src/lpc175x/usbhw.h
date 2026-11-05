@@ -97,6 +97,7 @@ extern void  USB_Connect    (uint32_t  con);
 extern void  USB_EnableIRQ  (void);
 extern void  USB_DisableIRQ (void);
 extern void  USB_Reset      (void);
+extern void  USB_Watchdog   (void);   /* from the SysTick, see usbhw.c */
 extern void  USB_Suspend    (void);
 extern void  USB_Resume     (void);
 extern void  USB_WakeUp     (void);

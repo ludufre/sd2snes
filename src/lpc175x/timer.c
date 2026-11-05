@@ -12,6 +12,8 @@
 #include "cfg.h"
 #include "cic.h"
 
+void USB_Watchdog(void);   /* lpc175x/usbhw.c */
+
 extern volatile int sd_changed;
 extern volatile int reset_changed;
 extern volatile int reset_pressed;
@@ -45,6 +47,7 @@ void SysTick_Handler(void) {
   }
   led_error();
   sdn_changed();
+  USB_Watchdog();
   SysTick_Hook();
   if(warmup <= WARMUP_TICKS) warmup++;
 }

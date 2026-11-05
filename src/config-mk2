@@ -219,6 +219,8 @@ USB_CONNREG        = LPC_GPIO4
 USB_CONNBIT        = 28
 USB_VBUSREG        = LPC_GPIO1
 USB_VBUSBIT        = 30
+# y: P1.30 stays a GPIO so the USB controller sees VBUS high (see config-mk3).
+CONFIG_USB_VBUS_INTERNAL = n
 USB_DPLUSREG       = LPC_GPIO0
 USB_DPLUSBIT       = 29
 USB_DMINUSREG       = LPC_GPIO0

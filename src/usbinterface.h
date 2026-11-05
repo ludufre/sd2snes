@@ -107,6 +107,7 @@
 // CDC SIDE FLIT COLLECTION
 // reset state
 void usbint_set_state(unsigned open);
+void usbint_bus_reset(void);
 // collect a flit
 void usbint_recv_flit(const unsigned char *in, int length);
 // manage blocks
@@ -115,6 +116,7 @@ void usbint_send_block(int blockSize);
 
 // BUSY interface
 int usbint_server_busy(void);
+int usbint_cmd_pending(void);
 int usbint_server_dat(void);
 int usbint_server_reset(void);
 
