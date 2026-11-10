@@ -130,75 +130,24 @@ menu_enttab_chip:
  .word !mtext_cfg_chip
  .byt  ^mtext_cfg_chip
 ; ENTRIES
- .byt  MTYPE_VALUE
- .word !mtext_chip_cx4_speed
- .byt  ^mtext_chip_cx4_speed
- .word !kv_cx4_speed
- .byt  ^kv_cx4_speed
- .byt  OPTTYPE_KVBYTE
- .word !CFG_CX4_SPEED
- .byt  ^CFG_CX4_SPEED
- .word !mdesc_chip_cx4_speed
- .byt  ^mdesc_chip_cx4_speed
- .byt  0,0,0
- .byt  0,0,0
- .byt  0,0,0
+#include "chiprows.i65"
 
- .byt  MTYPE_VALUE
- .word !mtext_chip_gsu_speed
- .byt  ^mtext_chip_gsu_speed
- .word !kv_gsu_speed
- .byt  ^kv_gsu_speed
- .byt  OPTTYPE_KVBYTE
- .word !CFG_GSU_SPEED
- .byt  ^CFG_GSU_SPEED
- .word !mdesc_chip_gsu_speed
- .byt  ^mdesc_chip_gsu_speed
- .byt  0,0,0
- .byt  0,0,0
- .byt  0,0,0
+ .byt 0
 
- .byt  MTYPE_VALUE
- .word !mtext_chip_msu1_volume_boost
- .byt  ^mtext_chip_msu1_volume_boost
- .word !kv_volume_boost
- .byt  ^kv_volume_boost
- .byt  OPTTYPE_KVBYTE
- .word !CFG_MSU_VOLUME_BOOST
- .byt  ^CFG_MSU_VOLUME_BOOST
- .word !mdesc_chip_msu1_volume_boost
- .byt  ^mdesc_chip_msu1_volume_boost
- .byt  0,0,0
- .byt  0,0,0
- .byt  0,0,0
-
- .byt  MTYPE_VALUE
- .word !mtext_a26_width
- .byt  ^mtext_a26_width
- .word !kv_a26_width
- .byt  ^kv_a26_width
- .byt  OPTTYPE_KVBYTE
- .word !CFG_A26_VIDEO_WIDTH
- .byt  ^CFG_A26_VIDEO_WIDTH
- .word !mdesc_a26_width
- .byt  ^mdesc_a26_width
- .byt  0,0,0
- .byt  0,0,0
- .byt  0,0,0
-
- .byt  MTYPE_VALUE
- .word !mtext_chip_cc_time_limit
- .byt  ^mtext_chip_cc_time_limit
- .word !kv_cc_time_limit
- .byt  ^kv_cc_time_limit
- .byt  OPTTYPE_KVBYTE
- .word !CFG_CC_TIME_LIMIT
- .byt  ^CFG_CC_TIME_LIMIT
- .word !mdesc_chip_cc_time_limit
- .byt  ^mdesc_chip_cc_time_limit
- .byt  0,0,0
- .byt  0,0,0
- .byt  0,0,0
+; The same menu on a Mk.II, without the "Atari 2600 video width" row: there .a26 runs on
+; another core, whose picture has one width, and the firmware never sends it the option.  The
+; menu image is shared by both boards, so fm_menu_hook (fmres.a65) swaps the table at
+; run time from ST_IS_MK2.  The option stays in config.yml and in the Settings walk of the
+; game options, which the firmware already answers as "not on this board".
+menu_enttab_chip_mk2:
+; HEADER
+ .byt 1
+ .word !mtext_cfg_chip
+ .byt  ^mtext_cfg_chip
+; ENTRIES
+#define CHIPROWS_NO_A26
+#include "chiprows.i65"
+#undef CHIPROWS_NO_A26
 
  .byt 0
 

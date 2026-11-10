@@ -246,11 +246,23 @@ fmh_l5:
 fmh_l6:
   .as : .xl
   cmp #^menu_enttab_cfg
-  bne fmh_out
+  bne fmh_l7
   cpx #!menu_enttab_cfg
-  bne fmh_out
+  bne fmh_l7
   lda #SVW_LOCK
   bra fmh_list
+; The chip options on a Mk.II: the table without the "Atari 2600 video width" row
+; (contextdata.a65, the same bank: only X changes).
+fmh_l7:
+  .as : .xl
+  cmp #^menu_enttab_chip
+  bne fmh_out
+  cpx #!menu_enttab_chip
+  bne fmh_out
+  lda @ST_IS_MK2
+  beq fmh_out
+  ldx #!menu_enttab_chip_mk2
+  bra fmh_out
 fmh_fav:
   .as : .xl
   lda #SVW_FAV

@@ -1,0 +1,77 @@
+// chiprows.i65 -- the rows of the Chip options menu, shared by its two tables in
+// contextdata.a65 (menu_enttab_chip and menu_enttab_chip_mk2) so they can never drift.
+// With CHIPROWS_NO_A26 defined the "Atari 2600 video width" row is left out: the Mk.II
+// runs Atari 2600 games on another core, which has no picture width to pick.
+// No .link: inherits the including file's bank. Included-file comment dialect: a `;` may
+// never START a comment here (only the main .a65 accepts it) -- `//` only.
+ .byt  MTYPE_VALUE
+ .word !mtext_chip_cx4_speed
+ .byt  ^mtext_chip_cx4_speed
+ .word !kv_cx4_speed
+ .byt  ^kv_cx4_speed
+ .byt  OPTTYPE_KVBYTE
+ .word !CFG_CX4_SPEED
+ .byt  ^CFG_CX4_SPEED
+ .word !mdesc_chip_cx4_speed
+ .byt  ^mdesc_chip_cx4_speed
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+
+ .byt  MTYPE_VALUE
+ .word !mtext_chip_gsu_speed
+ .byt  ^mtext_chip_gsu_speed
+ .word !kv_gsu_speed
+ .byt  ^kv_gsu_speed
+ .byt  OPTTYPE_KVBYTE
+ .word !CFG_GSU_SPEED
+ .byt  ^CFG_GSU_SPEED
+ .word !mdesc_chip_gsu_speed
+ .byt  ^mdesc_chip_gsu_speed
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+
+ .byt  MTYPE_VALUE
+ .word !mtext_chip_msu1_volume_boost
+ .byt  ^mtext_chip_msu1_volume_boost
+ .word !kv_volume_boost
+ .byt  ^kv_volume_boost
+ .byt  OPTTYPE_KVBYTE
+ .word !CFG_MSU_VOLUME_BOOST
+ .byt  ^CFG_MSU_VOLUME_BOOST
+ .word !mdesc_chip_msu1_volume_boost
+ .byt  ^mdesc_chip_msu1_volume_boost
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+
+#ifndef CHIPROWS_NO_A26
+ .byt  MTYPE_VALUE
+ .word !mtext_a26_width
+ .byt  ^mtext_a26_width
+ .word !kv_a26_width
+ .byt  ^kv_a26_width
+ .byt  OPTTYPE_KVBYTE
+ .word !CFG_A26_VIDEO_WIDTH
+ .byt  ^CFG_A26_VIDEO_WIDTH
+ .word !mdesc_a26_width
+ .byt  ^mdesc_a26_width
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+#endif
+
+ .byt  MTYPE_VALUE
+ .word !mtext_chip_cc_time_limit
+ .byt  ^mtext_chip_cc_time_limit
+ .word !kv_cc_time_limit
+ .byt  ^kv_cc_time_limit
+ .byt  OPTTYPE_KVBYTE
+ .word !CFG_CC_TIME_LIMIT
+ .byt  ^CFG_CC_TIME_LIMIT
+ .word !mdesc_chip_cc_time_limit
+ .byt  ^mdesc_chip_cc_time_limit
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
