@@ -125,6 +125,8 @@
 #define SNES_CMD_GAMEOPT             (0x51) /* per-game options (gameopt.h): MCU_PARAM+9 = GAMEOPT_OP_*, +10 = option, +11 = value. From the menu, +8 = where the game is (0 browser, 1 recents, 2 favorites; +0..7 as for that family's other commands); in game, the running game (the value takes effect at once). Answers in GAMEOPT_BLK. Lockstep with CMD_GAMEOPT in snes/memmap.i65. */
 #define SNES_CMD_THEME_INFO          (0x53) /* before the box shown for a .thm: theme_info(selected entry) */
 #define SNES_CMD_CLR_FONT            (0x52) /* back to the menu's own font: clear CFG.font_name (the .sfn), then reload menu */
+#define SNES_CMD_INTRO_MSU           (0x57) /* the menu's power-on intro (snes/introclip.a65): stream /sd2snes/intro.msu (msu1conv video) through the MSU-1 data port and intro.pcm as its audio track, until SNES_CMD_INTRO_END (msu1_intro, msu1.c). The echo comes first, then the MCU stays in that loop; MCU_CMD_RDY after the end. Lockstep with snes/memmap.i65 */
+#define SNES_CMD_INTRO_END           (0x58)
 #define SNES_CMD_FM                  (0x50) /* the browser's file manager: MCU_PARAM+8 = FM_OP_* (fileman.h); +0..7 the cwd pointer / selected entry as for a launch. Ops that run in the card module fileops.bin answer in FM_STAT, the rest in FM_CLIPINFO. */
 #define SNES_CMD_SAVES               (0x4f) /* the saves screen: MCU_PARAM+8 = where the game is (0 browser, 1 recents, 2 favorites; +0..7 as for the other commands of that family), +9 = SAVES_OP_*, +10 = kind << 4 | slot, +11 = the destination slot of a copy. Answers in SAVES_BLK (memory.h). */
 #define SNES_CMD_MOD_CTL             (0x4e) /* the open module's own control: MCU_PARAM+0..1 handed to it as is (the NSF player: NSFPLAY_CTL_*, MCU_PARAM+1 = the 1-based song). Lockstep with CMD_MOD_CTL in snes/memmap.i65. */
@@ -173,6 +175,8 @@
 #define MENU_HANDOFF_MAGIC           (0xa5)
 #define SNESCMD_BOOT_INTRO           (0x2be2) /* BOOT_INTRO_MAGIC = show the "ludufre presents" screen (snes/bootintro.a65) on this menu boot: the first menu load since power-on, with CFG.boot_intro on and no autoboot. Written by main.c on every menu load (0 otherwise) BEFORE the console leaves reset, cleared by the menu as it reads it -- so the reset button in the menu does not replay it. Next to MENU_HANDOFF in the unreferenced $2BB4-$2BEF gap. Lockstep with BOOT_INTRO in snes/memmap.i65 */
 #define BOOT_INTRO_MAGIC             (0xb7)
+#define SNESCMD_BOOT_CLIP            (0x2be3) /* BOOT_CLIP_MAGIC = /sd2snes/intro.msu is on the card: the menu streams it (SNES_CMD_INTRO_MSU) right after the power-on screen, or alone when that screen is off (snes/introclip.a65). Same rule as BOOT_INTRO: written by main.c on every menu load (0 otherwise) before the console leaves reset, only on the first one since power-on and without autoboot; the menu clears it as it reads it. Lockstep with BOOT_CLIP in snes/memmap.i65 */
+#define BOOT_CLIP_MAGIC              (0xc1)
 #define SNESCMD_INGAME_HOOK          (0x2a10)
 #define SNESCMD_RESET_HOOK           (0x2a7d)
 #define SNESCMD_WRAM_CHEATS          (0x2ad8)

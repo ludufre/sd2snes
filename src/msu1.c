@@ -84,8 +84,12 @@ void msu_dac_release(void) {
 
 /* returns true if no MSU feature is in use at the moment so the SD card
    may be used to save the game */
+static uint8_t msu_intro_active = 0;     /* msu1_intro is streaming: the menu, no game to save */
+static const char *msu_audio_path = NULL; /* an MSU-1 track by name, not <rom>-<track>.pcm */
+
 static int is_msu_free_to_save(void) {
-  return (msu_audio_usage == MSU_IDLE)
+  return !msu_intro_active
+    && (msu_audio_usage == MSU_IDLE)
     && (msu_data_usage == MSU_IDLE);
 }
 
@@ -183,9 +187,13 @@ static void prepare_audio_track(uint16_t msu_track, uint32_t audio_offset) {
   if(is_msu_free_to_save()) {
     msu_savecheck(0);
   }
-  snprintf(suffix, sizeof(suffix), "-%d.pcm", msu_track);
-  strcpy((char*)file_buf, (char*)file_lfn);
-  strcpy(strrchr((char*)file_buf, (int)'.'), suffix);
+  if(msu_audio_path) {
+    strcpy((char*)file_buf, msu_audio_path);
+  } else {
+    snprintf(suffix, sizeof(suffix), "-%d.pcm", msu_track);
+    strcpy((char*)file_buf, (char*)file_lfn);
+    strcpy(strrchr((char*)file_buf, (int)'.'), suffix);
+  }
   DBG_MSU1 printf("filename: %s\n", file_buf);
   dac_reset(audio_sect_offset_sample);
   set_msu_status(MSU_SNES_STATUS_CLEAR_AUDIO_PLAY | MSU_SNES_STATUS_CLEAR_AUDIO_REPEAT);
@@ -335,6 +343,99 @@ int msu1_check(uint8_t* filename) {
   }
   romprops.fpga_features |= FEAT_MSU1;
   return 1;
+}
+
+/* The menu's power-on intro (snes/introclip.a65, SNES_CMD_INTRO_MSU): /sd2snes/intro.msu, a
+   video in the format of the official msu1conv tool (snes/msu1/ upstream), read through the
+   MSU-1 data port just as an MSU-1 game reads it, with /sd2snes/intro.pcm as its audio track
+   (whatever track number the player asks for).  This is msu1_loop's streaming without the
+   game around it: no saves, no commands but SNES_CMD_INTRO_END, which ends it (as does a
+   console reset or INTRO_MAX_MS).  The menu waits for MCU_CMD_RDY after the end. */
+#define INTRO_MSU     "/sd2snes/intro.msu"
+#define INTRO_PCM     "/sd2snes/intro.pcm"
+#define INTRO_MAX_MS  (10L * 60 * 1000)
+void msu1_intro(void) {
+  uint16_t msu_addr;
+  uint16_t prev, now;
+  tick_t t0 = getticks();
+  if(f_open(&msudata, (const TCHAR*)INTRO_MSU, FA_READ) != FR_OK) return;
+  printf("intro: streaming %s\n", INTRO_MSU);
+  msudata.cltbl = msu_cltbl;
+  msu_cltbl[0] = CLTBL_SIZE;
+  if(f_lseek(&msudata, CREATE_LINKMAP)) msudata.cltbl = NULL;
+  if(!(current_features & FEAT_MSU1)) fpga_set_features(current_features | FEAT_MSU1);
+  msu_intro_active = 1;
+  msu_audio_path = INTRO_PCM;
+  reset_changed = 0;                      /* only a reset from here on ends it */
+  msu_repeat = 0;
+  msu_page1_start = 0x0000;
+  msu_page2_start = MSU_DATA_BUFSIZE / 2;
+  set_dac_addr(0);
+  dac_pause();
+  dac_reset(0);
+  set_msu_addr(0x0);
+  msu_reset(0x0);
+  ff_sd_offload=1;
+  sd_offload_tgt=2;
+  f_lseek(&msudata, 0L);
+  ff_sd_offload=1;
+  sd_offload_tgt=2;
+  f_read(&msudata, file_buf, MSU_DATA_BUFSIZE, &msu_data_bytes_read);
+  prepare_data(0);
+  prev = fpga_status();
+  dac_msb_prev = prev & MSU_FPGA_STATUS_DAC_READ_MSB;
+  msu_audio_bytes_read = MSU_DAC_BUFSIZE;
+  while(snes_get_mcu_cmd() != SNES_CMD_INTRO_END
+        && getticks() - t0 < MS_TO_TICKS(INTRO_MAX_MS)
+        && !reset_changed) {
+    now = fpga_status();
+    if(now & MSU_FPGA_STATUS_CTRL_START) set_msu_status(MSU_INT_STATUS_CLEAR_CTRL_PENDING);
+    if((now ^ prev) & MSU_FPGA_STATUS_MSU_READ_MSB) {
+      if(now & MSU_FPGA_STATUS_MSU_READ_MSB) {
+        msu_addr = 0x0;
+        msu_page1_start = msu_page2_start + MSU_DATA_BUFSIZE / 2;
+      } else {
+        msu_addr = MSU_DATA_BUFSIZE / 2;
+        msu_page2_start = msu_page1_start + MSU_DATA_BUFSIZE / 2;
+      }
+      set_msu_addr(msu_addr);
+      sd_offload_tgt = 2;
+      ff_sd_offload = 1;
+      f_read(&msudata, file_buf, MSU_DATA_BUFSIZE / 2, &msu_data_bytes_read);
+    }
+    if(msu_audio_usage == MSU_BUSY) msu_audio_refill(now);
+    if(now & MSU_FPGA_STATUS_AUDIO_START) prepare_audio_track(get_msu_track(), MSU_PCM_OFFSET_WAVEDATA);
+    if(now & MSU_FPGA_STATUS_DATA_START) prepare_data(get_msu_offset());
+    if(now & MSU_FPGA_STATUS_CTRL_START) {
+      msu_repeat = !!(now & MSU_FPGA_STATUS_CTRL_REPEAT_FLAG_BIT);
+      set_msu_status(msu_repeat ? MSU_SNES_STATUS_SET_AUDIO_REPEAT : MSU_SNES_STATUS_CLEAR_AUDIO_REPEAT);
+      /* The player starts the sound with its first frame whether intro.pcm exists or not.
+         Without the track (f_open leaves msuaudio.fs at 0, as does f_close) the DAC stays
+         off: playing would sound what is left in its buffer until the first refill. */
+      if((now & MSU_FPGA_STATUS_CTRL_PLAY_FLAG_BIT) && msuaudio.fs) {
+        set_msu_status(MSU_SNES_STATUS_SET_AUDIO_PLAY);
+        msu_audio_usage = MSU_BUSY;
+        dac_play();
+      } else {
+        set_msu_status(MSU_SNES_STATUS_CLEAR_AUDIO_PLAY);
+        msu_audio_usage = MSU_IDLE;
+        dac_pause();
+      }
+    }
+    if(msu_audio_usage == MSU_BUSY) msu_audio_end();
+    prev = now;
+  }
+  dac_pause();
+  set_msu_status(MSU_SNES_STATUS_CLEAR_AUDIO_PLAY | MSU_SNES_STATUS_CLEAR_DATA_BUSY);
+  ff_sd_offload = 0;
+  sd_offload = 0;
+  f_close(&msuaudio);
+  f_close(&msudata);
+  msu_audio_usage = MSU_IDLE;
+  msu_data_usage = MSU_IDLE;
+  msu_audio_path = NULL;
+  msu_intro_active = 0;
+  printf("intro: end\n");
 }
 
 int msu1_loop() {

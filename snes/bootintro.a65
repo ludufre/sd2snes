@@ -15,7 +15,8 @@
 ; Gate: BOOT_INTRO == BOOT_INTRO_MAGIC. src/main.c writes it before the console
 ; leaves reset, only on the first menu load since power-on with CFG BootIntro on and
 ; no autoboot; this clears it on the way in, so the reset button in the menu does
-; not replay it. Any new button press cuts it short.
+; not replay it. Any new button press cuts it short. Then, or alone when the screen is
+; off, the clip on the card (BOOT_CLIP, introclip.a65): the gate takes either.
 ;
 ; The picture and the chime program are generated (utils/gen_boot_intro.py ->
 ; bootintro_data.i65); the chime runs on the S-SMP, so it needs no file on the card.
@@ -57,6 +58,20 @@ boot_intro_c3:                ; entered from the gate in bootgate.a65 ($C1)
   lda @BOOT_INTRO
   cmp #BOOT_INTRO_MAGIC
   beq bi_start
+; the clip on the card (introclip.a65), after the screen or alone. The screen hands the
+; machine back first, so the clip finds it as fresh as the coldboot left it.
+bi_clip:
+  .as : .xl
+  lda @BOOT_CLIP
+  cmp #BOOT_CLIP_MAGIC
+  bne bi_out
+  lda #$00
+  sta @BOOT_CLIP            ; one-shot
+  pea $0000
+  pld
+  pha
+  plb                       ; DB = 0, DP = 0
+  jsr intro_clip_play
 bi_out:
   .as : .xl
   pld
@@ -150,7 +165,7 @@ bi_fadeout:
 + lda #$80
   sta $2100
   stz $4200
-  jmp bi_out
+  jmp bi_clip
 
 ; -- bi_frame: wait for the next VBlank, write the brightness, read the pad. ---------
 ;    carry set = a button went down since the last frame. .as/.xl, DB=0, DP=0.

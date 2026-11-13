@@ -1053,6 +1053,10 @@
 #define MENU_HANDOFF_MAGIC          $a5
 #define BOOT_INTRO                  $002BE2 /* fork: BOOT_INTRO_MAGIC = show the power-on screen (bootintro.a65) on this boot: the first menu load since power-on, CFG_BOOT_INTRO on, no autoboot. src/main.c writes it on every menu load before the console leaves reset; the screen clears it as it reads it, so the reset button in the menu does not replay it. Lockstep with SNESCMD_BOOT_INTRO in src/snes.h */
 #define BOOT_INTRO_MAGIC            $b7
+#define BOOT_CLIP                   $002BE3 /* fork: BOOT_CLIP_MAGIC = /sd2snes/intro.msu is on the card: introclip.a65 streams it after the power-on screen, or alone when that screen is off. Same rule as BOOT_INTRO (first menu load since power-on, no autoboot; cleared as it is read). Lockstep with SNESCMD_BOOT_CLIP in src/snes.h */
+#define BOOT_CLIP_MAGIC             $c1
+#define CMD_INTRO_MSU               $57 /* the firmware streams intro.msu through the MSU-1 data port (msu1_intro) until CMD_INTRO_END. Lockstep with src/snes.h */
+#define CMD_INTRO_END               $58
 /* An optional extension of the menu image, linked in after the build: a header at the
    top of bank $C3 ("EXT1", then two jml entries: +4 the System Information pad hook,
    +8 the coldboot hook). The public build leaves it empty (bootgate.a65). */

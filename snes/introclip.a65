@@ -1,0 +1,770 @@
+; ===========================================================================
+; The power-on intro: /sd2snes/intro.msu (+ an optional intro.pcm) played by the menu right
+; after the "- ludufre - Presents" screen, or alone when that screen is off. Once per
+; power-on, never for the tour (which plays its own welcome clip).
+;
+; The video is the MSU-1 format of the official msu1conv tool (snes/msu1/ in the original
+; sd2snes; the landing's Intro Creator writes it too), and this is that reference player,
+; reworked to run here: a 5-byte header (frames, field durations), then per frame 224x144
+; pixels of 8bpp tiles (32512 bytes) and its 256-colour palette (512). Mode 3, 16x16 tiles,
+; two character buffers flipped per frame; HDMA forces blank outside the 144 picture lines
+; ($21FF/$2100 pair: the S-CPU A drops GP-DMA after an HDMA to $2100 itself), which leaves
+; the bottom border and the VBlank for a DMA of half a frame per field, straight from the
+; MSU-1 data port ($2001) to VRAM. The MCU streams the file into the port (msu1_intro,
+; src/msu1.c) from SNES_CMD_INTRO_MSU until SNES_CMD_INTRO_END, and plays intro.pcm as the
+; MSU-1 audio track the player starts with its first frame.
+;
+; Called from bootintro.a65 inside the coldboot's boot_intro step: BEFORE clear_wram /
+; apu_ram_init / snes_init, interrupts off, the S-SMP at its IPL. So, unlike the reference
+; player, nothing here takes an interrupt: the V-count IRQ condition is polled in $4211
+; (TIMEUP latches with I set), the variables live in WRAM nobody else uses yet (clear_wram
+; wipes them), and the machine is handed back as it was found: forced blank,
+; NMI/IRQ/HDMA/auto-joypad off, the S-SMP back at the IPL.
+;
+; A, B or START (a new press, on controller 1 or 2) skips: the sound stops and the picture
+; fades out.
+; ===========================================================================
+
+.link page $c3
+#include "memmap.i65"
+; memmap.i65 re-asserts '.link page $c0' on include; re-declare $c3 AFTER it.
+.link page $c3
+
+#define IC_SKIP_KEYS      $9080   ; B, START, A
+#define IC_IPL_WORD       $a7     ; ic_stub goes back to the IPL on this (GIMS_IPL_WORD)
+#define IC_STUB_ADDR      $0200
+#define IC_STUB_LEN       92      ; ic_stub's bytes
+#define IC_IRQ_LINE       185     ; the reference player's: right after the picture
+#define IC_HALF           16256   ; the most tile bytes one field reads (half a frame)
+#define IC_TILES          32512   ; tile bytes per frame
+#define IC_MSU_STATUS     $2000
+#define IC_MSU_READ       $2001
+#define IC_MSU_ID         $2002
+#define IC_MSU_SEEK       $2000
+#define IC_MSU_SEEK_BANK  $2002
+#define IC_MSU_TRACK      $2004
+#define IC_MSU_VOLUME     $2006
+#define IC_MSU_CONTROL    $2007
+
+; variables: WRAM nobody else uses at this point (clear_wram wipes them right after)
+#define ic_dispcnt        $7E0100
+#define ic_stddur         $7E0101
+#define ic_altdur         $7E0102
+#define ic_altcnt         $7E0103
+#define ic_curdur         $7E0104
+#define ic_curcnt         $7E0105
+#define ic_first          $7E0106
+#define ic_charptr        $7E0107
+#define ic_bmax           $7E0108
+#define ic_bright         $7E0109
+#define ic_skip           $7E010A
+#define ic_snd            $7E010B   /* 1 = the unmute stub runs on the S-SMP */
+#define ic_fleft          $7E010C   /* fields left in this frame, this one included */
+#define ic_frames         $7E0110   /* word: frames left */
+#define ic_pad            $7E0112
+#define ic_tmp            $7E0114
+#define ic_left           $7E0116   /* word: tile bytes of the next frame still to read */
+#define ic_blank          $7E0120   /* the forced-blank HDMA table, its brightness patched */
+
+; ---------------------------------------------------------------------------
+; intro_clip_play: the whole intro. From bootintro.a65 with .as/.xl, DB = 0, DP = 0.
+; ---------------------------------------------------------------------------
+intro_clip_play:
+  .as : .xl
+  lda #$00
+  sta @ic_skip
+  sta @ic_snd
+  sta @ic_first
+  lda @CFG_BRIGHTNESS_LIMIT
+  and #$0f
+  bne icp_bmax
+  lda #$0f                  ; 0 would show nothing: take the full brightness
+icp_bmax:
+  .as : .xl
+  sta @ic_bmax
+  sta @ic_bright
+  jsr ic_mcu                ; the firmware streams the file; carry set = it does not
+  bcc icp_mcu
+  rts
+icp_mcu:
+  .as : .xl
+  jsr ic_sound_on
+  jsr ic_setup
+  jsr ic_msu_init           ; the header; carry set = no MSU-1 or an empty file
+  bcc icp_go
+  jmp ic_done
+icp_go:
+  .as : .xl
+  lda #$01
+  sta @ic_first
+  jsr ic_waitblank
+  lda #$0e                  ; HDMA ch. 1-3 (tilemap switch, scroll split, blank)
+  sta $420c
+  lda #$21                  ; V-count IRQ condition (polled) + auto-joypad
+  sta $4200
+  lda $4211                 ; drop a stale condition
+  jsr ic_joypad_wait
+  rep #$20 : .al
+  jsr ic_pads
+  sta @ic_pad               ; held already (from the power-on screen): not a skip
+  sep #$20 : .as
+
+; --- the reference player's msu1loop, one pass per field ------------------------
+ic_field:
+  .as : .xl
+  lda $4211                 ; the V-count condition: line IC_IRQ_LINE
+  bpl ic_field
+  ; read it again a moment later: a read that lands on the cycle the flag is raised clears
+  ; it while the PPU sets it once more, and the next poll would then pass at once, after
+  ; this field's DMA, starting the next one at ~line 250 so that it runs into the picture
+  ; (whose VRAM writes are lost: old tiles under a new palette). The reference player takes
+  ; a real IRQ, whose handler reads $4211 later and never meets this.
+  nop : nop : nop : nop : nop : nop : nop : nop
+  lda $4211
+  lda @ic_skip
+  beq icf_dma
+  jmp ic_fade
+icf_dma:
+  .as : .xl
+  ; The next frame's tiles are read over ALL the fields this frame stays on screen, not in
+  ; the first two as the reference player does: the MSU-1 data buffer is 16 KB, and reading
+  ; ~16 KB per field leaves the firmware ~3 ms to bring 8 KB from the card (too little on
+  ; a Mk.II). An even share per field; the last field takes what is left, and no field more
+  ; than IC_HALF (a 1-field frame shows half its tiles, as in the reference player).
+  lda @ic_curdur
+  sec
+  sbc @ic_dispcnt
+  beq icf_count             ; past the duration (cannot happen): nothing
+  sta @ic_fleft
+  rep #$20 : .al
+  lda @ic_left
+  beq icf_none              ; the frame's tiles are all in
+  sep #$20 : .as
+  lda @ic_fleft
+  cmp #$01
+  beq icf_last
+  rep #$20 : .al
+  lda @ic_left
+  sta $4204
+  sep #$20 : .as
+  lda @ic_fleft
+  sta $4206
+  nop : nop : nop : nop : nop : nop : nop : nop   ; the divider's 16 cycles
+  rep #$20 : .al
+  lda $4214
+  and #$fffe                ; even: the port writes VRAM words
+  bra icf_n
+icf_last:
+  .as : .xl
+  rep #$20 : .al
+  lda @ic_left
+icf_n:
+  .al : .xl
+  cmp #IC_HALF+1
+  bcc icf_size
+  lda #IC_HALF
+icf_size:
+  .al : .xl
+  sta $4305
+  sta @ic_tmp
+  lda @ic_left
+  sec
+  sbc @ic_tmp
+  sta @ic_left
+  sep #$20 : .as
+  lda #$01
+  sta $420b
+  bra icf_count
+icf_none:
+  .al : .xl
+  sep #$20 : .as
+icf_count:
+  .as : .xl
+  lda @ic_dispcnt
+  inc
+  sta @ic_dispcnt
+  cmp @ic_curdur
+  beq icf_frame
+  jmp ic_input
+icf_frame:
+  .as : .xl
+  lda @ic_first             ; the first frame is in: start the sound with it
+  beq icf_dur
+  lda #$01
+  sta IC_MSU_CONTROL
+  lda #$00
+  sta @ic_first
+icf_dur:
+  .as : .xl
+  lda @ic_curcnt
+  cmp @ic_altcnt
+  bne icf_std
+  lda #$00
+  sta @ic_curcnt
+  lda @ic_altdur
+  bra icf_set
+icf_std:
+  .as : .xl
+  lda @ic_curcnt
+  inc
+  sta @ic_curcnt
+  lda @ic_stddur
+icf_set:
+  .as : .xl
+  sta @ic_curdur
+  lda #$00
+  sta @ic_dispcnt
+  rep #$20 : .al
+  lda #IC_TILES
+  sta @ic_left
+  lda @ic_frames
+  dec
+  sta @ic_frames
+  sep #$20 : .as
+  bne icf_pal
+  jmp ic_done               ; the last frame shown: the end
+icf_pal:
+  .as : .xl
+  stz $2121                 ; the next frame's palette
+  lda #$22
+  sta $4301
+  lda #$08
+  sta $4300
+  ldx #512
+  stx $4305
+  lda #$01
+  sta $420b
+  lda #$18                  ; back to the tiles
+  sta $4301
+  lda #$09
+  sta $4300
+  lda @ic_charptr           ; flip the character buffers
+  bne icf_ptr2
+  lda #$04
+  sta $210b
+  sta @ic_charptr
+  ldx #$0000
+  stx $2116
+  bra ic_input
+icf_ptr2:
+  .as : .xl
+  stz $210b
+  lda #$00
+  sta @ic_charptr
+  ldx #$4000
+  stx $2116
+
+; --- skip: a new press of A, B or START ------------------------------------------
+ic_input:
+  .as : .xl
+  jsr ic_joypad_wait
+  rep #$20 : .al
+  jsr ic_pads
+  sta @ic_tmp
+  eor @ic_pad
+  and @ic_tmp               ; newly pressed
+  pha
+  lda @ic_tmp
+  sta @ic_pad
+  pla
+  and #IC_SKIP_KEYS
+  sep #$20 : .as
+  bne ic_skip_now
+  jmp ic_field
+ic_skip_now:
+  .as : .xl
+  lda #$01
+  sta @ic_skip
+  stz IC_MSU_CONTROL        ; the sound stops at once
+  jmp ic_field
+
+; skipping: one brightness step per field, then the end
+ic_fade:
+  .as : .xl
+  lda @ic_bright
+  beq ic_done
+  dec
+  sta @ic_bright
+  jsr ic_patch_bright
+  jmp ic_field
+
+; --- the end: everything back as it was found ------------------------------------
+ic_done:
+  .as : .xl
+  stz IC_MSU_CONTROL
+  jsr ic_waitblank
+  lda #$80
+  sta $2100
+  stz $4200
+  stz $420c
+  lda $4211
+  jsr ic_mcu_end
+  jsr ic_sound_off
+  rts
+
+; ic_patch_bright: the picture lines of the blank table take ic_bright. .as.
+ic_patch_bright:
+  .as : .xl
+  lda @ic_bright
+  sta @ic_blank+4
+  sta @ic_blank+5
+  sta @ic_blank+7
+  sta @ic_blank+8
+  rts
+
+; ---------------------------------------------------------------------------
+; ic_setup: the reference player's snes_init / setup_gfx / screen_init / setup_hdma,
+;   without interrupts. Forced blank on the way out. .as/.xl, DB = 0.
+; ---------------------------------------------------------------------------
+ic_setup:
+  .as : .xl
+  lda #$80
+  sta $2100
+  stz $4200
+  stz $420b
+  stz $420c
+  ; every PPU register $2101-$2133 to 0, each written twice (the write-twice pairs)
+  ldx #$0001
+ics_zero:
+  .as : .xl
+  stz $2100,x
+  stz $2100,x
+  inx
+  cpx #$0034
+  bne ics_zero
+  lda #$80
+  sta $2115
+  ; VRAM: all 64 KB to zero
+  ldx #$0000
+  stx $2116
+  lda #$09                  ; fixed source, $2118/$2119
+  sta $4300
+  lda #$18
+  sta $4301
+  ldx #!ic_zero
+  stx $4302
+  lda #^ic_zero
+  sta $4304
+  ldx #$0000                ; 0 = 65536 bytes
+  stx $4305
+  lda #$01
+  sta $420b
+  ; the low tilemap (VRAM word $3F80) and the high one ($7F80)
+  ldx #$3f80
+  stx $2116
+  lda #$01
+  sta $4300
+  ldx #!ic_tilemap
+  stx $4302
+  lda #^ic_tilemap
+  sta $4304
+  ldx #$0100
+  stx $4305
+  lda #$01
+  sta $420b
+  ldx #$7f80
+  stx $2116
+  ldx #!ic_tilemap2
+  stx $4302
+  lda #^ic_tilemap2
+  sta $4304
+  ldx #$0020
+  stx $4305
+  lda #$01
+  sta $420b
+  ; mode 3 (BG1 8bpp), 16x16 tiles; tilemap $7800, characters at 0; BG1 only; the colour
+  ; window cuts 16 pixels at each side (the picture is 224 wide)
+  lda #$13
+  sta $2105
+  lda #$3c
+  sta $2107
+  stz $210b
+  lda #$01
+  sta $212c
+  lda #$20
+  sta $2125
+  lda #$10
+  sta $2126
+  lda #$ef
+  sta $2127
+  lda #$40
+  sta $2130
+  ; the blank table in WRAM, with the menu's brightness
+  ldx #$0000
+ics_blank:
+  .as : .xl
+  lda @ic_hdma_blank,x
+  sta @ic_blank,x
+  inx
+  cpx #$000e
+  bne ics_blank
+  jsr ic_patch_bright
+  ; HDMA: ch1 the tilemap switch ($2107), ch2 the scroll split ($210d/$210e),
+  ; ch3 the blank ($21ff then $2100: never $2100 alone, see the top)
+  stz $4310
+  lda #$07
+  sta $4311
+  ldx #!ic_hdma_tilemap
+  stx $4312
+  lda #^ic_hdma_tilemap
+  sta $4314
+  lda #$03
+  sta $4320
+  lda #$0d
+  sta $4321
+  ldx #!ic_hdma_scroll
+  stx $4322
+  lda #^ic_hdma_scroll
+  sta $4324
+  lda #$01
+  sta $4330
+  lda #$ff
+  sta $4331
+  ldx #!ic_blank
+  stx $4332
+  lda #^ic_blank
+  sta $4334
+  ldx #IC_IRQ_LINE
+  stx $4209
+  ; the tile DMA, from the MSU-1 data port: fixed source $2001 to $2118/$2119
+  ldx #IC_MSU_READ
+  stx $4302
+  stz $4304
+  lda #$09
+  sta $4300
+  lda #$18
+  sta $4301
+  ldx #$0000
+  stx $2116
+  lda #$04
+  sta $210b
+  sta @ic_charptr
+  stz $2121
+  rts
+
+; ---------------------------------------------------------------------------
+; ic_msu_init: the reference player's msu1init + the header. Carry set = no MSU-1 or no
+;   data (a firmware that did not answer the seek). .as/.xl, DB = 0.
+; ---------------------------------------------------------------------------
+ic_msu_init:
+  .as : .xl
+  ; the firmware echoes the command BEFORE it runs it (main.c), and msu1_intro opens the
+  ; file and builds its cluster map before it turns the MSU-1 on: wait for it, bounded
+  ldy #$0010                ; 16 x 65536 polls, ~3 s
+  ldx #$0000
+icm_id:
+  .as : .xl
+  lda IC_MSU_ID             ; "S-MSU1"
+  cmp #$53
+  beq icm_present
+  dex
+  bne icm_id
+  dey
+  bne icm_id
+  sec                       ; no MSU-1 here
+  rts
+icm_present:
+  .as : .xl
+  ldx #$0000
+  stx IC_MSU_SEEK
+  stx IC_MSU_SEEK_BANK      ; the seek starts: data busy until the firmware has it
+  ldy #$0008
+icm_seek:
+  .as : .xl
+  bit IC_MSU_STATUS
+  bpl icm_track
+  dex
+  bne icm_seek
+  dey
+  bne icm_seek
+  sec                       ; the seek never ended
+  rts
+icm_track:
+  .as : .xl
+  lda #$ff
+  sta IC_MSU_VOLUME
+  ldx #$0000
+  stx IC_MSU_TRACK          ; intro.pcm, whatever the number (msu1_intro)
+  ldy #$0008
+icm_audio:
+  .as : .xl
+  bit IC_MSU_STATUS
+  bvc icm_header
+  dex
+  bne icm_audio
+  dey
+  bne icm_audio
+icm_header:
+  .as : .xl
+  lda #$00
+  sta @ic_dispcnt
+  rep #$20 : .al
+  lda #IC_TILES
+  sta @ic_left
+  sep #$20 : .as
+  lda IC_MSU_READ
+  sta @ic_frames
+  lda IC_MSU_READ
+  sta @ic_frames+1
+  lda IC_MSU_READ
+  sta @ic_curdur
+  sta @ic_stddur
+  lda IC_MSU_READ
+  sta @ic_altdur
+  lda IC_MSU_READ
+  sta @ic_altcnt
+  lda #$01
+  sta @ic_curcnt
+  ; msu1conv writes one frame more than the file holds (it counts the TGA it fails to
+  ; open) and the reference player shows count - 1: so does this
+  rep #$20 : .al
+  lda @ic_frames
+  beq icm_no16
+  dec
+  sta @ic_frames
+  beq icm_no16
+  sep #$20 : .as
+  lda @ic_stddur
+  beq icm_no                ; a duration of 0 fields would never end a frame
+  lda @ic_altcnt            ; no alternation (frequency 0) or a 0 alternate duration:
+  beq icm_noalt             ; the standard one always (the reference player would wrap
+  lda @ic_altdur            ; its 8-bit count and switch to a 0-field alternate)
+  bne icm_ok
+icm_noalt:
+  .as : .xl
+  lda @ic_stddur
+  sta @ic_altdur
+  lda #$ff
+  sta @ic_altcnt
+icm_ok:
+  .as : .xl
+  clc
+  rts
+icm_no16:
+  .al : .xl
+  sep #$20 : .as
+icm_no:
+  .as : .xl
+  sec
+  rts
+
+; ---------------------------------------------------------------------------
+; The firmware. ic_mcu: wait (bounded: with the power-on screen off it is still past the
+;   CIC) for its command loop, then SNES_CMD_INTRO_MSU and its echo; from then on it
+;   streams. ic_mcu_end: SNES_CMD_INTRO_END and MCU_CMD_RDY again. .as/.xl, DB = 0.
+; ---------------------------------------------------------------------------
+ic_mcu:
+  .as : .xl
+  lda #$00
+  sta @MCU_CMD
+  ldy #$0008                ; 8 x 65536 polls, ~1.5 s
+  ldx #$0000
+icmc_ready:
+  .as : .xl
+  lda @SNES_CMD
+  cmp #CMD_MCU_RDY
+  beq icmc_send
+  dex
+  bne icmc_ready
+  dey
+  bne icmc_ready
+  sec                       ; no firmware loop: no intro
+  rts
+icmc_send:
+  .as : .xl
+  lda #$00
+  sta @SNES_CMD
+  lda #CMD_INTRO_MSU
+  sta @MCU_CMD
+  ldy #$0008
+  ldx #$0000
+icmc_echo:
+  .as : .xl
+  lda @SNES_CMD
+  cmp #CMD_INTRO_MSU
+  beq icmc_ok
+  dex
+  bne icmc_echo
+  dey
+  bne icmc_echo
+  lda #$00
+  sta @MCU_CMD
+  sec
+  rts
+icmc_ok:
+  .as : .xl
+  clc
+  rts
+
+ic_mcu_end:
+  .as : .xl
+  lda #CMD_INTRO_END
+  sta @MCU_CMD
+  ldy #$0008
+  ldx #$0000
+icme_wait:
+  .as : .xl
+  lda @SNES_CMD
+  cmp #CMD_MCU_RDY
+  beq icme_out
+  dex
+  bne icme_wait
+  dey
+  bne icme_wait
+icme_out:
+  .as : .xl
+  lda #$00
+  sta @MCU_CMD
+  rts
+
+; ---------------------------------------------------------------------------
+; Small helpers. All .as/.xl, DB = 0.
+; ---------------------------------------------------------------------------
+; ic_waitblank: the next VBlank's start.
+ic_waitblank:
+  .as : .xl
+icw_out:
+  .as : .xl
+  lda $4212
+  bmi icw_out
+icw_in:
+  .as : .xl
+  lda $4212
+  bpl icw_in
+  rts
+
+; ic_joypad_wait: bounded wait for an auto-joypad read in progress to end.
+ic_joypad_wait:
+  .as : .xl
+  ldx #$0200
+icj_busy:
+  .as : .xl
+  lda $4212
+  lsr
+  bcc icj_out
+  dex
+  bne icj_busy
+icj_out:
+  .as : .xl
+  rts
+
+; ic_pads: A = both controllers' buttons (the ID nibble dropped; anything but a pad or an
+;   NTT Data keypad reads as nothing). .al in and out.
+ic_pads:
+  .al : .xl
+  lda $4218
+  bit #PAD_ID_NOTPAD
+  beq icp_p1
+  lda #$0000
+icp_p1:
+  .al : .xl
+  and #$fff0
+  sta @ic_tmp
+  lda $421a
+  bit #PAD_ID_NOTPAD
+  beq icp_p2
+  lda #$0000
+icp_p2:
+  .al : .xl
+  and #$fff0
+  ora @ic_tmp
+  rts
+
+; ---------------------------------------------------------------------------
+; Sound: the console mutes the cartridge's audio while the S-DSP is in its reset state, so
+;   a stub on the S-SMP unmutes it (ic_stub, gimusic.a65's copy) and goes back to the IPL
+;   on IC_IPL_WORD at the end, which apu_ram_init expects. Every wait bounded.
+; ---------------------------------------------------------------------------
+ic_sound_on:
+  .as : .xl
+  jsr bi_wait_ipl           ; bootintro.a65: bounded wait for $BBAA
+  bcs icso_out
+  jsr ic_stub_up
+  bcs icso_out
+  lda #$01
+  sta @ic_snd
+icso_out:
+  .as : .xl
+  rts
+
+; ic_stub_up: ic_stub through the IPL (already saying $BBAA), then start it. The IPL
+;   protocol of gims_stub_up (gimusic.a65, bank $C1: out of a jsr's reach), every wait
+;   bounded. Carry set = the S-SMP stopped answering.
+ic_stub_up:
+  .as : .xl
+  ldy #IC_STUB_ADDR
+  sty $2142
+  lda #$cc
+  sta $2141
+  sta $2140
+  jsr bi_wait_p0            ; bootintro.a65: bounded wait for port 0 = A
+  bcs icsu_out
+  ldx #$0000
+icsu_byte:
+  .as : .xl
+  lda @ic_stub,x
+  sta $2141
+  txa
+  sta $2140
+  jsr bi_wait_p0
+  bcs icsu_out
+  inx
+  cpx #IC_STUB_LEN
+  bne icsu_byte
+  ldx #IC_STUB_ADDR         ; execute at $0200
+  stx $2142
+  stz $2141
+  lda $2140
+  inc
+  inc
+  sta $2140
+  jsr bi_wait_p0
+icsu_out:
+  .as : .xl
+  rts
+
+ic_sound_off:
+  .as : .xl
+  lda @ic_snd
+  beq icsf_out
+  lda #$00
+  sta @ic_snd
+  stz $2140                 ; never $cc there: the IPL would take it for a transfer
+  lda #IC_IPL_WORD
+  sta $2141
+  jsr bi_wait_ipl
+  stz $2141
+icsf_out:
+  .as : .xl
+  rts
+
+ic_zero  .byt $00
+
+#include "introclip_data.i65"
+
+; SPC700: gims_stub (gimusic.a65), byte for byte: sfx_dsp_unmute's scrub (sfxdsp.i65
+; explains every step), then wait for IC_IPL_WORD on port 1 and go back to the IPL with
+; port 0 zeroed, so the IPL's $BBAA hello is the only answer the S-CPU can read.
+ic_stub:
+  .byt $8f, $6c, $f2, $8f, $60, $f3   ; FLG = $60: muted while scrubbing
+  .byt $8f, $5c, $f2, $8f, $ff, $f3   ; KOFF all
+  .byt $8f, $4c, $f2, $8f, $00, $f3   ; KON none
+  .byt $8f, $4d, $f2, $8f, $00, $f3   ; EON 0
+  .byt $8f, $2c, $f2, $8f, $00, $f3   ; EVOL_L 0
+  .byt $8f, $3c, $f2, $8f, $00, $f3   ; EVOL_R 0
+  .byt $8f, $0d, $f2, $8f, $00, $f3   ; EFB 0
+  .byt $8d, $00                       ; mov y,#0
+  .byt $e8, $00                       ; mov a,#0   (DSP address)
+  .byt $c4, $f2, $cb, $f3             ; vol loop: VOL_L = 0
+  .byt $bc, $c4, $f2, $cb, $f3        ;   VOL_R = 0
+  .byt $60, $88, $0f                  ;   a += 15 -> next voice
+  .byt $68, $80, $d0, $f0             ;   until $80
+  .byt $8f, $0c, $f2, $8f, $7f, $f3   ; MVOL_L $7f
+  .byt $8f, $1c, $f2, $8f, $7f, $f3   ; MVOL_R $7f
+  .byt $8f, $6c, $f2, $8f, $20, $f3   ; FLG = $20: unmuted, echo writes off
+  .byt $e4, $f5                       ; wait: mov a,$f5
+  .byt $68, IC_IPL_WORD               ;       cmp a,#IC_IPL_WORD
+  .byt $d0, $fa                       ;       bne wait
+  .byt $8f, $00, $f4                  ; mov $f4,#0
+  .byt $5f, $c0, $ff                  ; jmp $ffc0 (the IPL)
+ic_stub_end:

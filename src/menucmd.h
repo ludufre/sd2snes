@@ -36,6 +36,13 @@ void browser_pos_save(const char *path);
 /* drop dead Recents / Favorites entries and republish both lists to the menu */
 void revalidate_game_lists(void);
 
+/* Stage a clip in the tour's welcome format ("SWV1", snes/utils/gen_welcome.py) at
+   SRAM_ONB_WELCOME_ADDR with SD DMA: nothing may run from PSRAM meanwhile (the tour waits
+   in WRAM, the menu's power-on clip is staged with the console in reset).  1 = staged. */
+int menucmd_stage_clip(const char *path);
+/* the menu's optional power-on intro (SNESCMD_BOOT_CLIP): an msu1conv video, its sound intro.pcm */
+#define INTRO_MSU_FILENAME "/sd2snes/intro.msu"
+
 /* 1 = the next menu load boots ONBOARDING_FILENAME (the first-boot tour ROM). */
 extern uint8_t onboarding_pending;
 /* 1 = the next menu load hands the console over without a reset (the tour asked for it

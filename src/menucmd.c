@@ -461,10 +461,11 @@ static int cmd_keeps_fmv(uint8_t cmd) {
 #define ONB_WELCOME_FMV    "/sd2snes/welcome.fmv"
 #define ONB_WELCOME_PCM    "/sd2snes/welcome.pcm"
 
-static void onboarding_stage_welcome(void) {
+/* 1 = the clip at SRAM_ONB_WELCOME_ADDR carries its "SWV1" magic */
+int menucmd_stage_clip(const char *path) {
   sram_writelong(0, SRAM_ONB_WELCOME_ADDR);
-  file_open((uint8_t*)ONB_WELCOME_FMV, FA_READ);
-  if(file_res) return;
+  file_open((uint8_t*)path, FA_READ);
+  if(file_res) return 0;
   if(file_handle.fsize >= 16 && file_handle.fsize <= SRAM_ONB_WELCOME_MAX) {
     set_mcu_addr(SRAM_ONB_WELCOME_ADDR);
     for(;;) {
@@ -475,6 +476,7 @@ static void onboarding_stage_welcome(void) {
     if(file_res) sram_writelong(0, SRAM_ONB_WELCOME_ADDR);
   }
   file_close();
+  return sram_readlong(SRAM_ONB_WELCOME_ADDR) == 0x31565753;   /* "SWV1" */
 }
 
 /* SNES_CMD_LOAD_LANG: stage /sd2snes/lang/<code>.bin (a CJK menu language, snes/cjk.a65)
@@ -902,6 +904,9 @@ uint8_t menucmd_dispatch(uint8_t cmd, uint8_t *menu_reload) {
     case SNES_CMD_LOAD_LANG:
       menu_stage_lang();
       return 0;
+    case SNES_CMD_INTRO_MSU:
+      msu1_intro();
+      return 0;
     case SNES_CMD_ONB_WELCOME:
       /* The tour's welcome clip (snes/onboarding/onb_welcome.a65).  The jingle streams
          from the card like the info screen's FMV soundtrack, not through the FPGA sfxdma
@@ -910,7 +915,7 @@ uint8_t menucmd_dispatch(uint8_t cmd, uint8_t *menu_reload) {
          quiet by itself and STOP releases the DAC. */
       switch(snes_get_mcu_param() & 0xff) {
         case ONB_WELCOME_STAGE:
-          onboarding_stage_welcome();
+          menucmd_stage_clip(ONB_WELCOME_FMV);
           break;
         case ONB_WELCOME_PLAY:
           menu_music_lock(1);

@@ -349,6 +349,10 @@ int main(void) {
        autoboot is about to start a game (the file is read only on that first load). */
     snescmd_writebyte((firstboot && CFG.boot_intro && !cfg_is_autoboot_enabled())
                       ? BOOT_INTRO_MAGIC : 0, SNESCMD_BOOT_INTRO);
+    /* ...and the intro on the card after it (or alone): the menu's coldboot streams it
+       (SNES_CMD_INTRO_MSU, msu1_intro) */
+    snescmd_writebyte((firstboot && !cfg_is_autoboot_enabled() && f_stat((const TCHAR*)INTRO_MSU_FILENAME, NULL) == FR_OK)
+                      ? BOOT_CLIP_MAGIC : 0, SNESCMD_BOOT_CLIP);
     /* The menu publishes port 1's controller ID here every frame; an older menu never
        writes it, so it must not outlive the menu that wrote it. */
     sram_writebyte(0, SRAM_PAD1_ID_ADDR);

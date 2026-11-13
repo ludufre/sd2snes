@@ -20,7 +20,12 @@ bg_noext:
   sep #$20 : .as
   lda @BOOT_INTRO
   cmp #BOOT_INTRO_MAGIC
+  beq bg_go
+  lda @BOOT_CLIP            ; the clip on the card plays even with the screen off
+  cmp #BOOT_CLIP_MAGIC
   bne bg_out
+bg_go:
+  .as
   plp
   jmp @boot_intro_c3
 bg_out:
