@@ -6,11 +6,13 @@
 #include "fpga_spi.h"
 #include "snes.h"
 #include "cheat.h"
+#include "netblk.h"
 #include "yaml.h"
 #include "yamlw.h"
 #include "cfg.h"
 #include "sgb.h"
 #include "trainer.h"
+#include "savestate.h"
 
 #include <string.h>
 #include <stdlib.h>
@@ -87,6 +89,133 @@ static void cheat_init(void) {
   snescmd_writebyte(ASM_RTS, SNESCMD_WRAM_CHEATS);
 }
 
+#ifdef CONFIG_RA_SNAP
+/* PROTOTYPE: per-frame capture for an external RetroAchievements client (the
+   network board on the USB port). The first entry of the WRAM cheat chain (run
+   by the NMI hook before the game's own NMI handler) is a JSL to a dispatcher in
+   PSRAM: selector 0 returns at once, 1 and 2 jump to one of two code areas that
+   the client writes over USB (VPUT) and then selects with a one-byte write, so
+   the routine running is never the one being written. The client's routine
+   DMAs the WRAM its achievement set reads to $21FE, which the FPGA (ctx.v)
+   captures to $DF2000, and keeps a sequence number at RA_SNAP_BUF (+0 first, +8
+   last). $DB-$DF is the menu's directory buffer, idle in game; the hook opens
+   $C0-$FF to the SNES (IS_PATCH). The selector starts at 0 on every game load.
+   RA_SNAP_BUF+0x12 carries flags (+0x13 = 'F' says they were written by this
+   firmware) the client needs anyway: RA_SNAP_F_PATCHED says an IPS/BPS patch was
+   applied at load, so the ROM file it hashed is not the game running.
+
+   THE MODE is decided once, at the game's load (ra_snap_reset, before cheat_program
+   and savestate_program), and lasts until the next game load. Who decides depends on
+   the menu the firmware loaded last (NB_CAP_RA_CFG in NETBLK's caps byte, written by
+   netblk_menu from the menu image's MENU_CAP_FEAT_RA):
+     host  = NETBLK's host area holds this boot's host ('H','S', netblk.h)
+     ready = host and its flags have NB_HS_F_RA (module on, account connected) or
+             NB_HS_F_HC (what a host that predates NB_HS_F_RA sets with its account
+             and module on)
+     NB_CAP_RA_CFG set (the menu has the RetroAchievements settings; CFG is the
+     effective one, the game's options already over the globals):
+       off       = !CFG.ra_enable
+       hardcore  = CFG.ra_enable && CFG.ra_hardcore && ready && no patch applied
+       hook      = forced on for this game when !off && ready, even with
+                   EnableIngameHook off (see below)
+     NB_CAP_RA_CFG clear (an older menu, which has no such settings): as before the
+     menu had them, the host decides:
+       off       = 0 (the capture always runs)
+       hardcore  = host flags have NB_HS_F_HC && no patch applied
+       hook      = as EnableIngameHook says
+   Off: entry 0 of the chain (the capture) is not installed, so the game pays nothing
+   for it, and netblk_game says so in the GAME_START (NB_GF_RA_OFF); the host loads no
+   achievement set.
+   Hardcore: the game runs without everything RetroAchievements forbids there -- the
+   user's cheat codes and the trainer's frozen values, savestates, the in-game menu
+   (cheat list, trainer, cheat editor) and the hook gestures (cheats on/off, hooks off)
+   -- from its first frame, and the GAME_START says NB_GF_HARDCORE. A patched game
+   stays softcore; the host tells why from NB_GF_PATCHED.
+   THE FORCED HOOK: the capture runs from the NMI hook, so RetroAchievements on with
+   EnableIngameHook off would be RetroAchievements dead without a word. So with the
+   mode on and a ready host the hook is armed for this game anyway (ra_hook_forced),
+   on cores that have the WRAM mirror the capture reads (base and DSP; on the others it
+   could not work, and NB_GF_NOWRAM tells the host). CFG and config.yml are left alone:
+   the next game without RetroAchievements has the hook off again. NB_GF_HOOK reports
+   the hook as armed. The hook is then on as if the user had turned it on, so what
+   rides on it follows its own settings (savestates, in-game menu, gestures, WRAM
+   cheats). A game the hook upsets is played with RetroAchievements off for it (its
+   game options).
+
+   Unlocks are the host's to show (on its own board); the firmware drives no LED for
+   them. */
+#define RA_SNAP_CODE_ADDR (0xDF0000L)
+#define RA_SNAP_SEL_ADDR  (0xDF0040L)
+#define RA_SNAP_BUF_ADDR  (0xDF1000L)
+#define RA_SNAP_F_PATCHED (0x01)
+#define RA_SNAP_F_MAGIC   (0x46)        /* 'F' at +0x13: the flags at +0x12 are this firmware's */
+#define RA_HOST_ADDR      (SRAM_NETBLK_ADDR + NB_HOST)
+uint8_t ra_hardcore;
+uint8_t ra_off;
+uint8_t ra_hook_forced;
+static const uint8_t ra_snap_code[] = {
+  0xAF, 0x40, 0x00, 0xDF,   /* lda @$DF0040   selector (A 8-bit in the hook)        */
+  0xF0, 0x0C,               /* beq ret        0: nothing installed                  */
+  0xC9, 0x01,               /* cmp #$01                                             */
+  0xD0, 0x04,               /* bne area2                                            */
+  0x5C, 0x00, 0x01, 0xDF,   /* jml $DF0100    area 1                                */
+  0x5C, 0x80, 0x08, 0xDF,   /* jml $DF0880    area 2                                */
+  0x6B,                     /* ret: rtl                                             */
+};
+
+/* The host area's flags, or 0 while no host has written it.  The firmware zeroes
+   the area at boot (netblk_init), so 'H','S' is this boot's host. */
+static uint8_t ra_host_read(void) {
+  uint8_t h[NB_HS_FLAGS + 1];
+  sram_readblock(h, RA_HOST_ADDR, sizeof(h));
+  if(h[NB_HS_MAGIC] != 'H' || h[NB_HS_MAGIC + 1] != 'S' || h[NB_HS_VER] < NB_HS_VERSION) return 0;
+  return h[NB_HS_FLAGS];
+}
+
+/* Once per game load (init): the mode (above), then dispatcher, empty header and
+   selector 0. */
+void ra_snap_reset(void) {
+  uint8_t hdr[32];
+  uint8_t flags = ra_host_read();
+  uint8_t patched = current_ips_srm_source[0] != 0;
+  if(sram_readbyte(SRAM_NETBLK_ADDR + NB_H_CAPS) & NB_CAP_RA_CFG) {
+    uint8_t ready = (flags & (NB_HS_F_RA | NB_HS_F_HC)) != 0;
+    ra_off = !CFG.ra_enable;
+    ra_hardcore = !ra_off && CFG.ra_hardcore && ready && !patched;
+    /* only where the hook is off, and the core mirrors WRAM (NB_GF_NOWRAM, netblk.c) */
+    ra_hook_forced = !ra_off && ready && !CFG.enable_ingame_hook
+                     && (!romprops.fpga_conf || romprops.fpga_conf == FPGA_BASE
+                         || romprops.fpga_conf == FPGA_DSP);
+  } else {
+    ra_off = ra_hook_forced = 0;
+    ra_hardcore = (flags & NB_HS_F_HC) && !patched;
+  }
+  printf("RA: off=%d hardcore=%d hook=%d\n", ra_off, ra_hardcore, ra_hook_forced);
+  memset(hdr, 0, sizeof(hdr));
+  hdr[0x12] = patched ? RA_SNAP_F_PATCHED : 0;
+  hdr[0x13] = RA_SNAP_F_MAGIC;
+  sram_writeblock((void *)ra_snap_code, RA_SNAP_CODE_ADDR, sizeof(ra_snap_code));
+  sram_writeblock(hdr, RA_SNAP_BUF_ADDR, sizeof(hdr));
+  sram_writebyte(0, RA_SNAP_SEL_ADDR);
+}
+
+/* Every cheat_program: only the chain entry. Resetting the selector here (as the
+   first version did) unhooked the client's routine whenever the in-game menu
+   closed, since closing it reprograms the cheats. */
+static void ra_snap_install(void) {
+  /* entry 0 of the chain: jsl, two nops to keep the 6-byte stride, rts */
+  fpga_set_snescmd_addr(SNESCMD_WRAM_CHEATS);
+  fpga_write_snescmd(ASM_JSL);
+  fpga_write_snescmd(RA_SNAP_CODE_ADDR & 0xff);
+  fpga_write_snescmd((RA_SNAP_CODE_ADDR >> 8) & 0xff);
+  fpga_write_snescmd(RA_SNAP_CODE_ADDR >> 16);
+  fpga_write_snescmd(0xEA);
+  fpga_write_snescmd(0xEA);
+  fpga_write_snescmd(ASM_RTS);
+  wram_index = 1;
+}
+#endif
+
 void cheat_program() {
   cheat_record_t cheat;
   uint32_t cheat_record_addr = SRAM_CHEAT_ADDR;
@@ -99,6 +228,17 @@ void cheat_program() {
   printf("cheat_program: %d cheats present\n", cheat_count);
   /* get list of activated cheats from menu */
   cheat_init(); /* reset counters and state */
+#ifdef CONFIG_RA_SNAP
+  /* the snapshot needs the WRAM chain to run every frame, so the FPGA cheat
+     switch is forced on below; the master switch then only gates the user's
+     codes, here.  With RetroAchievements off for this game none of that: no
+     capture entry, and the switch is the user's, as without the client. */
+  if(!ra_off) {
+    ra_snap_install();
+    if(!CFG.enable_cheats || ra_hardcore) cheat_count = 0;
+    else trainer_program_freezes();
+  } else
+#endif
   /* the in-game trainer's frozen values go FIRST: they are the user's most recent,
      explicit request, at most 8 of the 20 WRAM patch slots (TRAINER_FREEZE_MAX) */
   trainer_program_freezes();
@@ -117,16 +257,28 @@ void cheat_program() {
   snescmd_writebyte(wram_index, SNESCMD_NMI_WRAM_PATCH_COUNT);
   printf("enable mask=%02x\n", enable_mask);
   fpga_write_cheat(6, enable_mask);
+#ifdef CONFIG_RA_SNAP
+  cheat_enable(ra_off ? CFG.enable_cheats : 1);
+  uint8_t hook = CFG.enable_ingame_hook || ra_hook_forced;
+#else
   cheat_enable(CFG.enable_cheats);
+  uint8_t hook = CFG.enable_ingame_hook;
+#endif
   /* Super FX 3 maps real ROM across $C0-$FF, so the in-game hook window is
      disabled there and the hook bodies are unreachable: an armed NMI/IRQ hook
      would vector into game ROM bytes. DOOM times its display uploads off the
      IRQ (same reason the classic DOOM opts out below), so a hijacked vector
      drops whole frames to black. No in-game hooks on FX3 carts. */
-  cheat_nmi_enable(CFG.enable_ingame_hook && !romprops.has_fx3);
-  cheat_irq_enable((romprops.has_fx3 || (romprops.has_gsu && !strncmp((char *)romprops.header.name, "DOOM", strlen("DOOM")))) ? 0 : CFG.enable_ingame_hook);
+  cheat_nmi_enable(hook && !romprops.has_fx3);
+  cheat_irq_enable((romprops.has_fx3 || (romprops.has_gsu && !strncmp((char *)romprops.header.name, "DOOM", strlen("DOOM")))) ? 0 : hook);
   cheat_holdoff_enable(CFG.enable_hook_holdoff);
+#ifdef CONFIG_RA_SNAP
+  /* the gestures include cheats off / hooks off, which would stop the client's
+     routine and with it the evaluation of every frame they cover */
+  cheat_buttons_enable(CFG.enable_ingame_buttons && !ra_hardcore);
+#else
   cheat_buttons_enable(CFG.enable_ingame_buttons);
+#endif
   cheat_wram_present(wram_index);
 
   /* Arm the in-game cheat overlay (snes/savestate.a65 probe reads this byte).
@@ -140,7 +292,11 @@ void cheat_program() {
      internal state -- it only freezes the CPU and saves/restores the PPU it took
      over -- which is why it is safe on cores whose chip has no snapshot window
      (e.g. SPC7110) even though savestates are not. */
+#ifdef CONFIG_RA_SNAP
+  sram_writebyte(CFG.enable_cheat_overlay && !ra_hardcore ? 1 : 0, SRAM_CHEAT_OVL_GATE_ADDR);
+#else
   sram_writebyte(CFG.enable_cheat_overlay ? 1 : 0, SRAM_CHEAT_OVL_GATE_ADDR);
+#endif
 
   /* Combo plus its complement: a new m3nu.bin can run against an old MCU that never writes
      here, so ss_init needs a way to tell a real publication from leftovers. */
@@ -276,7 +432,11 @@ void cheat_rom_psram_apply(void) {
     uint8_t flags = sram_readbyte(rec);
     uint8_t np = sram_readbyte(rec + 255);
     if(np > CHEAT_NUM_CODES_PER_CHEAT) np = CHEAT_NUM_CODES_PER_CHEAT;
+#ifdef CONFIG_RA_SNAP
+    uint8_t want = CFG.enable_cheats && !ra_hardcore && (flags & CHEAT_FLAG_ENABLE);
+#else
     uint8_t want = CFG.enable_cheats && (flags & CHEAT_FLAG_ENABLE);
+#endif
     for(uint8_t c = 0; c < np; c++) {
       uint32_t code;
       sram_readblock(&code, rec + 256 + 4u * c, 4);

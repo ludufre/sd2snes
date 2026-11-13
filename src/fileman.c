@@ -41,12 +41,18 @@ void fileman_forget(void) {
 
 /* The menu's 4th bank lives at $C3, which the Ficha's guide viewer borrows for its tiles
    (SRAM_MANUAL_S1TILES_ADDR): the menu checks the bank's magic before calling into it and
-   asks for it back with FM_OP_BANK.  Bounded: one 64 KB stream. */
+   asks for it back with FM_OP_BANK.  The 5th, $C4, comes back with it: the viewer only
+   writes its top (memmap.h), but the menu checks that bank's magic too.  So does the 6th,
+   $C5, which the viewer's 2x page takes whole (SRAM_MANUAL_ZTILES_A_ADDR).  Everything the
+   file has from $C3 on, up to the end of $C5.  Bounded: one stream of at most 192 KB. */
 static void fm_bank(void) {
+  uint32_t end;
   file_open((const uint8_t *)MENU_FILENAME, FA_READ);
-  if(!file_res && f_size(&file_handle) >= 0x40000UL
+  end = f_size(&file_handle);
+  if(end > 0x60000UL) end = 0x60000UL;
+  if(!file_res && end >= 0x40000UL
      && f_lseek(&file_handle, 0x30000UL) == FR_OK)
-    psram_stream(&file_handle, SRAM_MENU_ADDR + 0x30000UL, 0x10000UL, NULL);
+    psram_stream(&file_handle, SRAM_MENU_ADDR + 0x30000UL, end - 0x30000UL, NULL);
   file_close();
   file_res = 0;
 }

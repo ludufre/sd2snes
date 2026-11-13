@@ -108,6 +108,14 @@ void cheat_holdoff_enable(int enable);
 void cheat_buttons_enable(int enable);
 void cheat_wram_present(int enable);
 
+#ifdef CONFIG_RA_SNAP
+/* RetroAchievements client on the USB port (see cheat.c) */
+extern uint8_t ra_hardcore;
+extern uint8_t ra_off;           /* RetroAchievements off for this game: no capture */
+extern uint8_t ra_hook_forced;   /* the hook armed for the capture with EnableIngameHook off */
+void ra_snap_reset(void);
+#endif
+
 /* read cheats from YAML file and convert to SNES structure.  Also records the
    resolved .yml path in SRAM_CHEAT_YML_PATH_ADDR for cheat_yaml_save_current. */
 void cheat_yaml_load(uint8_t *romfilename);

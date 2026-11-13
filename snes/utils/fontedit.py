@@ -16,6 +16,7 @@ Usage:
     python3 fontedit.py addtourglyphs      Insert the onboarding tour's glyphs (241-243)
     python3 fontedit.py addbrowsericons    Insert the browser's file-type icons
     python3 fontedit.py addfmicons         Insert the file manager's icons (codes 4-11)
+    python3 fontedit.py addstatusicons     Insert the statusbar's icons (codes 12-13)
     python3 fontedit.py addmouseglyphs     Insert the mouse-button glyphs (250-253)
     python3 fontedit.py fixcircumflex      Redraw the 8 circumflex tiles
     python3 fontedit.py addrussian         Insert Cyrillic (codes 177-223)
@@ -996,6 +997,33 @@ def add_fm_icons():
     print(f"Updated {FONT}: {len(FM_ICONS)} file manager icons")
 
 
+# The statusbar's icons: the internet one (snes/wifi.a65 net_icon), a Wi-Fi fan -- two arcs
+# over a dot -- left of the clock while the Link says it reached the internet. Codes 12-13
+# are inside RESERVED_CODES for the reason given at FM_ICONS (sysinfo_render's placeholders
+# $0C/$0D only exist inside its templates and are replaced before they print), so only the
+# code that writes these bytes reaches them. Same art convention as BROWSER_ICONS.
+STATUS_ICONS = {
+    "wifi": (12, [
+        ".xxxxxx.",
+        "x......x",
+        "..xxxx..",
+        ".x....x.",
+        "........",
+        "...xx...",
+        "...xx...",
+        "........"]),
+}
+
+
+def add_status_icons():
+    header, tiles = load_font()
+    new_tiles = dict(enumerate(tiles))
+    for name, (code, art) in STATUS_ICONS.items():
+        new_tiles[code], new_tiles[code + 1] = browser_icon_tiles(art)
+    write_font(header, new_tiles)
+    print(f"Updated {FONT}: {len(STATUS_ICONS)} statusbar icon(s)")
+
+
 def add_browser_icons():
     header, tiles = load_font()
     new_tiles = dict(enumerate(tiles))
@@ -1454,6 +1482,8 @@ def main():
         add_fm_icons()
     elif cmd == "addbrowsericons":
         add_browser_icons()
+    elif cmd == "addstatusicons":
+        add_status_icons()
     elif cmd == "addmouseglyphs":
         add_mouse_glyphs()
     elif cmd == "tourfont":

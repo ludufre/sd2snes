@@ -57,7 +57,12 @@
 #include "manual.h"
 #include "sufami.h"
 #include "nesave.h"
+#include "netblk.h"
+#include "radio.h"
 #include "wdiag.h"
+#include "bserase.h"
+
+_Static_assert(BS_ERASE_PACK_SIZE == BS_PACK_SIZE, "bserase.h pack size");
 
 uint32_t saveram_crc, saveram_crc_old;
 uint32_t bs_pack_crc, bs_pack_crc_old; /* BS Memory Pack autosave */
@@ -150,6 +155,18 @@ void prepare_reset() {
       writeled(0);
     }
   }
+  /* BS-X base unit (.sfc city): persist its WRITABLE Memory Pack to <sfc>.mpk when the city
+     changed it (a saved over-the-air download), so downloads survive a power cycle. */
+  if(romprops.bsx_baseunit && fpga_test() == FPGA_TEST_TOKEN) {
+    uint32_t crc = calc_sram_crc_raw(SRAM_BSX_BASE_PACK_ADDR, SRAM_BSX_BASE_PACK_SIZE);
+    if(crc != bs_pack_crc_old) {
+      writeled(1);
+      save_bs_baseunit_pack(file_lfn);
+      bs_pack_crc_old = crc;
+      bs_pack_diff = 0;
+      writeled(0);
+    }
+  }
   /* Sufami Turbo Slot B: the companion minicart's own battery, flushed here beside the
      pack above because the SNES is already halted.  Only when it actually changed. */
   sufami_slotb_flush_inreset();
@@ -168,6 +185,7 @@ void prepare_reset() {
   delay_ms(200);
   /* AFTER the flush above: clearing this first would throw away the Slot B save. */
   sufami_clear();
+  netblk_exit();
 }
 
 void snes_init() {
@@ -356,7 +374,13 @@ uint8_t snes_main_loop() {
   /* NES battery PRG-RAM (the core's own PSRAM window; no-op without a battery .nes) */
   nesave_tick(file_lfn);
 
-  if(romprops.sramsize_bytes && CFG.enable_autosave) {
+  /* BS-X base unit (.sfc city): the in-game SRAM autosave (calc_sram_crc / sram_reliable /
+     save_srm below) reads the SAVERAM through the FPGA every loop; during a download
+     RECEPTION that MCU<->FPGA traffic contends with the Town's bus + the flash-write of the
+     save -> the reception corrupts and the city crashes on return.  Gate it OFF here -- the
+     base cart SRAM (name/settings) is persisted on RESET instead (prepare_reset), which is
+     enough since it changes rarely. */
+  if(romprops.sramsize_bytes && CFG.enable_autosave && !romprops.bsx_baseunit) {
     uint32_t crc_bytes = min(romprops.sramsize_bytes - saveram_offset, SRAM_REGION_SIZE);
     saveram_crc = calc_sram_crc(SRAM_SAVE_ADDR + romprops.srambase + saveram_offset, crc_bytes, saveram_crc);
     saveram_offset += crc_bytes;
@@ -418,20 +442,23 @@ uint8_t snes_main_loop() {
 
   /* BS pack flash erase: the FPGA flips status-word bit12 when the game issues a block
      erase ($20/$D0) or chip erase ($A7/$D0).  The FPGA can't do a 64KB fill, so the MCU
-     does it: fill the block (bits 11..8) -- or the whole pack (bit7) -- with 0xFF.  Runs
+     does it: fill the block (bits 10..7) -- or the whole pack on a chip erase -- with 0xFF.  Runs
      independent of autosave so delete works regardless; the change then rides the
-     autosave path below to persist.  bs_pack_erase_toggle is synced at load. */
+     autosave path below to persist.  bs_pack_erase_toggle is synced at load.
+     Slotted .mpk only: the BS-X cart's own pack (mapper 3) is erased by the FPGA itself
+     (main.v BS_ERASE_*, on the same erase seq), because an MCU memset racing the Town's
+     program writes during a download wiped the just-written directory (Error 21). */
   if(romprops.fpga_features & FEAT_BSSLOT) {
     uint16_t bs_st = fpga_status();
     uint8_t seq = (bs_st >> 11) & 0x3;       /* status bits 12-11 */
     if(seq != bs_pack_erase_seq) {
       bs_pack_erase_seq = seq;
       uint8_t blk = ((bs_st >> 8) & 0x7) | (((bs_st >> 7) & 1) << 3); /* bits 10-8 + bit7 */
-      if(blk == 0xF) {
-        sram_memset(BS_PACK_ADDR, BS_PACK_SIZE, 0xFF);     /* chip erase */
-      } else {
-        sram_memset(BS_PACK_ADDR + ((uint32_t)blk << 16), 0x10000, 0xFF);
-      }
+      /* 0xF is block 15 or a chip erase: ask the core which (bserase.h) */
+      int8_t all = (blk == 0xF) ? fpga_bs_erase_all(seq) : 0;
+      uint32_t off, len;
+      bs_erase_span(blk, all, &off, &len);
+      sram_memset(BS_PACK_ADDR + off, len, 0xFF);
     }
   }
 
@@ -510,6 +537,21 @@ uint8_t snes_main_loop() {
  */
 /* noinline: ovl/ovlreach.py checks the overlay rules from this function as a root */
 uint8_t __attribute__((noinline)) game_cmd_serve(uint8_t cmd) {
+#ifdef CONFIG_RA_SNAP
+  /* RetroAchievements hardcore (cheat.c): the handler and the menu that issue these
+     are gone, this only makes sure nothing slips through */
+  if(ra_hardcore) switch(cmd) {
+    case SNES_CMD_SAVESTATE:
+    case SNES_CMD_LOADSTATE:
+    case SNES_CMD_CHEAT_REPROGRAM:
+    case SNES_CMD_TRAINER_CHEAT:
+    case SNES_CMD_CHEAT_EDIT:
+      return 1;
+    case SNES_CMD_DISABLE_CHEATS:
+      cheat_enable(1);   /* the FPGA already turned the switch off: the client's routine rides on it */
+      return 1;
+  }
+#endif
   switch(cmd) {
     case SNES_CMD_SAVESTATE:
       msu_dac_hold();
@@ -676,6 +718,8 @@ uint8_t menu_main_loop() {
     gameinfo_fmv_idle_check();   /* stop a lingering FMV if its info screen closed quietly */
     int mod_busy = module_idle(); /* the open card module: the PCM / NSF player's status block, a
                                      file manager copy (no-op when none) */
+    radio_idle();                 /* internet radio: the block and the end of a session (no-op when none) */
+    netblk_host_watch();          /* a USB host gone quiet: its area goes (netblk.h) */
     /* While an effect is playing the FPGA drains a DAC half-buffer every ~6 ms
        (44.1 kHz) - far faster than this 20 ms poll - so busy-service the DAC to
        the same ~20 ms budget instead of sleeping (verbatim pattern from the
@@ -691,6 +735,9 @@ uint8_t menu_main_loop() {
         menu_music_work();   /* a QOA clip: decode the next step ahead of the FPGA fetcher */
         gameinfo_crc_step();
         if(!cmd && !get_snes_reset()) cmd = snes_get_mcu_cmd();
+        /* The radio's host puts ~176 KB/s of PCM in the ring by USB PUTs, each of which waits for a
+           pass of the handler: serve it as soon as it is queued, not once per 20 ms pass. */
+        if(!cmd && radio_active() && usbint_cmd_pending()) cmd = usbint_handler();
       } while(!cmd && getticks() < until);
     } else if(!mod_busy) {     /* a module with work queued (a copy) runs again at once */
       /* The 20 ms nap goes in 1 ms steps and ends as soon as the USB interrupt has queued a
@@ -948,7 +995,6 @@ uint16_t snescmd_readstrn(void *buf, uint16_t addr, uint16_t size) {
 extern sgb_romprops_t sgb_romprops;
 
 static void snescmd_patch_pad2(uint8_t *bram) {
-  uint8_t caps[4];
   uint8_t far[3];
   uint8_t *st = bram + HOOK_PADSTORE_OFF;
 
@@ -967,9 +1013,7 @@ static void snescmd_patch_pad2(uint8_t *bram) {
     printf("pad2: nmihook layout changed, not patching\n");
     return;
   }
-  sram_readblock(caps, SRAM_MENU_ADDR + MENU_ADDR_SYSINFO_CAPS, sizeof(caps));
-  if(caps[0] != MENU_CAP_MAGIC0 || caps[1] != MENU_CAP_MAGIC1
-     || !(caps[3] & MENU_CAP_FEAT_HXPAD)) {
+  if(!(menu_cap_feat() & MENU_CAP_FEAT_HXPAD)) {
     printf("pad2: menu does not publish hx_pad\n");
     return;
   }

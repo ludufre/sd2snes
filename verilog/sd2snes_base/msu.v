@@ -93,7 +93,14 @@ initial begin
   audio_busy_r = 1'b1;
   data_busy_r = 1'b1;
   audio_error_r = 1'b0;
+`ifdef BSX_MK2
+  // mk2 BS-X Town core: the FPGA is reconfigured on the way into the Town, so the
+  // volume the menu NMI wrote is lost; start at full volume so the MCU-fed DAC
+  // (menu radio, sfxdma) is audible. $2006 still writes it.
+  volume_r = 8'hff;
+`else
   volume_r = 8'h00;
+`endif
   addr_out_r = 32'h00000000;
   track_out_r = 16'h0000;
   data_start_r = 1'b0;

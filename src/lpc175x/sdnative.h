@@ -33,4 +33,5 @@ DRESULT sdn_ioctl(BYTE drv, BYTE cmd, void *buffer);
 void    sdn_changed(void);
 uint8_t* sdn_getcid(void);
 void    sdn_gettacc(uint32_t *tacc_max, uint32_t *tacc_avg);
+void    sdn_tacc_restart(void);   /* sdn_gettacc starts over at its next call */
 #endif

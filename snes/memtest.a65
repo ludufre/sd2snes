@@ -14,17 +14,20 @@
 ; NOT halt anything is a missing fpga_test file, which the firmware answers in place so
 ; the refusal is a repaint of this very screen instead of a blind reload.
 ;
-; WHY $C1: the $C0 page has a few dozen bytes left and this object is a couple of KB.
-; Only tiny `jsr X : rtl` trampolines live in $C0 (ui_call_wopen/wclose/pad/coversync in
-; ui.a65, gi_call_hiprint in gameinfo.a65, ui_call_resolve in ui.a65).  For the same
-; reason this screen has no sound effects: two more trampolines for snd_fx_* is not what
-; the remaining $C0 budget should be spent on, and a diagnostic screen nobody opens twice
-; a year is the right place to go without.
+; WHERE IT LIVES.  The screen (window, input loop, the run, the page layout: mt_screen,
+; mt_run, mt_draw) is in bank $C3 (memtestscr.a65), moved there when $C1 filled up; $C3 is
+; lent to the game info screen's guide viewer, so the two entries below are gates that
+; check the bank with fm_bank_ok before jumping in.  What stays here in $C1: what other
+; screens share by jsr (the fade, for gimusic.a65, onboarding_res.a65 and the media
+; players; the line helpers mt_put_str/mt_put_num/mt_blank/mt_emit/mt_flush, for the media
+; players), what turns MEMTEST_BLK into lines (mt_line_finding, mt_line_cell, the
+; scrollbar), and the far trampolines (mtf_*) the screen in $C3 reaches all of it by. The
+; split is by size: $C3 has no room for more.  No sound
+; effects on this screen: a diagnostic screen nobody opens twice a year goes without.
 ;
-; ENTRY POINTS (both jsl, both self-contained -- they force DP=0 and DB=$7E, because a
-; menu FUNC runs with DP != 0 and every direct-page access here depends on DP=0):
-;   show_memtest     - the menu entry (MTYPE_FUNC dispatches through a LONG pointer, so
-;                      the handler does not have to live in $C0)
+; ENTRY POINTS (both jsl):
+;   show_memtest     - the menu entry (MTYPE_FUNC dispatches through a LONG pointer);
+;                      no bank = the error blip
 ;   mt_result_check  - called by the browser after a full repaint; self-gating
 .link page $c1
 #include "memmap.i65"
@@ -32,38 +35,83 @@
 ; '.link page' wins and they emit no bytes).  Same pattern as sysinfo_render.a65.
 .link page $c1
 
-#define MT_COLS         40
-; Layout inside the window, in content rows (row r prints at win_y + 2 + r), sized to the
-; same 14 rows the System Information screen uses -- this screen borrows sysinfo_win_*
-; outright, so the two are identical in position and, crucially, in what pop_window sees.
-/* Row 1 was a blank separator and now carries the cell-sweep verdict, and the prompt grew
-   to two rows (one naming the buttons, one explaining them).  Both had to come out of the
-   findings list -- MT_ROWS is fixed at 14 by the borrowed window height, so a row added
-   here is a row taken from there.  Nine visible faults instead of ten costs nothing in
-   practice: past a couple of broken lines the verdict is already "check this chip", and
-   MT_ROW_MORE says the list was cut. */
-#define MT_ROW_STATUS   0
-#define MT_ROW_CELL     1
-#define MT_ROW_FIRST    2
-#define MT_VIS_FIND     9       /* rows 2..10 */
-#define MT_ROW_END      11      /* == MT_ROW_FIRST + MT_VIS_FIND, spelled out: snescom
-                                   takes the operand of an immediate literally */
-#define MT_ROW_MORE     11
-#define MT_ROW_PROMPT   12
-#define MT_ROW_PROMPT2  13
-#define MT_ROWS         14
-#define MT_VIS_FIND_1   10      /* == MT_VIS_FIND + 1, for the "more than fits" compare */
-#define MT_MAX_FIND_1   13      /* == MT_MAX_FIND + 1; snescom takes immediates literally */
-#define MT_BAR_COL      41      /* == 2 + (MT_COLS - 1): the last content column, which is
-                                   where the scrollbar goes.  Same place listsel_scrollbar
-                                   puts the browser's (window_x + window_w - 2), reached
-                                   from sysinfo_win_x so this screen never has to read the
-                                   window_* bytes pop_window is counting rows with. */
-/* Frames the "testing, please wait" banner stays up before the screen fades out. The
-   console is then dark for the ~60s the test takes, so this is
-   the only chance the user gets to read WHY it went dark -- long enough for that, short
-   enough not to feel like the button did nothing. */
-#define MT_BANNER_FRAMES 90
+#include "memtest_defs.i65"
+
+; ======================================================================
+;  The gates.  The screen lives in bank $C3 (memtestscr.a65), which the game info
+;  screen's guide viewer borrows: fm_bank_ok puts it back before the jump, and without it
+;  the menu entry answers with the error blip (the same contract as savesgate.a65).
+; ======================================================================
+show_memtest:
+  jsl @fm_bank_ok
+  bcc mtg_fail
+  jmp @show_memtest_c3
+mtg_fail:
+  php
+  sep #$20 : .as
+  lda #$04                  ; error blip
+  sta @SFX_MAILBOX
+  plp
+  rtl
+
+; The browser calls this after every full repaint, so the cheap test comes first: only a
+; FRESH result (MT_ST_DONE, or the core failure only the reload can report) asks for the
+; bank.  Otherwise a repaint after a guide was open would restage $C3 for nothing.
+mt_result_check:
+  php
+  sep #$20 : .as
+  jsr mt_magic_ok
+  bcs mtr_out
+  lda @MEMTEST_BLK+MT_STATE
+  cmp #MT_ST_DONE
+  beq mtr_go
+  cmp #MT_ST_COREFAIL
+  bne mtr_out
+mtr_go:
+  plp
+  jsl @fm_bank_ok
+  bcc mtr_rtl
+  jmp @mt_result_c3
+mtr_out:
+  plp
+mtr_rtl:
+  rtl
+
+; Far trampolines into the helpers below, for the screen in $C3.  Each keeps the helper's
+; registers and flags (the carry of mt_magic_ok included).
+mtf_magic_ok:
+  jsr mt_magic_ok
+  rtl
+mtf_maxtop:
+  jsr mt_maxtop
+  rtl
+mtf_wait_frame:
+  jsr mt_wait_frame
+  rtl
+mtf_blank:
+  jsr mt_blank
+  rtl
+mtf_put_str:
+  jsr mt_put_str
+  rtl
+mtf_flush:
+  jsr mt_flush
+  rtl
+mtf_line_cell:
+  jsr mt_line_cell
+  rtl
+mtf_visible:
+  jsr mt_visible
+  rtl
+mtf_line_finding:
+  jsr mt_line_finding
+  rtl
+mtf_more_needed:
+  jsr mt_more_needed
+  rtl
+mtf_scrollbar:
+  jsr mt_scrollbar
+  rtl
 
 ; Board silkscreen, deliberately NOT localized and deliberately not in $C0: these are
 ; printed as a "U501: " prefix in front of the localized fault fragment.  5 bytes each,
@@ -95,262 +143,6 @@ mt_kindtbl:
   .word !text_mt_fpgactrl
   .byt  ^text_mt_fpgactrl
   .byt  0
-
-
-; ======================================================================
-;  show_memtest -- the menu entry.  Shows the last result (or "no test yet") and
-;  offers to run one.  A runs it, B closes.
-; ======================================================================
-; The unwind order is pld / plb / plp -- the MIRROR of php / phb / phd.  Getting it
-; backwards restores DP and DBR from each other's bytes, assembles clean, and hands the
-; caller a menu whose direct page points at rubbish.
-show_memtest:
-  php
-  phb
-  phd
-  rep #$30 : .al : .xl
-  pea $0000
-  pld                         ; DP = 0 (show_menu dispatches FUNCs with DP != 0)
-  sep #$20 : .as
-  rep #$10 : .xl
-  lda #$7e
-  pha
-  plb                         ; DB = $7E: every var below lives in the data segment
-  jsr mt_screen
-  pld
-  plb
-  plp
-  .as : .xl
-  rtl
-
-
-; ======================================================================
-;  mt_result_check -- called by the browser right after a full repaint.
-;  Self-gating: does nothing unless the firmware left a FRESH result behind.
-;
-;  The test holds the SNES in reset from start to finish, so this deferred screen is the
-;  only place a result can ever be shown.  "Fresh" means MT_ST_DONE specifically: on the
-;  way out the state is demoted to MT_ST_SEEN, which renders identically when the user
-;  opens the screen from the menu but never re-opens it by itself -- without that the
-;  browser would pop this screen on every single repaint.
-; ======================================================================
-mt_result_check:
-  php
-  phb
-  phd
-  rep #$30 : .al : .xl
-  pea $0000
-  pld
-  sep #$20 : .as
-  rep #$10 : .xl
-  lda #$7e
-  pha
-  plb
-  jsr mt_magic_ok
-  bcs mt_rc_out
-  lda @MEMTEST_BLK+MT_STATE
-  cmp #MT_ST_DONE
-  beq mt_rc_show
-  cmp #MT_ST_COREFAIL         ; the one failure that can only be reported after the reload
-  bne mt_rc_out
-mt_rc_show:
-  jsr mt_screen
-  ; One-shot AFTER the screen, not before: the screen renders out of this very byte.
-  lda #MT_ST_SEEN
-  sta @MEMTEST_BLK+MT_STATE
-mt_rc_out:
-  pld
-  plb
-  plp
-  .as : .xl
-  rtl                         ; the browser ($C0) reaches this with a plain jsl
-
-
-; ======================================================================
-;  mt_screen -- the window: open, draw, run the input loop, close.
-;  Entry/exit .as/.xl, DB=$7E, DP=0.  Shared by both entry points above.
-; ======================================================================
-mt_screen:
-  php
-  sep #$20 : .as
-  rep #$10 : .xl
-  ; mt_put_str borrows longptr, the menu's general-purpose direct-page long pointer, so
-  ; save and put back whatever the caller had in it: this screen has to be a black box
-  ; for the browser it can pop up over, not just for the menu entry.
-  lda longptr+2
-  pha
-  rep #$20 : .al
-  lda longptr
-  pha
-  sep #$20 : .as
-  ; Park the selection bar off-screen.  It is a hardware colour window driven by the NMI
-  ; (bar_xl/yl/wl), not part of the pushed tilemap, so it would otherwise keep sweeping
-  ; across this window.  Saved and restored, because the caller may be the LIVE browser.
-  lda bar_xl
-  pha
-  lda bar_yl
-  pha
-  lda bar_wl
-  pha
-  lda #$ff
-  sta bar_xl
-  sta bar_yl
-  sta bar_wl
-
-  lda #^mtext_mm_memtest
-  sta window_tbank
-  ldx #!mtext_mm_memtest
-  stx window_taddr
-  lda @sysinfo_win_x
-  sta window_x
-  stz print_x+1
-  lda @sysinfo_win_y
-  sta window_y
-  stz print_y+1
-  lda @sysinfo_win_w
-  sta window_w
-  lda @sysinfo_win_h
-  sta window_h                ; also what pop_window counts rows with, so nothing
-                              ; between here and the close may touch it
-  jsl @ui_call_wopen
-  stz print_pal
-
-  stz mt_top                  ; always open at the head of the list
-  jsr mt_draw
-mt_loop:
-  jsl @bgx_loop_gate  ; fork: the scrolling background composes while the loop waits
-  lda isr_done
-  beq mt_loop
-  stz isr_done
-  jsl @ui_call_pad
-  lda pad_b
-  bne mt_screen_out
-  ; A = the test: the wiring walk, then every cell (the firmware skips the cells when the
-  ; walk already failed).
-  lda pad_a
-  beq mt_loop_dn
-  jsr mt_run
-  bra mt_loop
-  ; Up/Down scroll the findings viewport.  Both self-gate on mt_maxtop, so on a screen
-  ; whose list fits (every healthy board, and every refusal) they do nothing at all and
-  ; the prompt has no reason to mention them -- the scrollbar appears exactly when they
-  ; start working.
-mt_loop_dn:
-  lda pad_down
-  beq mt_loop_up
-  jsr mt_maxtop               ; A = the largest first-visible index
-  cmp mt_top
-  beq mt_loop                 ; already at the bottom
-  bcc mt_loop
-  inc mt_top
-  jsr mt_draw
-  bra mt_loop
-mt_loop_up:
-  lda pad_up
-  beq mt_loop
-  lda mt_top
-  beq mt_loop                 ; already at the top
-  dec mt_top
-  jsr mt_draw
-  bra mt_loop
-
-mt_screen_out:
-  jsl @ui_call_wclose
-  pla
-  sta bar_wl
-  pla
-  sta bar_yl
-  pla
-  sta bar_xl
-  rep #$20 : .al
-  pla
-  sta longptr
-  sep #$20 : .as
-  pla
-  sta longptr+2
-  plp
-  .as : .xl
-  rts
-
-
-; ======================================================================
-;  mt_run -- ask the firmware to run the test.
-;
-;  Everything before the command exists because of ONE fact: the firmware asserts SNES
-;  reset within milliseconds of taking it, and the picture on screen at that instant is
-;  the picture for the whole run.  So the banner is painted AND uploaded first.
-; ======================================================================
-mt_run:
-  php
-  sep #$20 : .as
-  rep #$10 : .xl
-  jsr mt_draw_running
-  jsr mt_wait_frame
-  jsr mt_wait_frame           ; two frames: let the NMI actually land it in VRAM
-  jsr mt_hold_banner          ; long enough to actually read it before the screen goes
-  jsr mt_fade_out             ; ...and then go dark, see the comment there
-
-  ; Drain an in-flight cover request FIRST -- its $55 ACK would read as the answer to
-  ; the command below (and would land after we are gone, putting box art back on screen).
-  jsl @ui_call_coversync
-
-  ; CAPABILITY SENTINEL.  A firmware that predates CMD_MEMTEST falls into its
-  ; dispatcher's default and re-arms $55 anyway, so the ACK alone cannot tell "refused"
-  ; from "no handler".  The real handler either halts us outright (a test that runs) or
-  ; writes MT_STATE before its $55 (the refusal), and never writes MT_ST_RUNNING -- so a
-  ; RUNNING that survives the ACK means this firmware has no memtest.
-  lda #MT_ST_RUNNING
-  sta @MEMTEST_BLK+MT_STATE
-  ; The full-test marker, in the slot LOADROM and EXPORT_PATCHED_ROM use for their own
-  ; parameter.  Current firmware always runs the full test and ignores the byte; it is
-  ; written so that a firmware from when a walk-only mode existed runs the same test this
-  ; screen describes.  AFTER the cover sync on purpose: a cover request in flight goes
-  ; through set_mcu_addr and would leave its own bytes here.
-  lda #MT_MODE_FULL
-  sta @MCU_PARAM+7
-  lda #$00
-  sta @SNES_CMD
-  lda #CMD_MEMTEST
-  sta @MCU_CMD
-mt_run_wait:
-  lda @SNES_CMD
-  cmp #$55
-  bne mt_run_wait
-  lda #$00
-  sta @MCU_CMD
-  ; Still executing => the test did NOT start (missing fpga_test, or no handler at all).
-  ; A run that started never reaches this instruction: the CPU is in reset until the menu
-  ; cold-boots, and the reloaded browser reports the result through mt_result_check.
-  ; Repaint BEFORE lifting the blank, so the refusal is what fades back in -- not the
-  ; "testing, please wait" banner the user would read as a test that is still running.
-  stz mt_top                  ; a fresh verdict is read from the top
-  jsr mt_draw
-  jsr mt_wait_frame
-  jsr mt_wait_frame
-  jsr mt_fade_in
-  plp
-  .as : .xl
-  rts
-
-
-; ----------------------------------------------------------------------
-;  mt_hold_banner -- keep the "testing" banner up long enough to be read.
-;  Entry/exit .as/.xl, DB=$7E.
-; ----------------------------------------------------------------------
-mt_hold_banner:
-  php
-  sep #$20 : .as
-  rep #$10 : .xl
-  ldx #MT_BANNER_FRAMES
-mt_hb_loop:
-  phx
-  jsr mt_wait_frame
-  plx
-  dex
-  bne mt_hb_loop
-  plp
-  .as : .xl
-  rts
 
 
 ; ----------------------------------------------------------------------
@@ -471,166 +263,6 @@ mt_magic_ok:
   rts
 mt_mo_no:
   sec
-  rts
-
-
-; ----------------------------------------------------------------------
-;  mt_draw -- the whole screen from MEMTEST_BLK.
-;  Fixed rows, so a branch never shifts the lines below it.
-;  Entry/exit .as/.xl, DB=$7E, DP=0.
-; ----------------------------------------------------------------------
-mt_draw:
-  php
-  sep #$20 : .as
-  rep #$10 : .xl
-  stz mt_row
-
-  ; --- row 0: what there is to say at all
-  jsr mt_blank
-  jsr mt_magic_ok
-  bcs mt_dr_oldfw
-  lda @MEMTEST_BLK+MT_STATE
-  cmp #MT_ST_NOCORE
-  beq mt_dr_nocore
-  cmp #MT_ST_COREFAIL         ; same message: the user needs a good fpga_test either way
-  beq mt_dr_nocore
-  cmp #MT_ST_NOMODULE
-  beq mt_dr_nomod
-  cmp #MT_ST_RUNNING
-  beq mt_dr_oldfw             ; the sentinel survived an ACK: no handler on the other side
-  cmp #MT_ST_DONE
-  beq mt_dr_ran
-  cmp #MT_ST_SEEN             ; SEEN renders exactly like DONE
-  bne mt_dr_none
-mt_dr_ran:
-  lda @MEMTEST_BLK+MT_NFIND
-  bne mt_dr_fail
-  lda #^text_mtl_pass
-  ldx #!text_mtl_pass
-  bra mt_dr_status
-mt_dr_fail:
-  lda #^text_mtl_fail
-  ldx #!text_mtl_fail
-  bra mt_dr_status
-mt_dr_none:
-  lda #^text_mtl_none
-  ldx #!text_mtl_none
-  bra mt_dr_status
-mt_dr_nocore:
-  lda #^text_mtl_nocore
-  ldx #!text_mtl_nocore
-  bra mt_dr_status
-mt_dr_nomod:
-  lda #^text_mtl_nomod
-  ldx #!text_mtl_nomod
-  bra mt_dr_status
-mt_dr_oldfw:
-  lda #^text_si_updatefw      ; already localized, so this branch costs no new string
-  ldx #!text_si_updatefw
-mt_dr_status:
-  jsr mt_put_str
-  jsr mt_flush
-
-  ; --- row 1: the cell sweep's verdict (blank when there is none to show: no test yet,
-  ;     a refusal, or a block from a firmware that did not sweep)
-  jsr mt_line_cell
-  jsr mt_flush
-
-  ; --- rows 2..10: one line per finding, blank for the rest
-  jsr mt_visible              ; A = findings to draw
-  sta mt_nvis                 ; NOT mt_tmp: mt_put_chip/mt_put_kind clobber that one
-                              ; inside the loop below
-  rep #$20 : .al
-  lda mt_top
-  and #$00ff
-  asl                         ; * MT_FIND_SIZE (4): the viewport starts at mt_top, not at
-  asl                         ;   the head of the list
-  sta mt_off                  ; likewise NOT a register: mt_blank and mt_flush both use X
-  sep #$20 : .as
-mt_dr_floop:
-  lda mt_row
-  cmp #MT_ROW_END
-  bcs mt_dr_fdone
-  lda mt_row
-  sec
-  sbc #MT_ROW_FIRST
-  cmp mt_nvis
-  bcs mt_dr_fblank
-  jsr mt_line_finding         ; reads mt_off
-  rep #$20 : .al
-  lda mt_off
-  clc
-  adc #MT_FIND_SIZE
-  sta mt_off
-  sep #$20 : .as
-  bra mt_dr_fflush
-mt_dr_fblank:
-  jsr mt_blank
-mt_dr_fflush:
-  jsr mt_flush
-  bra mt_dr_floop
-mt_dr_fdone:
-
-  ; --- row 11: the "there are more of these" note
-  jsr mt_blank
-  jsr mt_more_needed
-  bcs mt_dr_nomore
-  lda #^text_mtl_more
-  ldx #!text_mtl_more
-  jsr mt_put_str
-mt_dr_nomore:
-  jsr mt_flush
-
-  ; --- rows 12-13: the key legend, which is also the confirmation prompt: there is no
-  ;     separate "are you sure?", the legend says what A costs.  Two rows because the
-  ;     buttons plus the warning do not fit in 40 columns, and an over-long line would be
-  ;     silently clipped by mt_emit rather than caught at build time.
-  jsr mt_blank
-  lda #^text_mtl_prompt
-  ldx #!text_mtl_prompt
-  jsr mt_put_str
-  jsr mt_flush
-  jsl @hint_keys              ; keys in green (mt_flush is a hiprint; manhost.a65)
-  jsr mt_blank
-  lda #^text_mtl_prompt2
-  ldx #!text_mtl_prompt2
-  jsr mt_put_str
-  jsr mt_flush
-
-  ; LAST, and that ordering is the whole reason the bar is safe: it writes one column
-  ; that the finding lines above are also allowed to reach, so it has to win.  It cannot
-  ; actually collide -- a finding line is "U501: " plus a fragment capped at 32 columns,
-  ; so 38 of the 40 -- but drawing it after the rows makes that a margin rather than a
-  ; constraint on the translations.
-  jsr mt_scrollbar
-  plp
-  .as : .xl
-  rts
-
-
-; ----------------------------------------------------------------------
-;  mt_draw_running -- the frame the console FREEZES on.  Everything but the banner is
-;  cleared: the old result must not sit there looking like it belongs to this run.
-;  Entry/exit .as/.xl, DB=$7E, DP=0.
-; ----------------------------------------------------------------------
-mt_draw_running:
-  php
-  sep #$20 : .as
-  rep #$10 : .xl
-  stz mt_row
-  jsr mt_blank
-  lda #^text_mtl_run
-  ldx #!text_mtl_run
-  jsr mt_put_str
-  jsr mt_flush
-mt_dw_loop:
-  jsr mt_blank
-  jsr mt_flush
-  lda mt_row
-  cmp #MT_ROWS
-  bcc mt_dw_loop
-  plp
-  .as : .xl
   rts
 
 

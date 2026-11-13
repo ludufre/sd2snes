@@ -448,14 +448,53 @@ def main():
     FM_PREFIXES = ("text_fm_", "mtext_fm_", "mdesc_fm_",
                    "text_gopt_", "mtext_gopt_", "mdesc_gopt_",
                    "mtext_gims_", "mdesc_gims_", "mtext_sfn_", "mdesc_sfn_",
-                   "text_lock_", "mtext_lock_", "mdesc_lock_", "text_ovl_", "text_thm_")
-    out, order, fm_neutral = [], [], []
+                   "text_lock_", "mtext_lock_", "mdesc_lock_", "text_ovl_", "text_thm_",
+                   "text_wifi_", "mtext_wifi_", "mdesc_wifi_",
+                   "text_lk3_", "mtext_lk3_", "mdesc_lk3_",
+                   "mdesc_link_cl")
+    # text_lk3_* / mtext_lk3_* / mdesc_lk3_* and the cloud row's
+    # description: strings of bank $C4's screens (Settings > Link, its RetroAchievements
+    # submenu) kept in this pool because $C4 is full below $C47000: link.a65 resolves them
+    # through fmf_str (lk_fix, a row's text or description) or shows them with fmf_popx.  Only a
+    # label that $C4 reaches through lk_fix / fmf_* can live here, never one it reads with
+    # c4_str.  (The file manager's pool is matched first, so a whole label here wins over
+    # C4_PREFIXES' mdesc_link_.)
+    # text_ra_* / mtext_ra_* / mdesc_ra_* and text_link_* / mtext_link_* / mdesc_link_*: the
+    # strings of the code in bank $C4 (link.a65 and what follows it), in const_lang_c4.a65:
+    # tables [c4tab_lo, c4tab_hi) + their own pool, read through c4_str (link.a65).  Same rule
+    # as $C3: never reached from $C0-$C2.  The pool itself (the strings the tables name) is
+    # linked into bank $C5, in const_lang_c5.a65, behind that bank's magic: $C4 has no room
+    # for it below $C47000.  The tables, the plain labels (c4_str takes a label outside the
+    # tables for a string of bank $C4) and c4pool_bank stay in $C4.
+    # text_svc_* / text_cdel_*: the saves screen's cloud column and its delete (saves.a65 asks
+    # link.a65 for them), the same rule.
+    C4_PREFIXES = ("text_ra_", "mtext_ra_", "mdesc_ra_", "text_link_", "mtext_link_", "mdesc_link_",
+                   "text_svc_", "text_cdel_")
+    # the banks with a string pool of their own: tag (the labels' prefix), its label
+    # prefixes, the bank, the generated file's suffix, the comment on its first line
+    SIDE = (("fm", FM_PREFIXES, "$c3", "_fm",
+             "file manager strings (build_const.py: text_fm_* / mtext_fm_*)"),
+            ("c4", C4_PREFIXES, "$c4", "_c4",
+             "bank $C4 strings (build_const.py: text_ra_* / text_link_* / text_svc_* / text_cdel_*, their mtext_ / mdesc_)"))
+    # a side bank whose pool is another file's: tag -> (the pool's bank, its file's suffix, the
+    # label and the text of the magic that file starts with)
+    SIDE_POOL = {"c4": ("$c5", "_c5", "c5_bank_magic", "LNK5")}
+    side = {tag: {"neutral": [], "tabledefs": [], "plaindefs": [], "pool": {}, "pool_order": []}
+            for tag, *_ in SIDE}
+
+    def side_of(label):
+        for tag, prefixes, *_ in SIDE:
+            if label.startswith(prefixes):
+                return tag
+        return None
+
+    out, order = [], []
     for line in lines:
         m = LINE_RE.match(line)
         if m and m.group(2).startswith(DROP_PREFIXES):
             continue                            # igmenu-only label, dead in this link
-        if m and m.group(2).startswith(FM_PREFIXES) and m.group(2) not in localized:
-            fm_neutral.append(line)             # file manager, same in every language
+        if m and side_of(m.group(2)) and m.group(2) not in localized:
+            side[side_of(m.group(2))]["neutral"].append(line)   # same in every language
             continue
         if m and m.group(2) in localized:
             order.append(m.group(2))            # moved to the localized block below
@@ -516,7 +555,12 @@ def main():
                     # own box and are not limited here
                     ("text_fm_ren_ask", 40), ("text_fm_ren_note", 40), ("text_fm_rm_note", 40),
                     ("text_fm_sdel_ask", 40),
-                    ("text_ce_ed_keys", 48), ("text_lock_", 32), ("text_ce_kbd_keys_", 42), ("text_ce_", 6))
+                    ("text_ce_ed_keys", 48), ("text_lock_", 32),
+                    ("text_wifi_", 40),   # wifi.a65 composes "<label> <value>" in 48 columns
+                    ("text_ra_", 40),     # bank $C4: one-line popups (fm_center, FMC_W-4)
+                    ("text_svc_", 8),     # the saves screen's cloud column: the window fits 60 columns
+                    ("text_cdel_", 40), ("text_link_", 40),
+                    ("text_ce_kbd_keys_", 42), ("text_ce_", 6))
     WIDTH_DEFAULT = 56
 
     def encoded_len(text):
@@ -648,14 +692,13 @@ def main():
 
     tabledefs = []
     plaindefs = []   # labels whose languages coincide -> plain string, no table
-    fm_tabledefs, fm_plaindefs = [], []
-    fm_pool, fm_pool_order = {}, []
 
-    def intern_fm(args):
-        if args not in fm_pool:
-            fm_pool[args] = f"fmpool_{len(fm_pool)}"
-            fm_pool_order.append(args)
-        return fm_pool[args]
+    def intern_side(tag, args):
+        pool, pool_order = side[tag]["pool"], side[tag]["pool_order"]
+        if args not in pool:
+            pool[args] = f"{tag}pool_{len(pool)}"
+            pool_order.append(args)
+        return pool[args]
 
     for label in order:
         en = en_args[label]
@@ -675,13 +718,15 @@ def main():
             norms.append(encode_string(text) if text else en_norm)
             strings.append(args)
         use(None)
-        if label.startswith(FM_PREFIXES):
+        tag = side_of(label)
+        if tag:
             if all(n == en_norm for n in norms):
-                fm_plaindefs.append((label, en))
+                side[tag]["plaindefs"].append((label, en))
             else:
-                fm_tabledefs.append((label, [intern_ext(col_code[c], args) if col_code[c] in ext
-                                             else "!" + intern_fm(args)
-                                             for c, args in enumerate(strings)]))
+                side[tag]["tabledefs"].append(
+                    (label, [intern_ext(col_code[c], args) if col_code[c] in ext
+                             else "!" + intern_side(tag, args)
+                             for c, args in enumerate(strings)]))
             continue
         if all(n == en_norm for n in norms):
             plaindefs.append((label, en))
@@ -792,25 +837,40 @@ def main():
         print(f"  lang_{code}.bin: column {col}, {len(idx)} strings ({len(data)} B), "
               f"{len(lmap)} glyphs ({len(sheet)} B), {total} B of {CJK_FILE_MAX}")
 
-    # The file manager's bank ($C3): tables [fmtab_lo, fmtab_hi), its pool for the Latin
-    # columns, the CJK columns in lang_<code>.bin like the rest. fm_str (fileman.a65) reads
-    # table + fmpool_bank[lang]; a pointer outside the range is a plain string.
-    fmout = [".link page $c3", "",
-             "; ==== file manager strings (build_const.py: text_fm_* / mtext_fm_*) ====",
-             f"fmtab_nlang .byt {nlang}",
-             "fmpool_bank .byt " + ", ".join(
-                 "$7f" if col_code[c] in ext else "^fmpool_lo" for c in range(nlang)),
-             "fmtab_lo"]
-    for label, labels in fm_tabledefs:
-        fmout.append(f"{label} " + " : ".join(f".word {c}" for c in labels[:nlang]))
-    fmout += ["fmtab_hi", "fmpool_lo"]
-    for args in fm_pool_order:
-        fmout.append(f"{fm_pool[args]} .byt {args}")
-    for label, args in fm_plaindefs:
-        fmout.append(f"{label} .byt {args}")
-    fmout += fm_neutral
-    fm_path = out_path.with_name(out_path.stem + "_fm" + out_path.suffix)
-    fm_path.write_text("\n".join(fmout) + "\n")
+    # The banks with their own strings: the file manager's ($C3, const_lang_fm) and $C4
+    # (const_lang_c4).  Each: tables [<tag>tab_lo, <tag>tab_hi), its pool for the Latin
+    # columns, the CJK columns in lang_<code>.bin like the rest.  fm_str (fileman.a65) and
+    # c4_str (link.a65) read table + <tag>pool_bank[lang]; a pointer outside the range is a
+    # plain string.
+    for tag, _, page, suffix, comment in SIDE:
+        sd = side[tag]
+        sout = [f".link page {page}", "",
+                f"; ==== {comment} ====",
+                f"{tag}tab_nlang .byt {nlang}",
+                f"{tag}pool_bank .byt " + ", ".join(
+                    "$7f" if col_code[c] in ext else f"^{tag}pool_lo" for c in range(nlang)),
+                f"{tag}tab_lo"]
+        for label, labels in sd["tabledefs"]:
+            sout.append(f"{label} " + " : ".join(f".word {c}" for c in labels[:nlang]))
+        sout.append(f"{tag}tab_hi")
+        pout = sout
+        if tag in SIDE_POOL:
+            ppage, psuffix, magic, magic_text = SIDE_POOL[tag]
+            pout = [f".link page {ppage}", "",
+                    f"; ==== the pool of the {comment} ====",
+                    "; the first bytes of the bank: checked before anything of it is read",
+                    f'{magic} .byt "{magic_text}"']
+        pout.append(f"{tag}pool_lo")
+        for args in sd["pool_order"]:
+            pout.append(f"{sd['pool'][args]} .byt {args}")
+        if pout is not sout:
+            pool_path = out_path.with_name(out_path.stem + psuffix + out_path.suffix)
+            pool_path.write_text("\n".join(pout) + "\n")
+        for label, args in sd["plaindefs"]:
+            sout.append(f"{label} .byt {args}")
+        sout += sd["neutral"]
+        side_path = out_path.with_name(out_path.stem + suffix + out_path.suffix)
+        side_path.write_text("\n".join(sout) + "\n")
 
     out_path.write_text("\n".join(out) + "\n")
     cjk_path = out_path.with_name(out_path.stem + "_cjk" + out_path.suffix)

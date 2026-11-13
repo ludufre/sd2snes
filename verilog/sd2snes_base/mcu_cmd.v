@@ -18,6 +18,57 @@
 // Additional Comments:
 //
 //////////////////////////////////////////////////////////////////////////////////
+// BS-X satellite receiver (over-the-air program download, BSX_RX): built into the mk3
+// base core and, on the mk2, only into the sd2snes_bsx variant (BSX_MK2 macro), which the
+// firmware loads for BS-X carts.  The lean mk2 base core, the basex variant, the bootleg
+// and the atari variant leave it out, and their view of this source is unchanged.
+// Both also carry the base-unit pack write path (BSX_PACKWR: the full $C0-$DF flash window
+// for the BS-X cart, its FPGA block erase, the decoupled program write into the writable pack,
+// where the Town saves a dest 2/3 download; on the mk2 only in the lean variant, not over
+// BASE_EXT), and the mk3 the download debug probe (BSX_DLDBG) too.
+`ifndef BSX_RX
+ `ifndef BOOTLEG
+  `ifndef MK2
+   `define BSX_RX
+   `define BSX_PACKWR
+   `define BSX_DLDBG
+  `elsif BSX_MK2
+   `define BSX_RX
+   `ifndef BASE_EXT
+    `define BSX_PACKWR
+   `endif
+  `endif
+ `endif
+`endif
+// BSX_ERASEALL: the flash FSM flags a chip erase ($A7/$D0) on its own (bs_erase_all, read by
+// the MCU via opcode 0xdd), since block 15 of a 1MB pack is a real block too.  Wherever a
+// slotted .mpk runs (the mk3 base core and the mk2 basex variant), and always with BSX_PACKWR,
+// which brings it to the mk2 BS-X Town core for the base-unit pack.
+`ifndef BSX_ERASEALL
+ `ifdef BSX_PACKWR
+  `define BSX_ERASEALL
+ `elsif BOOTLEG
+ `elsif MK2
+  `ifdef BASE_EXT
+   `ifndef BSX_MK2
+    `define BSX_ERASEALL
+   `endif
+  `endif
+ `else
+  `define BSX_ERASEALL
+ `endif
+`endif
+// SFX_GAME_SLOT: outside the menu (any mapper but 7) the SFX fetcher may also take the
+// cycle-END slot (free_end_sel) that the MCU and the ctx use, and counts the half-buffer
+// refills it finished late (0xf7 bits 7:3).  Same scope as BSX_RX: the mk3 base core and the
+// mk2 BS-X Town core; every other view of these sources is unchanged.
+`ifndef BOOTLEG
+ `ifndef MK2
+  `define SFX_GAME_SLOT
+ `elsif BSX_MK2
+  `define SFX_GAME_SLOT
+ `endif
+`endif
 module mcu_cmd(
   input clk,
   input cmd_ready,
@@ -71,6 +122,9 @@ module mcu_cmd(
   // BS Memory Pack flash-erase request (surfaced in the GETSTATUS word)
   input [1:0] bs_erase_seq,
   input [3:0] bs_erase_blk,
+`ifdef BSX_ERASEALL
+  input bs_erase_all,          // the last erase was a chip erase (opcode 0xdd)
+`endif
   output [5:0] msu_status_reset_out,
   output [5:0] msu_status_set_out,
   output msu_status_reset_we,
@@ -91,6 +145,28 @@ module mcu_cmd(
   output [7:0] bsx_regs_reset_out,
   output [7:0] bsx_regs_set_out,
   output bsx_regs_reset_we,
+
+`ifdef BSX_RX
+  // BS-X over-the-air download: descriptor (MCU->FPGA, opcode 0xdc) + drain notify, tuned
+  // channel, flags, probe and fragment loads (FPGA->MCU, opcode 0xf8)
+  output bs_dl_arm_out,
+  output [9:0] bs_dl_chan_out,
+  output [16:0] bs_dl_base_out,
+  output [15:0] bs_dl_frames_out,
+  output bs_dl_stage_out,
+  output bs_dl_ptsel_out,        // ctl bit2: the staged fragment's prefix table is at its slot
+  input [1:0] bs_dl_seq_in,
+  input bs_dl_armed_in,          // the Town is tuned to the armed channel
+  input [9:0] bs_dl_tuned_in,     // the channel the Town tuned stream 0 to
+  input [7:0] bs_dl_loads_in,     // fragment loads (wraps)
+  input bs_dl_pend_in,            // a staged fragment waits to be loaded
+  input bs_dl_slot_in,            // ring slot (base bit 16) of the loaded fragment
+`ifdef BSX_DLDBG
+  input [15:0] bs_dl_dbg_q_in,    // debug probe
+  input [15:0] bs_dl_dbg_sf_in,
+  input [7:0]  bs_dl_dbg_fl_in,
+`endif
+`endif
 
   // generic RTC
   output [55:0] rtc_data_out,
@@ -139,6 +215,9 @@ module mcu_cmd(
   output reg        sfx_kick_out = 0,
   output reg        sfx_disable_out = 0,
   input             sfx_active,
+`ifdef SFX_GAME_SLOT
+  input [4:0]       sfx_late_cnt,  // 0xf7 bits 7:3
+`endif
   input             sfx_done
 );
 
@@ -180,6 +259,16 @@ reg reg_we_buf; initial reg_we_buf = 0;
 reg [7:0] bsx_regs_set_out_buf;
 reg [7:0] bsx_regs_reset_out_buf;
 reg bsx_regs_reset_we_buf;
+`ifdef BSX_RX
+// BS-X download descriptor (opcode 0xdc)
+reg [7:0]  bs_dl_ctl_buf = 0;       // bit0 = arm, bit1 = stage strobe, bit2 = per-slot prefix table
+reg        bs_dl_arm_buf = 0;
+reg [9:0]  bs_dl_chan_buf = 0;
+reg [16:0] bs_dl_base_buf = 0;
+reg [15:0] bs_dl_frames_buf = 0;
+reg        bs_dl_stage_buf = 0;
+reg [21:0] bs_dl_rd_lat = 0;       // opcode 0xf8: {loads, slot, pend, arm, armed, tuned} sampled once per read
+`endif
 
 reg [55:0] rtc_data_out_buf;
 reg rtc_pgm_we_buf;
@@ -203,6 +292,9 @@ reg SD_DMA_STATUSr;
 reg [7:0] MSU_STATUSr;
 reg [1:0] bs_erase_seqr;
 reg [3:0] bs_erase_blkr;
+`ifdef BSX_ERASEALL
+reg bs_erase_allr;
+`endif
 reg [1:0] DMA_BUSYr;
 reg sfx_activer;
 reg sfx_doner;
@@ -212,6 +304,9 @@ always @(posedge clk) begin
   MSU_STATUSr <= MSU_STATUS;
   bs_erase_seqr <= bs_erase_seq;
   bs_erase_blkr <= bs_erase_blk;
+`ifdef BSX_ERASEALL
+  bs_erase_allr <= bs_erase_all;
+`endif
   DMA_BUSYr <= DMA_BUSY;
   sfx_activer <= sfx_active;
   sfx_doner <= sfx_done;
@@ -454,6 +549,24 @@ always @(posedge clk) begin
           32'h4:
             bsx_regs_reset_we_buf <= 1'b0;
         endcase
+`ifdef BSX_RX
+      8'hdc:   // BS-X download descriptor (base/frames set before the stage strobe)
+        case (spi_byte_cnt)
+          32'h2: bs_dl_ctl_buf        <= param_data;         // bit0=arm, bit1=stage, bit2=per-slot prefix table
+          32'h3: bs_dl_chan_buf[7:0]  <= param_data;
+          32'h4: bs_dl_chan_buf[9:8]  <= param_data[1:0];
+          32'h5: bs_dl_base_buf[7:0]  <= param_data;
+          32'h6: bs_dl_base_buf[15:8] <= param_data;
+          32'h7: bs_dl_base_buf[16]    <= param_data[0];
+          32'h8: bs_dl_frames_buf[7:0] <= param_data;        // 22-byte frames (16-bit: 32KB DG = 1490)
+          32'h9: bs_dl_frames_buf[15:8]<= param_data;
+          32'ha: begin
+            bs_dl_arm_buf   <= bs_dl_ctl_buf[0];
+            bs_dl_stage_buf <= bs_dl_ctl_buf[1];             // pulse (rising) when staging
+          end
+          32'hb: bs_dl_stage_buf <= 1'b0;                    // clear the strobe
+        endcase
+`endif
       8'he7:
         case (spi_byte_cnt)
           32'h2: begin
@@ -606,6 +719,40 @@ always @(posedge clk) begin
       endcase
     else if (cmd_data[7:0] == 8'hF4)
       MCU_DATA_IN_BUF <= msu_volumerq;
+`ifdef BSX_ERASEALL
+    else if (cmd_data[7:0] == 8'hDD)
+      case (spi_byte_cnt[0])
+        1'b1: // signature: a core without this opcode leaves the 0xF0 echo (0xA5)
+          MCU_DATA_IN_BUF <= 8'hB5;
+        1'b0: // bit2 = the last erase was a chip erase, bits1-0 = erase seq (as in 0xF1)
+          MCU_DATA_IN_BUF <= {5'b0, bs_erase_allr, bs_erase_seqr};
+      endcase
+`endif
+`ifdef BSX_RX
+    else if (cmd_data[7:0] == 8'hf8)
+      case (spi_byte_cnt)                          // BS-X download drain notify + debug probe
+        32'h1: begin                                // byte1: drain seq
+          MCU_DATA_IN_BUF <= {6'b0, bs_dl_seq_in};
+          bs_dl_rd_lat <= {bs_dl_loads_in, bs_dl_slot_in, bs_dl_pend_in,
+                           bs_dl_arm_buf, bs_dl_armed_in, bs_dl_tuned_in};  // one coherent sample
+        end
+        32'h2: MCU_DATA_IN_BUF <= bs_dl_rd_lat[7:0];             // byte2: tuned channel lo
+        32'h3: MCU_DATA_IN_BUF <= {6'b0, bs_dl_rd_lat[9:8]};     // byte3: tuned channel hi
+        // byte4: bit0 tuned to the armed channel, bit1 armed, bit2 a fragment is staged and
+        // not yet loaded, bit3 the ring slot of the loaded fragment, bit7 = byte10 is the load
+        // counter (an older core answers bits 7-2 as zero and byte10 as zero)
+        32'h4: MCU_DATA_IN_BUF <= {1'b1, 3'b0, bs_dl_rd_lat[13:10]};
+`ifdef BSX_DLDBG
+        32'h5: MCU_DATA_IN_BUF <= bs_dl_dbg_q_in[7:0];
+        32'h6: MCU_DATA_IN_BUF <= bs_dl_dbg_q_in[15:8];
+        32'h7: MCU_DATA_IN_BUF <= bs_dl_dbg_sf_in[7:0];
+        32'h8: MCU_DATA_IN_BUF <= bs_dl_dbg_sf_in[15:8];
+        32'h9: MCU_DATA_IN_BUF <= bs_dl_dbg_fl_in;
+`endif
+        32'ha: MCU_DATA_IN_BUF <= bs_dl_rd_lat[21:14];           // byte10: fragment loads
+        default: MCU_DATA_IN_BUF <= 8'h00;           // bytes 5-9 without the probe
+      endcase
+`endif
     else if (cmd_data[7:0] == 8'hFE)
       case (spi_byte_cnt)
         32'h1:
@@ -626,10 +773,14 @@ always @(posedge clk) begin
     else if (cmd_data[7:0] == 8'hd5)   // MCU copier busy poll: bit0 = copier running
       MCU_DATA_IN_BUF <= {6'b0, DMA_BUSYr};
     else if (cmd_data[7:0] == 8'hf7)   // SFX fetcher status: bit1 = active, bit0 = done
-`ifdef BOOTLEG
+`ifdef BSX_MK2
+      MCU_DATA_IN_BUF <= {sfx_late_cnt, 1'b1, sfx_activer, sfx_doner};   // bits 7:3: late refills (wraps); bit2: mono
+`elsif BOOTLEG
       MCU_DATA_IN_BUF <= {6'b0, sfx_activer, sfx_doner};
 `elsif BASE_EXT
       MCU_DATA_IN_BUF <= {6'b0, sfx_activer, sfx_doner};
+`elsif SFX_GAME_SLOT
+      MCU_DATA_IN_BUF <= {sfx_late_cnt, 1'b1, sfx_activer, sfx_doner};   // bits 7:3: late refills (wraps); bit2: mono
 `else
       MCU_DATA_IN_BUF <= {5'b0, 1'b1, sfx_activer, sfx_doner};   // bit2: plays mono bodies (sfxdma.v)
 `endif
@@ -693,6 +844,14 @@ assign msu_ptr_out = MSU_PTR_OUT_BUF;
 assign bsx_regs_reset_we = bsx_regs_reset_we_buf;
 assign bsx_regs_reset_out = bsx_regs_reset_out_buf;
 assign bsx_regs_set_out = bsx_regs_set_out_buf;
+`ifdef BSX_RX
+assign bs_dl_arm_out    = bs_dl_arm_buf;
+assign bs_dl_chan_out   = bs_dl_chan_buf;
+assign bs_dl_base_out   = bs_dl_base_buf;
+assign bs_dl_frames_out = bs_dl_frames_buf;
+assign bs_dl_stage_out  = bs_dl_stage_buf;
+assign bs_dl_ptsel_out  = bs_dl_ctl_buf[2];   // held through the stage strobe, like base/frames
+`endif
 
 assign rtc_data_out = rtc_data_out_buf;
 assign rtc_pgm_we = rtc_pgm_we_buf;

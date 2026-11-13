@@ -71,6 +71,7 @@
 #define GOX_CAP     $7E909D     ; word: the longest "Default (..)" the group can show
 #define GOX_CORE    $7E909F     ; word: the option's GOB_OFF bits $6000 (gox_match)
 #define GOX_LP      $7E90A1     ; word: the next free byte of GOX_LBL
+#define GOX_XTRA    $7E90A3     ; the extra group (bank $C4's, gb_extra) was looked at
 #define GOX_LBL     $7E9100     ; the labels gox_core writes, to GOX_LBLE (the saves screen's)
 #define GOX_LBLE    $7E9400
 ; A group opens at column 10 (GOX_TOP's 8 + show_menu's submenu step): its right border at
@@ -436,6 +437,7 @@ gopt_build:
   lda #!menu_enttab_cfg+4                   ; Settings' first row
   sta !GOX_RN
   sep #$20 : .as
+  stz !GOX_XTRA
 gb_group:
   .as : .xl
   ; the next Settings row into GOX_R
@@ -445,7 +447,25 @@ gb_group:
   jsr gox_copy23
   lda !GOX_R
   bne gb_have_r
-  jmp gb_done                               ; type 0: the end of Settings
+  ; type 0, the end of Settings: then once the RetroAchievements group, whose rows live in
+  ; WRAM (bank $C4 builds them: link.a65), read as one more Settings row
+  lda !GOX_XTRA
+  bne gb_end
+  inc !GOX_XTRA
+  jsr c4_bank_ok
+  bcc gb_end
+  ldx #!GOX_R
+  jsl @ra_gopt_group
+  rep #$20 : .al
+  lda !GOX_RN
+  sec
+  sbc #MENU_ENTRY_SIZE                      ; the next read is Settings' end again
+  sta !GOX_RN
+  sep #$20 : .as
+  bra gb_have_r
+gb_end:
+  .as : .xl
+  jmp gb_done
 gb_have_r:
   .as : .xl
   rep #$20 : .al

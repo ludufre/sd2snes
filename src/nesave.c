@@ -35,6 +35,7 @@
 #include "snes.h"
 #include "timer.h"
 #include "nesave.h"
+#include "netblk.h"
 
 extern cfg_t CFG;
 
@@ -220,6 +221,7 @@ static void __attribute__((noinline)) sv_save_file(uint8_t *filename) {
     off += n;
   }
   file_close();
+  if(!file_res && !sv_hw_err && off >= sv_size) netblk_saved(NB_SAVE_NES, 0, path);
 }
 
 static void sv_write(uint8_t *filename) {

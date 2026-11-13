@@ -5,26 +5,19 @@
 #include "memmap.i65"
 .link page $c1
 
-; carry set = bank $C3 starts with "FMB1"
-bgx_magic:
-  .as
-  lda @FM_BANK_MAGIC
-  cmp #$46
-  bne bgxbgm_no
-  lda @FM_BANK_MAGIC+1
-  cmp #$4d
-  bne bgxbgm_no
-  lda @FM_BANK_MAGIC+2
-  cmp #$42
-  bne bgxbgm_no
-  lda @FM_BANK_MAGIC+3
-  cmp #$31
-  bne bgxbgm_no
-  sec
-  rts
-bgxbgm_no:
-  clc
-  rts
+; bgx_magic (carry set = bank $C3 starts with "FMB1") is fmres.a65's fmr_magic, the same
+; check, in this bank too
+#define bgx_magic fmr_magic
+
+; printtime, after the clock: the internet icon next to it (wifi.a65 net_icon, bank $C3).
+; A8 X16, any DB/DP.
+net_icon_gate:
+  .as : .xl
+  jsr bgx_magic
+  bcc nig_out
+  jmp @net_icon
+nig_out:
+  rtl
 
 ; NMI_ROUTINE, composed mode on: A8 X16, DB = 0
 bgx_nmi_gate:

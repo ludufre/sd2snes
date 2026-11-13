@@ -64,7 +64,6 @@
 #define CFG_ENABLE_MENU_MUSIC            ("EnableMenuMusic")
 #define CFG_COVERS_IN_LISTS              ("ShowCoversInLists")
 #define CFG_ENABLE_MENU_SFX              ("EnableMenuSFX")
-#define CFG_ENABLE_WIFI                  ("EnableWifi")
 #define CFG_MENU_MUSIC_FILE              ("MenuMusicFile")
 #define CFG_SORT_FAVORITES               ("SortFavorites")
 #define CFG_SHOW_GAME_INFO               ("ShowGameInfo")
@@ -97,6 +96,9 @@
 #define CFG_THEME_USE_FONT               ("ThemeUseFont")
 #define CFG_THEME_USE_SOUND              ("ThemeUseSound")
 #define CFG_THEME_USE_MUSIC              ("ThemeUseMusic")
+#define CFG_RA_ENABLE                    ("RetroAchievements")
+#define CFG_RA_HARDCORE                  ("RetroAchievementsHardcore")
+#define CFG_LINK_CLOCK                   ("LinkClock")
 
 #define CFG_MENU_COMBO_MIN_BUTTONS       (3)
 
@@ -161,7 +163,7 @@ typedef struct __attribute__ ((__packed__)) _cfg_block {
   uint8_t  sort_favorites;          /* CFG @ $13C: show the Favorites list alphabetically (display-only; the .cfg keeps recency order) */
   uint8_t  enable_cheat_overlay;    /* CFG @ $13D: in-game menu (pause via the combo armed from ingame_buttons_menu below, default L+R+Y+Left, to toggle cheats live). This byte carries the user toggle only; the per-core gate is core_has_snapshot in savestate.c, which installs the handler carrying the probe. It runs on base, DSP1-4, SA-1, GSU, OBC1, S-DD1 and CX4 -- only SPC7110 and SGB still lack the machinery it reuses. */
   uint8_t  show_game_info;          /* CFG @ $13E: pre-boot game info screen (cover/screenshot/metadata). 0 = off, 1 = on (auto-show before boot), 2 = context (no auto-show; the ROM's Y context menu gains a "Game info" entry instead). A ROM with no /sd2snes/info entry is NOT skipped: it still gets a filename title, "-" fields and its sibling .cov (gameinfo_load always reports OK on every config; GAMEINFO_STATUS_NONE is unreachable). */
-  uint8_t  enable_wifi;             /* CFG @ $13F: RESERVED WiFi companion master switch (0=off). No ESP link in this branch; placed here (NOT $BD: that overlapped bgm_name @ $BC) so the future Companion port has no cfg-offset drift. */
+  uint8_t  wifi_rsvd;               /* CFG @ $13F: RESERVED (was EnableWifi, the Wi-Fi master switch of an earlier link; nothing reads it). The byte only keeps the offsets; never reuse it without reading cfg_t. */
   uint8_t  game_info_video;         /* CFG @ $140: play the animated .fmv clip on the game info screen (off -> static .gss snapshot) */
   uint8_t  game_info_music;         /* CFG @ $141: play the clip's .pcm soundtrack (only while the .fmv clip is shown; requires game_info_video) */
   uint8_t  bps_copier_rsvd;         /* CFG @ $142: RETIRED in 2.18 (was EnableBpsCopier, YAML only, default ON): a BPS is now always applied via the FPGA copier when the loaded core carries it, byte-by-byte otherwise. The byte stays at $142 for CFG offset stability; nothing reads it. */
@@ -312,6 +314,17 @@ typedef struct __attribute__ ((__packed__)) _cfg_block {
   uint8_t  theme_use_music;         /* CFG @ $263: the chosen .thm's own music (slot 14) wins over the
      menu's. Same box as theme_use_sound; picking a .spc turns only this one off, so the last
      choice of music is the one that counts. Default 1. YAML ThemeUseMusic. */
+  uint8_t  ra_enable;               /* CFG @ $264: RetroAchievements for the network board on the USB
+     port: off = no per-frame capture at all, and the game says so to the host (NB_GF_RA_OFF).
+     Default 0. YAML RetroAchievements; per game through the game options (gameopt.c). With a menu
+     that advertises MENU_CAP_FEAT_RA this byte, not the host, decides (ra_snap_reset, cheat.c). */
+  uint8_t  ra_hardcore;             /* CFG @ $265: with ra_enable, hardcore instead of softcore (no
+     cheats, savestates, in-game menu or hook gestures), only with the host's account connected and
+     no patch applied. Default 0. YAML RetroAchievementsHardcore; per game too. */
+  uint8_t  link_clock;              /* CFG @ $266: the sd2snes+ Link sets the cart's clock from the
+     network's time (when the menu comes up after the Link found the cart, and every few hours in
+     the menu). Off = the firmware says so in NETBLK's caps (NB_CAP_CLOCK_MANUAL, netblk.c) and the
+     Link leaves the clock alone. Default 1. YAML LinkClock; Settings > Link (a Link that knows it). */
 } cfg_t;
 
 int cfg_save(void);

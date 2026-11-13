@@ -1,0 +1,5367 @@
+; ======================================================================
+;  Bank $C4: the menu's 5th bank.  Code and strings of the screens that live here (the
+;  sd2snes+ Link's: Settings > Link and its RetroAchievements rows, the game options' RetroAchievements
+;  group, the account screen), with the same rules as bank $C3 and one rule of its own.
+;
+;  WHERE IT LIVES.  $C40000-$C46FFF.  In menu mode the Ficha's guide viewer writes
+;  $C47000-$C4C0FF of this bank (its tilemaps and palettes, MANUAL_ZTMAP..MANUAL_S1PAL) and
+;  nothing below, so what is linked here is never overwritten while the menu runs: unlike $C3,
+;  a guide does not take it away.  utils/bankcheck.py fails the build on any byte linked at
+;  $C47000 or above; src/memmap.h asserts the viewer's side.  In game the bank is the in-game
+;  guide viewer's (MANUAL_SHELLSAVE): nothing here runs or is read with a game running.
+;
+;  HOW IT IS REACHED.  Only from bank $C3, by jsl, after fm_bank_ok and c4_bank_ok
+;  (fileman.a65): c4_bank_ok checks the magic below and asks the firmware for the bank back
+;  (FM_OP_BANK restages $C3 and $C4) when it is missing.  Nothing in $C0-$C2 calls in but
+;  show_menu, through the rows of the tables built here after that gate (a greying predicate,
+;  the account screen's handlers), and nothing here runs every frame, in the NMI, or behind no
+;  gate.  This file must be the FIRST
+;  object of $C4 in the Makefile's O65 (the link checks LNK1 at $C40000).
+;
+;  STRINGS.  text_ra_* / text_link_* and their mtext_ / mdesc_ are this bank's own (const_lang_c4.a65,
+;  build_const.py: tables [c4tab_lo, c4tab_hi) and a pool), read through c4_str, never through
+;  resolve_str, which knows only the tables of $C1.  To show one with a helper of $C3, resolve
+;  it here and hand it over in FMX_PRE (fm_str's label 0) or print_src / print_bank.
+;
+;  Runs like bank $C3: DP = 0, DB = $7E, .as/.xl; $C3's helpers through its far entries
+;  (fmf_* in fileman.a65, wf_*_far in wifi.a65), the $C0 routines through the ui_call_* /
+;  gi_call_* trampolines.  WRAM: $7ED200-$7ED7FF (memmap.i65).
+; ======================================================================
+.link page $c4
+#include "memmap.i65"
+#include "dma.i65"
+; memmap.i65 and dma.i65 re-assert '.link page $c0' on include; re-declare $c4 AFTER them.
+.link page $c4
+
+; the first bytes of the bank: c4_bank_ok (fileman.a65) checks them before calling in
+c4_bank_magic .byt "LNK1"
+
+; ======================================================================
+;  c4_str: the string label X (bank $C4) names in the menu language -> print_src/bank.
+;  A label in [c4tab_lo, c4tab_hi) is a table of one word per language (build_const.py),
+;  the bank from c4pool_bank; any other label is the string itself.  .as/.xl, DB = $7E.
+; ======================================================================
+c4_str:
+  .as : .xl
+  cpx #!c4tab_lo
+  bcc c4s_plain
+  cpx #!c4tab_hi
+  bcs c4s_plain
+  lda cur_lang
+  cmp @c4tab_nlang
+  bcc c4s_lang
+  lda #$00
+c4s_lang:
+  .as
+  rep #$20 : .al
+  and #$00ff
+  pha
+  asl
+  sta !C4X_STRT
+  txa
+  clc
+  adc !C4X_STRT
+  tax
+  lda @$c40000, x
+  sta print_src
+  plx
+  sep #$20 : .as
+  lda @c4pool_bank, x
+  sta print_bank
+  rts
+c4s_plain:
+  .as
+  stx print_src
+  lda #$c4
+  sta print_bank
+  rts
+
+
+; ======================================================================
+;  The Link's Settings rows: "Link" (Settings' row, in front of the tour's), a submenu with
+;  "Wi-Fi" (wifi.a65's screen) and "RetroAchievements", a submenu with "Enabled", "Mode" and
+;  "Account" (then, from the Link's answer, the LED row, the cloud account row, Radio, Satellaview and the clock).  Built in WRAM (LINK_TAB, RA_TAB, RA_KV, memmap.i65) from the templates below:
+;  each row's text and description are labels of this bank's pool, resolved here (lk_fix) in
+;  the menu language, so show_menu's own resolve_str leaves them alone.  The values are
+;  CFG bytes: show_menu edits them and sends SAVE_CFG, the firmware writes config.yml.
+;  The parental lock asks for Settings as a whole (lock_targets), so nothing here asks again.
+; ======================================================================
+#define LK_TAB_LEN  4+2*MENU_ENTRY_SIZE+1   /* LINK_TAB: the title, Wi-Fi, RetroAchievements, the end */
+#define LK_RA_LEN   4+3*MENU_ENTRY_SIZE+1   /* RA_TAB: the title, three rows, the end */
+#define LK_KV_LEN   12                      /* RA_KV: two entries and $ffff */
+#define LK_ACC_LEN  4+2*MENU_ENTRY_SIZE+1   /* RA_ACC: the title, Sign in, Sign out, the end */
+/* wifi.a65's answer copy and status (lockstep with WF_ANS / WF_ST / WF_RES there) */
+#define WF_ANS      $7E9A00
+#define WF_ST       $7E9C9F
+#define WF_RES      $7E9C86
+#define WFR_OK      0
+#define WFR_FAIL    1
+#define WFR_NOANS   2
+#define WFR_CANCEL  3
+#define RA_CAP      40          /* a composed line ("Signed in as <name>"): fm_popup and the title */
+/* scratch (C4_SCR, memmap.i65) */
+#define RA_SAVE     C4_SCR      /* 11 B: the caller's window_* / listsel_* / menu_top.. */
+#define RA_BAR      C4_SCR+12   /* 3 B: the caller's bar */
+#define RA_PICK     C4_SCR+15   /* the account screen's choice: 0 none, 1 sign in, 2 sign out */
+#define LK_SAVE     C4_SCR+16   /* 14 B: lk_keep / lk_back of the Link row's handler (Settings' state) */
+#define LK_LED      C4_SCR+30   /* the Link's LED, WQ_A_LED: 0 off, 1 on, $FF no LED */
+#define LK_T        C4_SCR+31   /* scratch byte */
+#define LK_ROWTXT   C4_SCR+32   /* 16 B: Settings' row, "Link" and the ellipsis of a submenu */
+#define LK_LEDTXT   C4_SCR+48   /* 48 B: the LED row, "<text_link_led> <value>" */
+#define CL_MAX      C4_SCR+96   /* cloud_width's widest */
+#define LK_VMIN     C4_SCR+97   /* lk_ver_ge: the version's minimum minor number */
+#define LK_CL       C4_SCR+98   /* the Link's cloud account, WQ_A_CLOUD: WQ_CLOUD_* */
+#define LK_PEND     C4_SCR+99   /* the pairing screen: 1 = a status request is out */
+#define LK_PSEQ     C4_SCR+100  /* its seq */
+#define LK_DONE     C4_SCR+101  /* the pairing screen: 1 = nothing more to wait for (expired, failed) */
+#define LK_SEEN     C4_SCR+102  /* the pairing screen: 1 = it showed a code */
+#define LK_PAL      C4_SCR+103  /* the palette of the next line cl_put prints */
+#define LK_PTIME    C4_SCR+104  /* word: frames to the next status request, or left for its answer */
+#define LK_VMAX     C4_SCR+106  /* the cloud row's widest value */
+#define LK_CODE     C4_SCR+107  /* 8 B: the pairing code (WQ_A_CLOUD_CODE) */
+#define LK_CUSER    C4_SCR+115  /* 33 B: the account's name (WQ_A_CLOUD_USER) */
+#define LK_CLTXT    C4_SCR+148  /* 48 B: the cloud row, "<text_link_cl> <value>" */
+#define LK_PLINE    C4_SCR+196  /* 49 B: a line of the pairing screen */
+#define LK_BIG      C4_SCR+245  /* the pairing screen: 1 = the layout with the QR code (a Link 0.9.0 or later) */
+#define LK_QRON     C4_SCR+246  /* 1 = the QR code's sprites are up */
+#define LK_WY       C4_SCR+247  /* the pairing screen's first line's row (window_y + 1) */
+#define LK_CLN      C4_SCR+248  /* cl_draw: the line of the code */
+#define LK_QN       C4_SCR+249  /* the QR's side, in modules (WQ_A_QR_SIDE) */
+#define LK_QOFF     C4_SCR+250  /* its first module in the 37-module square: the quiet zone and the centring */
+#define LK_QST      C4_SCR+251  /* word: its bytes per row */
+#define LK_QB       C4_SCR+253  /* 4 B: the row being drawn, shifted out a module at a time */
+#define LK_LINE     C4_SCR+257  /* 14 B: one pixel row of the 112-pixel square, 1 = dark */
+#define LK_LACC     C4_SCR+271  /* the byte of LK_LINE being filled */
+#define LK_LCNT     C4_SCR+272  /* its bits still to fill */
+#define LK_LIDX     C4_SCR+273  /* word: the next byte of LK_LINE */
+#define LK_QBIT     C4_SCR+275  /* the module being drawn: 1 = dark */
+#define LK_QVR      C4_SCR+276  /* 1 = the module row is a row of the QR (not the quiet zone) */
+#define LK_QR       C4_SCR+277  /* the module row of the pixel row (0..36; 37 = the transparent last row) */
+#define LK_QSUB     C4_SCR+278  /* the pixel row inside its module (0..2) */
+#define LK_QRB      C4_SCR+279  /* the module row LK_LINE holds */
+#define LK_YL       C4_SCR+280  /* word: the pixel row inside the half (0..55) */
+#define LK_P0       C4_SCR+282  /* bit plane 0 of the row: $ff opaque, 0 the transparent last row */
+#define LK_OX       C4_SCR+283  /* the OAM table being built: X, Y, tile */
+#define LK_OY       C4_SCR+284
+#define LK_OT       C4_SCR+285
+#define LK_CI       C4_SCR+286  /* sprite rows / columns left */
+#define LK_CJ       C4_SCR+287
+#define LK_T2       C4_SCR+288  /* word scratch */
+#define LK_QRC      C4_SCR+290  /* 8 B: the code the QR's sprites show */
+#define WA_LEDROW   LINK_TAB+4+2*MENU_ENTRY_SIZE   /* the LED row's place, after Wi-Fi and RetroAchievements */
+#define WA_RADIOROW LINK_TAB+4+4*MENU_ENTRY_SIZE   /* the Radio row's place, after the LED and the cloud account rows */
+#define WA_VERLEN   10          /* the Link's version text (WQ_A_VER) */
+#define WA_CONN     0           /* the answer's "on a network" byte (WQ_ANS + 0) */
+#define WA_LEN      272         /* the answer's payload (WQ_ANS, wifi.a65's WA_LEN) */
+#define CL_NAMECAP  20          /* the cloud row shows this much of the account's name */
+/* the pairing screen: a window of CLW_NL lines, each CLW_TW columns, centred */
+#define CLW_X       6
+#define CLW_Y       10
+#define CLW_W       52
+#define CLW_H       8
+#define CLW_TW      48
+#define CLW_NL      6
+#define CL_FIRST    60          /* frames to the first status request (the Link asks the cloud) */
+#define CL_POLL     120         /* frames between status requests: one every ~2 s */
+#define CL_WAIT     480         /* frames a status request waits for its answer (wf_ask's own) */
+/* the layout with the QR code (a Link 0.9.0 or later): the page to open in the title, its address and
+   the code on the first two lines, then the QR code, 111 x 111 pixels, in OBJ (cl_qr_show) */
+#define CLQ_Y       9
+#define CLQ_H       18
+#define QR_X0       72          /* the square's left edge (pixels): centred on the window */
+#define QR_OAMY     83          /* its top, OAM Y (one line above the screen line, 84: two lines below the code) */
+#define QR_NSPR     7           /* 7 x 7 sprites of 16 x 16: 112 x 112 pixels, the last row and column clear */
+#define QR_HALF     3584        /* the tiles of 7 rows of 16 tiles (the OBJ name table's width), 4bpp */
+#define QR_BUF      COVER_SMALL_TILEBUF   /* the cover's scratch: the cover is hidden under a menu */
+
+; link_row: Settings' Link row at $7E:X, then LINK_TAB (its first row, the Wi-Fi one, left
+; for link_row_c3 to write: wifi.a65), RA_TAB and RA_KV.  The RetroAchievements row only with
+; a firmware whose NETBLK is version 2 or later, the one that knows CFG_RA_*.  Called by
+; link_row_c3 (bank $C3, after c4_bank_ok).  .as/.xl, DP 0, DB $7E in and out.
+link_row:
+  .as : .xl
+  phx
+  txy
+  rep #$20 : .al
+  lda #MENU_ENTRY_SIZE-1
+  ldx #!lk_cfgrow
+  jsr lk_copy
+  .as : .xl
+  plx
+  jsr lk_row_fix
+  phx                       ; its text: "Link" and a submenu's ellipsis, in LK_ROWTXT (the row is
+  ldx #!mtext_link_row      ;   a function now, link_h_open, and show_menu adds the ellipsis
+  jsr c4_str                ;   only to MTYPE_SUBMENU rows)
+  ldx #$0000
+  jsr lk_cat_row
+  lda #$7f
+  sta !LK_ROWTXT, x
+  lda #$80
+  sta !LK_ROWTXT+1, x
+  stz !LK_ROWTXT+2, x
+  plx
+  rep #$20 : .al
+  lda #!LK_ROWTXT
+  sta !$0001, x
+  sep #$20 : .as
+  lda #$7e
+  sta !$0003, x
+  rep #$20 : .al
+  lda #LK_TAB_LEN-1
+  ldx #!lk_tab
+  ldy #!LINK_TAB
+  jsr lk_copy
+  .as : .xl
+  ldx #!LINK_TAB
+  jsr lk_tab_fix
+  lda @NETBLK+NB_H_VERSION
+  cmp #NETBLK_VERSION
+  bcs lkr_ra
+  lda #$00                  ; an older firmware: the Wi-Fi row alone
+  sta !LINK_TAB+4+MENU_ENTRY_SIZE
+lkr_ra:
+  .as : .xl
+  jsr ra_tabs
+  rtl
+
+; ra_tabs: RA_TAB and RA_KV from their templates, resolved.  .as/.xl.
+ra_tabs:
+  .as : .xl
+  rep #$20 : .al
+  lda #LK_RA_LEN-1
+  ldx #!lk_ra
+  ldy #!RA_TAB
+  jsr lk_copy
+  .as : .xl
+  ldx #!RA_TAB
+  jsr lk_tab_fix
+  rep #$20 : .al
+  lda #LK_KV_LEN-1
+  ldx #!lk_kv
+  ldy #!RA_KV
+  jsr lk_copy
+  .as : .xl
+  ldx #!RA_KV+2
+  jsr lk_fix
+  ldx #!RA_KV+7
+  jmp lk_fix
+
+; ra_gopt_group: the game options' extra group (gameopt.a65 gb_extra, after c4_bank_ok):
+; RA_GOPT = RA_TAB's title and its two value rows, and at $7E:X the submenu row that opens
+; it, the shape of a Settings row gopt_build walks.  gox_match keeps the rows the firmware
+; publishes (the game's CFG_RA_* in GAMEOPT_BLK), so a firmware without them, or a game that
+; is not a SNES one, drops the group.  .as/.xl, DP 0, DB $7E in and out.
+ra_gopt_group:
+  .as : .xl
+  phx
+  jsr ra_tabs
+  rep #$20 : .al
+  lda #4+2*MENU_ENTRY_SIZE-1
+  ldx #!RA_TAB
+  ldy #!RA_GOPT
+  mvn $7e, $7e
+  sep #$20 : .as
+  lda #$00
+  sta !RA_GOPT+4+2*MENU_ENTRY_SIZE
+  ply
+  phy
+  rep #$20 : .al
+  lda #MENU_ENTRY_SIZE-1
+  ldx #!lk_garow
+  jsr lk_copy
+  .as : .xl
+  plx
+  jsr lk_row_fix
+  rtl
+
+; lk_copy: A+1 bytes from $C4:X to $7E:Y.  .al in, .as out.
+lk_copy:
+  .al : .xl
+  mvn $7e, $c4
+  sep #$20 : .as
+  rts
+
+; lk_tab_fix: a menu table at $7E:X resolved (its title and every row up to the end).
+lk_tab_fix:
+  .as : .xl
+  phx
+  inx
+  jsr lk_fix
+  plx
+  inx
+  inx
+  inx
+  inx
+ltf_row:
+  .as : .xl
+  lda !$0000, x
+  beq ltf_out
+  jsr lk_row_fix
+  rep #$20 : .al
+  txa
+  clc
+  adc #MENU_ENTRY_SIZE
+  tax
+  sep #$20 : .as
+  bra ltf_row
+ltf_out:
+  .as : .xl
+  rts
+
+; lk_row_fix: the row at $7E:X resolved (its text +1 and description +11).  Keeps X.
+lk_row_fix:
+  .as : .xl
+  phx
+  inx
+  jsr lk_fix
+  rep #$20 : .al
+  txa
+  clc
+  adc #$000a
+  tax
+  sep #$20 : .as
+  jsr lk_fix
+  plx
+  rts
+
+; lk_fix: the long pointer at $7E:X, when it names a string of this bank (c4_str) or of bank
+; $C3's pool (fmf_str: the text_lk3_* labels, which $C4 has no room for), replaced by that
+; string in the menu language.  Keeps X.
+lk_fix:
+  .as : .xl
+  lda !$0002, x
+  cmp #$c4
+  beq lkf_go
+  cmp #$c3
+  bne lkf_out
+lkf_go:
+  .as : .xl
+  lsr                       ; carry SET for $C3 ($C4 is even)
+  phx
+  php
+  rep #$20 : .al
+  lda !$0000, x
+  tax
+  plp                       ; .as again, and that carry
+  .as
+  bcs lkf_c3
+  jsr c4_str
+  bra lkf_put
+lkf_c3:
+  .as : .xl
+  jsl @fmf_str
+lkf_put:
+  .as : .xl
+  plx
+  rep #$20 : .al
+  lda print_src
+  sta !$0000, x
+  sep #$20 : .as
+  lda print_bank
+  sta !$0002, x
+lkf_out:
+  .as : .xl
+  rts
+
+; Mode's greying predicate (show_menu, menu_check_disabled_func, which rtl's to the address
+; the row holds + 1: the row holds ra_grey_off - 1): grey while
+; RetroAchievements is off.  Cosmetic, like every predicate: the row stays editable (the
+; firmware ignores the byte with Enabled off).  Carry SET = grey.
+ra_grey_off:
+  .as
+  lda @CFG_RA_ENABLE
+  beq rgo_grey
+  clc
+  rtl
+rgo_grey:
+  .as
+  sec
+  rtl
+
+; ======================================================================
+;  Settings > Link > RetroAchievements > Account (ra_h_account): the Link's account, through
+;  the Wi-Fi request queue (wifi.a65 wf_ask_far, the ops WIFI_OP_RA_*).  The status first;
+;  then a menu titled with it ("Signed in as <name>", "No account on the Link", ...) with
+;  "Sign in..." and, with an account, "Sign out".  Signing in types the user (the Link's name
+;  to start with) and the password (drawn as '*') on the name keyboard, into the request
+;  (WQ_REQ_RA_USER / _PASS), and waits up to 45 s.  The request's payload (+2..+161) is wiped
+;  on every way out: after the answer, and when either keyboard is cancelled.
+; ======================================================================
+; the row's handler (show_menu MTYPE_FUNC: any DBR/DP in, rtl out).  show_menu goes on with
+; its window, list and bar where they were: kept across the screen.
+ra_h_account:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  rep #$20 : .al
+  ldx #!window_x
+  ldy #!RA_SAVE
+  lda #$0003
+  mvn $7e, $7e
+  ldx #!listsel_sel
+  lda #$0003
+  mvn $7e, $7e
+  ldx #!menu_top
+  lda #$0002
+  mvn $7e, $7e
+  sep #$20 : .as
+  lda bar_xl
+  sta !RA_BAR
+  lda bar_yl
+  sta !RA_BAR+1
+  lda bar_wl
+  sta !RA_BAR+2
+  jsr ra_account
+  jsl @fmf_env
+  .as : .xl
+  rep #$20 : .al
+  ldx #!RA_SAVE
+  ldy #!window_x
+  lda #$0003
+  mvn $7e, $7e
+  ldy #!listsel_sel
+  lda #$0003
+  mvn $7e, $7e
+  ldy #!menu_top
+  lda #$0002
+  mvn $7e, $7e
+  sep #$20 : .as
+  lda !RA_BAR
+  sta bar_xl
+  lda !RA_BAR+1
+  sta bar_yl
+  lda !RA_BAR+2
+  sta bar_wl
+  pld
+  plb
+  plp
+  rtl
+
+ra_account:
+  .as : .xl
+  ldx #!text_ra_asking
+  lda #WIFI_OP_RA_STATUS
+  ldy #480                  ; 8 s, the Wi-Fi status's own
+  jsr ra_ask
+  cmp #WFR_CANCEL
+  beq rac_out
+  cmp #WFR_NOANS
+  bne rac_ans
+  jmp ra_noans
+rac_ans:
+  .as : .xl
+  lda !WF_ANS+WQ_A_RA_MAGIC ; an older Link answers FAIL, without the marker
+  cmp #$52                  ; 'R'
+  beq rac_new
+  ldx #!text_ra_old
+  jmp ra_pop
+rac_new:
+  .as : .xl
+  lda !WF_RES
+  beq rac_menu
+  jmp ra_fail
+rac_menu:
+  .as : .xl
+  jsr ra_take_user
+  jsr ra_acc_show
+  lda !RA_PICK
+  cmp #$01
+  bne rac_nin
+  jmp ra_login
+rac_nin:
+  .as : .xl
+  cmp #$02
+  bne rac_out
+  jmp ra_logout
+rac_out:
+  .as : .xl
+  rts
+
+; ra_take_user: the answer's name into RA_USER (NUL-terminated, 32 bytes at most)
+ra_take_user:
+  .as : .xl
+  ldx #$0000
+rtu_loop:
+  .as : .xl
+  lda !WF_ANS+WQ_A_RA_USER, x
+  cpx #$0020
+  bcc rtu_put
+  lda #$00
+rtu_put:
+  .as : .xl
+  sta !RA_USER, x
+  inx
+  cpx #$0021
+  bcc rtu_loop
+  rts
+
+; ra_acc_show: RA_ACC titled with the account's state, over the submenu.  RA_PICK = the row
+; picked (0 = B).
+ra_acc_show:
+  .as : .xl
+  rep #$20 : .al
+  lda #LK_ACC_LEN-1
+  ldx #!lk_acc
+  ldy #!RA_ACC
+  jsr lk_copy
+  .as : .xl
+  ldx #!RA_ACC
+  jsr lk_tab_fix
+  lda !WF_ANS+WQ_A_RA_STATE
+  ldx #!text_ra_as
+  cmp #WQ_RA_CONNECTED
+  beq ras_name
+  ldx #!text_ra_waiting
+  cmp #WQ_RA_TRYING
+  beq ras_name
+  ldx #!text_ra_refused
+  cmp #WQ_RA_REFUSED
+  beq ras_plain
+  ldx #!text_ra_off
+  cmp #WQ_RA_MODOFF
+  beq ras_noout
+  ldx #!text_ra_noacct
+ras_noout:
+  .as : .xl
+  lda #$00                  ; no account: no "Sign out"
+  sta !RA_ACC+4+MENU_ENTRY_SIZE
+ras_plain:
+  .as : .xl
+  jsr c4_str
+  bra ras_title
+ras_name:
+  .as : .xl
+  jsr ra_compose
+ras_title:
+  .as : .xl
+  rep #$20 : .al
+  lda print_src
+  sta !RA_ACC+1
+  sep #$20 : .as
+  lda print_bank
+  sta !RA_ACC+3
+  lda window_x              ; one step in, like a submenu; RA_CAP columns of title fit
+  inc
+  inc
+  cmp #$11
+  bcc ras_x
+  lda #$10
+ras_x:
+  .as : .xl
+  sta window_x
+  inc window_y
+  stz !RA_PICK
+  lda #$7e
+  pha
+  plb
+  ldx #!RA_ACC
+  jsl @ui_call_show_menu
+  jsl @fmf_env
+  .as : .xl
+  rts
+
+; the account menu's rows (MTYPE_FUNC_CLOSE: show_menu closes after them)
+ra_pk_in:
+  php
+  sep #$20 : .as
+  lda #$01
+  bra rpk_set
+ra_pk_out:
+  php
+  sep #$20 : .as
+  lda #$02
+rpk_set:
+  .as
+  sta @RA_PICK
+  plp
+  rtl
+
+; Sign in: the user, the password, then RA_LOGIN.  The Link answers BUSY at once (and wipes
+; the password from the block) and again when the server has answered.
+ra_login:
+  .as : .xl
+  jsr ra_wipe
+  ldx #$0000                ; the Link's name to start with
+rlg_user:
+  .as : .xl
+  lda !RA_USER, x
+  sta @WIFI_BLK+WQ_REQ_RA_USER, x
+  inx
+  cpx #$0021
+  bcc rlg_user
+  ldx #!text_ra_user
+  jsr ra_pre_str
+  lda #$20                  ; 32 bytes and the NUL (user[33])
+  ldx #!WIFI_BLK+WQ_REQ_RA_USER
+  jsl @wf_kbd_far
+  bcc rlg_cancel
+  ldx #!text_ra_pass
+  jsr ra_pre_str
+  lda #$bf                  ; 63 bytes and the NUL (password[64]); bit 7: drawn as '*'
+  ldx #!WIFI_BLK+WQ_REQ_RA_PASS
+  jsl @wf_kbd_far
+  bcc rlg_cancel
+  ldx #$0000                ; the name typed, for the answer that brings none
+rlg_keep:
+  .as : .xl
+  lda @WIFI_BLK+WQ_REQ_RA_USER, x
+  sta !RA_USER, x
+  inx
+  cpx #$0021
+  bcc rlg_keep
+  ldx #!text_ra_logging
+  lda #WIFI_OP_RA_LOGIN
+  ldy #2700                 ; 45 s: the Link waits for the server up to 30
+  jsr ra_ask
+  pha
+  jsr ra_wipe
+  pla
+  cmp #WFR_CANCEL
+  beq rlg_out
+  cmp #WFR_NOANS
+  bne rlg_ans
+  jmp ra_noans
+rlg_ans:
+  .as : .xl
+  cmp #WFR_OK
+  bne rlg_fail
+  lda !WF_ANS+WQ_A_RA_USER
+  beq rlg_ok
+  jsr ra_take_user
+rlg_ok:
+  .as : .xl
+  ldx #!text_ra_as
+  jsr ra_compose
+  jsr ra_pre
+  jsl @fmf_popup
+  rts
+rlg_fail:
+  .as : .xl
+  lda !WF_ST
+  ldx #!text_ra_denied
+  cmp #WIFI_ST_RA_DENIED
+  beq rlg_pop
+  ldx #!text_ra_off
+  cmp #WIFI_ST_RA_OFF
+  beq rlg_pop
+  ldx #!text_ra_net
+  cmp #WIFI_ST_RA_NET
+  beq rlg_pop
+  jmp ra_fail               ; HOSTBUSY and any other failure
+rlg_pop:
+  .as : .xl
+  jmp ra_pop
+rlg_cancel:
+  .as : .xl
+  jmp ra_wipe
+rlg_out:
+  .as : .xl
+  rts
+
+; Sign out: the yes/no box ("Sign out of RetroAchievements?" and the name), then RA_LOGOUT.
+ra_logout:
+  .as : .xl
+  ldx #!text_ra_logout_ask
+  jsr c4_str
+  jsl @fmf_cl_first
+  lda !RA_USER
+  beq rlo_ask
+  jsr ra_name_line
+  jsl @fmf_cl_add
+rlo_ask:
+  .as : .xl
+  jsl @fmf_confirm          ; carry SET = Yes
+  bcc rlo_out
+  ldx #!text_ra_asking
+  lda #WIFI_OP_RA_LOGOUT
+  ldy #480
+  jsr ra_ask
+  cmp #WFR_CANCEL
+  beq rlo_out
+  cmp #WFR_NOANS
+  bne rlo_ans
+  jmp ra_noans
+rlo_ans:
+  .as : .xl
+  cmp #WFR_OK
+  beq rlo_ok
+  jmp ra_fail
+rlo_ok:
+  .as : .xl
+  ldx #!text_ra_out
+  jsr ra_pre_str
+  jsl @fmf_popup
+rlo_out:
+  .as : .xl
+  rts
+
+; ra_ask: request A (WIFI_OP_*), at most Y frames, the wait box saying label X.  A = WFR_*.
+ra_ask:
+  .as : .xl
+  pha
+  phy
+  jsr ra_pre_str
+  ply
+  pla
+  jsl @wf_ask_far
+  rts
+
+; ra_pre_str / ra_pre: label X (this bank), or the string at print_src / print_bank, as
+; FMX_PRE: the resolved text the helpers of $C3 take for their label 0.
+ra_pre_str:
+  .as : .xl
+  jsr c4_str
+ra_pre:
+  .as : .xl
+  rep #$20 : .al
+  lda print_src
+  sta !FMX_PRE
+  sep #$20 : .as
+  lda print_bank
+  sta !FMX_PRE+2
+  rts
+
+; the popups: label X of this bank (ra_pop), the Link's silence and its plain failure (the
+; Wi-Fi screen's own texts, bank $C3), each with the error blip
+ra_pop:
+  .as : .xl
+  jsr ra_pre_str
+  lda #$04                  ; error blip
+  sta @SFX_MAILBOX
+  jsl @fmf_popup
+  rts
+ra_noans:
+  .as : .xl
+  ldx #!text_wifi_noans
+  bra rpx_go
+ra_fail:
+  .as : .xl
+  ldx #!text_wifi_fail
+rpx_go:
+  .as : .xl
+  lda #$04                  ; error blip
+  sta @SFX_MAILBOX
+  jsl @fmf_popx
+  rts
+
+; ra_compose: RA_LINE = label X, a space and RA_USER (made printable), RA_CAP bytes at most;
+; print_src / print_bank = RA_LINE.  ra_name_line: RA_LINE = RA_USER alone.
+ra_compose:
+  .as : .xl
+  jsr c4_str
+  rep #$20 : .al
+  lda print_src
+  sta print_ptr
+  sep #$20 : .as
+  lda print_bank
+  sta print_ptr+2
+  ldy #$0000
+  ldx #$0000
+rco_lbl:
+  .as : .xl
+  lda [print_ptr], y
+  cmp #$02                  ; 0 and 1 end a string
+  bcc rco_sp
+  sta !RA_LINE, x
+  inx
+  iny
+  cpx #RA_CAP
+  bcc rco_lbl
+  bra rco_end
+rco_sp:
+  .as : .xl
+  lda #$20
+  sta !RA_LINE, x
+  inx
+  bra rco_name
+ra_name_line:
+  .as : .xl
+  ldx #$0000
+rco_name:
+  .as : .xl
+  ldy #$0000
+rco_nloop:
+  .as : .xl
+  cpx #RA_CAP
+  bcs rco_end
+  lda !RA_USER, y
+  beq rco_end
+  cmp #$20                  ; what the font cannot show as one cell: '?'
+  bcc rco_q
+  cmp #$7f
+  bcc rco_put
+rco_q:
+  .as : .xl
+  lda #$3f
+rco_put:
+  .as : .xl
+  sta !RA_LINE, x
+  inx
+  iny
+  bra rco_nloop
+rco_end:
+  .as : .xl
+  lda #$00
+  sta !RA_LINE, x
+  ldx #!RA_LINE
+  stx print_src
+  lda #$7e
+  sta print_bank
+  rts
+
+; ra_wipe: the request's payload zeroed (+2..+161: the user and the password)
+ra_wipe:
+  .as : .xl
+  ldx #WQ_REQ_LEN-1
+  lda #$00
+rwp_loop:
+  .as : .xl
+  sta @WIFI_BLK+WQ_REQ, x
+  dex
+  bpl rwp_loop
+  rts
+
+;  ======================================================================
+;  Settings > Link (link_h_open, the row's handler: show_menu MTYPE_FUNC, any DBR/DP in, rtl
+;  out).  No Link on the port (no 'H','S' in NETBLK's host area, which the firmware zeroes at
+;  boot and when the host stops talking, netblk.h, and the Link writes when it finds the
+;  cartridge): a popup, and the submenu stays shut.  Otherwise the Link's status first
+;  (WIFI_OP_STATUS, the wait box), for the LED row: a Link 0.7.0 or later says in every answer
+;  whether its LED is on (WQ_A_LED), and a Link 0.8.0 or later the state of its cloud account
+;  (WQ_A_CLOUD, the cloud row); then LINK_TAB, one step in like a submenu.  B on the wait box
+;  goes back to Settings.  No answer in time (the cable just pulled, a Link that hangs): a popup
+;  that says so, and the submenu stays shut, as with no Link at all.  A Link that answers a
+;  failure, or an older one, gets the submenu without the rows it cannot fill.
+; ======================================================================
+link_h_open:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  ldx #!LK_SAVE
+  jsr lk_keep
+  rep #$20 : .al
+  lda @NETBLK+NB_HOST_MAGIC
+  cmp #$5348                ; 'H','S'
+  sep #$20 : .as
+  beq lho_dev
+  ldx #!text_link_nodev
+  jsr ra_pop
+  bra lho_back
+lho_dev:
+  .as : .xl
+  jsr lk_led_at             ; no LED row unless the answer brings one
+  lda #$00
+  sta !$0000, y
+  ldx #!text_ra_asking
+  lda #WIFI_OP_STATUS
+  ldy #480                  ; 8 s, the Wi-Fi status's own
+  jsr ra_ask
+  cmp #WFR_CANCEL
+  beq lho_back
+  cmp #WFR_NOANS
+  bne lho_ans
+  jsr ra_noans              ; 'H','S' is there but nobody answers: "the Link did not answer"
+  bra lho_back
+lho_ans:
+  .as : .xl
+  cmp #WFR_OK
+  bne lho_open
+  jsr lk_led_take
+  jsr lk_cl_row
+  jsr rd_row
+  jsr bx_row
+  jsr ck_row
+  jsl @fw_row_far           ; Firmware updates (fwdl.a65, bank $C3)
+lho_open:
+  .as : .xl
+  ldx #!LK_SAVE             ; the window show_menu greyed, one step in
+  jsr lk_back
+  lda window_x
+  inc
+  inc
+  sta window_x
+  inc window_y
+  lda #$7e
+  pha
+  plb
+  ldx #!LINK_TAB
+  jsl @ui_call_show_menu
+  jsl @fmf_env
+  .as : .xl
+lho_back:
+  .as : .xl
+  ldx #!LK_SAVE
+  jsr lk_back
+  pld
+  plb
+  plp
+  rtl
+
+; lk_led_take: an answer in WF_ANS from a Link 0.7.0 or later: its LED into LK_LED and the LED
+; row into LINK_TAB, after the rows link_row left (a firmware with NETBLK v1 has no
+; RetroAchievements row: the LED row takes its place).
+lk_led_take:
+  .as : .xl
+  jsr lk_ver_ok
+  bcc llt_out
+  lda !WF_ANS+WQ_A_LED
+  sta !LK_LED
+  jsr lk_led_text
+  jsr lk_led_at
+  phy
+  rep #$20 : .al
+  lda #MENU_ENTRY_SIZE-1
+  ldx #!lk_ledrow
+  jsr lk_copy
+  .as : .xl
+  plx
+  jsr lk_row_fix            ; its description
+  lda #$00
+  sta !MENU_ENTRY_SIZE, x   ; the end of the table
+llt_out:
+  .as : .xl
+  rts
+
+; lk_led_at: Y = the LED row's place in LINK_TAB: after the RetroAchievements row, or in its
+; place with a firmware whose NETBLK is version 1 (link_row leaves that row out)
+lk_led_at:
+  .as : .xl
+  ldy #!WA_LEDROW
+  lda @NETBLK+NB_H_VERSION
+  cmp #NETBLK_VERSION
+  bcs lla_out
+  ldy #!WA_LEDROW-MENU_ENTRY_SIZE
+lla_out:
+  .as : .xl
+  rts
+
+; lk_ver_ok: carry SET when the version text of the answer (WQ_A_VER) is 0.7 or later;
+; lk_ver_ge: 0.A or later.
+lk_ver_ok:
+  .as : .xl
+  lda #$07
+lk_ver_ge:
+  .as : .xl
+  sta !LK_VMIN
+  ldx #$0000
+  jsr lvo_num
+  bcc lvo_no
+  bne lvo_yes               ; 1.x and later
+  lda !WF_ANS+WQ_A_VER, x
+  cmp #$2e                  ; '.'
+  bne lvo_no
+  inx
+  jsr lvo_num
+  bcc lvo_no
+  cmp !LK_VMIN
+  rts
+lvo_no:
+  .as : .xl
+  clc
+  rts
+lvo_yes:
+  .as : .xl
+  sec
+  rts
+; lvo_num: the number at WQ_A_VER + X (X past it), A = its value (Z set when 0), carry SET
+; when it had a digit
+lvo_num:
+  .as : .xl
+  stz !LK_T
+  ldy #$0000
+lvn_loop:
+  .as : .xl
+  cpx #WA_VERLEN
+  bcs lvn_end
+  lda !WF_ANS+WQ_A_VER, x
+  sec
+  sbc #$30                  ; '0'
+  cmp #$0a
+  bcs lvn_end
+  pha
+  lda !LK_T                 ; LK_T * 10 + the digit (a version is a few digits)
+  asl
+  asl
+  clc
+  adc !LK_T
+  asl
+  sta !LK_T
+  pla
+  clc
+  adc !LK_T
+  sta !LK_T
+  inx
+  iny
+  bra lvn_loop
+lvn_end:
+  .as : .xl
+  cpy #$0001
+  lda !LK_T
+  rts
+
+; lk_led_text: LK_LEDTXT = "<text_link_led> <On / Off / no LED>" (LK_LED)
+lk_led_text:
+  .as : .xl
+  ldx #!text_link_led
+  jsr c4_str
+  ldx #$0000
+  jsr lk_cat_led
+  lda #$20
+  sta !LK_LEDTXT, x
+  inx
+  phx
+  lda !LK_LED
+  ldx #!text_link_ledoff
+  cmp #$00
+  beq llx_val
+  ldx #!text_link_ledon
+  cmp #$01
+  beq llx_val
+  ldx #!text_link_lednone
+llx_val:
+  .as : .xl
+  jsr c4_str
+  plx                       ; X = where the value starts
+  phx
+  jsr lk_cat_led            ; X = past it
+  ; padded with spaces to the longer of On and Off: show_menu prints a row over the old
+  ; text without clearing it, and "On" over "Off" left "Onf" (seen on the Mk.II)
+  phx
+  ldx #!text_link_ledoff
+  jsr lk_c4len
+  sta !LK_T
+  ldx #!text_link_ledon
+  jsr lk_c4len
+  cmp !LK_T
+  bcs llx_len
+  lda !LK_T
+llx_len:
+  .as : .xl
+  rep #$20 : .al
+  and #$00ff
+  clc
+  adc 3, s                  ; + where the value starts = where the longer one would end
+  sec
+  sbc 1, s                  ; - where this one ends = the spaces to add
+  tay
+  plx                       ; X = past the value
+  pla
+  sep #$20 : .as
+  lda #$20
+llx_pad:
+  .as : .xl
+  cpy #$0001
+  bcc llx_done              ; none to add (this value is the longer one)
+  cpy #$8000
+  bcs llx_done
+  cpx #47
+  bcs llx_done
+  sta !LK_LEDTXT, x
+  inx
+  dey
+  bra llx_pad
+llx_done:
+  .as : .xl
+  stz !LK_LEDTXT, x
+  rts
+
+; lk_c4len: A = the length of the $C4 string X names (c4_str), at most 47
+lk_c4len:
+  .as : .xl
+  jsr c4_str
+  ldy #$0000
+lcn_loop:
+  .as : .xl
+  lda [print_src], y
+  beq lcn_end
+  iny
+  cpy #47
+  bcc lcn_loop
+lcn_end:
+  .as : .xl
+  tya
+  rts
+
+; lk_cat_led / lk_cat_row: [print_src] appended to LK_LEDTXT / LK_ROWTXT at X (X past it)
+lk_cat_led:
+  .as : .xl
+  ldy #$0000
+lcl_loop:
+  .as : .xl
+  lda [print_src], y
+  beq lcl_end
+  sta !LK_LEDTXT, x
+  inx
+  iny
+  cpx #47
+  bcc lcl_loop
+lcl_end:
+  .as : .xl
+  rts
+lk_cat_row:
+  .as : .xl
+  ldy #$0000
+lcr_loop:
+  .as : .xl
+  lda [print_src], y
+  beq lcr_end
+  sta !LK_ROWTXT, x
+  inx
+  iny
+  cpx #13
+  bcc lcr_loop
+lcr_end:
+  .as : .xl
+  rts
+
+; The LED row's handler (show_menu MTYPE_FUNC, any DBR/DP in, rtl out): WIFI_OP_LED with the
+; other state, then the row says what the Link answered (show_menu reprints its rows after a
+; function).  No LED on the Link: the error blip.
+link_h_led:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  lda !LK_LED
+  cmp #$02
+  bcc lhl_go
+  lda #$04                  ; error blip
+  sta @SFX_MAILBOX
+  bra lhl_out
+lhl_go:
+  .as : .xl
+  eor #$01
+  sta @WIFI_BLK+WQ_REQ
+  ldx #!RA_SAVE
+  jsr lk_keep
+  ldx #!text_ra_asking
+  lda #WIFI_OP_LED
+  ldy #480
+  jsr ra_ask
+  cmp #WFR_CANCEL
+  beq lhl_back
+  cmp #WFR_NOANS
+  bne lhl_ans
+  jsr ra_noans
+  bra lhl_back
+lhl_ans:
+  .as : .xl
+  cmp #WFR_OK
+  beq lhl_ok
+  jsr ra_fail
+  bra lhl_back
+lhl_ok:
+  .as : .xl
+  lda !WF_ANS+WQ_A_LED
+  sta !LK_LED
+  jsr lk_led_text
+  lda #$02                  ; confirm blip
+  sta @SFX_MAILBOX
+lhl_back:
+  .as : .xl
+  ldx #!RA_SAVE
+  jsr lk_back
+lhl_out:
+  .as : .xl
+  pld
+  plb
+  plp
+  rtl
+
+; ======================================================================
+;  Settings > Link > the cloud account row (a Link 0.8.0 or later: every answer but a scan's
+;  carries WQ_A_CLOUD, the code and the account's name).  "<text_link_cl> <value>": "Not
+;  paired", the account's name, or "Code XXXXXX" while a pairing code is alive.  A on it:
+;    not paired   WIFI_OP_PAIR (the Link asks the cloud for a code and polls the cloud on its
+;                 own), then the pairing screen (cl_screen): the page to open, its address and
+;                 the code, asking the Link's status every ~2 s until the account is paired
+;                 (the popup "Paired as <name>"), the code expired, or B.  A code still alive
+;                 opens the screen straight away.
+;    paired       the yes/no box ("No" first), then WIFI_OP_UNPAIR.
+;  The row says what the last answer said (cl_take, after each of them).
+; ======================================================================
+; lk_cl_row: an answer in WF_ANS from a Link 0.8.0 or later: the cloud part taken (cl_take) and
+; the cloud row into LINK_TAB, after the LED row (which every such Link has).
+lk_cl_row:
+  .as : .xl
+  lda #$08
+  jsr lk_ver_ge
+  bcc lcw_out
+  jsr cl_take
+  jsr lk_led_at
+  rep #$20 : .al
+  tya
+  clc
+  adc #MENU_ENTRY_SIZE      ; after the LED row
+  tay
+  pha
+  lda #MENU_ENTRY_SIZE-1
+  ldx #!lk_clrow
+  jsr lk_copy
+  .as : .xl
+  plx
+  jsr lk_row_fix            ; its description
+  lda #$00
+  sta !MENU_ENTRY_SIZE, x   ; the end of the table
+lcw_out:
+  .as : .xl
+  rts
+
+; cl_take: the cloud part of the answer in WF_ANS into LK_CL / LK_CODE / LK_CUSER (each field
+; NUL-terminated whatever came), then the row's text (cl_text)
+cl_take:
+  .as : .xl
+  lda !WF_ANS+WQ_A_CLOUD
+  cmp #WQ_CLOUD_PAIRING+1
+  bcc clt_st
+  lda #WQ_CLOUD_NONE        ; a state this menu does not know: not paired
+clt_st:
+  .as : .xl
+  sta !LK_CL
+  ldx #$0000
+clt_code:
+  .as : .xl
+  lda !WF_ANS+WQ_A_CLOUD_CODE, x
+  cpx #WQ_A_CLOUD_CODE_LEN-1
+  bcc clt_cput
+  lda #$00
+clt_cput:
+  .as : .xl
+  sta !LK_CODE, x
+  inx
+  cpx #WQ_A_CLOUD_CODE_LEN
+  bcc clt_code
+  ldx #$0000
+clt_user:
+  .as : .xl
+  lda !WF_ANS+WQ_A_CLOUD_USER, x
+  cpx #WQ_A_CLOUD_USER_LEN-1
+  bcc clt_uput
+  lda #$00
+clt_uput:
+  .as : .xl
+  sta !LK_CUSER, x
+  inx
+  cpx #WQ_A_CLOUD_USER_LEN
+  bcc clt_user
+  ; fall through
+
+; cl_text: LK_CLTXT = "<text_link_cl> <value>" (LK_CL), the value padded with spaces to the
+; widest it can be: show_menu prints a row over the old text without clearing it, and a
+; shorter value would leave the tail of the longer one
+cl_text:
+  .as : .xl
+  ldx #!text_link_cl_none   ; LK_VMAX = the widest: "Not paired", "Code" + 8, the name's cap
+  jsr lk_c4len
+  sta !LK_VMAX
+  ldx #!text_link_cl_code
+  jsr lk_c4len
+  clc
+  adc #$08                  ; a space and the code
+  cmp !LK_VMAX
+  bcc clx_vcode
+  sta !LK_VMAX
+clx_vcode:
+  .as : .xl
+  lda #CL_NAMECAP
+  cmp !LK_VMAX
+  bcc clx_vname
+  sta !LK_VMAX
+clx_vname:
+  .as : .xl
+  ldx #!text_link_cl
+  jsr c4_str
+  ldx #$0000
+  jsr lk_cat_cl
+  lda #$20
+  jsr clx_put
+  phx                       ; where the value starts
+  lda !LK_CL
+  cmp #WQ_CLOUD_PAIRED
+  beq clx_user
+  cmp #WQ_CLOUD_PAIRING
+  beq clx_code
+  ldx #!text_link_cl_none
+  jsr c4_str
+  plx
+  phx
+  jsr lk_cat_cl
+  bra clx_pad
+clx_code:
+  .as : .xl
+  ldx #!text_link_cl_code
+  jsr c4_str
+  plx
+  phx
+  jsr lk_cat_cl
+  lda #$20
+  jsr clx_put
+  ldy #$0000
+clx_cloop:
+  .as : .xl
+  lda !LK_CODE, y
+  beq clx_pad
+  jsr clx_put
+  iny
+  cpy #WQ_A_CLOUD_CODE_LEN
+  bcc clx_cloop
+  bra clx_pad
+clx_user:
+  .as : .xl
+  ldy #$0000
+  lda !LK_CUSER
+  bne clx_uloop
+  lda #$3f                  ; no name given: '?'
+  jsr clx_put
+  bra clx_pad
+clx_uloop:
+  .as : .xl
+  cpy #CL_NAMECAP
+  bcs clx_pad
+  lda !LK_CUSER, y
+  beq clx_pad
+  cmp #$20                  ; what the font cannot show as one cell: '?'
+  bcc clx_q
+  cmp #$7f
+  bcc clx_uput
+clx_q:
+  .as : .xl
+  lda #$3f
+clx_uput:
+  .as : .xl
+  jsr clx_put
+  iny
+  bra clx_uloop
+clx_pad:
+  .as : .xl
+  rep #$20 : .al
+  lda !LK_VMAX
+  and #$00ff
+  clc
+  adc 1, s                  ; + where the value starts = where the widest one would end
+  cmp #47
+  bcc clx_tgt
+  lda #47
+clx_tgt:
+  .al : .xl
+  sta 1, s
+clx_ploop:
+  .al : .xl
+  txa
+  cmp 1, s
+  sep #$20 : .as
+  bcs clx_end
+  lda #$20
+  sta !LK_CLTXT, x
+  inx
+  rep #$20 : .al
+  bra clx_ploop
+clx_end:
+  .as : .xl
+  stz !LK_CLTXT, x
+  plx
+  rts
+; clx_put: A appended to LK_CLTXT at X (X past it), 47 bytes at most
+clx_put:
+  .as : .xl
+  cpx #47
+  bcs clp_full
+  sta !LK_CLTXT, x
+  inx
+clp_full:
+  .as : .xl
+  rts
+; lk_cat_cl: [print_src] appended to LK_CLTXT at X (X past it)
+lk_cat_cl:
+  .as : .xl
+  ldy #$0000
+lcc_loop:
+  .as : .xl
+  lda [print_src], y
+  beq lcc_end
+  sta !LK_CLTXT, x
+  inx
+  iny
+  cpx #47
+  bcc lcc_loop
+lcc_end:
+  .as : .xl
+  rts
+
+; The cloud row's handler (show_menu MTYPE_FUNC, any DBR/DP in, rtl out): unpair when paired,
+; pair otherwise.  show_menu reprints its rows after a function: the row says the last answer.
+link_h_cloud:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  ldx #!RA_SAVE
+  jsr lk_keep
+  lda !LK_CL
+  cmp #WQ_CLOUD_PAIRED
+  bne lhc_pair
+  jsr cl_unpair
+  bra lhc_back
+lhc_pair:
+  .as : .xl
+  jsr cl_pair
+lhc_back:
+  .as : .xl
+  jsl @fmf_env
+  .as : .xl
+  ldx #!RA_SAVE
+  jsr lk_back
+  pld
+  plb
+  plp
+  rtl
+
+; cl_unpair: "Unpair this cloud account?" and the name, then WIFI_OP_UNPAIR
+cl_unpair:
+  .as : .xl
+  ldx #!text_link_cl_ask
+  jsr c4_str
+  jsl @fmf_cl_first
+  lda !LK_CUSER
+  beq clu_ask
+  jsr cl_user_ra
+  jsr ra_name_line
+  jsl @fmf_cl_add
+clu_ask:
+  .as : .xl
+  jsl @fmf_confirm          ; carry SET = Yes ("No" comes first)
+  bcc clu_out
+  ldx #!text_ra_asking
+  lda #WIFI_OP_UNPAIR
+  ldy #CL_WAIT
+  jsr ra_ask
+  cmp #WFR_CANCEL
+  beq clu_out
+  cmp #WFR_NOANS
+  bne clu_ans
+  jmp ra_noans
+clu_ans:
+  .as : .xl
+  pha
+  jsr cl_take               ; the row says what the Link answered
+  pla
+  cmp #WFR_OK
+  beq clu_ok
+  jmp ra_fail
+clu_ok:
+  .as : .xl
+  lda #$02                  ; confirm blip
+  sta @SFX_MAILBOX
+clu_out:
+  .as : .xl
+  rts
+
+; cl_pair: WIFI_OP_PAIR (unless a code is alive already), then the pairing screen.  The Link
+; answers OK at once and asks the cloud for the code on its own; FAIL = it is not on a network.
+cl_pair:
+  .as : .xl
+  lda !LK_CL
+  cmp #WQ_CLOUD_PAIRING
+  beq clpr_screen
+  ldx #!text_ra_asking
+  lda #WIFI_OP_PAIR
+  ldy #CL_WAIT
+  jsr ra_ask
+  cmp #WFR_CANCEL
+  beq clpr_out
+  cmp #WFR_NOANS
+  bne clpr_ans
+  jmp ra_noans
+clpr_ans:
+  .as : .xl
+  pha
+  jsr cl_take
+  pla
+  cmp #WFR_OK
+  beq clpr_screen
+  lda !WF_ANS+WA_CONN       ; not on a network: the Wi-Fi screen's own words
+  bne clpr_fail
+  ldx #!text_wifi_nonet
+  jmp rpx_go
+clpr_fail:
+  .as : .xl
+  jmp ra_fail
+clpr_screen:
+  .as : .xl
+  jmp cl_screen
+clpr_out:
+  .as : .xl
+  rts
+
+; lk_frame: a frame of the loop of a screen of this bank (pairing, radio, Satellaview schedule):
+; bgx_loop_gate while it waits (the scrolling background composes the window), then the status
+; bar's clock, as the browser's loop draws it, and the pad.  .as/.xl in, fmf_env out.
+lk_frame:
+  .as : .xl
+  jsl @bgx_loop_gate
+  lda isr_done
+  beq lk_frame
+  stz isr_done
+  jsl @ui_call_time
+  jsl @ui_call_pad
+  jsl @fmf_env
+  .as : .xl
+  rts
+
+; cl_screen: the pairing screen's window and its loop (bgx_loop_gate while it waits for a
+; frame: the scrolling background composes the window).  Out: closed, after the popup of a
+; pairing that worked.
+cl_screen:
+  .as : .xl
+  stz !LK_PEND
+  stz !LK_DONE
+  stz !LK_SEEN
+  stz !LK_PAL
+  stz !LK_QRON
+  stz !LK_BIG
+  lda #$09                  ; a Link 0.9.0 or later sends the QR code of the page
+  jsr lk_ver_ge
+  bcc lcs_small
+  lda #$01
+  sta !LK_BIG
+lcs_small:
+  .as : .xl
+  rep #$20 : .al
+  lda #CL_FIRST
+  sta !LK_PTIME
+  sep #$20 : .as
+  lda #$ff                  ; no bar on the screen (lk_back puts show_menu's back)
+  sta bar_xl
+  sta bar_yl
+  sta bar_wl
+  jsr cl_geom
+  lda #^zero                ; closed top border
+  sta window_tbank
+  ldx #!zero
+  stx window_taddr
+  lda !LK_BIG
+  beq lcs_open
+  ldx #!text_link_cl_open   ; the QR layout: the page to open in the title
+  jsr c4_str
+  ldx print_src
+  stx window_taddr
+  lda print_bank
+  sta window_tbank
+lcs_open:
+  .as : .xl
+  jsl @ui_call_wopen
+  jsl @fmf_env
+  .as : .xl
+  jsr cl_draw
+lcs_loop:
+  .as : .xl
+  jsr lk_frame
+  .as : .xl
+  lda pad_b
+  beq lcs_nb
+  lda #$03                  ; back blip
+  sta @SFX_MAILBOX
+  jmp cl_close
+lcs_nb:
+  .as : .xl
+  lda !LK_PEND
+  bne lcs_out
+  jmp lcs_idle
+lcs_out:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS_SEQ  ; a status request is out: answered?
+  cmp !LK_PSEQ
+  bne lcs_tick
+  lda @WIFI_BLK+WQ_ANS_STATUS
+  cmp #WIFI_ST_OK
+  beq lcs_ans
+  bcs lcs_fail              ; >= WIFI_ST_FAIL; NONE / BUSY: not yet
+lcs_tick:
+  .as : .xl
+  rep #$20 : .al
+  lda !LK_PTIME
+  dec
+  sta !LK_PTIME
+  sep #$20 : .as
+  beq lcs_noans
+  jmp lcs_loop
+lcs_noans:
+  .as : .xl
+  jsr cl_close
+  jmp ra_noans
+lcs_fail:
+  .as : .xl
+  jsr cl_close
+  jmp ra_fail
+lcs_ans:
+  .as : .xl
+  jsr cl_got
+  stz !LK_PEND
+  rep #$20 : .al
+  lda #CL_POLL
+  sta !LK_PTIME
+  sep #$20 : .as
+  lda !LK_CL
+  cmp #WQ_CLOUD_PAIRED
+  beq lcs_paired
+  cmp #WQ_CLOUD_PAIRING
+  beq lcs_code
+  lda #$01                  ; neither: the code expired, or none could be had
+  sta !LK_DONE
+  lda #$04                  ; error blip
+  sta @SFX_MAILBOX
+lcs_code:
+  .as : .xl
+  lda !LK_CODE
+  beq lcs_draw
+  lda #$01
+  sta !LK_SEEN
+lcs_draw:
+  .as : .xl
+  jsr cl_draw
+  jsr cl_qr_sync
+  jmp lcs_loop
+lcs_paired:
+  .as : .xl
+  jsr cl_close
+  jsr cl_user_ra
+  ldx #!text_link_cl_as
+  jsr ra_compose
+  jsr ra_pre
+  lda #$02                  ; confirm blip
+  sta @SFX_MAILBOX
+  jsl @fmf_popup
+  rts
+lcs_idle:
+  .as : .xl
+  lda !LK_DONE              ; expired or failed: B is all there is
+  bne lcs_wait
+  rep #$20 : .al
+  lda !LK_PTIME
+  dec
+  sta !LK_PTIME
+  sep #$20 : .as
+  bne lcs_wait
+  jsr cl_send
+lcs_wait:
+  .as : .xl
+  jmp lcs_loop
+
+; cl_send: WIFI_OP_STATUS sent without waiting for its answer (cl_screen's loop does): the
+; firmware numbers the request, LK_PSEQ = its seq, LK_PTIME = the frames it waits
+cl_send:
+  .as : .xl
+  lda #WIFI_OP_STATUS
+  sta @WIFI_BLK+WQ_OP
+  lda #$00
+  sta @SNES_CMD
+  lda #CMD_WIFI_GET
+  sta @MCU_CMD
+csn_ack:
+  .as : .xl
+  lda @SNES_CMD             ; ready again = the firmware numbered the request
+  cmp #CMD_MCU_RDY
+  beq csn_acked
+  cmp #$aa
+  bne csn_ack
+csn_acked:
+  .as : .xl
+  lda #$00                  ; #$00, never #$55: the firmware would run a $55 as a command
+  sta @MCU_CMD
+  lda @WIFI_BLK+WQ_SEQ
+  sta !LK_PSEQ
+  lda #$01
+  sta !LK_PEND
+  rep #$20 : .al
+  lda #CL_WAIT
+  sta !LK_PTIME
+  sep #$20 : .as
+  rts
+
+; cl_got: the answer's payload into WF_ANS (wifi.a65 wf_take's), then cl_take
+cl_got:
+  .as : .xl
+  phb
+  rep #$20 : .al
+  lda #WA_LEN-1
+  ldx #!WIFI_BLK+WQ_ANS
+  ldy #!WF_ANS
+  mvn $7e, $ff
+  sep #$20 : .as
+  plb
+  jmp cl_take
+
+; cl_draw: the screen's lines: the page to open, its address, the code (green), or what the
+; Link is at: asking for it, or the code expired / none could be had
+; (the QR layout: the address on line 0, the code on line 1; the page to open is the title)
+cl_draw:
+  .as : .xl
+  lda !LK_BIG
+  bne cld_big
+  lda #$00
+  jsr cl_blank
+  ldx #!text_link_cl_open
+  jsr c4_str
+  lda #$01
+  jsr cl_put
+  ldx #!text_link_cl_url
+  jsr c4_str
+  lda #$02
+  jsr cl_put
+  lda #$03
+  jsr cl_blank
+  lda #$05
+  jsr cl_blank
+  lda #$04
+  bra cld_code
+cld_big:
+  .as : .xl
+  ldx #!text_link_cl_url
+  jsr c4_str
+  lda #$00
+  jsr cl_put
+  lda #$01
+cld_code:
+  .as : .xl
+  sta !LK_CLN
+  lda !LK_CL
+  cmp #WQ_CLOUD_PAIRING
+  bne cld_none
+  lda !LK_CODE
+  beq cld_asking
+  jsr cl_spaced
+  lda #$02                  ; green
+  sta !LK_PAL
+  bra cld_put
+cld_asking:
+  .as : .xl
+  ldx #!text_ra_asking
+  bra cld_msg
+cld_none:
+  .as : .xl
+  ldx #!text_cdel_nonet     ; no code came
+  lda !LK_SEEN
+  beq cld_msg
+  ldx #!text_link_cl_expired
+cld_msg:
+  .as : .xl
+  jsr c4_str
+cld_put:
+  .as : .xl
+  lda !LK_CLN
+  jmp cl_put
+
+; cl_spaced: print_src / print_bank = RA_LINE, the code with a space between its characters
+cl_spaced:
+  .as : .xl
+  ldx #$0000
+  txy
+csp_loop:
+  .as : .xl
+  lda !LK_CODE, y
+  beq csp_end
+  cpx #$0000
+  beq csp_put
+  pha
+  lda #$20
+  sta !RA_LINE, x
+  inx
+  pla
+csp_put:
+  .as : .xl
+  sta !RA_LINE, x
+  inx
+  iny
+  cpy #WQ_A_CLOUD_CODE_LEN-1
+  bcc csp_loop
+csp_end:
+  .as : .xl
+  stz !RA_LINE, x
+  ldx #!RA_LINE
+  stx print_src
+  lda #$7e
+  sta print_bank
+  rts
+
+; cl_blank: line A blank.  cl_put: line A = the text at print_src / print_bank, centred and
+; padded with spaces to CLW_TW (nothing of a line before stays), palette LK_PAL (then 0 again)
+cl_blank:
+  .as : .xl
+  ldx #!cl_empty
+  stx print_src
+  pha
+  lda #^cl_empty
+  sta print_bank
+  pla
+cl_put:
+  .as : .xl
+  pha
+  rep #$20 : .al
+  lda print_src
+  sta print_ptr
+  sep #$20 : .as
+  lda print_bank
+  sta print_ptr+2
+  ldx #CLW_TW-1
+  lda #$20
+clpu_sp:
+  .as : .xl
+  sta !LK_PLINE, x
+  dex
+  bpl clpu_sp
+  stz !LK_PLINE+CLW_TW
+  ldy #$0000
+clpu_len:
+  .as : .xl
+  lda [print_ptr], y
+  cmp #$02                  ; 0 and 1 end a string
+  bcc clpu_lend
+  iny
+  cpy #CLW_TW
+  bcc clpu_len
+clpu_lend:
+  .as : .xl
+  tya                       ; the length (< 256)
+  sta !LK_T
+  lda #CLW_TW
+  sec
+  sbc !LK_T
+  lsr                       ; the spaces in front
+  rep #$20 : .al
+  and #$00ff
+  tax
+  sep #$20 : .as
+  ldy #$0000
+clpu_cp:
+  .as : .xl
+  cpx #CLW_TW
+  bcs clpu_print
+  lda [print_ptr], y
+  cmp #$02
+  bcc clpu_print
+  sta !LK_PLINE, x
+  inx
+  iny
+  bra clpu_cp
+clpu_print:
+  .as : .xl
+  pla
+  clc
+  adc !LK_WY
+  sta print_y
+  stz print_y+1
+  lda #CLW_X+2
+  sta print_x
+  stz print_x+1
+  lda #CLW_TW
+  sta print_count
+  stz print_count+1
+  lda !LK_PAL
+  sta print_pal
+  stz print_pal+1
+  ldx #!LK_PLINE
+  stx print_src
+  lda #$7e
+  sta print_bank
+  jsl @gi_call_hiprint
+  jsl @fmf_env
+  .as : .xl
+  stz !LK_PAL
+  rts
+
+; cl_geom / cl_close: window_* = the pairing screen's (LK_BIG: the QR layout's); the window
+; closed, the QR code's sprites first
+cl_geom:
+  .as : .xl
+  lda #CLW_X
+  sta window_x
+  lda #CLW_W
+  sta window_w
+  lda #CLW_Y
+  sta window_y
+  lda #CLW_H
+  sta window_h
+  lda !LK_BIG
+  beq clg_wy
+  lda #CLQ_Y
+  sta window_y
+  lda #CLQ_H
+  sta window_h
+clg_wy:
+  .as : .xl
+  lda window_y
+  inc
+  sta !LK_WY
+  rts
+cl_close:
+  .as : .xl
+  jsr cl_qr_hide
+  jsr cl_geom
+  jsl @ui_call_wclose
+  jsl @fmf_env
+  .as : .xl
+  rts
+
+; cl_user_ra: the account's name into RA_USER (ra_compose / ra_name_line read it)
+cl_user_ra:
+  .as : .xl
+  ldx #WQ_A_CLOUD_USER_LEN-1
+cur_loop:
+  .as : .xl
+  lda !LK_CUSER, x
+  sta !RA_USER, x
+  dex
+  bpl cur_loop
+  rts
+
+; ======================================================================
+;  The pairing code's QR code (a Link 0.9.0 or later, WQ_A_QR_SIDE / WQ_A_QR_BITS: src/netblk.h).
+;  The Link makes it (the devices page's address with the code in its query) and sends its modules;
+;  the menu only draws them: 3 pixels a module, a quiet zone of 4 modules, in a square of 37
+;  modules = 111 pixels (a smaller QR centred in it), white light modules, black dark ones.  OBJ:
+;  7 x 7 sprites of 16 x 16 in OAM slots 0-48 (the cover's; the mouse pointer's slot 64 stays in
+;  front), tiles in the cover's VRAM ($2000), OBJ palette 0 (1 white, 3 black: bit plane 0 = in the
+;  square, plane 1 = dark).  The cover is hidden under a menu, and cover_loaded = 1 while the QR is
+;  up keeps the CJK cache out of $2000 (cjk_lazy_b); hiding it is the cover's own (ui_call_coveroff:
+;  the sprites off, the region given back to the CJK cache, the browser asks for its cover again).
+;  The tiles are built in two halves of 7 tile rows in the cover's WRAM scratch, each sent in a
+;  forced-blank VBlank like a cover (no NMI work).
+; ======================================================================
+; cl_qr_sync: after an answer of the screen's own status request (WF_ANS): the QR of a code alive
+; when the answer has one and the layout is the QR one, else none
+cl_qr_sync:
+  .as : .xl
+  lda !LK_BIG
+  beq cqy_off
+  lda !LK_CL
+  cmp #WQ_CLOUD_PAIRING
+  bne cqy_off
+  lda !LK_CODE
+  beq cqy_off
+  lda #$09
+  jsr lk_ver_ge
+  bcc cqy_off
+  lda !WF_ANS+WQ_A_QR_SIDE
+  cmp #21
+  bcc cqy_off
+  cmp #30
+  bcs cqy_off
+  lda !LK_QRON
+  beq cqy_new
+  ldx #$0000                ; up already: the same code?
+cqy_cmp:
+  .as : .xl
+  lda !LK_CODE, x
+  cmp !LK_QRC, x
+  bne cqy_new
+  inx
+  cpx #WQ_A_CLOUD_CODE_LEN
+  bcc cqy_cmp
+  rts
+cqy_new:
+  .as : .xl
+  ldx #WQ_A_CLOUD_CODE_LEN-1
+cqy_keep:
+  .as : .xl
+  lda !LK_CODE, x
+  sta !LK_QRC, x
+  dex
+  bpl cqy_keep
+  jmp cl_qr_show
+cqy_off:
+  .as : .xl
+  ; fall through
+
+; cl_qr_hide: the QR's sprites off, as the cover hides (ui_call_coveroff, DB = 0)
+cl_qr_hide:
+  .as : .xl
+  lda !LK_QRON
+  beq cqh_out
+  stz !LK_QRON
+  phb
+  lda #$00
+  pha
+  plb
+  jsl @ui_call_coveroff
+  plb
+cqh_out:
+  .as : .xl
+  rts
+
+; cl_qr_show: the QR in WF_ANS on screen (its side checked: 21..29)
+cl_qr_show:
+  .as : .xl
+  lda #$01
+  sta !LK_QRON
+  sta @cover_loaded         ; $2000 is the QR's: the CJK cache stays out (cjk_lazy_b)
+  lda !WF_ANS+WQ_A_QR_SIDE
+  sta !LK_QN
+  clc
+  adc #$07
+  lsr
+  lsr
+  lsr
+  sta !LK_QST
+  stz !LK_QST+1
+  lda #29                   ; the first module: the quiet zone, and half of what the QR is smaller
+  sec
+  sbc !LK_QN
+  lsr
+  clc
+  adc #$04
+  sta !LK_QOFF
+  stz !LK_QR
+  stz !LK_QSUB
+  lda #$ff
+  sta !LK_QRB
+  jsl @cjk_evict_b_live     ; CJK glyphs lent the cover's VRAM move out, screen on
+  jsr cq_half               ; tile rows 0-6
+  phb
+  lda #$00
+  pha
+  plb
+  jsr cq_vb_on              ; window 1: the sprites hidden, the palette, the first half
+  ldx #$0000
+  stx $2102
+  DMA7(#$08, #COVER_OAM_LO_BYTES, #^oamhide, #!oamhide, #$04)
+  jsl @cjk_evict_b          ; CJK glyphs still shown from $2000 move out first
+  lda #$81                  ; OBJ palette 0: 1 white, 2 and 3 black
+  sta $2121
+  lda #$ff
+  sta $2122
+  lda #$7f
+  sta $2122
+  lda #$00
+  sta $2122
+  sta $2122
+  sta $2122
+  sta $2122
+  lda #$80
+  sta $2115
+  ldx #COVER_OBJ_VRAM_BASE
+  stx $2116
+  DMA7(#$01, #QR_HALF, #^QR_BUF, #!QR_BUF, #$18)
+  jsr cq_vb_off
+  plb
+  jsr cq_half               ; tile rows 7-13
+  jsr cq_oam
+  phb
+  lda #$00
+  pha
+  plb
+  jsr cq_vb_on              ; window 2: the second half, then the sprites
+  lda #$80
+  sta $2115
+  ldx #COVER_OBJ_VRAM_BASE+QR_HALF/2
+  stx $2116
+  DMA7(#$01, #QR_HALF, #^QR_BUF, #!QR_BUF, #$18)
+  ldx #$0000
+  stx $2102
+  DMA7(#$00, #COVER_OAM_LO_BYTES, #^COVER_OAM_LO, #!COVER_OAM_LO, #$04)
+  ldx #$0100                ; the high table: all 16 x 16, X bit 8 clear
+  stx $2102
+  DMA7(#$08, #COVER_OAM_HI_BYTES, #^oamlarge, #!oamlarge, #$04)
+  jsr cq_vb_off
+  plb
+  rts
+
+; cq_vb_on / cq_vb_off (DB = 0): NMI off, the start of the next VBlank, forced blank / the
+; brightness and the NMI back (cover_blank_begin / _end's: the browser and the menus run with $81)
+cq_vb_on:
+  .as : .xl
+  lda #$01
+  sta $4200
+cqv_in:
+  .as : .xl
+  lda $4212                 ; out of a VBlank under way (the NMI is off: polling is safe)
+  bmi cqv_in
+cqv_wait:
+  .as : .xl
+  lda $4212
+  bpl cqv_wait
+  lda #$8f
+  sta $2100
+  rts
+cq_vb_off:
+  .as : .xl
+  lda @cur_bright
+  sta $2100
+  lda #$81
+  sta $4200
+  rts
+
+; cq_half: the next 56 pixel rows (7 tile rows) of the square into QR_BUF, 16 tiles a row (the
+; name table's width; 14 used): each pixel row's byte of bit plane 0 (LK_P0) and of plane 1 (LK_LINE)
+cq_half:
+  .as : .xl
+  rep #$20 : .al
+  lda #$0000
+  ldx #QR_HALF-2
+cqf_clr:
+  .al : .xl
+  sta !QR_BUF, x
+  dex
+  dex
+  bpl cqf_clr
+  stz !LK_YL
+  sep #$20 : .as
+cqf_row:
+  .as : .xl
+  lda !LK_QR
+  cmp !LK_QRB
+  beq cqf_have
+  sta !LK_QRB
+  jsr cq_line
+cqf_have:
+  .as : .xl
+  lda !LK_QR                ; plane 0: opaque, but the last row (module row 37)
+  cmp #37
+  lda #$ff
+  bcc cqf_p0
+  lda #$00
+cqf_p0:
+  .as : .xl
+  sta !LK_P0
+  rep #$20 : .al
+  lda !LK_YL                ; X = (row / 8) * 512 + (row & 7) * 2
+  and #$0007
+  asl
+  sta !LK_T2
+  lda !LK_YL
+  and #$0038                ; (row / 8) * 8, then * 64
+  asl
+  asl
+  asl
+  asl
+  asl
+  asl
+  clc
+  adc !LK_T2
+  tax
+  sep #$20 : .as
+  ldy #$0000
+cqf_tile:
+  .as : .xl
+  lda !LK_P0
+  cpy #13
+  bne cqf_p0put
+  and #$fe                  ; the square's last pixel column is clear
+cqf_p0put:
+  .as : .xl
+  sta !QR_BUF, x
+  lda !LK_LINE, y
+  sta !QR_BUF+1, x
+  rep #$21 : .al
+  txa
+  adc #32
+  tax
+  sep #$20 : .as
+  iny
+  cpy #14
+  bcc cqf_tile
+  inc !LK_QSUB              ; the next pixel row: its module row
+  lda !LK_QSUB
+  cmp #$03
+  bcc cqf_next
+  stz !LK_QSUB
+  inc !LK_QR
+cqf_next:
+  .as : .xl
+  rep #$20 : .al
+  inc !LK_YL
+  lda !LK_YL
+  cmp #56
+  sep #$20 : .as
+  bcc cqf_row
+  rts
+
+; cq_line: LK_LINE = module row LK_QR, 37 modules of 3 pixels and a clear 112th pixel, 1 = dark
+cq_line:
+  .as : .xl
+  stz !LK_LACC
+  lda #$08
+  sta !LK_LCNT
+  stz !LK_LIDX
+  stz !LK_LIDX+1
+  stz !LK_QVR
+  lda !LK_QR
+  sec
+  sbc !LK_QOFF
+  bcc cql_cols              ; above the QR: the quiet zone
+  cmp !LK_QN
+  bcs cql_cols              ; below it
+  rep #$20 : .al
+  and #$00ff
+  tay                       ; the QR row: X = its first byte
+  ldx #$0000
+cql_mul:
+  .al : .xl
+  cpy #$0000
+  beq cql_got
+  txa
+  clc
+  adc !LK_QST
+  tax
+  dey
+  bra cql_mul
+cql_got:
+  .al : .xl
+  sep #$20 : .as
+  ldy #$0000
+cql_cp:
+  .as : .xl
+  lda #$00
+  cpy !LK_QST
+  bcs cql_cput
+  lda !WF_ANS+WQ_A_QR_BITS, x
+  inx
+cql_cput:
+  .as : .xl
+  sta !LK_QB, y
+  iny
+  cpy #$0004
+  bcc cql_cp
+  lda #$01
+  sta !LK_QVR
+cql_cols:
+  .as : .xl
+  ldy #$0000
+cql_col:
+  .as : .xl
+  stz !LK_QBIT
+  lda !LK_QVR
+  beq cql_emit
+  tya
+  sec
+  sbc !LK_QOFF
+  bcc cql_emit              ; left of the QR
+  cmp !LK_QN
+  bcs cql_emit              ; right of it
+  asl !LK_QB+3              ; the next module out of the row, in the carry
+  rol !LK_QB+2
+  rol !LK_QB+1
+  rol !LK_QB
+  rol !LK_QBIT
+cql_emit:
+  .as : .xl
+  jsr cq_px
+  jsr cq_px
+  jsr cq_px
+  iny
+  cpy #37
+  bcc cql_col
+  stz !LK_QBIT              ; the 112th pixel: clear
+  ; fall through
+; cq_px: one pixel (LK_QBIT) into LK_LINE
+cq_px:
+  .as : .xl
+  lda !LK_QBIT
+  lsr
+  rol !LK_LACC
+  dec !LK_LCNT
+  bne cqp_out
+  phx
+  ldx !LK_LIDX
+  lda !LK_LACC
+  sta !LK_LINE, x
+  inx
+  stx !LK_LIDX
+  plx
+  lda #$08
+  sta !LK_LCNT
+cqp_out:
+  .as : .xl
+  rts
+
+; cq_oam: COVER_OAM_LO = the 49 sprites of the square, the cover's other slots hidden
+cq_oam:
+  .as : .xl
+  ldx #$0000
+  lda #QR_OAMY
+  sta !LK_OY
+  stz !LK_OT
+  lda #QR_NSPR
+  sta !LK_CI
+cqo_row:
+  .as : .xl
+  lda #QR_X0
+  sta !LK_OX
+  lda !LK_OT
+  sta !LK_T2
+  lda #QR_NSPR
+  sta !LK_CJ
+cqo_spr:
+  .as : .xl
+  lda !LK_OX
+  sta !COVER_OAM_LO, x
+  lda !LK_OY
+  sta !COVER_OAM_LO+1, x
+  lda !LK_T2
+  sta !COVER_OAM_LO+2, x
+  lda #COVER_OBJ_ATTR       ; priority 3, palette 0, name table $2000
+  sta !COVER_OAM_LO+3, x
+  inx
+  inx
+  inx
+  inx
+  lda !LK_OX
+  clc
+  adc #16
+  sta !LK_OX
+  lda !LK_T2
+  clc
+  adc #$02
+  sta !LK_T2
+  dec !LK_CJ
+  bne cqo_spr
+  lda !LK_OY
+  clc
+  adc #16
+  sta !LK_OY
+  lda !LK_OT
+  clc
+  adc #32                   ; two tile rows of 16
+  sta !LK_OT
+  dec !LK_CI
+  bne cqo_row
+  lda #$f0
+cqo_hide:
+  .as : .xl
+  sta !COVER_OAM_LO, x
+  inx
+  cpx #COVER_OAM_LO_BYTES
+  bcc cqo_hide
+  rts
+
+; lk_keep / lk_back: the window show_menu pops with, its list and its bar, into / from the
+; 14 bytes at $7E:X (window_x/y/w/h, listsel_sel/step/max/pickbutton, menu_top/vis/
+; scroll_active, bar_xl/yl/wl).  A wait box or a popup draws its own window over them.
+lk_keep:
+  .as : .xl
+  phx
+  rep #$20 : .al
+  txy
+  ldx #!window_x
+  lda #$0003
+  mvn $7e, $7e
+  ldx #!listsel_sel
+  lda #$0003
+  mvn $7e, $7e
+  ldx #!menu_top
+  lda #$0002
+  mvn $7e, $7e
+  sep #$20 : .as
+  plx
+  lda bar_xl
+  sta !$000b, x
+  lda bar_yl
+  sta !$000c, x
+  lda bar_wl
+  sta !$000d, x
+  rts
+lk_back:
+  .as : .xl
+  phx
+  rep #$20 : .al
+  ldy #!window_x
+  lda #$0003
+  mvn $7e, $7e
+  ldy #!listsel_sel
+  lda #$0003
+  mvn $7e, $7e
+  ldy #!menu_top
+  lda #$0002
+  mvn $7e, $7e
+  sep #$20 : .as
+  plx
+  lda !$000b, x
+  sta bar_xl
+  lda !$000c, x
+  sta bar_yl
+  lda !$000d, x
+  sta bar_wl
+  rts
+
+; ======================================================================
+;  The saves screen's cloud column (saves.a65, bank $C3, after c4_bank_ok): its texts, and the
+;  delete of a slot's cloud copy.  Called by jsl; .as/.xl in and out, DBR and DP kept (the
+;  saves screen runs with DBR 0 and DP 0) but by cloud_delete, which leaves fm_env.
+; ======================================================================
+/* saves.a65's (lockstep): the width of the rows, the cloud column's, the rows' stride */
+#define SVX_W       $7E9042
+#define SVX_CCOL    $7E9044
+#define SVX_LBLW    56
+
+; cloud_geom: the saves screen's geometry with the cloud column (saves.a65 sv_geom, SVX_W =
+; the rows' width so far): with a block of version 2 that says the firmware compared the
+; slots with the Link's index (SVF_CLOUD), SVX_CCOL = two columns after the size and SVX_W past
+; the widest of the column's texts -- when that still fits a row of SVX_LBLW, its NUL included.
+cloud_geom:
+  .as : .xl
+  lda @SAVES_BLK+SVB_VERSION
+  cmp #$02
+  bcc clg_out
+  lda @SAVES_BLK+SVB_FLAGS
+  and #SVF_CLOUD
+  beq clg_out
+  jsl @cloud_width
+  clc
+  adc #$02
+  adc @SVX_W
+  cmp #SVX_LBLW
+  bcs clg_out
+  pha
+  lda @SVX_W
+  inc
+  inc
+  sta @SVX_CCOL
+  pla
+  sta @SVX_W
+clg_out:
+  .as : .xl
+  rtl
+
+; cloud_width: A = the column's width, the widest of its header and its three cells
+cloud_width:
+  .as : .xl
+  phb
+  lda #$7e
+  pha
+  plb
+  stz !CL_MAX
+  ldx #!text_svc_head
+  jsr clw_len
+  ldx #!text_svc_ok
+  jsr clw_len
+  ldx #!text_svc_pend
+  jsr clw_len
+  ldx #!text_svc_no
+  jsr clw_len
+  lda !CL_MAX
+  plb
+  rtl
+clw_len:
+  .as : .xl
+  jsr c4_str
+  ldy #$0000
+clw_loop:
+  .as : .xl
+  lda [print_src], y
+  beq clw_end
+  iny
+  bra clw_loop
+clw_end:
+  .as : .xl
+  tya
+  cmp !CL_MAX
+  bcc clw_out
+  sta !CL_MAX
+clw_out:
+  .as : .xl
+  rts
+
+; cloud_cell: the text of cell A (SVC_*; $80 = the column's header) to $7E:X, X past it.
+; SVC_NONE writes nothing.
+cloud_cell:
+  .as : .xl
+  phb
+  pha
+  lda #$7e
+  pha
+  plb
+  pla
+  phx
+  ldx #!text_svc_head
+  cmp #$80
+  beq ccl_go
+  ldx #!text_svc_no
+  cmp #SVC_NO
+  beq ccl_go
+  ldx #!text_svc_pend
+  cmp #SVC_PEND
+  beq ccl_go
+  ldx #!text_svc_ok
+  cmp #SVC_OK
+  beq ccl_go
+  cmp #SVC_ONLY             ; "yes" in an empty slot too: the cloud has its copy
+  beq ccl_go
+  ldx #!text_svc_unk        ; the Link has no list of the cloud: "?"
+  cmp #SVC_UNK
+  beq ccl_go
+  plx
+  plb
+  rtl
+ccl_go:
+  .as : .xl
+  jsr c4_str
+  plx
+  ldy #$0000
+ccl_loop:
+  .as : .xl
+  lda [print_src], y
+  beq ccl_end
+  sta !$0000, x
+  inx
+  iny
+  bra ccl_loop
+ccl_end:
+  .as : .xl
+  plb
+  rtl
+
+; cloud_label: A = 0 the action's row, 1 its yes/no prompt: X/A = the string (address, bank),
+; resolved for the menu language
+cloud_label:
+  .as : .xl
+  phb
+  pha
+  lda #$7e
+  pha
+  plb
+  pla
+  ldx #!text_cdel_row
+  cmp #$00
+  beq cll_go
+  ldx #!text_cdel_ask
+cll_go:
+  .as : .xl
+  jsr c4_str
+  ldx print_src
+  lda print_bank
+  plb
+  rtl
+
+; cloud_delete: A = SVB_RESULT of SVOP_CLOUDPATH, which put the slot's card path in the request
+; (0 = it did; 1 = the path is longer than the request holds).  WIFI_OP_BACKUP_DEL: the Link
+; answers BUSY and then when the cloud has answered; the popup says how it went.  Carry SET =
+; deleted.  Out in fm_env.
+cloud_delete:
+  .as : .xl
+  pha
+  jsl @fmf_env
+  .as : .xl
+  pla
+  beq cld_go
+  ldx #!text_cdel_long
+  jsr ra_pop
+  bra cld_no
+cld_go:
+  .as : .xl
+  ldx #!text_cdel_wait
+  lda #WIFI_OP_BACKUP_DEL
+  ldy #1800                 ; 30 s: the Link waits for the cloud
+  jsr ra_ask
+  cmp #WFR_CANCEL
+  beq cld_no
+  cmp #WFR_NOANS
+  bne cld_ans
+  jsr ra_noans
+  bra cld_no
+cld_ans:
+  .as : .xl
+  cmp #WFR_OK
+  bne cld_fail
+  ldx #!text_cdel_ok
+  jsr ra_pre_str
+  lda #$02                  ; confirm blip
+  sta @SFX_MAILBOX
+  jsl @fmf_popup
+  sec
+  rtl
+cld_fail:
+  .as : .xl
+  lda !WF_ST
+  cmp #WIFI_ST_NONET
+  bne cld_plain
+  ldx #!text_cdel_nonet
+  jsr ra_pop
+  bra cld_no
+cld_plain:
+  .as : .xl
+  jsr ra_fail
+cld_no:
+  .as : .xl
+  clc
+  rtl
+
+
+; ======================================================================
+;  Settings > Link > Radio (src/radio.h).  The Link downloads and decodes an internet radio stream
+;  and writes the PCM into a ring of the cartridge; the firmware plays it and publishes RADIO_BLK
+;  (the state, the buffer, the title the stream announces), which this screen shows.  The row
+;  exists when the firmware (NB_CAP_RADIO) and the Link (NB_HS_F_RADIO) both say they do radio, and
+;  the Link has the LED and cloud rows before it (0.8.0 or later: the row's place is fixed).
+;
+;  The window is the pairing screen's width (CLW_X, CLW_W, CLW_TW), with eight lines (cl_put prints
+;  them): 0 the station (green), 2 the title (it scrolls when it does not fit), 4 what is going on,
+;  5 the buffer, 7 the keys.  A: the next station (when the Link has more than one).  B: stop and
+;  close.  START opens: WIFI_OP_RADIO_START in WIFI_BLK, then CMD_RADIO; the screen then only looks
+;  at the block, a frame at a time (it does not send anything else while the radio plays).
+;  Before the window: the APU to a state in which the cartridge DAC is audible
+;  (radio_audio, bank $C1: the menu music is stopped, which may be a warm reset).
+; ======================================================================
+#define RW_Y        9           /* the window: CLW_X / CLW_W / CLW_TW as the pairing screen's */
+#define RW_H        10
+#define RD_SIG      C4_SCR+300  /* 6 B: what the screen shows: state, hstate, sel, count, bar cells, tseq */
+#define RD_NOW      C4_SCR+306  /* 6 B: what the block says now (same order) */
+#define RD_ANIM     C4_SCR+312  /* frames to the marquee's next step */
+#define RD_OFF      C4_SCR+313  /* the marquee's first character */
+#define RD_LEN      C4_SCR+314  /* the title's length */
+#define RD_HAVE     C4_SCR+315  /* 1 = RADIO_BLK is the firmware's (magic and version) */
+#define RD_NEEDT    C4_SCR+316  /* 1 = the title buffer is to be made again */
+#define RD_BCELL    C4_SCR+317  /* the cells the bar shows ($ff: none yet, rd_force) */
+#define RD_BTMR     C4_SCR+318  /* frames before the bar may move again */
+#define RD_HUP      C4_SCR+319  /* rd_hyst: the level's cell, half a cell up */
+#define RD_TBUF     C4_SCR+320  /* 132 B: the title, then 3 spaces and the title again when it does not fit */
+#define RD_BAR      C4_SCR+456  /* 52 B: the buffer's line */
+#define RD_ANIMLEN  8           /* frames per marquee step */
+#define RD_BARWAIT  30          /* frames between two moves of the buffer's bar (half a second) */
+#define RD_BARCELLS 24
+#define RD_GLYPH_ON  19         /* the menu's progress bar glyphs (fontedit.py addprogressbar) */
+#define RD_GLYPH_OFF 18
+#define RD_CMDWAIT  $0010       /* x 65536 polls: the longest a command waits for the firmware */
+
+; rd_row: the Radio row into LINK_TAB, after the cloud account row (link_h_open, after lk_cl_row):
+; only with the firmware's and the Link's say-so.  .as/.xl.
+rd_row:
+  .as : .xl
+  lda @NETBLK+NB_H_CAPS
+  and #NB_CAP_RADIO
+  beq rdr_out
+  lda @NETBLK+NB_HOST_FLAGS
+  and #NB_HS_F_RADIO
+  beq rdr_out
+  lda #$08                  ; the LED and cloud rows are in front of it
+  jsr lk_ver_ge
+  bcc rdr_out
+  rep #$20 : .al
+  ldy #!WA_RADIOROW
+  phy
+  lda #MENU_ENTRY_SIZE-1
+  ldx #!lk_radiorow
+  jsr lk_copy
+  .as : .xl
+  plx
+  jsr lk_row_fix            ; its description
+  lda #$00
+  sta !MENU_ENTRY_SIZE, x   ; the end of the table
+rdr_out:
+  .as : .xl
+  rts
+
+; The Radio row's handler (show_menu MTYPE_FUNC, any DBR/DP in, rtl out).
+link_h_radio:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  ldx #!RA_SAVE
+  jsr lk_keep
+  jsr rd_screen
+  ldx #!RA_SAVE
+  jsr lk_back
+  pld
+  plb
+  plp
+  rtl
+
+; rd_geom: window_* = the radio window's; LK_WY = its first line's row
+rd_geom:
+  .as : .xl
+  lda #CLW_X
+  sta window_x
+  lda #CLW_W
+  sta window_w
+  lda #RW_Y
+  sta window_y
+  lda #RW_H
+  sta window_h
+  inc window_y
+  lda window_y
+  sta !LK_WY
+  dec window_y
+  rts
+
+rd_screen:
+  .as : .xl
+  rep #$20 : .al
+  lda @NETBLK+NB_HOST_MAGIC
+  cmp #$5348                ; 'H','S': the Link may have gone since the row was made
+  sep #$20 : .as
+  beq rds_dev
+  ldx #!text_link_nodev
+  jmp ra_pop
+rds_dev:
+  .as : .xl
+  stz radio_warm
+  lda @BGM_STATE
+  cmp #$01
+  bne rds_nw
+  lda #$01                  ; music playing: the reset below blanks what is under this window, so
+  sta radio_warm            ;   leaving takes the menu back to the browser (a reload)
+rds_nw:
+  .as : .xl
+  lda #$00                  ; the APU: the menu music stopped, the DSP running (bank $C1)
+  jsl @radio_audio
+  jsl @fmf_env
+  .as : .xl
+  stz !LK_PAL
+  lda #$ff                  ; no bar on the screen (lk_back puts show_menu's back)
+  sta bar_xl
+  sta bar_yl
+  sta bar_wl
+  jsr rd_geom
+  ldx #!text_link_radio_title
+  jsr c4_str
+  ldx print_src
+  stx window_taddr
+  lda print_bank
+  sta window_tbank
+  jsl @ui_call_wopen
+  jsl @fmf_env
+  .as : .xl
+  jsr rd_force
+  lda #WIFI_OP_RADIO_START
+  sta @WIFI_BLK+WQ_OP
+  lda #$ff                  ; the station the Link used last
+  sta @WIFI_BLK+WQ_REQ
+  lda #$00                  ; the capability sentinel: the firmware writes the magic back
+  sta @RADIO_BLK+RD_MAGIC0
+  lda #RADIO_OP_START
+  jsr rd_cmd
+  lda #$01                  ; after a warm reset: fade in over the finished screen
+  jsl @radio_audio
+  jsl @fmf_env
+  .as : .xl
+rds_loop:
+  .as : .xl
+  jsr lk_frame
+  .as : .xl
+  lda pad_b
+  bne rds_close
+  lda pad_a
+  beq rds_draw
+  jsr rd_next
+rds_draw:
+  .as : .xl
+  jsr rd_draw
+  lda !RD_HAVE
+  beq rds_loop2
+  lda !RD_NOW               ; idle with the block there: the host ended the session
+  bne rds_loop2
+  lda radio_warm
+  bne rds_endw
+  jsr rds_fin
+  jsr rd_endlabel           ; the reason the Link gave
+  jmp ra_pop
+rds_endw:
+  .as : .xl
+  jsr rd_endlabel           ; (the window is still up: the popup goes over it)
+  jsr ra_pop
+  bra rds_reload
+rds_loop2:
+  .as : .xl
+  jmp rds_loop
+rds_close:
+  .as : .xl
+  lda #WIFI_OP_RADIO_STOP
+  sta @WIFI_BLK+WQ_OP
+  lda radio_warm
+  bne rds_reload
+  lda #RADIO_OP_STOP
+  jsr rd_cmd
+  jsr rds_fin
+  lda #$03                  ; back blip
+  sta @SFX_MAILBOX
+  rts
+; the screen under the window was blanked by the warm reset: stop, and the firmware reloads the menu
+; (the browser comes back with the music); nothing more is drawn here
+rds_reload:
+  .as : .xl
+  lda #WIFI_OP_RADIO_STOP
+  sta @WIFI_BLK+WQ_OP
+  lda #RADIO_STOP_RELOAD
+  sta @MCU_PARAM+1
+  lda #RADIO_OP_STOP
+  sta @MCU_PARAM
+  lda #$00
+  sta @SNES_CMD
+  lda #CMD_RADIO
+  sta @MCU_CMD
+  ldx #300                  ; the reload resets the console: wait for it, at most 5 s
+rdr_wait:
+  .as : .xl
+  jsl @bgx_loop_gate
+  lda isr_done
+  beq rdr_wait
+  stz isr_done
+  dex
+  bne rdr_wait
+  jmp rds_fin               ; a firmware that did not: close the window and carry on
+rds_fin:
+  .as : .xl
+  jsr rd_geom
+  jsl @ui_call_wclose
+  jsl @fmf_env
+  .as : .xl
+  lda #$03                  ; the APU back to the browser (pcm_restore_audio)
+  sta @BGM_STATE
+  lda #$01
+  sta @filesel_dirty
+  rts
+
+; rd_endlabel: X = the label naming why the Link ended the session (RD_NOW+1, the Link's state)
+rd_endlabel:
+  .as : .xl
+  ldx #!text_link_radio_net
+  lda !RD_NOW+1
+  cmp #RADIO_HS_NONET
+  beq rde_out
+  ldx #!text_link_radio_bad
+  cmp #RADIO_HS_BAD
+  beq rde_out
+  ldx #!text_link_radio_none
+  cmp #RADIO_HS_NOSTATIONS
+  beq rde_out
+  ldx #!text_link_radio_end
+rde_out:
+  .as : .xl
+  rts
+
+; rd_cmd: CMD_RADIO with RADIO_OP_* in A (the request for the Link is in WIFI_BLK already);
+; waits for the firmware's answer, at most a few seconds.  MCU_CMD is cleared with #$00.
+rd_cmd:
+  .as : .xl
+  sta @MCU_PARAM
+  lda #$00
+  sta @SNES_CMD
+  lda #CMD_RADIO
+  sta @MCU_CMD
+  ldx #RD_CMDWAIT
+rdc_o:
+  .as : .xl
+  ldy #$0000
+rdc_i:
+  .as : .xl
+  lda @SNES_CMD
+  cmp #CMD_MCU_RDY
+  beq rdc_ok
+  cmp #$aa
+  beq rdc_ok
+  dey
+  bne rdc_i
+  dex
+  bne rdc_o
+rdc_ok:
+  .as : .xl
+  lda #$00
+  sta @MCU_CMD
+  rts
+
+; rd_force: the next rd_draw paints everything and makes the title again
+rd_force:
+  .as : .xl
+  ldx #$0005
+rdf_l:
+  .as : .xl
+  lda #$ff
+  sta !RD_SIG, x
+  dex
+  bpl rdf_l
+  sta !RD_BCELL             ; ($ff) the bar takes the level at once
+  stz !RD_BTMR
+  lda #$01
+  sta !RD_NEEDT
+  rts
+
+; rd_next (A): the next station of the Link, wrapping, when it has more than one
+rd_next:
+  .as : .xl
+  lda !RD_HAVE
+  beq rdn_out
+  lda !RD_NOW+3
+  cmp #$02
+  bcc rdn_out
+  lda !RD_NOW+2
+  inc
+  cmp !RD_NOW+3
+  bcc rdn_go
+  lda #$00
+rdn_go:
+  .as : .xl
+  sta @WIFI_BLK+WQ_REQ
+  lda #WIFI_OP_RADIO_START
+  sta @WIFI_BLK+WQ_OP
+  lda #$00                  ; the capability sentinel: the firmware writes the magic back
+  sta @RADIO_BLK+RD_MAGIC0
+  lda #RADIO_OP_START
+  jsr rd_cmd
+  jmp rd_force
+rdn_out:
+  .as : .xl
+  rts
+
+; rd_read: RD_HAVE and RD_NOW from the block
+rd_read:
+  .as : .xl
+  stz !RD_HAVE
+  ldx #$0005
+  lda #$00
+rdr_z:
+  .as : .xl
+  sta !RD_NOW, x
+  dex
+  bpl rdr_z
+  lda @RADIO_BLK+RD_MAGIC0
+  cmp #$52                  ; 'R'
+  bne rdr_no
+  lda @RADIO_BLK+RD_MAGIC0+1
+  cmp #$44                  ; 'D'
+  bne rdr_no
+  lda @RADIO_BLK+RD_VERSION
+  beq rdr_no
+  lda #$01
+  sta !RD_HAVE
+  lda @RADIO_BLK+RD_STATE
+  sta !RD_NOW
+  lda @RADIO_BLK+RD_HSTATE
+  sta !RD_NOW+1
+  lda @RADIO_BLK+RD_SEL
+  sta !RD_NOW+2
+  lda @RADIO_BLK+RD_COUNT
+  sta !RD_NOW+3
+  lda @RADIO_BLK+RD_TSEQ
+  sta !RD_NOW+5
+  lda @RADIO_BLK+RD_LEVEL_PCT   ; the bar: (pct + 1) * 3 / 32 cells = 0..24
+  rep #$20 : .al
+  and #$00ff
+  inc
+  sta !LK_T2
+  asl
+  clc
+  adc !LK_T2
+  sta !LK_T2                ; the level, 32 a cell
+  lsr
+  lsr
+  lsr
+  lsr
+  lsr
+  sep #$20 : .as
+  sta !RD_NOW+4
+  rep #$20 : .al
+  lda !LK_T2                ; the cell half a cell further up
+  clc
+  adc #$0010
+  lsr
+  lsr
+  lsr
+  lsr
+  lsr
+  sep #$20 : .as
+  jmp rd_hyst
+rdr_no:
+  .as : .xl
+  rts
+
+; rd_hyst: RD_NOW+4 from the cells of the level (RD_NOW+4 in) to the cells the bar shows.  The
+; level of a ring that is played and written in 4 KB pieces swings over a cell's edge many
+; times a second, and every swing was a repaint with the last cell blinking: the bar now moves
+; at most once every RD_BARWAIT frames, and only to a level at least half a cell past the edges
+; of what it shows (A = the cell of the level plus half a cell: the shown count or the one after
+; it is the same bar).  Empty and full always show.
+rd_hyst:
+  .as : .xl
+  sta !RD_HUP
+  lda !RD_BTMR
+  beq rdh_t0
+  dec
+  sta !RD_BTMR
+rdh_t0:
+  .as : .xl
+  lda !RD_BCELL
+  cmp #$ff
+  beq rdh_take              ; nothing shown yet (rd_force)
+  lda !RD_BTMR
+  bne rdh_keep
+  lda !RD_NOW+4
+  beq rdh_take
+  cmp #RD_BARCELLS
+  bcs rdh_take
+  lda !RD_HUP
+  sec
+  sbc !RD_BCELL
+  cmp #$02
+  bcc rdh_keep              ; within half a cell of the bar shown
+rdh_take:
+  .as : .xl
+  lda !RD_NOW+4
+  cmp !RD_BCELL
+  beq rdh_keep
+  sta !RD_BCELL
+  lda #RD_BARWAIT
+  sta !RD_BTMR
+rdh_keep:
+  .as : .xl
+  lda !RD_BCELL
+  sta !RD_NOW+4
+  rts
+
+; rd_draw: once per frame.  Anything the block changed in is painted again; otherwise the title
+; scrolls (when it does not fit).
+rd_draw:
+  .as : .xl
+  jsr rd_read
+  ldx #$0005
+rdd_c:
+  .as : .xl
+  lda !RD_NOW, x
+  cmp !RD_SIG, x
+  bne rdd_all
+  dex
+  bpl rdd_c
+  lda !RD_NEEDT
+  bne rdd_all
+  jmp rd_marquee
+rdd_all:
+  .as : .xl
+  lda !RD_NEEDT
+  bne rdd_title
+  lda !RD_NOW+5
+  cmp !RD_SIG+5
+  beq rdd_copy
+rdd_title:
+  .as : .xl
+  jsr rd_tbuild
+rdd_copy:
+  .as : .xl
+  ldx #$0005
+rdd_k:
+  .as : .xl
+  lda !RD_NOW, x
+  sta !RD_SIG, x
+  dex
+  bpl rdd_k
+  jmp rd_lines
+
+; rd_tbuild: RD_TBUF = the title of the block (the menu's font codes), and, when it is wider than
+; the window, 3 spaces and the title again so a scroll of RD_OFF characters always has a window's
+; worth after it
+rd_tbuild:
+  .as : .xl
+  stz !RD_OFF
+  stz !RD_ANIM
+  stz !RD_NEEDT
+  ldx #$0000
+  lda !RD_HAVE
+  beq rtb_end
+rtb_l:
+  .as : .xl
+  lda @RADIO_BLK+RD_TITLE, x
+  cmp #$02
+  bcc rtb_end
+  sta !RD_TBUF, x
+  inx
+  cpx #63
+  bcc rtb_l
+rtb_end:
+  .as : .xl
+  txa
+  sta !RD_LEN
+  cmp #CLW_TW+1
+  bcc rtb_term
+  lda #$20
+  sta !RD_TBUF, x
+  inx
+  sta !RD_TBUF, x
+  inx
+  sta !RD_TBUF, x
+  inx
+  ldy #$0000
+rtb_d:
+  .as : .xl
+  tya
+  cmp !RD_LEN
+  bcs rtb_term
+  lda !RD_TBUF, y
+  sta !RD_TBUF, x
+  inx
+  iny
+  bra rtb_d
+rtb_term:
+  .as : .xl
+  lda #$00
+  sta !RD_TBUF, x
+  rts
+
+; rd_marquee: a title wider than the window moves a character every RD_ANIMLEN frames
+rd_marquee:
+  .as : .xl
+  lda !RD_LEN
+  cmp #CLW_TW+1
+  bcc rdm_out
+  inc !RD_ANIM
+  lda !RD_ANIM
+  cmp #RD_ANIMLEN
+  bcc rdm_out
+  stz !RD_ANIM
+  inc !RD_OFF
+  lda !RD_LEN
+  clc
+  adc #$03
+  cmp !RD_OFF
+  bne rdm_go
+  stz !RD_OFF
+rdm_go:
+  .as : .xl
+  jmp rd_line_title
+rdm_out:
+  .as : .xl
+  rts
+
+; the lines
+rd_lines:
+  .as : .xl
+  lda !RD_HAVE              ; 0: the station's name
+  beq rdl_nostation
+  lda @RADIO_BLK+RD_STATION
+  beq rdl_nostation
+  ldx #!(RADIO_BLK+RD_STATION)
+  stx print_src
+  lda #^RADIO_BLK
+  sta print_bank
+  bra rdl_station
+rdl_nostation:
+  .as : .xl
+  ldx #!text_link_radio_title
+  jsr c4_str
+rdl_station:
+  .as : .xl
+  lda #$02                  ; green
+  sta !LK_PAL
+  lda #$00
+  jsr cl_put
+  lda #$01
+  jsr cl_blank
+  jsr rd_line_title         ; 2
+  lda #$03
+  jsr cl_blank
+  jsr rd_status             ; 4: X = the label
+  jsr c4_str
+  lda !RD_HAVE
+  beq rdl_st
+  lda !RD_NOW
+  cmp #RADIO_ST_PLAYING
+  bne rdl_st
+  lda #$02                  ; playing: green
+  sta !LK_PAL
+rdl_st:
+  .as : .xl
+  lda #$04
+  jsr cl_put
+  jsr rd_bar                ; 5
+  lda #$05
+  jsr cl_put
+  lda #$06
+  jsr cl_blank
+  ldx #!text_link_radio_keys
+  lda !RD_NOW+3
+  cmp #$02
+  bcs rdl_keys
+  ldx #!text_link_radio_keys1
+rdl_keys:
+  .as : .xl
+  jsr c4_str
+  lda #$07
+  jmp cl_put
+
+; rd_line_title: line 2, the title from RD_OFF (blank without one)
+rd_line_title:
+  .as : .xl
+  lda !RD_LEN
+  bne rdt_have
+  lda #$02
+  jmp cl_blank
+rdt_have:
+  .as : .xl
+  rep #$20 : .al
+  lda !RD_OFF
+  and #$00ff
+  clc
+  adc #!RD_TBUF
+  sta print_src
+  sep #$20 : .as
+  lda #$7e
+  sta print_bank
+  lda #$02
+  jmp cl_put
+
+; rd_status: X = the label of what is going on, from the firmware's state and the Link's
+rd_status:
+  .as : .xl
+  lda !RD_HAVE
+  beq rst_wait
+  lda !RD_NOW
+  cmp #RADIO_ST_ERROR
+  beq rst_bad
+  lda !RD_NOW+1
+  cmp #RADIO_HS_NOHOST
+  beq rst_lost
+  cmp #RADIO_HS_NOSTATIONS
+  beq rst_none
+  cmp #RADIO_HS_BAD
+  beq rst_bad
+  cmp #RADIO_HS_NONET
+  beq rst_net
+  lda !RD_NOW
+  cmp #RADIO_ST_PLAYING
+  beq rst_play
+  cmp #RADIO_ST_STALLED
+  beq rst_buf
+  lda !RD_NOW+1
+  cmp #RADIO_HS_CONNECTING
+  beq rst_conn
+  cmp #RADIO_HS_NONE
+  beq rst_wait
+rst_buf:
+  .as : .xl
+  ldx #!text_link_radio_buf
+  rts
+rst_wait:
+  .as : .xl
+  ldx #!text_link_radio_wait
+  rts
+rst_conn:
+  .as : .xl
+  ldx #!text_link_radio_conn
+  rts
+rst_play:
+  .as : .xl
+  ldx #!text_link_radio_play
+  rts
+rst_net:
+  .as : .xl
+  ldx #!text_link_radio_net
+  rts
+rst_bad:
+  .as : .xl
+  ldx #!text_link_radio_bad
+  rts
+rst_none:
+  .as : .xl
+  ldx #!text_link_radio_none
+  rts
+rst_lost:
+  .as : .xl
+  ldx #!text_link_radio_lost
+  rts
+
+; rd_bar: print_src / print_bank = RD_BAR, "<buffer> " and the bar, RD_BARCELLS glyphs with
+; RD_NOW+4 of them lit (the menu's progress bar glyphs, as the PCM player's)
+; (blank before the DAC has anything to show)
+rd_bar:
+  .as : .xl
+  lda !RD_HAVE
+  beq rdb_blank
+  lda !RD_NOW
+  cmp #RADIO_ST_PLAYING
+  beq rdb_do
+  cmp #RADIO_ST_STALLED
+  beq rdb_do
+  cmp #RADIO_ST_STARTING
+  bne rdb_blank
+  lda !RD_NOW+1
+  cmp #RADIO_HS_BUFFERING
+  bcc rdb_blank
+  cmp #RADIO_HS_NONET
+  bcs rdb_blank
+rdb_do:
+  .as : .xl
+  ldx #!text_link_radio_level
+  jsr c4_str
+  rep #$20 : .al
+  lda print_src
+  sta print_ptr
+  sep #$20 : .as
+  lda print_bank
+  sta print_ptr+2
+  ldx #$0000
+  txy
+rdb_lab:
+  .as : .xl
+  lda [print_ptr], y
+  cmp #$02
+  bcc rdb_labend
+  sta !RD_BAR, x
+  inx
+  iny
+  cpx #20
+  bcc rdb_lab
+rdb_labend:
+  .as : .xl
+  lda #$20
+  sta !RD_BAR, x
+  inx
+  ldy #$0000
+rdb_c:
+  .as : .xl
+  tya
+  cmp #RD_BARCELLS
+  bcs rdb_close
+  cmp !RD_NOW+4
+  lda #RD_GLYPH_ON          ; (lda keeps the carry)
+  bcc rdb_put
+  lda #RD_GLYPH_OFF
+rdb_put:
+  .as : .xl
+  sta !RD_BAR, x
+  inx
+  iny
+  bra rdb_c
+rdb_close:
+  .as : .xl
+  lda #$00
+  sta !RD_BAR, x
+  ldx #!RD_BAR
+  stx print_src
+  lda #$7e
+  sta print_bank
+  rts
+rdb_blank:
+  .as : .xl
+  ldx #!cl_empty
+  stx print_src
+  lda #^cl_empty
+  sta print_bank
+  rts
+
+; ======================================================================
+;  Settings > Link > Satellaview (a Link 0.18.0 or later; the ops WIFI_OP_BSX_*, src/netblk.h).
+;  The Link plays the BS-X Town's broadcast; this is where its source is chosen, before the
+;  Town starts (a choice made while a Town session runs applies at its next start).  Rows:
+;    Source     the GameDB's transmissions the Link lists, then the card's /sd2snes/bsx/
+;               (offline): A opens the list (SV_PICK), the chosen one marked "* ", the ones
+;               off the air grey; picking one sends WIFI_OP_BSX_SET and the submenu opens
+;               again with the new state (the rows below it may change).
+;    Status     Online / Offline: the chosen source has a broadcast on the air now.  Only shown.
+;    (a grey line, only when there is something to say: the choice applies at the next start
+;     of the Town, or why nothing is on the air)
+;    Save the last transmission   On / Off (the Link's local copy in /sd2snes/bsx/): A toggles.
+;    Download speed   Fast / Original (a Link that says WQ_BSXF_SPEED): A toggles.  The row's
+;               text and description are the Link's, printed from LINKTXT where it wrote them
+;               (the row and its handler's entry are gicrcres.a65's: bx_spd_row, bx_h_spd).
+;    Schedule   today's programmes of the chosen transmission (bxs_screen).
+;  The submenu's state is the answer of WIFI_OP_BSX_STATUS (asked when the row is opened, with
+;  the list fetched again by the Link) or of a BSX_SET; the list's indexes go back to the Link
+;  with the list's generation, so a list that changed in between is refused (and shown again).
+; ======================================================================
+#define MTYPE_INFO  $05         /* a row show_menu prints and does nothing with (show_menu_loop) */
+#define SV_FLAGS    SV_VARS+0   /* WQ_A_BSX_FLAGS */
+#define SV_GEN      SV_VARS+1   /* WQ_A_BSX_GEN */
+#define SV_N        SV_VARS+2   /* transmissions in the list (0..8) */
+#define SV_SEL      SV_VARS+3   /* WQ_A_BSX_SEL */
+#define SV_MSG      SV_VARS+4   /* WQ_A_BSX_MSG */
+#define SV_ACT      SV_VARS+5   /* 1 = the Source row was taken (bx_src_take) */
+#define SV_PICKED   SV_VARS+6   /* the source list's row taken + 1, 0 = B */
+#define SV_SCN      SV_VARS+7   /* the schedule's entries */
+#define SV_SCST     SV_VARS+8   /* the schedule's state, WQ_SC_* */
+#define SV_TOP      SV_VARS+9   /* its first entry on the screen */
+#define SV_PG       SV_VARS+10  /* the page asked */
+#define SV_SEQ      SV_VARS+11  /* the request's seq */
+#define SV_T        SV_VARS+12  /* scratch bytes */
+#define SV_CNT      SV_VARS+13
+#define SV_I        SV_VARS+14
+#define SV_WAIT     SV_VARS+16  /* word: frames left */
+#define SV_T2       SV_VARS+18  /* word scratch */
+#define SV_LIM      SV_VARS+20  /* word: where bx_cat stops */
+#define SV_ILBL     SV_VARS+22  /* word: the grey line's label, 0 = none */
+#define SV_EB       SV_VARS+24  /* word: the schedule entry being drawn */
+#define SV_LG       SV_VARS+26  /* what the schedule's screen shows: 0 the schedule, LG_OP the LED's legend */
+#define LG_OP       WIFI_OP_LED_LEGEND-WIFI_OP_BSX_SCHED
+#define SV_SAVE     SV_VARS+32  /* 14 B: lk_keep / lk_back of link_h_bsx (the Link submenu's state) */
+#define SV_PNW      24          /* SV_PNAME's stride; the on-the-air flag at +23 */
+#define SV_KPVAL    10          /* the local copy row's value, padded to this many columns */
+#define SC_Y        9           /* the schedule window: CLW_X / CLW_W / CLW_TW as the pairing screen's */
+#define SC_H        18
+#define SC_LINE0    2           /* the first entry's line (0: the transmission and the day) */
+#define SC_NL       12          /* entries on the screen */
+#define SC_KEYS     15
+/* the legend's own colors (lgc_build) */
+#define LGC_PAL     7           /* the text palette the colored lines are printed in */
+#define LGC_LINE0   82          /* the HDMA line the first entry's first pixels are on: its screen row, SC_Y + 1 + SC_LINE0 = 12, times 8, less 14 */
+#define LGC_STEP    10          /* frames a rainbow color stays */
+#define LGC_MAXL    6           /* colored lines a screen can have: LGC_LEN holds 2 + 4 * (LGC_MAXL + 1) entries of 5 B and the end */
+#define LGC_NHUES   6
+
+; bx_row: the Satellaview row at the end of LINK_TAB (link_h_open, after rd_row), for a Link
+; 0.18.0 or later (the answer in WF_ANS).  .as/.xl.
+bx_row:
+  .as : .xl
+  lda #18
+  jsr lk_ver_ge
+  bcc bxr_out
+  rep #$20 : .al
+  lda #!SV_ROWTXT+13
+  sta !SV_LIM
+  sep #$20 : .as
+  ldx #!SV_ROWTXT           ; "Satellaview" and a submenu's ellipsis (the row is a function)
+  ldy #!mtext_link_bsx
+  jsr bx_lcat
+  lda #$7f
+  sta !$0000, x
+  lda #$80
+  sta !$0001, x
+  stz !$0002, x
+  ldx #!lk_bsxrow
+  jsr lk_append
+bxr_out:
+  .as : .xl
+  rts
+
+; ck_row: the clock row ("Set clock via Link", CFG_LINK_CLOCK, a value row) at the end of
+; LINK_TAB (link_h_open, after bx_row), for a Link 0.19.0 or later: the first that leaves the
+; cartridge's clock alone when the firmware says so (NB_CAP_CLOCK_MANUAL, netblk.h).  An older
+; Link sets the clock whatever the row says, so it gets no row.
+ck_row:
+  .as : .xl
+  lda #19
+  jsr lk_ver_ge
+  bcc ckr_out
+  ldx #!lk_clkrow
+; lk_append: the template row $C4:X at the end of LINK_TAB, resolved, and the end after it
+lk_append:
+  .as : .xl
+  ldy #!LINK_TAB+4
+lap_end:
+  .as : .xl
+  lda !$0000, y
+  beq lap_put
+  rep #$20 : .al
+  tya
+  clc
+  adc #MENU_ENTRY_SIZE
+  tay
+  sep #$20 : .as
+  bra lap_end
+lap_put:
+  .as : .xl
+  jsr bx_addrow
+  lda #$00
+  sta !$0000, y             ; the end of the table
+ckr_out:
+  .as : .xl
+  rts
+
+; bx_addrow: the template row $C4:X at $7E:Y, resolved (lk_row_fix).  X = the row, Y past it.
+bx_addrow:
+  .as : .xl
+  phy
+  rep #$20 : .al
+  lda #MENU_ENTRY_SIZE-1
+  jsr lk_copy
+  .as : .xl
+  plx
+  phy
+  jsr lk_row_fix
+  ply
+  rts
+
+; bx_lcat: label Y of this bank appended at $7E:X (bx_cat).  bx_cat: [print_src] appended at
+; $7E:X, up to SV_LIM; X past it, a NUL at X.
+bx_lcat:
+  .as : .xl
+  phx
+  tyx
+  jsr c4_str
+  plx
+bx_cat:
+  .as : .xl
+  ldy #$0000
+bxc_loop:
+  .as : .xl
+  cpx !SV_LIM
+  bcs bxc_end
+  lda [print_src], y
+  cmp #$02                  ; 0 and 1 end a string
+  bcc bxc_end
+  sta !$0000, x
+  inx
+  iny
+  bra bxc_loop
+bxc_end:
+  .as : .xl
+  stz !$0000, x
+  rts
+bx_sp:
+  .as : .xl
+  lda #$20
+  sta !$0000, x
+  inx
+  rts
+
+; The Satellaview row's handler (show_menu MTYPE_FUNC, any DBR/DP in, rtl out).
+link_h_bsx:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  ldx #!SV_SAVE
+  jsr lk_keep
+  lda #$01                  ; and the Link asks the GameDB for the list again
+  sta @WIFI_BLK+WQ_REQ_BSX_WHAT
+  ldx #!text_ra_asking
+  lda #WIFI_OP_BSX_STATUS
+  ldy #480
+  jsr ra_ask
+  jsr bx_check
+  bcc blhb_back
+blhb_menu:
+  .as : .xl
+  jsr bx_texts
+  jsr bx_tabbuild
+  stz !SV_ACT
+  ldx #!SV_TAB
+  jsr bx_menu
+  lda !SV_ACT
+  beq blhb_back
+  jsr bx_pick               ; the source list, then the submenu again (its rows may change)
+  bra blhb_menu
+blhb_back:
+  .as : .xl
+  ldx #!SV_SAVE
+  jsr lk_back
+  pld
+  plb
+  plp
+  rtl
+
+; bx_check: the answer of a BSX request (ra_ask's A): carry SET with its state taken (bx_take);
+; otherwise the popup (none on B) and carry CLEAR.
+bx_check:
+  .as : .xl
+  cmp #WFR_CANCEL
+  beq bxk_no
+  cmp #WFR_NOANS
+  bne bxk_ans
+  jsr ra_noans
+  bra bxk_no
+bxk_ans:
+  .as : .xl
+  cmp #WFR_OK
+  bne bxk_fail
+  lda !WF_ANS+WQ_A_BSX_MAGIC
+  cmp #$42                  ; 'B'
+  bne bxk_fail
+  jsr bx_take
+  sec
+  rts
+bxk_fail:
+  .as : .xl
+  jsr ra_fail
+bxk_no:
+  .as : .xl
+  clc
+  rts
+
+; bx_menu: show_menu on the table at $7E:X, one step in from the Link submenu
+bx_menu:
+  .as : .xl
+  phx
+  ldx #!SV_SAVE
+  jsr lk_back
+  lda window_x
+  inc
+  inc
+  sta window_x
+  inc window_y
+  plx
+  lda #$7e
+  pha
+  plb
+  jsl @ui_call_show_menu
+  jsl @fmf_env
+  .as : .xl
+  rts
+
+; the Source row (MTYPE_FUNC_CLOSE): link_h_bsx opens the list once the submenu is closed
+bx_src_take:
+  php
+  sep #$20 : .as
+  lda #$01
+  sta @SV_ACT
+  plp
+  rtl
+; a row of the source list (MTYPE_FUNC_CLOSE)
+bx_pk:
+  php
+  sep #$20 : .as
+  lda @listsel_sel
+  inc
+  sta @SV_PICKED
+  plp
+  rtl
+; the greying predicate of the rows built here: carry = bit 0 of the row's byte 17
+bx_flagged:
+  .as
+  lda !17, x
+  lsr
+  rtl
+
+; bx_take: the state of the answer in WF_ANS (WQ_A_BSX_*): the variables, and SV_PNAME = the
+; list's names ("* " in front of the chosen one, '?' for what the font cannot show), the card last
+bx_take:
+  .as : .xl
+  lda !WF_ANS+WQ_A_BSX_FLAGS
+  sta !SV_FLAGS
+  lda !WF_ANS+WQ_A_BSX_GEN
+  sta !SV_GEN
+  lda !WF_ANS+WQ_A_BSX_SEL
+  sta !SV_SEL
+  lda !WF_ANS+WQ_A_BSX_MSG
+  sta !SV_MSG
+  lda !WF_ANS+WQ_A_BSX_N
+  cmp #WQ_A_BSX_NMAX+1
+  bcc bxt_n
+  lda #$00                  ; no list yet ($FF)
+bxt_n:
+  .as : .xl
+  sta !SV_N
+  stz !SV_I
+bxt_loop:
+  .as : .xl
+  lda !SV_I
+  cmp !SV_N
+  bcs bxt_card
+  rep #$20 : .al            ; Y = the list's entry: WF_ANS + WQ_A_BSX_LIST + i * 21
+  and #$00ff
+  sta !SV_T2
+  asl
+  asl
+  adc !SV_T2
+  asl
+  asl
+  adc !SV_T2
+  adc #!WF_ANS+WQ_A_BSX_LIST
+  tay
+  sep #$20 : .as
+  lda !$0000, y
+  and #WQ_BSXT_ONAIR
+  sta !SV_T
+  lda !SV_I
+  jsr bx_pn
+  lda !SV_T
+  sta !SV_PNW-1, x          ; the on-the-air flag
+  lda !SV_I
+  jsr bx_mark
+  iny
+  lda #20
+  sta !SV_CNT
+bxt_c:
+  .as : .xl
+  lda !$0000, y
+  beq bxt_ce
+  cmp #$20
+  bcc bxt_q
+  cmp #$7f
+  bcc bxt_p
+bxt_q:
+  .as : .xl
+  lda #$3f
+bxt_p:
+  .as : .xl
+  sta !$0000, x
+  inx
+  iny
+  dec !SV_CNT
+  bne bxt_c
+bxt_ce:
+  .as : .xl
+  stz !$0000, x
+  inc !SV_I
+  bra bxt_loop
+bxt_card:
+  .as : .xl
+  jsr bx_pn                 ; A = SV_N: the card
+  stz !SV_PNW-1, x
+  lda #WQ_BSX_CARD
+  jsr bx_mark
+  rep #$20 : .al
+  txa
+  clc
+  adc #SV_PNW-3             ; the NUL at +23 at the latest: the card's flag is 0 too
+  sta !SV_LIM
+  sep #$20 : .as
+  ldy #!text_link_bsx_card
+  jmp bx_lcat
+
+; bx_pn: X = SV_PNAME + A * SV_PNW (A an index)
+bx_pn:
+  .as : .xl
+  rep #$20 : .al
+  and #$00ff
+  asl
+  asl
+  asl
+  sta !SV_T2
+  asl
+  clc
+  adc !SV_T2
+  adc #!SV_PNAME
+  tax
+  sep #$20 : .as
+  rts
+
+; bx_mark: "* " at X when A (an index, or WQ_BSX_CARD) is the chosen source, else "  "; X past it
+bx_mark:
+  .as : .xl
+  pha
+  lda #$20
+  sta !$0001, x
+  pla
+  cmp !SV_SEL
+  beq bxm_star
+  lda #$20
+  bra bxm_put
+bxm_star:
+  .as : .xl
+  lda #$2a
+bxm_put:
+  .as : .xl
+  sta !$0000, x
+  inx
+  inx
+  rts
+
+; bx_texts: the rows' texts from the state: "Source: <name>", "Status: <Online / Offline>", the
+; local copy's row, and SV_ILBL = the grey line's label
+bx_texts:
+  .as : .xl
+  rep #$20 : .al
+  lda #!SV_SRCTXT+47
+  sta !SV_LIM
+  sep #$20 : .as
+  ldx #!SV_SRCTXT
+  ldy #!text_link_bsx_src
+  jsr bx_lcat
+  jsr bx_sp
+  phx
+  lda !SV_SEL
+  cmp #WQ_BSX_CARD
+  bne bxx_tx
+  lda !SV_N
+bxx_tx:
+  .as : .xl
+  cmp !SV_N
+  bcc bxx_name
+  beq bxx_name
+  plx                       ; a transmission the list does not have
+  lda #$3f
+  sta !$0000, x
+  stz !$0001, x
+  bra bxx_st
+bxx_name:
+  .as : .xl
+  jsr bx_pn
+  inx                       ; past the mark
+  inx
+  stx print_src
+  lda #$7e
+  sta print_bank
+  plx
+  jsr bx_cat
+bxx_st:
+  .as : .xl
+  rep #$20 : .al
+  lda #!SV_STTXT+31
+  sta !SV_LIM
+  sep #$20 : .as
+  ldx #!SV_STTXT
+  ldy #!text_link_bsx_st
+  jsr bx_lcat
+  jsr bx_sp
+  ldy #!text_link_bsx_off
+  lda !SV_FLAGS
+  and #WQ_BSXF_ONLINE
+  beq bxx_onl
+  ldy #!text_link_bsx_on
+bxx_onl:
+  .as : .xl
+  jsr bx_lcat
+  ldx #!text_link_bsx_pend  ; the grey line: the choice waits for the Town, or why nothing plays
+  lda !SV_FLAGS
+  and #WQ_BSXF_PENDING
+  bne bxx_il
+  ldx #$0000
+  lda !SV_FLAGS
+  and #WQ_BSXF_ONLINE
+  bne bxx_il
+  lda !SV_MSG
+  dec
+  cmp #WQ_BSX_MSG_LAST
+  bcs bxx_il
+  asl
+  rep #$20 : .al
+  and #$00ff
+  tax
+  lda @bx_msgtab, x
+  tax
+  sep #$20 : .as
+bxx_il:
+  .as : .xl
+  stx !SV_ILBL
+; bx_keeptext: SV_KPTXT = "<text_link_bsx_keep> <On / Off>", the value padded to SV_KPVAL columns
+; (the row is printed again over itself after a toggle)
+bx_keeptext:
+  .as : .xl
+  rep #$20 : .al
+  lda #!SV_KPTXT+47
+  sta !SV_LIM
+  sep #$20 : .as
+  ldx #!SV_KPTXT
+  ldy #!text_link_bsx_keep
+  jsr bx_lcat
+  jsr bx_sp
+  rep #$20 : .al
+  txa
+  clc
+  adc #SV_KPVAL
+  sta !SV_T2
+  sep #$20 : .as
+  ldy #!text_off
+  lda #^text_off
+  sta print_bank
+  lda !SV_FLAGS
+  and #WQ_BSXF_KEEP
+  beq bxp_v
+  ldy #!text_on
+  lda #^text_on
+  sta print_bank
+bxp_v:
+  .as : .xl
+  sty print_src
+  jsl @ui_call_resolve
+  jsl @fmf_env
+  .as : .xl
+  jsr bx_cat
+bxp_pad:
+  .as : .xl
+  cpx !SV_T2
+  bcs bxp_end
+  cpx !SV_LIM
+  bcs bxp_end
+  jsr bx_sp
+  bra bxp_pad
+bxp_end:
+  .as : .xl
+  stz !$0000, x
+  rts
+
+; bx_tabbuild: SV_TAB from the templates: Source, Status, the grey line (with SV_ILBL),
+; the local copy, Schedule
+bx_tabbuild:
+  .as : .xl
+  rep #$20 : .al
+  lda #4-1
+  ldx #!lk_svhdr
+  ldy #!SV_TAB
+  jsr lk_copy
+  .as : .xl
+  ldx #!SV_TAB+1            ; its title (the rows are not there yet)
+  jsr lk_fix
+  ldy #!SV_TAB+4
+  ldx #!lk_sv_src
+  jsr bx_addrow
+  ldx #!lk_sv_st
+  jsr bx_addrow
+  ldx !SV_ILBL
+  beq bxb_keep
+  ldx #!lk_sv_info
+  jsr bx_addrow
+  phy
+  phx
+  ldx !SV_ILBL
+  jsr c4_str
+  plx
+  rep #$20 : .al
+  lda print_src
+  sta !$0001, x
+  sep #$20 : .as
+  lda print_bank
+  sta !$0003, x
+  ply
+bxb_keep:
+  .as : .xl
+  ldx #!lk_sv_keep
+  jsr bx_addrow
+  jsl @bx_spd_row           ; the download speed's, with a Link that has the setting
+  .as : .xl
+  ldx #!lk_sv_sch
+  jsr bx_addrow
+  lda #$00
+  sta !$0000, y
+  rts
+
+; bx_pick: the source list; a new pick goes to the Link (WIFI_OP_BSX_SET with the list's
+; generation: a list that changed in between is refused, and shown again)
+bx_pick:
+  .as : .xl
+  jsr bx_pickbuild
+  stz !SV_PICKED
+  ldx #!SV_PICK
+  jsr bx_menu
+  lda !SV_PICKED
+  beq bspk_out
+  dec
+  cmp !SV_N
+  bcc bspk_tx
+  lda #WQ_BSX_CARD
+bspk_tx:
+  .as : .xl
+  cmp !SV_SEL
+  beq bspk_out
+  sta @WIFI_BLK+WQ_REQ_BSX_SRC
+  lda #WQ_BSX_SET_SRC
+  sta @WIFI_BLK+WQ_REQ_BSX_WHAT
+  lda !SV_GEN
+  sta @WIFI_BLK+WQ_REQ_BSX_GEN
+  ldx #!text_ra_asking
+  lda #WIFI_OP_BSX_SET
+  ldy #480
+  jsr ra_ask
+  cmp #WFR_FAIL
+  bne bspk_chk
+  lda !WF_ST
+  cmp #WIFI_ST_BSX_STALE
+  bne bspk_failed
+  lda !WF_ANS+WQ_A_BSX_MAGIC
+  cmp #$42
+  bne bspk_failed
+  jsr bx_take               ; the new list
+  bra bx_pick
+bspk_failed:
+  .as : .xl
+  lda #WFR_FAIL
+bspk_chk:
+  .as : .xl
+  jsr bx_check
+  bcc bspk_out
+  lda #$02                  ; confirm blip
+  sta @SFX_MAILBOX
+bspk_out:
+  .as : .xl
+  rts
+
+; bx_pickbuild: SV_PICK = the list's rows (SV_PNAME: grey off the air, the description says
+; which), then the card's
+bx_pickbuild:
+  .as : .xl
+  rep #$20 : .al
+  lda #4-1
+  ldx #!lk_svhdr
+  ldy #!SV_PICK
+  jsr lk_copy
+  .as : .xl
+  ldx #!SV_PICK+1
+  jsr lk_fix
+  ldy #!SV_PICK+4
+  stz !SV_I
+bspb_loop:
+  .as : .xl
+  ldx #!lk_sv_pk
+  jsr bx_addrow             ; X = the row
+  phy
+  phx
+  lda !SV_I
+  jsr bx_pn                 ; X = its name
+  lda !SV_PNW-1, x
+  sta !SV_T
+  txy
+  plx
+  rep #$20 : .al
+  tya
+  sta !$0001, x
+  sep #$20 : .as
+  lda #$7e
+  sta !$0003, x
+  lda !SV_I
+  cmp !SV_N
+  bcs bspb_next              ; the card: the template's description (bx_addrow), never grey
+  lda !SV_T
+  eor #WQ_BSXT_ONAIR
+  sta !17, x
+  phx
+  ldx #!text_link_bsx_on
+  lda !SV_T
+  bne bspb_d
+  ldx #!text_link_bsx_off
+bspb_d:
+  .as : .xl
+  jsr c4_str
+  plx
+  rep #$20 : .al
+  lda print_src
+  sta !$000b, x
+  sep #$20 : .as
+  lda print_bank
+  sta !$000d, x
+bspb_next:
+  .as : .xl
+  ply
+  lda !SV_I
+  inc
+  sta !SV_I
+  dec
+  cmp !SV_N
+  bcc bspb_loop
+  lda #$00
+  sta !$0000, y
+  rts
+
+; The local copy row's handler (show_menu MTYPE_FUNC): WIFI_OP_BSX_SET with the other state; the
+; row says what the Link answered.  The download speed row's handler (bx_h_spd, gicrcres.a65)
+; comes in at bshk_go with its own WQ_BSX_SET_*: each of the two is also the bit of
+; WQ_A_BSX_FLAGS that says the state now, and the new state goes in both request bytes (the
+; Link reads the one the request names).  The speed row's text is the Link's (LINKTXT).
+bx_h_keep:
+  php
+  sep #$20 : .as
+  lda #WQ_BSX_SET_KEEP
+bshk_go:
+  .as
+  sta @WIFI_BLK+WQ_REQ_BSX_WHAT
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  ldx #!RA_SAVE
+  jsr lk_keep
+  lda @WIFI_BLK+WQ_REQ_BSX_WHAT
+  and !SV_FLAGS
+  beq bshk_v                 ; off: on (1)
+  lda #$ff
+bshk_v:
+  .as : .xl
+  inc
+  sta @WIFI_BLK+WQ_REQ_BSX_KEEP
+  sta @WIFI_BLK+WQ_REQ_BSX_SPEED
+  ldx #!text_ra_asking
+  lda #WIFI_OP_BSX_SET
+  ldy #480
+  jsr ra_ask
+  cmp #WFR_OK
+  bne bshk_chk
+  lda !WF_ANS+WQ_A_BSX_FLAGS
+  sta !SV_FLAGS             ; only the flags: the other rows stay as the submenu drew them
+  jsr bx_keeptext
+  lda #$02                  ; confirm blip
+  sta @SFX_MAILBOX
+  bra bshk_back
+bshk_chk:
+  .as : .xl
+  jsr bx_check
+bshk_back:
+  .as : .xl
+  ldx #!RA_SAVE
+  jsr lk_back
+  pld
+  plb
+  plp
+  rtl
+
+; The LED legend row's handler (show_menu MTYPE_FUNC; the row is fwdl.a65's, lk_lgrow): the
+; schedule's screen with the lines the Link writes (WIFI_OP_LED_LEGEND), under the row's description.
+lg_h_open:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  ldx #!LG_DESC             ; the title: what the row's description says
+  stx print_src
+  lda #$7e
+  sta print_bank
+  lda #LG_OP
+  bra bhs_go
+; The Schedule row's handler (show_menu MTYPE_FUNC).
+bx_h_sch:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  ldx #!mtext_link_bsx_sch
+  jsr c4_str
+  lda #$00
+bhs_go:
+  .as : .xl
+  sta !SV_LG
+  ldx #!RA_SAVE
+  jsr lk_keep
+  jsr bxs_screen
+  ldx #!RA_SAVE
+  jsr lk_back
+  pld
+  plb
+  plp
+  rtl
+
+; ======================================================================
+;  The schedule (Settings > Link > Satellaview > Schedule): today's programmes of the chosen
+;  transmission, as the Link flattened the GameDB's (WIFI_OP_BSX_SCHED: its first page fetched
+;  from the GameDB, the next ones from the Link's copy), in the cart's time.  The pairing screen's
+;  width: line 0 the transmission and the day (green), lines 2..13 the entries
+;  ("08:00-11:00 <program> <building>", green the ones on the air), 15 the keys.  Up / Down
+;  scroll a line, Left / Right a screen, L goes to the top and R to the end; with more
+;  entries than lines the menu's scroll bar (listsel_scrollbar) stands at the right of them.
+;  B leaves (also while it loads).  The title is the caller's (print_src / print_bank).
+;  The same screen shows the legend of the Link's LED (lg_h_open, SV_LG = LG_OP): the request
+;  is WIFI_OP_LED_LEGEND, answered like a schedule, and each entry is a line of text with its
+;  palette (WQ_SCF_TEXT, bxs_entry) or, from a Link that says WQ_SCF_RGB, its own color: the
+;  LED's, which no theme has a text palette for (blue, purple, the rainbow).  Those lines are
+;  printed in palette LGC_PAL and an HDMA channel writes that palette's colors ahead of each
+;  of them, line by line (lgc_build), so any number of colors fits one palette and the
+;  theme's own come back under the last line of every frame.
+; ======================================================================
+bxs_screen:
+  .as : .xl
+  rep #$20 : .al
+  lda @NETBLK+NB_HOST_MAGIC
+  cmp #$5348                ; 'H','S': the Link may have gone since the row was made
+  sep #$20 : .as
+  beq bss_dev
+  ldx #!text_link_nodev
+  jmp ra_pop
+bss_dev:
+  .as : .xl
+  stz !LK_PAL
+  lda #$ff                  ; no bar on the screen (lk_back puts show_menu's back)
+  sta bar_xl
+  sta bar_yl
+  sta bar_wl
+  jsr bxs_geom
+  ldx print_src
+  stx window_taddr
+  lda print_bank
+  sta window_tbank
+  jsl @ui_call_wopen
+  jsl @fmf_env
+  .as : .xl
+  stz !SV_SCN
+  stz !SV_TOP
+  stz !SV_PG
+  stz !LGC_ON
+  stz !LGC_PH
+  stz !LGC_ANY
+  ldx #!text_ra_asking
+  jsr bxs_msg
+  lda #$01                  ; the first page: the Link asks the GameDB first
+  ldy #1800                 ; 30 s
+  jsr bxs_req
+  cmp #WFR_CANCEL
+  beq bss_close
+  jsr bxs_take
+  bcc bss_lost
+  lda !WF_ANS+WQ_A_SC_STATE
+  sta !SV_SCST
+  lda !WF_ANS+WQ_A_SC_N
+  cmp #WQ_SC_MAX+1
+  bcc bss_n
+  lda #WQ_SC_MAX
+bss_n:
+  .as : .xl
+  sta !SV_SCN
+  phb
+  rep #$20 : .al
+  lda #32-1                 ; the day and the transmission's name
+  ldx #!WF_ANS+WQ_A_SC_DAY
+  ldy #!SV_SC_HDR
+  mvn $7e, $7e
+  sep #$20 : .as
+  plb
+bss_more:
+  .as : .xl
+  inc !SV_PG
+  lda !SV_PG
+  asl
+  asl
+  cmp !SV_SCN
+  bcs bss_done
+  lda #$00
+  ldy #480
+  jsr bxs_req
+  cmp #WFR_CANCEL
+  beq bss_close
+  jsr bxs_take
+  bcs bss_more
+bss_lost:
+  .as : .xl
+  stz !SV_SCN
+  lda #$04                  ; error blip
+  sta @SFX_MAILBOX
+  ldx #!text_link_radio_lost
+  jsr bxs_msg
+  jmp bss_loop
+bss_done:
+  .as : .xl
+  lda !SV_SCST
+  bne bss_state
+  lda !SV_SCN
+  beq bss_state
+  jsr bxs_draw
+  jmp bss_loop
+bss_state:
+  .as : .xl
+  stz !SV_SCN               ; nothing to scroll
+  ldx #!text_link_sch_none
+  lda !SV_SCST
+  cmp #$01
+  bne bss_s3
+  ldx #!text_link_sch_card
+bss_s3:
+  .as : .xl
+  cmp #$03
+  bne bss_s4
+  ldx #!text_cdel_nonet     ; the GameDB is the cloud
+bss_s4:
+  .as : .xl
+  cmp #$04
+  bne bss_sm
+  ldx #!text_link_bsx_m1
+bss_sm:
+  .as : .xl
+  jsr bxs_msg
+bss_loop:
+  .as : .xl
+  jsr lk_frame
+  .as : .xl
+  lda pad_b
+  beq bss_keys
+  jmp bss_back
+bss_keys:
+  .as : .xl
+  jsr lgc_tick              ; the legend's rainbow goes round
+  lda !SV_SCN               ; SV_T = the last top: a full screen of the list's end
+  sec
+  sbc #SC_NL
+  bcs bss_last
+  lda #$00
+bss_last:
+  .as : .xl
+  sta !SV_T
+  lda !SV_TOP
+  sta !SV_CNT               ; where it was
+  lda pad_up
+  beq bss_nup
+  lda !SV_TOP
+  beq bss_nup
+  dec !SV_TOP
+bss_nup:
+  .as : .xl
+  lda pad_down
+  beq bss_ndn
+  lda !SV_TOP
+  cmp !SV_T
+  bcs bss_ndn
+  inc !SV_TOP
+bss_ndn:
+  .as : .xl
+  lda pad_left              ; a screen up
+  beq bss_nlf
+  lda !SV_TOP
+  sec
+  sbc #SC_NL
+  bcs bss_lf
+  lda #$00
+bss_lf:
+  .as : .xl
+  sta !SV_TOP
+bss_nlf:
+  .as : .xl
+  lda pad_right             ; a screen down
+  beq bss_nrt
+  lda !SV_TOP
+  clc
+  adc #SC_NL
+  cmp !SV_T
+  bcc bss_rt
+  lda !SV_T
+bss_rt:
+  .as : .xl
+  sta !SV_TOP
+bss_nrt:
+  .as : .xl
+  lda pad_l                 ; the top
+  beq bss_nl
+  stz !SV_TOP
+bss_nl:
+  .as : .xl
+  lda pad_r                 ; the end
+  beq bss_nr
+  lda !SV_T
+  sta !SV_TOP
+bss_nr:
+  .as : .xl
+  lda !SV_TOP
+  cmp !SV_CNT
+  bne bss_moved
+  jmp bss_loop
+bss_moved:
+  .as : .xl
+  lda #$01                  ; cursor blip
+  sta @SFX_MAILBOX
+  jsr bxs_draw
+  jmp bss_loop
+bss_back:
+  .as : .xl
+  lda #$03                  ; back blip
+  sta @SFX_MAILBOX
+bss_close:
+  .as : .xl
+  jsr lgc_off
+  jsr bxs_geom
+  jsl @ui_call_wclose
+  jsl @fmf_env
+  .as : .xl
+  rts
+
+; bxs_take: carry SET when bxs_req (A) brought a schedule answer: its entries (page SV_PG) into
+; SV_SCHED + SV_PG * WQ_SC_PER entries
+bxs_take:
+  .as : .xl
+  cmp #WFR_OK
+  bne bst_no
+  lda !WF_ANS+WQ_A_BSX_MAGIC
+  cmp #$53                  ; 'S'
+  bne bst_no
+  rep #$20 : .al
+  lda #!SV_SCHED
+  sta !SV_T2
+  sep #$20 : .as
+  lda !SV_PG
+bst_mul:
+  .as : .xl
+  beq bst_go
+  pha
+  rep #$20 : .al
+  lda !SV_T2
+  clc
+  adc #WQ_SC_PER*WQ_SC_ENT
+  sta !SV_T2
+  sep #$20 : .as
+  pla
+  dec
+  bra bst_mul
+bst_go:
+  .as : .xl
+  phb
+  rep #$20 : .al
+  ldy !SV_T2
+  ldx #!WF_ANS+WQ_A_SC_LIST
+  lda #WQ_SC_PER*WQ_SC_ENT-1
+  mvn $7e, $7e
+  sep #$20 : .as
+  plb
+  sec
+  rts
+bst_no:
+  .as : .xl
+  clc
+  rts
+
+; bxs_req: WIFI_OP_BSX_SCHED for page SV_PG (A = 1: fetched from the GameDB first), waiting at most
+; Y frames (B gives up), the screen as it is.  A = WFR_*; with an answer, its payload in WF_ANS.
+bxs_req:
+  .as : .xl
+  sty !SV_WAIT
+  sta @WIFI_BLK+WQ_REQ_BSX_SRC
+  lda !SV_PG
+  sta @WIFI_BLK+WQ_REQ_BSX_WHAT
+  lda #WIFI_OP_BSX_SCHED
+  clc
+  adc !SV_LG                ; (the legend's op)
+  sta @WIFI_BLK+WQ_OP
+  lda #$00
+  sta @SNES_CMD
+  lda #CMD_WIFI_GET
+  sta @MCU_CMD
+bsq_ack:
+  .as : .xl
+  lda @SNES_CMD             ; ready again = the firmware numbered the request
+  cmp #CMD_MCU_RDY
+  beq bsq_acked
+  cmp #$aa
+  bne bsq_ack
+bsq_acked:
+  .as : .xl
+  lda #$00                  ; #$00, never #$55: the firmware would run a $55 as a command
+  sta @MCU_CMD
+  lda @WIFI_BLK+WQ_SEQ
+  sta !SV_SEQ
+bsq_loop:
+  .as : .xl
+  jsr lk_frame
+  .as : .xl
+  lda pad_b
+  bne bsq_cancel
+  lda @WIFI_BLK+WQ_ANS_SEQ
+  cmp !SV_SEQ
+  bne bsq_tick
+  lda @WIFI_BLK+WQ_ANS_STATUS
+  cmp #WIFI_ST_OK
+  beq bsq_ans
+  bcs bsq_ans               ; >= WIFI_ST_FAIL; NONE / BUSY: not yet
+bsq_tick:
+  .as : .xl
+  rep #$20 : .al
+  lda !SV_WAIT
+  dec
+  sta !SV_WAIT
+  sep #$20 : .as
+  bne bsq_loop
+  lda #WFR_NOANS
+  rts
+bsq_cancel:
+  .as : .xl
+  lda #$03                  ; back blip
+  sta @SFX_MAILBOX
+  lda #WFR_CANCEL
+  rts
+bsq_ans:
+  .as : .xl
+  pha
+  phb
+  rep #$20 : .al
+  lda #WA_LEN-1
+  ldx #!WIFI_BLK+WQ_ANS
+  ldy #!WF_ANS
+  mvn $7e, $ff
+  sep #$20 : .as
+  plb
+  pla
+  cmp #WIFI_ST_OK
+  bne bsq_fail
+  lda #WFR_OK
+  rts
+bsq_fail:
+  .as : .xl
+  lda #WFR_FAIL
+  rts
+
+; bxs_geom: window_* = the schedule window's; LK_WY = its first line's row
+bxs_geom:
+  .as : .xl
+  lda #CLW_X
+  sta window_x
+  lda #CLW_W
+  sta window_w
+  lda #SC_Y
+  sta window_y
+  lda #SC_H
+  sta window_h
+  lda #SC_Y+1
+  sta !LK_WY
+  rts
+
+; bxs_msg: the window's lines blank but line 6, the label X, and the keys
+bxs_msg:
+  .as : .xl
+  phx
+  lda #$00
+  sta !SV_T
+bsm_l:
+  .as : .xl
+  jsr cl_blank
+  inc !SV_T
+  lda !SV_T
+  cmp #SC_KEYS
+  bcc bsm_l
+  plx
+  jsr c4_str
+  lda #$06
+  jsr cl_put
+bxs_keys:
+  .as : .xl
+  ldx #!text_link_sch_keys
+  jsr c4_str
+  lda #SC_KEYS
+  jmp cl_put
+
+; bxs_draw: line 0 the transmission and the day, lines SC_LINE0.. the entries from SV_TOP, the keys
+bxs_draw:
+  .as : .xl
+  rep #$20 : .al
+  lda #!RA_LINE+47
+  sta !SV_LIM
+  lda #!SV_SC_HDR+11
+  sta print_src
+  sep #$20 : .as
+  lda #$7e
+  sta print_bank
+  ldx #!RA_LINE
+  jsr bx_cat
+  jsr bx_sp
+  jsr bx_sp
+  ldy #!SV_SC_HDR
+  sty print_src
+  jsr bx_cat
+  ldx #!RA_LINE
+  stx print_src
+  lda #$02                  ; green
+  sta !LK_PAL
+  lda #$00
+  jsr cl_put
+  lda #$01
+  jsr cl_blank
+  stz !SV_T
+bsd_loop:
+  .as : .xl
+  lda !SV_T
+  clc
+  adc !SV_TOP
+  cmp !SV_SCN
+  bcs bsd_blank
+  jsr bxs_entry
+  bra bsd_put
+bsd_blank:
+  .as : .xl
+  ldx #!cl_empty
+  stx print_src
+  lda #^cl_empty
+  sta print_bank
+bsd_put:
+  .as : .xl
+  lda !SV_T
+  clc
+  adc #SC_LINE0
+  jsr cl_put
+  inc !SV_T
+  lda !SV_T
+  cmp #SC_NL
+  bcc bsd_loop
+  lda #SC_LINE0+SC_NL
+  jsr cl_blank
+  jsr bxs_keys
+  jsr bxs_bar
+  jmp lgc_build
+
+; bxs_bar: the menu's scroll bar (listsel_scrollbar, bank $C0) at the right of the entries'
+; lines: nothing when they all fit.  That routine is a near one: it is entered by a long
+; jump with its return through the rtl that ends ui_call_wclose (ui.a65: "jsr pop_window",
+; three bytes, then the rtl), which comes back here.
+bxs_bar:
+  .as : .xl
+  lda listsel_max
+  pha
+  lda !SV_SCN
+  sta listsel_max
+  lda #SC_NL
+  sta lsb_vis
+  lda !SV_TOP
+  sta lsb_top
+  lda #SC_Y+SC_LINE0        ; its first cell on the first entry's line
+  sta window_y
+  phk
+  per bxb_ret-1
+  rep #$20 : .al
+  lda #!ui_call_wclose+2
+  pha
+  sep #$20 : .as
+  jmp @listsel_scrollbar
+bxb_ret:
+  jsl @fmf_env
+  .as : .xl
+  pla
+  sta listsel_max
+  jmp bxs_geom
+
+; bxs_entry: print_src = RA_LINE, entry A's line ("HH:MM-HH:MM <program, 20> <building, 15>"),
+; LK_PAL green when it is on the air
+bxs_entry:
+  .as : .xl
+  rep #$20 : .al            ; SV_EB = SV_SCHED + A * 42
+  and #$00ff
+  asl
+  sta !SV_T2
+  asl
+  asl
+  pha
+  clc
+  adc !SV_T2
+  sta !SV_T2
+  pla
+  asl
+  asl
+  clc
+  adc !SV_T2
+  adc #!SV_SCHED
+  sta !SV_EB
+  tay
+  sep #$20 : .as
+  lda !$0000, y
+  bpl bse_sch
+  bit #WQ_SCF_RGB           ; a line of the legend (WQ_SCF_TEXT): its text, in its own
+  beq bse_lpal              ;   color (lgc_build's palette) or in a palette of the theme
+  lda #LGC_PAL
+bse_lpal:
+  .as : .xl
+  and #$07
+  sta !LK_PAL
+  ldx #!RA_LINE
+  iny
+  lda #WQ_SC_ENT-1
+  jsr bxs_field
+  bra bse_end
+bse_sch:
+  .as : .xl
+  and #WQ_SCF_ONAIR
+  beq bse_pal
+  lda #$02
+bse_pal:
+  .as : .xl
+  sta !LK_PAL
+  ldx #!RA_LINE
+  lda !$0001, y
+  jsr bxs_bcd
+  lda #$3a                  ; ':'
+  jsr bxs_chr
+  lda !$0002, y
+  jsr bxs_bcd
+  lda #$2d                  ; '-'
+  jsr bxs_chr
+  lda !$0003, y
+  jsr bxs_bcd
+  lda #$3a
+  jsr bxs_chr
+  lda !$0004, y
+  jsr bxs_bcd
+  lda #$20
+  jsr bxs_chr
+  rep #$20 : .al
+  lda !SV_EB
+  clc
+  adc #WQ_SC_E_PNAME
+  tay
+  sep #$20 : .as
+  lda #20
+  jsr bxs_field
+  lda #$20
+  jsr bxs_chr
+  rep #$20 : .al
+  lda !SV_EB
+  clc
+  adc #WQ_SC_E_BNAME
+  tay
+  sep #$20 : .as
+  lda #15
+  jsr bxs_field
+bse_end:
+  .as : .xl
+  stz !$0000, x
+  ldx #!RA_LINE
+  stx print_src
+  lda #$7e
+  sta print_bank
+  rts
+; bxs_bcd: the BCD byte A as two digits at X; bxs_chr: A at X (X past it)
+bxs_bcd:
+  .as : .xl
+  pha
+  lsr
+  lsr
+  lsr
+  lsr
+  ora #$30
+  jsr bxs_chr
+  pla
+  and #$0f
+  ora #$30
+bxs_chr:
+  .as : .xl
+  sta !$0000, x
+  inx
+  rts
+; bxs_field: the text at $7E:Y (printable already), at most A columns, padded with spaces to A
+bxs_field:
+  .as : .xl
+  sta !SV_CNT
+bsf_l:
+  .as : .xl
+  lda !$0000, y
+  beq bsf_pad
+  jsr bxs_chr
+  iny
+  dec !SV_CNT
+  bne bsf_l
+  rts
+bsf_pad:
+  .as : .xl
+  lda #$20
+  jsr bxs_chr
+  dec !SV_CNT
+  bne bsf_pad
+  rts
+
+; ======================================================================
+;  The legend's own colors.  A line whose entry says WQ_SCF_RGB carries its color (BGR555 at
+;  WQ_SC_E_RGB) and is printed in text palette LGC_PAL; with WQ_SCF_CYCLE the color goes
+;  round lgc_hues instead.  An HDMA channel (mode 3 on $2121: the CGRAM address twice, then
+;  the color) writes that palette's body and half-tone colors in the four lines above each
+;  such line, and the theme's own in the four lines under the last one, so the palette is
+;  the theme's again for whatever else the screen shows with it.  The lines of the legend
+;  never touch: a colored one has a white one above it.  The table is made in LGC_BUF and
+;  copied over the live one (LGC_TAB) right after an NMI, far above its first write.
+;  The channel is the keyboard cursor's (kbdcur.a65): 6, or 7 under the scrolling
+;  background, which then keeps its DMAs off it (BGX_HDMA7); ce_hl_off gives it back.
+;  Under the scrolling background the text is BG2's alone and BG1's palettes are the
+;  background's: only BG2's colors are written there.
+; ======================================================================
+
+; lgc_tick: every frame of the screen's loop: the rainbow's next color when it is time
+lgc_tick:
+  .as : .xl
+  lda !LGC_ANY
+  beq lgt_out
+  dec !LGC_CNT
+  bne lgt_out
+  inc !LGC_PH
+  jmp lgc_build
+lgt_out:
+  .as : .xl
+  rts
+
+; lgc_off: the channel given back (the theme's colors are in place from the end of the
+; last frame it ran)
+lgc_off:
+  .as : .xl
+  lda !LGC_ON
+  beq lgo_out
+  stz !LGC_ON
+  jsl @ce_hl_off
+  jsl @fmf_env
+lgo_out:
+  .as : .xl
+  rts
+
+; lgc_build: the table for the lines on the screen, then live (lgc_commit); without a
+; colored line, or on the schedule, the channel is off.
+lgc_build:
+  .as : .xl
+  lda #LGC_STEP
+  sta !LGC_CNT
+  stz !LGC_ANY
+  lda !SV_LG
+  beq lgc_off
+  rep #$20 : .al
+  stz !LGC_X
+  stz !LGC_AT
+  lda #$1d1d                ; the first entry, at line 0: BG2's body color as the theme has it
+  sta !LGC_BUF+1
+  lda @palette+58
+  sta !LGC_BUF+3
+  sep #$20 : .as
+  stz !LGC_B                ; lgc_idx's row: the classic screen's, or the scrolling background's
+  lda @BGX_ON
+  cmp #BGX_ON_MAGIC
+  bne lgb_rows
+  lda #$04
+  sta !LGC_B
+lgb_rows:
+  .as : .xl
+  stz !SV_I                 ; the line
+  stz !LGC_SOME
+lgb_line:
+  .as : .xl
+  lda !SV_I
+  clc
+  adc !SV_TOP
+  cmp !SV_SCN
+  bcs lgb_end
+  rep #$20 : .al            ; Y = SV_SCHED + A * 42 (bxs_entry's)
+  and #$00ff
+  asl
+  sta !SV_T2
+  asl
+  asl
+  pha
+  clc
+  adc !SV_T2
+  sta !SV_T2
+  pla
+  asl
+  asl
+  clc
+  adc !SV_T2
+  adc #!SV_SCHED
+  tay
+  sep #$20 : .as
+  lda !$0000, y
+  and #WQ_SCF_TEXT+WQ_SCF_RGB
+  cmp #WQ_SCF_TEXT+WQ_SCF_RGB
+  bne lgb_next
+  lda !LGC_SOME             ; (the table holds LGC_MAXL of them: the legend has one every
+  cmp #LGC_MAXL             ;   other line)
+  bcs lgb_next
+  lda !$0000, y
+  and #WQ_SCF_CYCLE
+  beq lgb_own
+  sta !LGC_ANY              ; a rainbow line: the color of this turn, each line one further
+  lda !SV_I
+  clc
+  adc !LGC_PH
+lgb_mod:
+  .as : .xl
+  cmp #LGC_NHUES
+  bcc lgb_hue
+  sbc #LGC_NHUES
+  bra lgb_mod
+lgb_hue:
+  .as : .xl
+  asl
+  rep #$20 : .al
+  and #$00ff
+  tax
+  lda @lgc_hues, x
+  bra lgb_col
+lgb_own:
+  .as : .xl
+  rep #$20 : .al
+  lda !WQ_SC_E_RGB, y
+lgb_col:
+  .al : .xl
+  sta !LGC_C                ; the body's color; the half-tone's is half of each component
+  lsr
+  and #$3def
+  sta !LGC_H
+  lda !SV_I                 ; the line's first pixels: LGC_LINE0 + 8 * line
+  and #$00ff
+  asl
+  asl
+  asl
+  clc
+  adc #LGC_LINE0-4
+  sta !LGC_T
+  sep #$20 : .as
+  inc !LGC_SOME
+  jsr lgc_four
+lgb_next:
+  .as : .xl
+  inc !SV_I
+  lda !SV_I
+  cmp #SC_NL
+  bcc lgb_line
+lgb_end:
+  .as : .xl
+  lda !LGC_SOME
+  bne lgb_restore
+  jmp lgc_off               ; nothing colored on the screen
+lgb_restore:
+  .as : .xl
+  rep #$20 : .al            ; under the last colored line: the theme's colors again
+  lda !LGC_T
+  clc
+  adc #$0008
+  sta !LGC_T
+  lda #$ffff
+  sta !LGC_C                ; (lgc_four: the theme's)
+  sep #$20 : .as
+  jsr lgc_four
+  ldx !LGC_X                ; the last entry: one line, then the end
+  lda #$01
+  sta !LGC_BUF, x
+  stz !LGC_BUF+5, x
+; lgc_commit: LGC_BUF over the live table right after an NMI (its first write is dozens of
+; lines down), then, the first time, the channel on after the next one: HDMA starts a
+; channel at line 0, and one turned on in the middle of a frame runs on whatever it held.
+lgc_commit:
+  .as : .xl
+  jsr lgc_sync
+  phb
+  rep #$20 : .al
+  lda #LGC_LEN-1
+  ldx #!LGC_BUF
+  ldy #!LGC_TAB
+  mvn $7e, $7e
+  sep #$20 : .as
+  plb
+  lda !LGC_ON
+  bne lgm_out
+  inc !LGC_ON
+  jsr lgc_sync
+  lda @BGX_ON
+  cmp #BGX_ON_MAGIC
+  beq lgm_bgx
+  lda #$03                  ; A to B, direct, two registers twice: $2121, $2121, $2122, $2122
+  sta @$004360
+  lda #$21
+  sta @$004361
+  lda #$7e
+  sta @$004364
+  rep #$20 : .al
+  lda #!LGC_TAB
+  sta @$004362
+  sep #$20 : .as
+  lda #$7f                  ; the menu's ch0-5 + ch6
+  sta @$00420c
+lgm_out:
+  .as : .xl
+  rts
+lgm_bgx:
+  .as : .xl
+  lda #$01
+  sta @BGX_HDMA7
+  lda #$03
+  sta @$004370
+  lda #$21
+  sta @$004371
+  lda #$7e
+  sta @$004374
+  rep #$20 : .al
+  lda #!LGC_TAB
+  sta @$004372
+  sep #$20 : .as
+  lda #$ff                  ; the layer's ch0-6 + ch7
+  sta @$00420c
+  rts
+
+; lgc_sync: back right after the next NMI (still in VBlank: a few instructions' worth), or
+; after a second at most.  No bgx_loop_gate here: its work could outlast the VBlank.
+lgc_sync:
+  .as : .xl
+  ldx #$0000
+  stz isr_done
+lgs_wait:
+  .as : .xl
+  lda isr_done
+  bne lgs_out
+  dex
+  bne lgs_wait
+lgs_out:
+  .as : .xl
+  rts
+
+; lgc_four: four writes on the lines LGC_T .. LGC_T+3, to the CGRAM addresses lgc_idx names
+; from LGC_B on: the half-tone and the body color of BG1's palette, then of BG2's (classic),
+; or BG2's twice (the scrolling background).  LGC_C = the body's color and LGC_H the
+; half-tone's, or LGC_C = $ffff: the theme's own for each (the menu's palette table, as it
+; was sent to CGRAM).
+lgc_four:
+  .as : .xl
+  stz !LGC_K
+lgf_put:
+  .as : .xl
+  lda !LGC_K
+  clc
+  adc !LGC_B
+  rep #$20 : .al
+  and #$00ff
+  tax
+  sep #$20 : .as
+  lda @lgc_idx, x
+  sta !LGC_I
+  rep #$20 : .al
+  lda !LGC_C
+  cmp #$ffff
+  bne lgf_own
+  lda !LGC_I                ; the theme's: palette + 2 * the CGRAM address
+  and #$00ff
+  asl
+  tax
+  lda @palette, x
+  bra lgf_have
+lgf_own:
+  .al : .xl
+  lda !LGC_K                ; (its bit 0: odd = the body)
+  lsr
+  lda !LGC_H
+  bcc lgf_have
+  lda !LGC_C
+lgf_have:
+  .al : .xl
+  sta !LGC_V
+  sep #$20 : .as
+  jsr lgc_put
+  rep #$20 : .al
+  inc !LGC_T
+  sep #$20 : .as
+  inc !LGC_K
+  lda !LGC_K
+  cmp #$04
+  bcc lgf_put
+  rts
+
+; lgc_put: the next entry of LGC_BUF: color LGC_V to CGRAM LGC_I on line LGC_T.  The entry
+; before it gets its count, the lines up to this one; past 120 of them a copy of that entry
+; takes the rest (only the first entry is that far from the next: it writes the theme's own).
+; The new entry's bytes go in before the count that reaches it.
+lgc_put:
+  .as : .xl
+lgp_gap:
+  .as : .xl
+  ldx !LGC_X
+  rep #$20 : .al
+  lda !LGC_T
+  sec
+  sbc !LGC_AT
+  cmp #$0079
+  bcc lgp_fit
+  lda !LGC_AT
+  clc
+  adc #$0078
+  sta !LGC_AT
+  lda !LGC_BUF+1, x
+  sta !LGC_BUF+6, x
+  lda !LGC_BUF+3, x
+  sta !LGC_BUF+8, x
+  txa
+  clc
+  adc #$0005
+  sta !LGC_X
+  sep #$20 : .as
+  lda #$78
+  sta !LGC_BUF, x
+  bra lgp_gap
+lgp_fit:
+  .al : .xl
+  sep #$20 : .as
+  pha                       ; the lines between the two (1..120)
+  lda !LGC_I
+  sta !LGC_BUF+6, x
+  sta !LGC_BUF+7, x
+  rep #$20 : .al
+  lda !LGC_V
+  sta !LGC_BUF+8, x
+  lda !LGC_T
+  sta !LGC_AT
+  sep #$20 : .as
+  pla
+  sta !LGC_BUF, x
+  rep #$20 : .al
+  txa
+  clc
+  adc #$0005
+  sta !LGC_X
+  sep #$20 : .as
+  rts
+
+; the CGRAM addresses of text palette LGC_PAL: BG1's half-tone and body (16 * 7 + 3, + 1),
+; BG2's (4 * 7 + 3, + 1)
+lgc_idx .byt 115, 113, 31, 29
+        .byt 31, 29, 31, 29
+; the rainbow: red, yellow, green, cyan, blue, magenta, each lifted as the Link lifts the
+; colors it sends (no component under 12 of 31: a pure blue does not read on the menu)
+lgc_hues .word $319f, $33ff, $33ec, $7fec, $7d8c, $7d9f
+
+; the grey line's labels, WQ_BSX_MSG_* 1..5
+bx_msgtab:
+  .word !text_link_bsx_m1
+  .word !text_link_bsx_m2
+  .word !text_link_bsx_m3
+  .word !text_link_bsx_m4
+  .word !text_link_bsx_m5
+
+
+
+; ======================================================================
+;  The templates (copied to WRAM, then resolved: lk_fix).
+; ======================================================================
+; Settings' row: the Link submenu, opened by link_h_open
+lk_cfgrow:
+ .byt  MTYPE_FUNC
+ .word !mtext_link_row
+ .byt  ^mtext_link_row
+ .word !link_h_open-1
+ .byt  ^link_h_open
+ .byt  0
+ .byt  0,0,0
+ .word !mdesc_link_row
+ .byt  ^mdesc_link_row
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+
+; LINK_TAB: its first row is a stand-in for the Wi-Fi row link_row_c3 writes over it
+lk_tab:
+ .byt  1
+ .word !mtext_link_row
+ .byt  ^mtext_link_row
+ .byt  MTYPE_FUNC
+ .byt  0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+ .byt  MTYPE_SUBMENU
+ .word !mtext_ra_row
+ .byt  ^mtext_ra_row
+ .word !RA_TAB
+ .byt  $7e
+ .byt  0
+ .byt  0,0,0
+ .word !mdesc_ra_row
+ .byt  ^mdesc_ra_row
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0
+
+; RA_TAB
+lk_ra:
+ .byt  1
+ .word !mtext_ra_row
+ .byt  ^mtext_ra_row
+ .byt  MTYPE_VALUE
+ .word !mtext_ra_enable
+ .byt  ^mtext_ra_enable
+ .word !kv_onoff
+ .byt  ^kv_onoff
+ .byt  OPTTYPE_KVBYTE
+ .word !CFG_RA_ENABLE
+ .byt  ^CFG_RA_ENABLE
+ .word !mdesc_ra_enable
+ .byt  ^mdesc_ra_enable
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  MTYPE_VALUE
+ .word !mtext_ra_mode
+ .byt  ^mtext_ra_mode
+ .word !RA_KV
+ .byt  $7e
+ .byt  OPTTYPE_KVBYTE
+ .word !CFG_RA_HARDCORE
+ .byt  ^CFG_RA_HARDCORE
+ .word !mdesc_ra_mode
+ .byt  ^mdesc_ra_mode
+ .byt  0,0,0
+ .byt  0,0,0
+ .word !(ra_grey_off-1)
+ .byt  ^(ra_grey_off-1)
+ .byt  MTYPE_FUNC
+ .word !mtext_ra_account
+ .byt  ^mtext_ra_account
+ .word !ra_h_account-1
+ .byt  ^ra_h_account
+ .byt  0
+ .byt  0,0,0
+ .word !mdesc_ra_account
+ .byt  ^mdesc_ra_account
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0
+
+; RA_KV: the Mode row's values
+lk_kv:
+ .word $0000, !text_ra_softcore
+ .byt  ^text_ra_softcore
+ .word $0001, !text_ra_hardcore
+ .byt  ^text_ra_hardcore
+ .word $ffff
+
+; the game options' group row (ra_gopt_group)
+lk_garow:
+ .byt  MTYPE_SUBMENU
+ .word !mtext_ra_row
+ .byt  ^mtext_ra_row
+ .word !RA_GOPT
+ .byt  $7e
+ .byt  0
+ .byt  0,0,0
+ .word !mdesc_ra_row
+ .byt  ^mdesc_ra_row
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+
+; RA_ACC: the title is written by ra_acc_show
+lk_acc:
+ .byt  1
+ .byt  0,0,0
+ .byt  MTYPE_FUNC_CLOSE
+ .word !text_ra_login
+ .byt  ^text_ra_login
+ .word !ra_pk_in-1
+ .byt  ^ra_pk_in
+ .byt  0
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  MTYPE_FUNC_CLOSE
+ .word !text_ra_logout
+ .byt  ^text_ra_logout
+ .word !ra_pk_out-1
+ .byt  ^ra_pk_out
+ .byt  0
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0
+
+; the LED row (lk_led_take): its text is LK_LEDTXT, composed by lk_led_text
+lk_ledrow:
+ .byt  MTYPE_FUNC
+ .word !LK_LEDTXT
+ .byt  $7e
+ .word !link_h_led-1
+ .byt  ^link_h_led
+ .byt  0
+ .byt  0,0,0
+ .word !mdesc_link_led
+ .byt  ^mdesc_link_led
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+
+; the cloud row (lk_cl_row): its text is LK_CLTXT, composed by cl_text
+lk_clrow:
+ .byt  MTYPE_FUNC
+ .word !LK_CLTXT
+ .byt  $7e
+ .word !link_h_cloud-1
+ .byt  ^link_h_cloud
+ .byt  0
+ .byt  0,0,0
+ .word !mdesc_link_cl
+ .byt  ^mdesc_link_cl
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+
+; the Radio row (rd_row)
+lk_radiorow:
+ .byt  MTYPE_FUNC
+ .word !mtext_link_radio
+ .byt  ^mtext_link_radio
+ .word !link_h_radio-1
+ .byt  ^link_h_radio
+ .byt  0
+ .byt  0,0,0
+ .word !mdesc_link_radio
+ .byt  ^mdesc_link_radio
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+
+; the Satellaview row (bx_row): its text is SV_ROWTXT
+lk_bsxrow:
+ .byt  MTYPE_FUNC
+ .word !SV_ROWTXT
+ .byt  $7e
+ .word !link_h_bsx-1
+ .byt  ^link_h_bsx
+ .byt  0
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+
+; the clock row (ck_row): a CFG byte, edited by show_menu like RA_TAB's Enabled row
+lk_clkrow:
+ .byt  MTYPE_VALUE
+ .word !mtext_lk3_clock
+ .byt  ^mtext_lk3_clock
+ .word !kv_onoff
+ .byt  ^kv_onoff
+ .word !kv_onoff
+ .byt  ^kv_onoff
+ .byt  OPTTYPE_KVBYTE
+ .word !CFG_LINK_CLOCK
+ .byt  ^CFG_LINK_CLOCK
+ .word !mdesc_lk3_clock
+ .byt  ^mdesc_lk3_clock
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+
+; SV_TAB and SV_PICK's header: one line a row, titled "Satellaview"
+lk_svhdr:
+ .byt  1
+ .word !mtext_link_bsx
+ .byt  ^mtext_link_bsx
+
+; SV_TAB's rows (bx_tabbuild)
+lk_sv_src:
+ .byt  MTYPE_FUNC_CLOSE
+ .word !SV_SRCTXT
+ .byt  $7e
+ .word !bx_src_take-1
+ .byt  ^bx_src_take
+ .byt  0
+ .byt  0,0,0
+ .word !mdesc_link_bsx_src
+ .byt  ^mdesc_link_bsx_src
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+lk_sv_st:
+ .byt  MTYPE_INFO
+ .word !SV_STTXT
+ .byt  $7e
+ .byt  0,0,0
+ .byt  0
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+lk_sv_info:
+ .byt  MTYPE_INFO
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  1,0,0
+ .word !(bx_flagged-1)
+ .byt  ^(bx_flagged-1)
+lk_sv_keep:
+ .byt  MTYPE_FUNC
+ .word !SV_KPTXT
+ .byt  $7e
+ .word !bx_h_keep-1
+ .byt  ^bx_h_keep
+ .byt  0
+ .byt  0,0,0
+ .word !mdesc_link_bsx_keep
+ .byt  ^mdesc_link_bsx_keep
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+lk_sv_sch:
+ .byt  MTYPE_FUNC
+ .word !mtext_link_bsx_sch
+ .byt  ^mtext_link_bsx_sch
+ .word !bx_h_sch-1
+ .byt  ^bx_h_sch
+ .byt  0
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+
+; a row of SV_PICK (bx_pickbuild writes its text, a transmission's description and byte 17)
+lk_sv_pk:
+ .byt  MTYPE_FUNC_CLOSE
+ .byt  0,0,0
+ .word !bx_pk-1
+ .byt  ^bx_pk
+ .byt  0
+ .byt  0,0,0
+ .word !mdesc_lk3_bsxcard   ; the card's: a transmission's row gets Online / Offline over it
+ .byt  ^mdesc_lk3_bsxcard
+ .byt  0,0,0
+ .byt  0,0,0
+ .word !(bx_flagged-1)
+ .byt  ^(bx_flagged-1)
+
+cl_empty .byt 0

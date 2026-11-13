@@ -23,6 +23,8 @@
 #include "sufami.h"
 #include "nesave.h"
 #include "qoa.h"
+#include "cheat.h"
+#include "radio.h"
 
 FIL msudata;
 FIL msuaudio;
@@ -76,10 +78,12 @@ static void save_during_msu_shortreset(void) {
    msu_audio_usage is always MSU_IDLE. */
 void msu_dac_hold(void) {
   if(msu_audio_usage == MSU_BUSY) dac_pause();
+  menu_music_ext_hold(1);       /* the internet radio in the BS-X Town (radio.h): held the same way */
 }
 
 void msu_dac_release(void) {
   if(msu_audio_usage == MSU_BUSY) dac_play();
+  menu_music_ext_hold(0);
 }
 
 /* returns true if no MSU feature is in use at the moment so the SD card
@@ -702,7 +706,10 @@ static uint8_t menusfx_paused = 0;         /* menu_music_pause: a seek must not 
    6 s one eleven times) and then its first 2 KB once more, so the fetcher runs through the
    whole run on its own; only the end of the run costs a re-kick, whose prime holds the DAC
    ~4 ms (measured on a Mk.III).  Re-kicking at every loop made that a click per loop. */
-#define MENUQOA_ADDR     SRAM_ROM_ADDR
+/* The run's PSRAM base: SRAM_ROM_ADDR for every player but an outside writer's ring, which may sit
+   elsewhere (the radio in the BS-X Town: the ROM area belongs to the game, radio.h). */
+static uint32_t  menuqoa_base = SRAM_ROM_ADDR;
+#define MENUQOA_ADDR     menuqoa_base
 #define MENUQOA_PAD      MSU_DAC_BUFSIZE   /* the clip's first 2 KB again after the run */
 #define MENUQOA_MAX      (SRAM_DIRINDEX_ADDR - SRAM_ROM_ADDR - MENUQOA_PAD) /* ~70 s; a longer clip is cut */
 #define MENUQOA_LEAD     0x8000UL   /* decoded before the fetcher starts (~186 ms, ~64 ms of work) */
@@ -745,6 +752,14 @@ static uint32_t  menuqoa_cyc;       /* cycle count of the last pump, or of the D
 static menu_music_gen_fn menuqoa_gen;
 static void     *menuqoa_gen_ctx;
 static uint32_t  menuqoa_lap;
+/* A ring whose WRITER is not this firmware (the internet radio, radio.c: the host on the USB port
+   puts the PCM in the ring) runs on the same machinery as a generator, with menuqoa_wr moved by
+   menu_music_ext_feed instead of menuqoa_ring_fill.  Its lead-in and its resume point after a
+   stall are longer than a decoder's (network jitter), hence the two variables. */
+static uint8_t   menuqoa_ext;
+static uint32_t  menuqoa_ext_wr;    /* the writer's own count at the last feed (it wraps at 2^32) */
+static uint32_t  menuqoa_lead = MENUQOA_LEAD;       /* DAC bytes in the ring before the fetcher starts */
+static uint32_t  menuqoa_resume = MENUQOA_RESUME;   /* ... and before it starts again after a stall */
 /* A generator's frames are mono (L = R): when the base core's fetcher can play a mono body
    (FPGA_CMD_SFX_STATUS bit 2), the ring keeps only L, 2 bytes a frame, and the fetcher writes
    each frame to the DAC twice.  The PSRAM writes halve, and they cost ~84 MCU cycles a byte.
@@ -935,10 +950,14 @@ void menu_sfx_stop(void) {
   menuqoa = 0;          /* and a QOA clip played by the fetcher */
   menuqoa_hold = 0;
   menuqoa_gen = 0;
+  menuqoa_ext = 0;
+  menuqoa_lead = MENUQOA_LEAD;          /* a QOA clip's own lead-in and resume point, not the radio's */
+  menuqoa_resume = MENUQOA_RESUME;
 }
 
 void menu_sfx_shutdown(void) {
   menu_sfx_stop();
+  radio_shutdown();       /* a radio session ended with the DAC: its claim and its block */
   menusfx_close();        /* release the FMV-music handle */
   menu_sfx_forget();      /* PSRAM slots may be clobbered by the game -> re-preload later */
   if(current_features & FEAT_MSU1)
@@ -1000,17 +1019,58 @@ static uint32_t menuqoa_fetch_max(void) {
    count, from the cycle counter, with the parity fixed by the flip bit of the status word
    (floor(time / half) or one more, whichever has the parity).  Held, the DAC stands still:
    at most the flip it was in. */
+/* The prime's timing (RADIO_DIAG, radio.h).  After a kick the DAC stays held until sfxdma.v has
+   filled the whole 2 KB, and its first flip comes one half-buffer later: that flip, seen by a look
+   less than a half after the one before it, times the prime.  For an outside ring (the radio) the
+   count also starts at that flip instead of at the kick: the DAC played nothing while it was held,
+   and a prime the bus slows to tens of ms otherwise put the published position that far ahead. */
+static uint8_t  mqd_wait;           /* a kick whose first flip has not been seen */
+static uint32_t mqd_kick_cyc;
+static uint32_t mqd_look_cyc;       /* the previous look at the DAC */
+static menu_music_diag_t mqd;
+#define MQD_US(cyc)  ((cyc) / (CONFIG_CPU_FREQUENCY / 1000000))
+#define MQD_U16(us)  ((us) > 0xFFFE ? 0xFFFE : (uint16_t)(us))
+
 static void menuqoa_count(void) {
   uint16_t now = fpga_status();
   uint32_t cyc = getcycles();
   uint32_t flip = ((now ^ menusfx_fpga_prev) & MSU_FPGA_STATUS_DAC_READ_MSB) ? 1 : 0;
-  if(menuqoa_hold) menuqoa_halves += flip;
-  else {
+  uint32_t look = cyc - mqd_look_cyc;
+  mqd_look_cyc = cyc;
+  menusfx_fpga_prev = now;
+  if(menuqoa_hold) {
+    mqd_wait = 0;                   /* a hold in the prime: not a measure of the bus */
+    menuqoa_halves += flip;
+    menuqoa_cyc = cyc;
+    return;
+  }
+  if(!mqd_wait && MQD_US(look) > mqd.gap_max_us) mqd.gap_max_us = MQD_U16(MQD_US(look));
+  if(mqd_wait) {
+    uint32_t el = cyc - mqd_kick_cyc;
+    if(flip && look < MENUQOA_HALF_CYC) {
+      uint16_t p = MQD_U16(MQD_US(el > MENUQOA_HALF_CYC ? el - MENUQOA_HALF_CYC : 0));
+      mqd_wait = 0;
+      mqd.prime_us = p;
+      mqd.gap_us = MQD_U16(MQD_US(look));
+      if(!mqd.samples || p < mqd.prime_min_us) mqd.prime_min_us = p;
+      if(p > mqd.prime_max_us) mqd.prime_max_us = p;
+      mqd.samples++;
+      if(menuqoa_ext) {             /* the DAC has played exactly its first half */
+        menuqoa_halves = 1;
+        menuqoa_cyc = cyc;
+        return;
+      }
+    } else if(flip || el > 32 * MENUQOA_HALF_CYC) {
+      mqd_wait = 0;                 /* seen too late to time it: count from the kick, as always */
+    } else if(menuqoa_ext) {
+      return;                       /* still held by the prime: nothing played */
+    }
+  }
+  {
     uint32_t n = (cyc - menuqoa_cyc) / MENUQOA_HALF_CYC;
     menuqoa_halves += n + ((n ^ flip) & 1);
   }
   menuqoa_cyc = cyc;
-  menusfx_fpga_prev = now;
 }
 
 static void menuqoa_hold_set(uint8_t bit, int on) {
@@ -1026,7 +1086,7 @@ static void menuqoa_hold_set(uint8_t bit, int on) {
   }
   else if(was && !menuqoa_hold) {
     menuqoa_t0 += getticks() - menuqoa_held_at;
-    menuqoa_cyc = getcycles();
+    menuqoa_cyc = mqd_look_cyc = getcycles();
     dac_play();
   }
 }
@@ -1051,6 +1111,9 @@ static void menuqoa_kick(uint32_t pos) {
   menusfx_fpga_prev = fpga_status();
   menuqoa_cyc = getcycles();
   menuqoa_t0 = getticks();
+  mqd_kick_cyc = mqd_look_cyc = menuqoa_cyc;
+  mqd_wait = menuqoa_hold ? 0 : 1;
+  mqd.kicks++;
   if(menuqoa_hold) menuqoa_held_at = menuqoa_t0;   /* paused before the clip even started */
   else dac_play();
   printf("qoa: kick @%lu %lu/%lu\n", (unsigned long)pos, (unsigned long)menuqoa_wr,
@@ -1106,6 +1169,7 @@ static __attribute__((noinline)) void menuqoa_decode(uint32_t bytes) {
    44.1 kHz mono/stereo (what the DAC plays); anything else fails like a bad .pcm. */
 static int menuqoa_play(void) {
   if(!menuqoa_rewind()) return 0x02;
+  menuqoa_base = SRAM_ROM_ADDR;
   menuqoa_dsh = 0;                       /* a clip's run is stereo */
   menuqoa_wr = menuqoa_copy = menuqoa_len = menuqoa_end = 0;
   menuqoa_hold = 0;
@@ -1175,10 +1239,14 @@ int menu_music_play_gen(menu_music_gen_fn gen, void *ctx, uint32_t ring) {
   menusfx_close();
   menusfx_noloop = menusfx_eof = menusfx_ended = menusfx_paused = 0;
   menuqoa_dsh = (fpga_sfx_status() & FPGA_SFX_ST_MONO) ? 1 : 0;
+  menuqoa_base = SRAM_ROM_ADDR;
   ring -= MENUQOA_PAD;
   ring -= ring % RUNB(MENUQOA_STEP * 4);   /* whole steps: a step never straddles the top */
   menuqoa_gen = gen;
   menuqoa_gen_ctx = ctx;
+  menuqoa_ext = 0;
+  menuqoa_lead = MENUQOA_LEAD;
+  menuqoa_resume = MENUQOA_RESUME;
   menuqoa_wr = menuqoa_copy = menuqoa_lap = menuqoa_pos = menuqoa_halves = 0;
   menuqoa_len = menuqoa_end = ring;
   menuqoa_sealed = 1;
@@ -1192,6 +1260,106 @@ int menu_music_play_gen(menu_music_gen_fn gen, void *ctx, uint32_t ring) {
   return 0xA0;
 }
 
+/* An endless ring written from outside (see menuqoa_ext): `ring` run bytes (a power of two) from
+   `base`, the pad after it written by the writer too.  Stereo until menu_music_ext_fmt
+   says otherwise.  Starts held, like a generator: menu_music_work (radio_feed) feeds the writer's
+   count and kicks the fetcher once `lead_ms` of audio are in.  in_game: a game owns the feature
+   bits, so FEAT_MSU1 (which also opens $2000-$2007 to the SNES) is left alone; the DAC plays at
+   the volume the MSU-1 register already holds either way. */
+static unsigned menuqoa_ext_gen(void *ctx, int16_t *pcm, unsigned frames) {
+  (void)ctx; (void)pcm; (void)frames;
+  return 0;     /* never called: menuqoa_ext keeps the ring filler out */
+}
+int menu_music_play_ext(uint32_t base, uint32_t ring, uint32_t lead_ms, uint32_t resume_ms, int in_game) {
+  menu_sfx_stop();
+  menusfx_close();
+  menusfx_noloop = menusfx_eof = menusfx_ended = menusfx_paused = 0;
+  menuqoa_base = base;
+  menuqoa_dsh = 0;
+  menuqoa_gen = menuqoa_ext_gen;      /* "a generator" to the lap logic of the pump */
+  menuqoa_gen_ctx = 0;
+  menuqoa_ext = 1;
+  menuqoa_ext_wr = 0;
+  memset(&mqd, 0, sizeof(mqd));
+  mqd.prime_us = 0xFFFF;
+  mqd_wait = 0;
+  menuqoa_lead = lead_ms * (176400UL / 1000);
+  menuqoa_resume = resume_ms * (176400UL / 1000);
+  menuqoa_wr = menuqoa_copy = menuqoa_lap = menuqoa_pos = menuqoa_halves = 0;
+  menuqoa_len = menuqoa_end = ring;
+  menuqoa_sealed = 1;
+  if(!in_game && !(current_features & FEAT_MSU1))
+    fpga_set_features(current_features | FEAT_MSU1);
+  menuqoa = 1;
+  menuqoa_hold = MENUQOA_START;
+  menusfx_samples = MSU_DAC_BUFSIZE / 4;
+  menusfx_loop_forever = 1;
+  menusfx_active = 1;
+  return 0xA0;
+}
+
+/* Hold / release an outside writer's ring around a long blocking operation of a game loop (SD
+   access in game_cmd_serve, through msu_dac_hold/release): the DAC paused, its clock frozen, so
+   nothing stale plays while nobody pumps it.  No-op without one. */
+void menu_music_ext_hold(int on) {
+  if(menuqoa && menuqoa_ext && menusfx_active) menuqoa_hold_set(MENUQOA_PAUSED, on);
+}
+
+/* Mono ring (2 B a frame, L only) when the core's fetcher can play that body: only before the
+   fetcher started.  Returns the format in force (1 mono, 0 stereo). */
+int menu_music_ext_fmt(int mono) {
+  if(menuqoa_ext && (menuqoa_hold & MENUQOA_START))
+    menuqoa_dsh = (mono && (fpga_sfx_status() & FPGA_SFX_ST_MONO)) ? 1 : 0;
+  return menuqoa_dsh;
+}
+
+/* The writer's count of run bytes written (wraps at 2^32): what it adds since the last feed is
+   what the pump may let the DAC reach.  A step bigger than the ring is a writer that lost count
+   (a new session): ignored until it is sane again. */
+void menu_music_ext_feed(uint32_t wr) {
+  uint32_t d = wr - menuqoa_ext_wr;
+  if(!menuqoa_ext || d > menuqoa_end) return;
+  menuqoa_ext_wr = wr;
+  menuqoa_wr += d;
+  /* keep the counters far from 2^32: both lose the same whole number of laps (the ring is
+     a power of two, so every offset stays) */
+  if(menuqoa_lap >= 0x80000000UL && menuqoa_wr >= 0x80000000UL) {
+    menuqoa_lap -= 0x80000000UL;
+    menuqoa_wr -= 0x80000000UL;
+  }
+}
+
+/* Where the DAC is: run bytes written and not yet played (the buffer), and in `*st` bit 0 =
+   the fetcher started, bit 1 = the DAC held because the writer is behind, bit 2 = the ring
+   is still the DAC's (a reset or another player ends it). */
+uint32_t menu_music_ext_level(uint8_t *st) {
+  uint32_t dac = menuqoa_lap + menuqoa_pos + RUNB(menuqoa_halves * (MSU_DAC_BUFSIZE / 2));
+  *st = (menuqoa_hold & MENUQOA_START ? 0 : 1) | (menuqoa_hold & MENUQOA_STALL ? 2 : 0)
+        | (menuqoa_ext && menusfx_active ? 4 : 0);
+  return menuqoa_wr > dac ? menuqoa_wr - dac : 0;
+}
+
+void menu_music_diag(menu_music_diag_t *d) {
+  *d = mqd;
+  d->fmt = menuqoa_dsh;
+}
+
+/* Diagnostics only (RH_PROBE): restart an outside ring's fetcher at the byte the DAC has reached, so
+   the next flip times a prime under whatever the game is doing now.  Costs the prime in silence (well
+   under a millisecond when the bus is free).  Not near the end of the run (the lap kick is there) and
+   not while held or while the last kick's prime is still being timed. */
+int menu_music_probe(void) {
+  uint32_t at;
+  if(!menuqoa || !menuqoa_ext || !menusfx_active || menuqoa_hold || mqd_wait) return 0;
+  menuqoa_count();
+  if(menuqoa_hold || mqd_wait) return 0;
+  at = menuqoa_pos + RUNB(menuqoa_halves * (MSU_DAC_BUFSIZE / 2));
+  if(at + RUNB(4 * MSU_DAC_BUFSIZE) >= menuqoa_end || (menuqoa_kend && at >= menuqoa_kend)) return 0;
+  menuqoa_kick(at);
+  mqd.probes++;
+  return 1;
+}
+
 /* Bytes the DAC has played since the generator started (its clock). */
 uint32_t menu_music_gen_played(void) {
   return menuqoa_gen ? ((menuqoa_lap + menuqoa_pos) << menuqoa_dsh) + menuqoa_halves * (MSU_DAC_BUFSIZE / 2) : 0;
@@ -1201,17 +1369,18 @@ uint32_t menu_music_gen_played(void) {
    one short step per call, so a pending command waits at most one step. */
 void menu_music_work(void) {
   if(!menuqoa || !menusfx_active) return;
-  if(menuqoa_gen) menuqoa_ring_fill();
+  if(menuqoa_ext) radio_feed();
+  else if(menuqoa_gen) menuqoa_ring_fill();
   else if(!menuqoa_sealed) menuqoa_decode(MENUQOA_STEP * 4);
   if(menuqoa_hold & MENUQOA_START) {
-    if(MENUQOA_DONE || menuqoa_wr >= RUNB(MENUQOA_LEAD)) {
+    if(MENUQOA_DONE || menuqoa_wr >= RUNB(menuqoa_lead)) {
       menuqoa_hold &= ~MENUQOA_START;
       menuqoa_kick(0);
     }
     return;
   }
   if((menuqoa_hold & MENUQOA_STALL)
-     && (MENUQOA_DONE || menuqoa_wr >= menuqoa_lap + menuqoa_fetch_max() + RUNB(MENUQOA_RESUME)))
+     && (MENUQOA_DONE || menuqoa_wr >= menuqoa_lap + menuqoa_fetch_max() + RUNB(menuqoa_resume)))
     menuqoa_hold_set(MENUQOA_STALL, 0);
 }
 

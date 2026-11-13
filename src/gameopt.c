@@ -120,6 +120,10 @@ static const struct { uint16_t off; uint8_t fl, ap; } gameopt_list[] = {
   GO(gbc_stretch,             GAMEOPT_F_MK3, AP_GB),
   GO(gb_rotate_buttons,       0, AP_GB),                  /* SGB BIOS patch / GBC player block, at load */
   GO(vidmode_game,            0, AP_ALL),
+  /* the capture rides the base / DSP cores' WRAM mirror, and the host's module is SNES-only;
+     read once at load (ra_snap_reset, cheat.c) */
+  GO(ra_enable,               0, AP_SNES),
+  GO(ra_hardcore,             0, AP_SNES),
 };
 #undef GO
 #define GO_N (sizeof(gameopt_list) / sizeof(gameopt_list[0]))

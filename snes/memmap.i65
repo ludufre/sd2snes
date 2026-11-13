@@ -207,6 +207,68 @@
 #define BG2_TILE_BUF                $7EA000
 #define BG1_TILE_BUF                $7EB000
 
+/* Bank $C4's WRAM (link.a65 and the code linked after it): $7ED200-$7ED7FF, the first 1.5 KB of
+   the free run $7ED200-$7EE7FF (above COVER_PACKTBL, below BGX_*; $7ED800-$7EE7FF stays free).
+   setup_gfx zeroes it at every boot, so it starts at 0, never $55.  Tables built here live
+   apart from FM_TAB / FM_TAB_CFG / FMX_TAB2 because they stay open under screens that use those
+   (a submenu under a screen of $C3's), and apart from each other: Settings > Link >
+   RetroAchievements > Account are four show_menu levels open at once. */
+/* $7ED200-$7ED24F: free (LINK_TAB lived here until it outgrew 80 B, see below) */
+#define RA_TAB                      $7ED250    /* 80 B: the RetroAchievements submenu (4 + 3 x 23 + 1 B) */
+#define RA_KV                       $7ED2A0    /* 17 B: the Mode row's value table (2 x 5 + 2 B) */
+#define RA_GOPT                     $7ED2C0    /* 64 B: the game options group's source table (4 + 2 x 23 + 1 B) */
+#define RA_ACC                      $7ED300    /* 128 B: the account screen's table */
+#define RA_LINE                     $7ED380    /* 64 B: a line being composed */
+#define RA_USER                     $7ED3C0    /* 33 B: a name from an answer */
+#define FMX_PRE                     $7ED3E8    /* 3 B: a resolved string (word, bank): fm_str's label X = 0 */
+#define C4X_STRT                    $7ED3EC    /* word: c4_str's own scratch (link.a65) */
+#define C4_SCR                      $7ED3F0    /* scratch of bank $C4's code, up to $7ED6FF */
+#define LINK_TAB                    $7ED700    /* 256 B: the Link submenu (4 + 9 x 23 + 1 = 212 B: Wi-Fi, RetroAchievements, the LED, the cloud account, Radio, Satellaview, the clock, the LED's legend, the firmware updates; fwdl.a65 fwr_end stops at these 9 rows, the buffer has room for 10) */
+#define NET_ICON                    $7ED800    /* 1 = the internet icon is on the statusbar (wifi.a65 net_icon) */
+/* $7ED900-$7ED97F: free (LINK_TAB lived at $7ED900 until it outgrew 160 B) */
+/* Settings > Link > Satellaview (link.a65): its table, the source list, the rows' texts and the schedule */
+#define SV_TAB                      $7ED980    /* 160 B: the submenu (4 + 6 x 23 + 1 = 143 B) */
+#define SV_PICK                     $7EDA20    /* 224 B: the source list (4 + 9 x 23 + 1 = 212 B) */
+#define SV_PNAME                    $7EDB00    /* 9 x 24 B: the list's names, "* " in front of the chosen one */
+#define SV_SRCTXT                   $7EDBE0    /* 48 B: the Source row */
+#define SV_STTXT                    $7EDC10    /* 32 B: the Status row */
+#define SV_KPTXT                    $7EDC30    /* 48 B: the local copy's row */
+#define SV_ROWTXT                   $7EDC60    /* 16 B: the Link submenu's row, "Satellaview" and the ellipsis */
+#define SV_VARS                     $7EDC70    /* 48 B: the state (link.a65 SV_*) */
+#define SV_SCHED                    $7EDCA0    /* 1344 B: the schedule, 32 entries of WQ_SC_ENT (42) B, as the Link sends them */
+#define SV_SC_HDR                   $7EE1E0    /* 32 B: its day (11 B) and the transmission's name (21 B) */
+/* Settings > Link > Firmware updates (fwdl.a65): its table, the rows' texts and the state */
+#define FW_TAB                      $7EE200    /* 64 B: the submenu (4 + 2 x 23 + 1 = 51 B) */
+#define FW_CTXT                     $7EE240    /* 48 B: the sd2snes row, "sd2snes <installed> > <latest>" */
+#define FW_HTXT                     $7EE270    /* 48 B: the Link row */
+#define FW_ROWTXT                   $7EE2A0    /* 32 B: the Link submenu's row and the ellipsis */
+#define FW_VARS                     $7EE2C0    /* 64 B: the state (fwdl.a65 FW_*) */
+#define FW_LINE                     $7EE300    /* 64 B: a line of the install window being composed */
+#define FW_TMP                      $7EE340    /* 32 B: a text of WIFI_BLK / NETBLK copied to bank $7E */
+#define LG_ROWTXT                   $7EE360    /* 16 B: the Link submenu's LED legend row, as the Link names it (WQ_A_LG_LABEL, 14 B, and its NUL) */
+#define LG_DESC                     $7EE370    /* 36 B: its description (WQ_A_LG_DESC) */
+/* The colors of the LED legend's lines (link.a65 lgc_build): the state, the HDMA table that writes
+   them into CGRAM line by line, and the buffer it is made in */
+#define LGC_VARS                    $7EE3A0    /* 32 B (link.a65 LGC_*) */
+#define LGC_ON                      LGC_VARS+0   /* 1 = the HDMA channel is on */
+#define LGC_PH                      LGC_VARS+1   /* the rainbow's turn */
+#define LGC_ANY                     LGC_VARS+2   /* a rainbow line is on the screen */
+#define LGC_CNT                     LGC_VARS+3   /* frames to the next turn */
+#define LGC_SOME                    LGC_VARS+4   /* colored lines on the screen */
+#define LGC_I                       LGC_VARS+5   /* a CGRAM address */
+#define LGC_K                       LGC_VARS+6   /* lgc_four's write */
+#define LGC_B                       LGC_VARS+7   /* lgc_idx's row */
+#define LGC_X                       LGC_VARS+8   /* word: the open entry of LGC_BUF */
+#define LGC_AT                      LGC_VARS+10  /* word: the line of its write */
+#define LGC_T                       LGC_VARS+12  /* word: the line of the next write */
+#define LGC_C                       LGC_VARS+14  /* word: a line's body color */
+#define LGC_H                       LGC_VARS+16  /* word: its half-tone */
+#define LGC_V                       LGC_VARS+18  /* word: the color of the next write */
+#define LGC_TAB                     $7EE400    /* 160 B: the live table (count, address, address, color) */
+#define LGC_BUF                     $7EE4A0    /* 160 B: the next one */
+#define LGC_LEN                     160
+/* $7EE394-$7EE39F, $7EE3C0-$7EE3FF, $7EE540-$7EE7FF: free */
+
 /* Scrolling background (menubg.a65). The text of rows 8..29 is composed into ONE layer, BG2:
    each cell (two columns) shows a PAIR of glyphs, a tile pair that a cache of pairs keeps in
    VRAM, so BG1 is free for the background. $7ED200-$7EEFFF is zeroed by setup_gfx (BGX_ON = 0
@@ -879,10 +941,10 @@
    against an OLDER firmware (which writes 13 lines of legacy TEXT here) recognises
    the absence and says so instead of rendering the text as values. The legacy line 0
    always started with ' ', 'C' or 'U', never 'S'. The region has 544 B up to
-   LAST_GAME ($FF1420); the block uses 128. */
+   LAST_GAME ($FF1420); the block uses 152. */
 #define SI2_MAGIC0                  0   /* 'S' ($53) */
 #define SI2_MAGIC1                  1   /* 'I' ($49) */
-#define SI2_VERSION                 2   /* 1 = the layout below */
+#define SI2_VERSION                 2   /* offset of the version byte. VALUE 1 = layout up to SI2_MODEL_STR; 2 adds SI2_ESP_STR */
 #define SI2_FLAGS                   3   /* u8, bits below */
 #define SI2_F_SD_GONE               $01 /* bit0: SD card removed OR the USB server is busy */
 #define SI2_F_FS_BUSY               $02 /* bit1: still computing the card usage (f_getfree) */
@@ -890,6 +952,7 @@
 #define SI2_F_CLK_MEAS              $08 /* bit3: SNES master clock not measured yet */
 #define SI2_F_U16                   $10 /* bit4: an Ultra16 was detected */
 #define SI2_F_U16_BOOT              $20 /* bit5: ...with autoboot enabled */
+#define SI2_F_ESP                   $40 /* bit6: a host on the USB port wrote NETBLK's host area; SI2_ESP_STR holds its line (v2+) */
 #define SI2_F_NOOVL                 $80 /* bit7: card overlay 1 missing or from another build, every other field zero (one line: text_ovl_sysinfo) */
 #define SI2_SGB_VER                 4   /* u8: CFG.sgb_bios_version */
 #define SI2_SGB_STATE               5   /* u8 CANONICAL: 0=checking 1=missing 2=mismatch 3=ok (the MCU maps SGB_BIOS_* onto this, its order is different) */
@@ -913,13 +976,15 @@
 #define SI2_FW_STR                  48  /* char[24] NUL */
 #define SI2_CIC_STR                 72  /* char[28] NUL -- 28, not 24: "SuperCIC detected, not used" is 27+NUL */
 #define SI2_MODEL_STR               100 /* char[28] NUL */
-#define SI2_SIZE                    128
+#define SI2_ESP_STR                 128 /* char[24] NUL: the USB host's line. v2+ ONLY -- read it only after SI2_VERSION >= 2 and with SI2_F_ESP set: a v1 firmware writes 128 bytes and leaves PSRAM garbage here */
+#define SI2_SIZE                    152
 #define SI_GRACE_FRAMES             60  /* render passes the magic may be absent before the screen says "update the firmware" (the MCU publishes the block only after the first CMD_SYSINFO round trip) */
 #define MENU_CAP_MARKER             $C0FF02 /* DOCUMENTAL: the 4-byte menu capability marker in snes/header.a65 ('S','2',ver,rsvd). The MCU reads it with sram_readblock(SRAM_MENU_ADDR + 0xFF02) once per sysinfo entry to tell a v2-capable menu from an old one; nothing on the menu side reads this address. */
 #define MENU_CAP_FEAT_HXPAD         $01 /* bit 0 of MENU_CAP_FEAT: the menu publishes the far address of hx_pad at $C0FF06-08 (3 bytes, lo/hi/bank). Set in snes/header.a65, read by the firmware before it patches `jsl @hx_pad` into the nmihook stub. Lockstep with MENU_CAP_FEAT_HXPAD in src/memmap.h. */
 #define MENU_CAP_FEAT_EXPWARN       $02 /* bit 1 of MENU_CAP_FEAT: the menu answers EXP_ASK (the experimental-core warning). Lockstep with MENU_CAP_FEAT_EXPWARN in src/memmap.h. */
 #define MENU_CAP_FEAT_GOPT          $04 /* bit 2 of MENU_CAP_FEAT: the menu publishes at $C0FF09-$C0FF13 what the in-game menu's game options screen reads of it (MENU_GOPT_PTRS). Read by snes/igopt.i65 only. */
-#define MENU_CAP_FEAT               MENU_CAP_FEAT_HXPAD|MENU_CAP_FEAT_EXPWARN|MENU_CAP_FEAT_GOPT /* the feature bitmask the header stamps at $C0FF05 (the marker's old reserved byte). Add new bits here; never reuse one. */
+#define MENU_CAP_FEAT_RA            $08 /* bit 3 of MENU_CAP_FEAT: the menu has the RetroAchievements settings (CFG_RA_ENABLE / CFG_RA_HARDCORE): the firmware lets them, not the Link, decide the mode (NB_CAP_RA_CFG). Lockstep with MENU_CAP_FEAT_RA in src/memmap.h. */
+#define MENU_CAP_FEAT               MENU_CAP_FEAT_HXPAD|MENU_CAP_FEAT_EXPWARN|MENU_CAP_FEAT_GOPT|MENU_CAP_FEAT_RA /* the feature bitmask the header stamps at $C0FF05 (the marker's old reserved byte). Add new bits here; never reuse one. */
 #define MENU_GOPT_PTRS              $C0FF09 /* MENU_CAP_FEAT_GOPT: one bank byte ($C1, all five live there; utils/hdrcheck.py checks it at build), then the words of menu_enttab_cfg, strtab_lo, strtab_hi, strpool_bank, strtab_nlang_latin (snes/header.a65). */
 #define MENU_ADDR_HXPAD             $C0FF06 /* DOCUMENTAL: 3-byte far address of hx_pad, valid only when MENU_CAP_FEAT bit 0 is set. Lockstep with MENU_ADDR_HXPAD in src/memmap.h. */
 #define MENU_HXPAD_BANK             $C1 /* the bank hookxlate.a65 is linked into, stamped as a LITERAL into the far address at MENU_ADDR_HXPAD because header.a65 assembles to IPS and snescom refuses a segment-type extern (`^label`) there. If hookxlate.a65 ever changes banks this literal must change with it -- the link would stay silent, and the firmware would `jsl` into the wrong bank. Lockstep with MENU_HXPAD_BANK in src/memmap.h and with the `.link page` in snes/hookxlate.a65. */
@@ -979,6 +1044,7 @@
 #define CMD_SET_THEME               $2c /* selected .thm in a visible folder (MCU_PARAM set like LOADROM): store full path, reload menu */
 #define CMD_CLR_THEME               $2d /* clear menu theme to baked default, reload menu */
 #define CMD_THEME_INFO              $53 /* before the box for a .thm: what does it bring? (src/theme.c theme_info) */
+#define CMD_RADIO                   $54 /* internet radio (src/radio.h): MCU_PARAM+0 = RADIO_OP_START / RADIO_OP_STOP; the menu has put WIFI_OP_RADIO_* in WIFI_BLK first. Lockstep with SNES_CMD_RADIO in src/snes.h */
 #define CMD_CLR_FONT                $52 /* clear CFG.font_name (the .sfn) back to the menu's own font, reload menu. Lockstep with SNES_CMD_CLR_FONT */
 #define CMD_SET_MENU_SPC            $2e /* selected .spc (MCU_PARAM set like LOADROM): store full path in CFG.bgm_name, enable music */
 #define CMD_CLR_MENU_SPC            $2f /* clear CFG.bgm_name -> menu BGM falls back to /sd2snes/menu.spc */
@@ -1004,7 +1070,9 @@
 #define SVOP_USE                    1
 #define SVOP_COPY                   2
 #define SVOP_DELETE                 3
+#define SVOP_CLOUDPATH              4   /* the slot's card path into WIFI_BLK+WQ_REQ (the cloud copy's delete); SVB_RESULT 1 = too long */
 #define SAVES_BLK                   $FF4E90 /* 264 B: header + 4 battery saves + 4 savestates, layout SAVES_* in src/memory.h. Lockstep with SRAM_SAVES_ADDR in src/memmap.h */
+#define SVB_VERSION                 2   /* 2 = the entries' SVE_CLOUD / FDATE / FTIME, the header's SVF_CLOUD */
 #define SVB_RESULT                  3   /* SVRES_* of the last action */
 #define SVB_SRM_SEL                 4   /* battery-save slot the game starts with, 0..3 */
 #define SVB_SS_SEL                  5   /* savestate slot the game starts with, 0..3 */
@@ -1012,11 +1080,22 @@
 #define SVF_SRM_SLOTS               $01
 #define SVF_SS_SLOTS                $02
 #define SVF_STATES                  $04
+#define SVF_CLOUD                   $08 /* SVE_CLOUD holds what the Link's CLOUDIDX says (v2) */
 #define SVB_ENTRY0                  8   /* entries of 32 B: 4 battery saves then 4 savestates */
 #define SVB_ENTRY_SIZE              32
 #define SVE_FLAGS                   0   /* bit0 = the file exists */
 #define SVE_DATE                    1   /* 16 chars + NUL, the menu language's date order */
 #define SVE_SIZE                    18  /* "8 KB" + NUL */
+#define SVE_CLOUD                   26  /* SVC_* (v2, with SVF_CLOUD) */
+#define SVE_FDATE                   28  /* u16 FAT date (the firmware's, for the cloud column) */
+#define SVE_FTIME                   30  /* u16 FAT time */
+#define SVC_NONE                    0   /* nothing to say */
+#define SVC_NO                      1   /* not in the cloud */
+#define SVC_OK                      2   /* in the cloud, the same file */
+#define SVC_PEND                    3   /* in the cloud, an older copy: an upload to come */
+#define SVC_ONLY                    4   /* no file on the card, a copy in the cloud */
+#define SVC_UNK                     5   /* the cloud could not be asked: the Link has no list */
+/* $FF4FA0, 32 B after SAVES_BLK: SRAM_SAVES_FSIZE_ADDR, the MCU's own (the exact size of each slot's file), reserved */
 #define CMD_GAMEOPT                 $51 /* per-game settings (src/gameopt.h): MCU_PARAM+8 = SVW_* (menu only; +0..7 as for that family's other commands), +9 = GOOP_*, +10 = option, +11 = value. In game it acts on the running game and the value takes effect at once (only an option with the live bit). The answer is GAMEOPT_BLK. Lockstep with SNES_CMD_GAMEOPT in src/snes.h. */
 #define GOOP_INFO                   0
 #define GOOP_SET                    1
@@ -1036,13 +1115,13 @@
 #define PCM_CTL_RESUME              2
 #define PCM_CTL_SEEK                3   /* v2: MCU_PARAM+1..2 = target in whole seconds (u16 LE) */
 #define PCM_CTL_SEEKFRAC            4   /* v2: MCU_PARAM+1 = target as 0..255 of the track */
-/* WiFi-in-menu commands RESERVED for the Companion port (lockstep with src/snes.h):
-   WiFi owns $30-$33, so game-info lives at $34-$37. No menu/MCU handler in this
-   branch -- reserved so adding WiFi later needs zero command renumbering. */
-#define CMD_WIFI_SCAN               $30 /* RESERVED (Companion): queue an AP scan on the ESP */
-#define CMD_WIFI_GET                $31 /* RESERVED (Companion): write current status + scan list to WIFI_BLK */
-#define CMD_WIFI_CONNECT            $32 /* RESERVED (Companion): connect using ssid/pass written to WIFI_BLK */
-#define CMD_WIFI_FORGET             $33 /* RESERVED (Companion): forget the saved network */
+/* WiFi-in-menu commands (lockstep with src/snes.h): the menu has written a request into
+   WIFI_BLK; the MCU only numbers it (WQ_SEQ) for the host on the USB port and ACKs. The
+   request's op byte (WQ_OP) is what counts, the opcode sent is a hint. */
+#define CMD_WIFI_SCAN               $30 /* request: scan for networks */
+#define CMD_WIFI_GET                $31 /* request: status (also the generic "a request is queued") */
+#define CMD_WIFI_CONNECT            $32 /* request: connect to the ssid/password in the payload */
+#define CMD_WIFI_FORGET             $33 /* request: forget the saved network */
 #define CMD_GAME_INFO               $34 /* parse /sd2snes/info/<rom>.yml + stage cover/screenshot (non-booting, like LOAD_COVER) */
 #define CMD_GAME_INFO_RECENT        $35 /* GAME_INFO for the recent game at MCU_PARAM index (LAST_FILE) */
 #define CMD_GAME_INFO_FAVORITE      $36 /* GAME_INFO for the favorite game at MCU_PARAM index (FAVORITES_FILE) */
@@ -1063,22 +1142,246 @@
 #define MENU_EXT_HDR                $C3FF00
 #define SFX_MAILBOX                 $002BE0 /* fork: menu sound effects mailbox (sfx.a65 <-> MCU menu loop). Value = effect+1 (1-4: cursor/confirm/back/error), 0 = consumed. DEDICATED byte: sharing MCU_CMD raced the real commands. NOT $2A08: MCU_PARAM is a 12-BYTE region ($2A04-$2A0F, settime writes +11) - parking there corrupted cover requests and saved garbled favorites. $2BE0 sits in the unreferenced $2BB4-$2BEF gap. Newest-wins, fire-and-forget. */
 
-/* WiFi status/scan block + connect params, RESERVED for the Companion port.
-   Own dedicated 437-byte block ($FF4000..$FF41B5) in the free gap left by the old
-   favorites slot ($FF4000..$FF49FF, vacated when favorites moved to $FF6000) -- no
-   longer aliases SYSINFO_BLK, so the WiFi and sysinfo screens can coexist. Layout
-   MUST match src/snes.h WIFI_OFF_* (lockstep with SRAM_WIFI_ADDR in src/memmap.h). */
+/* WiFi request queue, 437 B ($FF4000..$FF41B4): the menu's requests to the host on the
+   USB port and the host's answers. Layout = WQ_* in src/netblk.h (the contract), lockstep
+   with SRAM_WIFI_ADDR in src/memmap.h. The menu writes WQ_OP and the payload, then sends a
+   CMD_WIFI_*; an answer is current when WQ_ANS_SEQ equals WQ_SEQ. */
 #define WIFI_BLK                    $FF4000
-#define WIFI_OFF_CONNECTED          0    /* u8 */
-#define WIFI_OFF_RSSI               1    /* i8 */
-#define WIFI_OFF_SSID               2    /* char[33] */
-#define WIFI_OFF_IP                 35   /* char[16] */
-#define WIFI_OFF_SCAN_CNT           51   /* u8 */
-#define WIFI_OFF_SCAN_SEQ           52   /* u8 */
-#define WIFI_OFF_APS                53   /* scan_cnt * {i8 rssi, u8 enc, char ssid[33]} */
-#define WIFI_AP_STRIDE              35
-#define WIFI_OFF_REQ_SSID           340  /* char[33] - menu writes (CONNECT) */
-#define WIFI_OFF_REQ_PASS           373  /* char[64] - menu writes (CONNECT) */
+#define WQ_OP                       0    /* menu: WIFI_OP_* */
+#define WQ_SEQ                      1    /* MCU: +1 for every request */
+#define WQ_REQ                      2    /* menu: payload, 160 B */
+#define WQ_REQ_LEN                  160
+#define WQ_REQ_SSID                 2    /* CONNECT: char[33] */
+#define WQ_REQ_PASS                 35   /* CONNECT: char[64] */
+#define WQ_REQ_RA_USER              2    /* RA_LOGIN: char[33], the CONNECT's fields */
+#define WQ_REQ_RA_PASS              35   /* RA_LOGIN: char[64] */
+#define WQ_ANS_SEQ                  162  /* host: the request seq this answer is for */
+#define WQ_ANS_STATUS               163  /* host: WIFI_ST_* */
+#define WQ_ANS_OP                   164  /* host: the op answered */
+#define WQ_ANS                      165  /* host: payload, 272 B: +0 connected, +1 rssi, +2 ssid[33], +35 ip[16], +51 scan count, then up to 6 {i8 rssi, u8 enc, ssid[33]}, +262 the host's version text[10] (WQ_A_* in src/netblk.h; snes/wifi.a65 reads them) */
+#define WIFI_OP_SCAN                1
+#define WIFI_OP_STATUS              2
+#define WIFI_OP_CONNECT             3
+#define WIFI_OP_FORGET              4
+#define WIFI_OP_BACKUP              5
+#define WIFI_OP_PAIR                6
+#define WIFI_OP_RA_STATUS           7    /* the Link's RetroAchievements account */
+#define WIFI_OP_RA_LOGIN            8    /* sign in with WQ_REQ_RA_USER / WQ_REQ_RA_PASS */
+#define WIFI_OP_RA_LOGOUT           9    /* forget the account */
+#define WIFI_OP_RADIO_START         13   /* internet radio on (src/radio.h): payload +0 = the station, $FF the last one */
+#define WIFI_OP_RADIO_STOP          14
+#define WIFI_OP_BACKUP_DEL          10   /* delete the cloud copy of the file whose card path is at WQ_REQ (BUSY, then the answer) */
+#define WIFI_OP_LED                 11   /* WQ_REQ+0 = 0 the Link's LED off, 1 on */
+#define WIFI_OP_UNPAIR              12   /* forget the Link's cloud account */
+#define WIFI_OP_BSX_STATUS          15   /* the Satellaview broadcast: state and transmissions (a Link 0.18.0 or later) */
+#define WIFI_OP_BSX_SET             16   /* the Satellaview choices (WQ_REQ_BSX_*) */
+#define WIFI_OP_BSX_SCHED           17   /* a page of the chosen transmission's schedule */
+#define WIFI_OP_FW_STATUS           20   /* the firmware updates: what the Link knows (WQ_REQ_FW_CHECK = 1: look first) */
+#define WIFI_OP_FW_INSTALL          21   /* install one (WQ_REQ_FW_WHAT: WQ_FW_CART / WQ_FW_HOST): BUSY with the progress, then OK / FAIL */
+#define WIFI_OP_LED_LEGEND          22   /* a page of the legend of the Link's LED: lines of text, asked and answered as WIFI_OP_BSX_SCHED */
+#define WQ_LANG_MARK                $A0  /* a STATUS request's first payload byte (WQ_REQ): this | the menu's language */
+#define WQ_A_LG_DESC                53   /* a STATUS answer: char[35] NUL, the legend row's description (the menu font's codes) */
+#define WQ_A_LG_DESC_LEN            35
+#define WQ_A_LG_LABEL               248  /* ... char[14], the legend row's text; empty = a Link without a legend */
+#define WQ_A_LG_LABEL_LEN           14
+/* the firmware update ops (src/netblk.h is the contract) */
+#define WQ_REQ_FW_CHECK             2
+#define WQ_REQ_FW_WHAT              2
+#define WQ_FW_CART                  1
+#define WQ_FW_HOST                  2
+#define WQ_A_FW_MAGIC               52   /* 'F' */
+#define WQ_A_FW_CST                 53   /* WQ_FWS_*: the cartridge's update */
+#define WQ_A_FW_CPCT                54
+#define WQ_A_FW_HST                 55   /* WQ_FWS_*: the Link's own */
+#define WQ_A_FW_HPCT                56
+#define WQ_A_FW_FLAGS               57   /* WQ_FWF_* */
+#define WQ_A_FW_ERR                 58   /* WQ_FWE_* */
+#define WQ_A_FW_TICK                59   /* moves at every answer */
+#define WQ_A_FW_CINST               60   /* char[20] NUL: the cartridge's version, short */
+#define WQ_A_FW_CLAT                80   /* char[20] NUL: the latest release, short */
+#define WQ_A_FW_VERLEN              20
+#define WQ_A_FW_HLAT                100  /* char[12] NUL: the Link's latest version */
+#define WQ_A_FW_HLATLEN             12
+#define WQ_A_FW_FILE                112  /* char[32] NUL: the file the cartridge's install writes */
+#define WQ_A_FW_FILELEN             32
+#define WQ_FWS_IDLE                 0
+#define WQ_FWS_CHECKING             1
+#define WQ_FWS_AVAILABLE            2
+#define WQ_FWS_DOWNLOADING          3
+#define WQ_FWS_WRITING              4
+#define WQ_FWS_DONE                 5
+#define WQ_FWS_RESTART              6
+#define WQ_FWS_ERROR                7
+#define WQ_FWF_CDEV                 $01
+#define WQ_FWF_NONET                $02
+#define WQ_FWF_RADIO                $04
+#define WQ_FWE_NONE                 0
+#define WQ_FWE_NONET                1
+#define WQ_FWE_RADIO                2
+#define WQ_FWE_BUSY                 3
+#define WQ_FWE_NOUPD                4
+#define WQ_FWE_DOWNLOAD             5
+#define WQ_FWE_WRITE                6
+#define WQ_FWE_IMAGE                7
+#define WQ_FWE_OTHER                8
+#define WIFI_ST_BSX_STALE           10   /* BSX_SET: the list changed since the menu read it */
+/* the BSX ops (src/netblk.h is the contract) */
+#define WQ_REQ_BSX_WHAT             2    /* BSX_SET: WQ_BSX_SET_*; BSX_STATUS: 1 = fetch the list again; BSX_SCHED: the page */
+#define WQ_REQ_BSX_SRC              3    /* BSX_SET: an index into the last list, WQ_BSX_CARD; BSX_SCHED: 1 = from the GameDB first */
+#define WQ_REQ_BSX_GEN              4    /* BSX_SET: that list's WQ_A_BSX_GEN */
+#define WQ_REQ_BSX_KEEP             5    /* BSX_SET: 0/1 */
+#define WQ_REQ_BSX_SPEED            6    /* BSX_SET: the downloads' speed, 0 = fast, 1 = original */
+#define WQ_BSX_SET_SRC              $01
+#define WQ_BSX_SET_KEEP             $02
+#define WQ_BSX_SET_SPEED            $80  /* the bit of WQ_BSXF_ORIGINAL, as WQ_BSX_SET_KEEP is WQ_BSXF_KEEP's (link.a65 bshk_go) */
+#define WQ_A_BSX_MAGIC              52   /* 'B' (STATUS, SET), 'S' (SCHED) */
+#define WQ_A_BSX_FLAGS              53
+#define WQ_A_BSX_GEN                54
+#define WQ_A_BSX_N                  55
+#define WQ_A_BSX_SEL                56
+#define WQ_A_BSX_MSG                57
+#define WQ_A_BSX_LIST               88
+#define WQ_A_BSX_ENT                21
+#define WQ_A_BSX_NMAX               8
+#define WQ_BSXF_ON                  $01
+#define WQ_BSXF_KEEP                $02
+#define WQ_BSXF_ONLINE              $04
+#define WQ_BSXF_PENDING             $08
+#define WQ_BSXF_SPEED               $40  /* the Link has the download speed setting and wrote its row in LINKTXT */
+#define WQ_BSXF_ORIGINAL            $80  /* ... and it is "original" (clear: fast) */
+#define WQ_BSXT_ONAIR               $01
+#define WQ_BSX_CARD                 $FD
+#define WQ_BSX_NOLIST               $FF
+#define WQ_BSX_MSG_LAST             5    /* WQ_BSX_MSG_*: 1 none_enabled, 2 none_on_air, 3 the card, 4 this one off the air, 5 the module off */
+#define WQ_A_SC_STATE               53
+#define WQ_A_SC_N                   54
+#define WQ_A_SC_DAY                 56
+#define WQ_A_SC_LIST                88
+#define WQ_SC_ENT                   42
+#define WQ_SC_PER                   4
+#define WQ_SC_MAX                   32
+#define WQ_SC_E_PNAME               5
+#define WQ_SC_E_BNAME               26
+#define WQ_SCF_ONAIR                $01
+#define WQ_SCF_TEXT                 $80  /* LED_LEGEND: the entry is a line, its text at +1 (41 B), its palette in the low bits */
+#define WQ_SCF_RGB                  $40  /* ... with a color of its own, BGR555 at WQ_SC_E_RGB (its text then ends by +39) */
+#define WQ_SCF_CYCLE                $20  /* ... which goes round the hues (the LED's rainbow) */
+#define WQ_SC_E_RGB                 40
+#define WQ_SC_OK                    0    /* WQ_A_SC_STATE: 1 the card, 2 none today, 3 the GameDB did not answer, 4 no transmission */
+#define WIFI_ST_NONE                0
+#define WIFI_ST_BUSY                1
+#define WIFI_ST_OK                  2
+#define WIFI_ST_FAIL                3    /* this and every status above it = failed */
+#define WIFI_ST_AUTH                4    /* CONNECT: wrong password */
+#define WIFI_ST_NONET               5    /* CONNECT: the network is not in range */
+#define WIFI_ST_HOSTBUSY            6    /* the host is busy with another request */
+#define WIFI_ST_RA_DENIED           7    /* RA_LOGIN: user or password refused */
+#define WIFI_ST_RA_OFF              8    /* RA_LOGIN: the Link's RetroAchievements module is off */
+#define WIFI_ST_RA_NET              9    /* RA_LOGIN: the RetroAchievements server could not be reached */
+/* the RA ops' answer payload (WQ_ANS + ...): the Wi-Fi status of every answer, then */
+#define WQ_A_RA_MAGIC               52   /* 'R': a Link that knows the RA ops (an older one answers FAIL without it) */
+#define WQ_A_RA_STATE               53   /* WQ_RA_* */
+#define WQ_A_RA_USER                54   /* char[33] NUL: the RetroAchievements display name, ASCII */
+#define WQ_A_RA_LMODE               87   /* the Link's own RA mode (informative) */
+#define WQ_A_LED                    88   /* a Link 0.7.0 or later, any answer but a scan's: 0 LED off, 1 on, $FF no LED driver */
+#define WQ_A_CLOUD                  89   /* a Link 0.8.0 or later, any answer but a scan's: WQ_CLOUD_* */
+#define WQ_A_CLOUD_CODE             90   /* char[8] NUL: the pairing code (WQ_CLOUD_PAIRING; empty = asked for, not there yet) */
+#define WQ_A_CLOUD_CODE_LEN         8
+#define WQ_A_CLOUD_USER             98   /* char[33] NUL: the account's name, ASCII (WQ_CLOUD_PAIRED) */
+#define WQ_A_CLOUD_USER_LEN         33
+#define WQ_A_QR_SIDE                131  /* a Link 0.9.0 or later, with a code alive: the pairing QR's side (21/25/29), 0 = none */
+#define WQ_A_QR_BITS                132  /* its modules: side rows of (side + 7) / 8 B, bit 7 = leftmost, 1 = dark */
+#define WQ_A_QR_BITS_LEN            116
+#define WQ_CLOUD_NONE               0    /* not paired, no code alive */
+#define WQ_CLOUD_PAIRED             1
+#define WQ_CLOUD_PAIRING            2
+#define WQ_A_VER                    262  /* char[10] NUL: the Link's version */
+#define WQ_RA_NOACCT                0
+#define WQ_RA_CONNECTED             1
+#define WQ_RA_REFUSED               2    /* the stored token was refused */
+#define WQ_RA_TRYING                3    /* an account stored, not connected yet */
+#define WQ_RA_MODOFF                4    /* the Link's RetroAchievements module is off */
+
+/* The network block, 512 B ($FF41C0..$FF43BF): what the host on the USB port reads to
+   follow the cartridge (mode, game, events). The MCU is the only writer of all but the
+   host area (+448). Layout = NB_* in src/netblk.h (the contract), lockstep with
+   SRAM_NETBLK_ADDR in src/memmap.h. The menu reads its magic ('N','B' at +0: the firmware
+   has the WiFi request queue, wifi.a65 offers its Settings row) and its version (2 = the
+   firmware knows CFG_RA_*: link.a65 offers the RetroAchievements rows). */
+#define NETBLK                      $FF41C0
+#define NETBLK_VERSION              2
+#define NB_H_VERSION                2
+#define NB_H_MODE                   3    /* NB_MODE_* */
+#define NB_H_GFLAGS                 6
+#define NB_H_SEQ                    8    /* u32: events since the MCU booted */
+#define NB_H_CRC                    12
+#define NB_H_CAPS                   24   /* v2: NB_CAP_*, rewritten at every menu load */
+#define NB_CAP_RADIO                $02  /* this firmware serves internet radio (RADIO_BLK) */
+#define NB_HS_F_RADIO               $80  /* host flag: the Link plays internet radio */
+#define NB_CAP_RA_CFG               $01  /* the RetroAchievements mode comes from CFG_RA_* (this menu has MENU_CAP_FEAT_RA) */
+#define NB_GF_RA_OFF                $10  /* game flag (+6): RetroAchievements off for this game */
+#define NB_HS_F_RA                  $10  /* host flag: the Link's RetroAchievements module is on, its account connected */
+#define NB_HS_F_PAIRED              $02  /* host flag: paired with a cloud account */
+#define NB_HS_F_INET                $20  /* host flag: on a network and the internet answered in the last 5 minutes */
+/* $EC0000-$EC7FFF, PSRAM: CLOUDIDX (src/netblk.h), the host's index of the cloud, read by the firmware only (saves screen) */
+#define NB_EVQ                      32   /* 8 entries of 8 B */
+#define NB_LASTSAVE                 96   /* char[64] */
+#define NB_FWVER                    160  /* char[32] */
+#define NB_PATH                     192  /* char[256] */
+#define NB_HOST                     448  /* 64 B, the host's */
+#define NB_HOST_MAGIC               NB_HOST+0   /* 'H','S' = a host wrote the area (NB_HS_* in src/netblk.h) */
+#define NB_HOST_VER                 NB_HOST+2   /* u8, 1 = this layout */
+#define NB_HOST_FLAGS               NB_HOST+3   /* u8: $01 on a network, $02 paired, $04 hardcore asked, $08 setup AP up */
+#define NB_HOST_COUNT               NB_HOST+4   /* u8, moves at every write of the area */
+#define NB_HOST_LINKVER             NB_HOST+5   /* char[10] NUL: the host's version */
+#define NB_HOST_USER                NB_HOST+15  /* char[32] NUL, UTF-8: the paired user's name */
+#define NB_HOST_IP                  NB_HOST+47  /* char[16] NUL: the host's IP address */
+#define NB_MODE_BOOT                0
+#define NB_MODE_MENU                1
+#define NB_MODE_GAME                2
+
+/* The internet radio's block, 320 B ($FF4400..$FF453F), layout RD_* / RH_* of src/radio.h (the contract),
+   lockstep with SRAM_RADIO_ADDR in src/memmap.h.  The firmware writes +0..+127, the host +128..+319;
+   the menu only reads it (and zeroes the magic before CMD_RADIO, as a capability sentinel). */
+#define RADIO_BLK                   $FF4400
+/* $FF4540..$FF457F: RADIO_DIAG (src/radio.h), the firmware's diagnostics for the host; the menu never reads it. */
+#define RADIO_DIAG                  $FF4540
+/* $FF4580..$FF463F: LINKTXT, 192 B (src/netblk.h, the contract; SRAM_LINKTXT_ADDR in src/memmap.h): the
+   text of menu rows the Link names, written by the Link in the menu font's codes and printed from here. */
+#define LINKTXT                     $FF4580
+#define LT_BSXSPD_ROW               0    /* 48 B: the Satellaview submenu's download speed row, value padded */
+#define LT_BSXSPD_DESC              48   /* 144 B: its description */
+#define RD_MAGIC0                   0    /* 'R','D' */
+#define RD_VERSION                  2
+#define RD_STATE                    3    /* RADIO_ST_* */
+#define RD_FMT                      4
+#define RD_GEN                      5
+#define RD_CAPS                     6
+#define RD_ERR                      7
+#define RD_LEVEL_PCT                24   /* the buffer, 0..255 of 8 s */
+#define RD_HSTATE                   25   /* RADIO_HS_*: what the host says */
+#define RD_SEL                      26
+#define RD_COUNT                    27
+#define RD_TSEQ                     30
+#define RD_STALLS                   31
+#define RD_TITLE                    32   /* 64 B, the menu's font codes, NUL-terminated */
+#define RD_STATION                  96   /* 32 B, the same */
+#define RADIO_ST_IDLE               0
+#define RADIO_ST_STARTING           1
+#define RADIO_ST_PLAYING            2
+#define RADIO_ST_STALLED            3
+#define RADIO_ST_ERROR              4
+#define RADIO_HS_NONE               0
+#define RADIO_HS_CONNECTING         1
+#define RADIO_HS_BUFFERING          2
+#define RADIO_HS_STREAMING          3
+#define RADIO_HS_NONET              4
+#define RADIO_HS_BAD                5
+#define RADIO_HS_NOSTATIONS         6
+#define RADIO_HS_NOHOST             7
+#define RADIO_OP_STOP               0
+#define RADIO_OP_START              1
+#define RADIO_STOP_RELOAD           1    /* MCU_PARAM+1 of RADIO_OP_STOP: the firmware reloads the menu too */
 
 /* IPS/BPS patch list staged by the MCU (ips_find_patches).  It lives in TWO
    regions, and the split is forced by hardware:
@@ -1207,18 +1510,18 @@
 #define CFG_SORT_FAVORITES              CFG_ADDR+$013C
 #define CFG_ENABLE_CHEAT_OVERLAY        CFG_ADDR+$013D
 #define CFG_SHOW_GAME_INFO              CFG_ADDR+$013E
-#define CFG_ENABLE_WIFI                 CFG_ADDR+$013F /* RESERVED (Companion master switch). Placed at $13F (NOT $BD: that overlapped CFG_MENU_MUSIC_FILE $BC, 128B) so the WiFi port slots in with no cfg-offset drift. Lockstep with src/cfg.h. */
+#define CFG_WIFI_RSVD                   CFG_ADDR+$013F /* RESERVED (was EnableWifi, the Wi-Fi master switch of an earlier link); the byte only keeps the offsets. Lockstep with src/cfg.h. */
 #define CFG_GAME_INFO_VIDEO             CFG_ADDR+$0140 /* play the .fmv clip on the game info screen (off -> static .gss snapshot) */
 #define CFG_GAME_INFO_MUSIC             CFG_ADDR+$0141 /* play the clip's .pcm soundtrack (requires CFG_GAME_INFO_VIDEO) */
 #define CFG_BPS_COPIER_RSVD             CFG_ADDR+$0142 /* RETIRED in 2.18 (was EnableBpsCopier: BPS always goes through the FPGA copier when the core has one); the byte only keeps the offsets. Lockstep with src/cfg.h. */
 #define CFG_CLEAR_PPU_RSVD              CFG_ADDR+$0143 /* RETIRED in 2.17 (was ClearPpuOnBoot: the PPU is now cleared before every launch); the byte only keeps the offsets. Lockstep with src/cfg.h. */
 #define CFG_BUS_COMPAT                  CFG_ADDR+$0144 /* bus-timing compat: narrow databus window (v1.11.0) for timing-sensitive 1-CHIP consoles; drives featurebits[13]; lockstep with src/cfg.h */
 #define CFG_ENABLE_SRAM_SLOTS           CFG_ADDR+$0146 /* multi-slot battery SRAM -- ALWAYS ON since 2.15 (the EnableSramSlots YAML flag + menu toggle were retired; cfg.c forces the byte to 1, kept at $0146 for offset stability). The SAVES tab is the 4-slot selector. Lockstep with src/cfg.h. */
-#define CFG_INGAME_BUTTONS_MENU         CFG_ADDR+$0147 /* WORD: pad combo that opens the in-game menu (IngameButtonsMenu, default $4230 = L+R+Y+Left). YAML-only -- the menu has no entry for it and never reads this offset; mapped here purely to RESERVE it, so the next field does not land on $0147 and so the _Static_assert block in src/cfg.c has a counterpart (same reason CFG_SHOW_TRIBUTE $B3 and CFG_ENABLE_WIFI $13F are mapped). What the in-game handler acts on is the BSRAM copy at MENU_COMBO $FF0704, armed by cheat_program(). Lockstep with src/cfg.h. */
+#define CFG_INGAME_BUTTONS_MENU         CFG_ADDR+$0147 /* WORD: pad combo that opens the in-game menu (IngameButtonsMenu, default $4230 = L+R+Y+Left). YAML-only -- the menu has no entry for it and never reads this offset; mapped here purely to RESERVE it, so the next field does not land on $0147 and so the _Static_assert block in src/cfg.c has a counterpart (same reason CFG_SHOW_TRIBUTE $B3 and CFG_WIFI_RSVD $13F are mapped). What the in-game handler acts on is the BSRAM copy at MENU_COMBO $FF0704, armed by cheat_program(). Lockstep with src/cfg.h. */
 #define CFG_A26_VIDEO_WIDTH             CFG_ADDR+$0149 /* Atari 2600 picture width (0: 160 px native 1:1, pillarboxed; 1: 256 px stretched to fill the screen). $0149 because CFG_INGAME_BUTTONS_MENU above is a WORD ($0147-$0148). Read by the firmware at .a26 load and shipped to the core as feat16[5] of CHIPFEAT $EF. Lockstep with src/cfg.h. */
 #define CFG_CC_TIME_LIMIT               CFG_ADDR+$014A /* Competition Cart (Campus Challenge '92 / PowerFest '94) round timer, 0..15 = 3..18 minutes (the physical DIP bank). Edited by the "Competition Cart timer (min)" entry in the chip options menu (menu_enttab_chip, contextdata.a65 $C1); smc_id ships it to the dsp core in dsp_feat[12:8]. Lockstep with src/cfg.h. */
 #define CFG_MENU_MUSIC_RANDOM           CFG_ADDR+$014B /* pick a random .spc from CFG_MENU_MUSIC_FOLDER on every menu load instead of one fixed track. Lockstep with src/cfg.h. */
-#define CFG_MENU_MUSIC_FOLDER           CFG_ADDR+$014C /* 128 B: folder scanned by MenuMusicRandom. YAML/Web Manager only -- no menu entry can type a path -- but mapped here to RESERVE the range, like CFG_SHOW_TRIBUTE and CFG_ENABLE_WIFI. */
+#define CFG_MENU_MUSIC_FOLDER           CFG_ADDR+$014C /* 128 B: folder scanned by MenuMusicRandom. YAML/Web Manager only -- no menu entry can type a path -- but mapped here to RESERVE the range, like CFG_SHOW_TRIBUTE and CFG_WIFI_RSVD. */
 #define CFG_TEXT_OUTLINE                CFG_ADDR+$01CC /* $1CC because CFG_MENU_MUSIC_FOLDER above is 128 B ($14C-$1CB). Menu font keeps its dark outline ring (0 = ring pixels rewritten to transparent in the PSRAM font). Lockstep with src/cfg.h. */
 #define CFG_TEXT_ANTIALIAS              CFG_ADDR+$01CD /* menu font keeps its mid-tone AA step (0 = shade 3 folded into the fill colour). Lockstep with src/cfg.h. */
 #define CFG_ASK_CLOCK_ON_BOOT           CFG_ADDR+$01CE /* show the "Please set the time" prompt at menu start when ST_RTC_VALID != 0. Read by snes/main.a65 right before fileselloop. Lockstep with src/cfg.h. */
@@ -1240,6 +1543,9 @@
 #define CFG_THEME_USE_FONT              CFG_ADDR+$0261 /* 0/1: the chosen .thm's own font goes on the menu (the theme box's answer). Only the MCU reads it. YAML ThemeUseFont. Lockstep with cfg_t.theme_use_font */
 #define CFG_THEME_USE_SOUND             CFG_ADDR+$0262 /* 0/1: the chosen .thm's own effects (the theme box's answer). Only the MCU reads it. YAML ThemeUseSound. Lockstep with cfg_t.theme_use_sound */
 #define CFG_THEME_USE_MUSIC             CFG_ADDR+$0263 /* 0/1: the chosen .thm's own music (the same answer; picking a .spc clears it). Only the MCU reads it. YAML ThemeUseMusic. Lockstep with cfg_t.theme_use_music */
+#define CFG_RA_ENABLE                   CFG_ADDR+$0264 /* 0/1: RetroAchievements through the sd2snes+ Link (Settings > Link > RetroAchievements > Enabled; also per game, the game options' RetroAchievements group). Read by the MCU at every game load (ra_snap_reset, src/cheat.c). YAML RetroAchievements. Lockstep with cfg_t.ra_enable */
+#define CFG_RA_HARDCORE                 CFG_ADDR+$0265 /* 0/1: with CFG_RA_ENABLE, hardcore instead of softcore (the Mode row). YAML RetroAchievementsHardcore. Lockstep with cfg_t.ra_hardcore */
+#define CFG_LINK_CLOCK                  CFG_ADDR+$0266 /* 0/1: the sd2snes+ Link sets the cart's clock from the network's time (Settings > Link, a Link 0.19.0 or later). Only the MCU and the Link act on it (NB_CAP_CLOCK_MANUAL in NETBLK's caps). YAML LinkClock. Lockstep with cfg_t.link_clock */
 #define ONB_VERSION                     3              /* the first-boot tour's version: bump it when a release adds cards to the tour (tag them with it, +ONB_FD_SINCE), and the tour comes back once showing only them. Lockstep with snes/onboarding/onb_memmap.i65. */
 
 #define MENU_ENTRY_SIZE             23
@@ -1380,3 +1686,5 @@
 #define FM_TAB_CFG                  $7E9000 /* Settings with the parental lock's row (lock.a65), up to $7E93FF; not FM_TAB, where Browser Settings (gimenu.a65), opened from it, is rebuilt */
 #define FM_SCR                      $7E9800 /* bank $C3's own scratch, up to $7E9FFF */
 #define FM_BANK_MAGIC               $C30000 /* "FMB1": bank $C3 is the file manager's (fileman.a65) */
+#define C4_BANK_MAGIC               $C40000 /* "LNK1": bank $C4 is the menu's (link.a65), checked by c4_bank_ok (fileman.a65) */
+#define C5_BANK_MAGIC               $C50000 /* "LNK5": bank $C5 is the menu's (const_lang_c5.a65: the pool of bank $C4's strings), checked by c4_bank_ok with $C4's; the guide viewer's 2x page takes the whole bank (MANUAL_ZTILES_A) */

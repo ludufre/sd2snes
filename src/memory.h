@@ -57,6 +57,7 @@ uint32_t load_abort_missing(uint8_t flags, int err, const char *name);
 extern uint8_t exp_warn_dismissed;   /* the experimental-core box said "don't warn again"; see menucmd_launch_rom */
 void assert_reset(void);
 void init(uint8_t *filename);
+uint8_t menu_cap_feat(void);   /* MENU_CAP_FEAT_* of the menu image in PSRAM, 0 without the marker */
 void deassert_reset(void);
 uint32_t load_spc(uint8_t* filename, uint32_t spc_data_addr, uint32_t spc_header_addr);
 uint32_t load_spc_region(uint8_t* filename, uint32_t base, uint32_t len, uint32_t spc_data_addr, uint32_t spc_header_addr);
@@ -88,7 +89,7 @@ void slot_sidecar_state_set(const char *src, uint8_t ss);
 #define SS_SLOT_COUNT       4
 #define SAVES_KIND_SRM      0
 #define SAVES_KIND_STATE    1
-#define SAVES_VERSION       1
+#define SAVES_VERSION       2         /* 2: SAVES_E_CLOUD / _FDATE / _FTIME and SAVES_HF_CLOUD */
 #define SAVES_HDR_SIZE      8
 #define SAVES_H_MAGIC       0         /* 'S','V'; the menu zeroes +0 before asking */
 #define SAVES_H_VERSION     2
@@ -99,6 +100,7 @@ void slot_sidecar_state_set(const char *src, uint8_t ss);
 #define SAVES_HF_SRM_SLOTS  0x01      /* EnableSramSlots: slots 2..4 of the battery saves */
 #define SAVES_HF_SS_SLOTS   0x02      /* EnableSavestateSlots: slots 2..4 of the savestates */
 #define SAVES_HF_STATES     0x04      /* the savestate entries were staged (the menu) */
+#define SAVES_HF_CLOUD      0x08      /* SAVES_E_CLOUD holds what the host's CLOUDIDX says (netblk.h) */
 #define SAVES_ENTRY_SIZE    32
 #define SAVES_E_FLAGS       0
 #define SAVES_EF_EXISTS     0x01
@@ -106,11 +108,22 @@ void slot_sidecar_state_set(const char *src, uint8_t ss);
 #define SAVES_DATE_LEN      17
 #define SAVES_E_SIZE        18        /* "8 KB", NUL */
 #define SAVES_SIZE_LEN      8
+#define SAVES_E_CLOUD       26        /* SAVES_CLOUD_*, valid with SAVES_HF_CLOUD */
+#define SAVES_E_FDATE       28        /* u16: the file's FAT date (0 = no file) */
+#define SAVES_E_FTIME       30        /* u16: the file's FAT time */
+#define SAVES_CLOUD_NONE    0         /* nothing to say: no file anywhere, or the index is partial */
+#define SAVES_CLOUD_NO      1         /* the file has no copy in the cloud */
+#define SAVES_CLOUD_OK      2         /* the cloud's copy has the file's size and date */
+#define SAVES_CLOUD_PEND    3         /* the cloud's copy differs: an upload is still to come */
+#define SAVES_CLOUD_ONLY    4         /* no file on the card, a copy in the cloud */
+#define SAVES_CLOUD_UNKNOWN 5         /* the cloud could not be asked: the index says CI_F_UNAVAIL */
 #define SAVES_BLK_SIZE      (SAVES_HDR_SIZE + 2 * SAVES_SLOTS * SAVES_ENTRY_SIZE)
 #define SAVES_OP_INFO       0         /* SNES_CMD_SAVES MCU_PARAM+9 */
 #define SAVES_OP_USE        1
 #define SAVES_OP_COPY       2
 #define SAVES_OP_DELETE     3
+#define SAVES_OP_CLOUDPATH  4         /* the slot's card path into WIFI_BLK + WQ_REQ (netblk.h), NUL-terminated;
+                                         SAVES_RES_FAIL when it has no name or is longer than 159 */
 #define SAVES_RES_OK        0
 #define SAVES_RES_FAIL      1
 uint8_t saves_stage(const char *src, uint8_t states, uint8_t result);
@@ -161,5 +174,9 @@ uint32_t calc_pack_crc_inreset(void);     /* reset-tolerant pack CRC for prepare
    used by the NES battery (nesave.c), whose file must never be renamed out of the ROM folder. */
 int srm_path_for_load(char *buf, size_t buflen, uint8_t *filename);
 int srm_path_for_save(char *buf, size_t buflen, uint8_t *filename); /* live slot, folder created */
+/* BS-X base-unit (.sfc city) Memory Pack: persistent <sfc>.mpk at the WRITABLE
+   SRAM_BSX_BASE_PACK_ADDR (memmap.h) */
+void load_bs_baseunit_pack(uint8_t* filename);
+void save_bs_baseunit_pack(uint8_t* filename);
 
 #endif

@@ -514,6 +514,30 @@ always @(posedge clkin) begin
   IS_MISC_ADDR_r <= IS_MISC_ADDR;
 end
 
+`ifndef MK2
+//-------------------
+// frame counter
+//-------------------
+// Not on Mk.II: the Spartan-3 base does not meet timing with it (the client
+// falls back to its own frame sequence there).
+// Every fetch of the native NMI vector ($00FFEA) writes a running count to
+// $F90440 (16 bits), so a client on the USB port (RetroAchievements) can tell
+// frames apart without any code in the hook. The hook's stub ends in
+// jmp ($ffea), a second read of the vector in the same NMI: reads within
+// 2^19 clocks (~5.5 ms) of a counted one are not counted.
+reg IS_NMIVEC_ADDR_r; initial IS_NMIVEC_ADDR_r = 0;
+always @(posedge clkin) IS_NMIVEC_ADDR_r <= (SNES_ADDR == 24'h00FFEA);
+reg [18:0] NMIVEC_HOLD; initial NMIVEC_HOLD = 19'h00000;
+wire IS_NMIVEC = SNES_RD_end && IS_NMIVEC_ADDR_r && ~|NMIVEC_HOLD;
+always @(posedge clkin) begin
+  if (IS_NMIVEC) NMIVEC_HOLD <= 19'h7FFFF;
+  else if (|NMIVEC_HOLD) NMIVEC_HOLD <= NMIVEC_HOLD - 1'b1;
+end
+
+reg [15:0] FRAME_CNT; initial FRAME_CNT = 16'h0000;
+always @(posedge clkin) if (IS_NMIVEC) FRAME_CNT <= FRAME_CNT + 1'b1;
+`endif
+
 //-------------------
 // generate address
 //-------------------
@@ -539,13 +563,22 @@ assign SRAM_SNES_ADDR[23:0] = IS_WRAM
                             : IS_MISC
                             ? (24'hF90420 + ( IS_GAMEPAD_WRITE ? ({7'h00,SNES_ADDR[0]})
                                             :                    (8'hDF               )))
+`ifndef MK2
+                            : IS_NMIVEC
+                            ? 24'hF90440
+`endif
                             : IS_APU
                             ? (24'hF80000 + ( IS_APU_RAM_r ? (APU_ADDR[15:0]      )
                                             :                (8'hF4 + SNES_PA[1:0])))
                             : 24'hF98000;
 
+`ifdef MK2
 assign IS_WRITE = IS_WRAM | IS_VRAM | IS_CGRAM | IS_OAM | IS_APU | IS_PPUREG | IS_CPUREG | IS_MISC; // | IS_SNESCAST_NMI; // NMI for SNESCAST
 assign IS_WORD = IS_PPUREG;
+`else
+assign IS_WRITE = IS_WRAM | IS_VRAM | IS_CGRAM | IS_OAM | IS_APU | IS_PPUREG | IS_CPUREG | IS_MISC | IS_NMIVEC; // | IS_SNESCAST_NMI; // NMI for SNESCAST
+assign IS_WORD = IS_PPUREG | IS_NMIVEC;
+`endif
 
 // flop request
 reg REQ;
@@ -568,10 +601,23 @@ always @(posedge clkin) begin
     // The following handles double writes.  This approximates the data value used to assign
     // the register by assigning the lower byte based on a past write.  Note that M7 double 
     // overlaps with BG so BG should have priority when assigning data
+`ifdef MK2
     DATA[15:0] <= { DATA_SINGLE_IN, (IS_BG_DOUBLE ? rBG : IS_M7_DOUBLE ? rM7 : DATA_SINGLE_IN) };
+`else
+    DATA[15:0] <= IS_NMIVEC ? FRAME_CNT
+                            : { DATA_SINGLE_IN, (IS_BG_DOUBLE ? rBG : IS_M7_DOUBLE ? rM7 : DATA_SINGLE_IN) };
+`endif
     WORD <= IS_WORD;
   end
+`ifdef MK2
+  // Mk.II keeps the old drop: its fits are strict and must not re-roll (the
+  // client there takes the NMI snapshot, not this mirror).
   else begin
+`else
+  else if (BUS_RDY) begin
+    // held until the arbiter takes it: a request that met a busy arbiter (the
+    // previous write still waiting for a free slot) used to be dropped
+`endif
     REQ <= 0;
   end
 end

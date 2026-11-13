@@ -128,6 +128,8 @@ cb_apu_done:
   ; like the description-box gates. Both are .byt; A is still #$00 in .as.
   sta @mainmenu_active
   sta @egg_shown
+  ; fork: show_menu's one-shot first row (menu_presel), read by every show_menu.
+  sta @menu_presel
   ; fork: gi_ctx_pending is a boot-time gate too -- gms_noinfo READS it on every
   ; game-info return path (auto-show included), and filesel_key_y's re-arm only
   ; covers the browser's Y route. Left at $55 it would turn the (unreachable

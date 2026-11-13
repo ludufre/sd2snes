@@ -27,7 +27,7 @@
  */
 #define SYSINFO_MAGIC0               ('S')
 #define SYSINFO_MAGIC1               ('I')
-#define SYSINFO_VERSION              (1)
+#define SYSINFO_VERSION              (2)   /* 1 = through model_str; 2 appends esp_str */
 
 #define SYSINFO_FLAG_SD_GONE         (0x01)  /* card removed or the USB server owns the SD: the SD/card/access-time fields are all zero */
 #define SYSINFO_FLAG_FS_BUSY         (0x02)  /* partial block: NONE of the card fields is valid yet (maker, oem, product, revision, serial, manufacturing date, tacc_*, card_used_mb, card_total_mb are all still zero while the free-space count runs). The menu must blank the card lines for as long as this is set -- printing the zeros would be plausible-looking nonsense, not an obvious placeholder */
@@ -35,6 +35,7 @@
 #define SYSINFO_FLAG_CLK_MEASURING   (0x08)  /* SNES master clock not sampled yet; snes_clk_hz is zero */
 #define SYSINFO_FLAG_U16             (0x10)  /* an Ultra16 was detected; u16_serial is valid */
 #define SYSINFO_FLAG_U16_AUTOBOOT    (0x20)  /* Ultra16 autoboot is on (only meaningful with SYSINFO_FLAG_U16) */
+#define SYSINFO_FLAG_ESP             (0x40)  /* a host on the USB port wrote NETBLK's host area (netblk.h); esp_str holds its line (v2+) */
 #define SYSINFO_FLAG_NOOVL           (0x80)  /* card overlay 1 missing or from another build: the block code did not run and every other field is zero (ovl_stub.c); the menu prints one line saying so */
 
 /* Canonical SGB BIOS state, ordered by severity so the menu can index its word table
@@ -75,12 +76,17 @@ typedef struct __attribute__((__packed__)) _sysinfo_blk {
                                     longest English name, "SuperCIC detected, not used",
                                     is 27 chars (cic.c owns that table) */
   char     model_str[28];   /* +100 ($64) DEVICE_NAME, NUL-terminated */
-} sysinfo_blk_t;            /* 128 bytes */
+  /* --- v2: APPENDED, never inserted. A v1 firmware writes 128 bytes and leaves whatever the
+     PSRAM held from here on, so the menu reads this only with version >= 2. */
+  char     esp_str[24];     /* +128 ($80) the USB host's line (SYSINFO_FLAG_ESP), plain ASCII,
+                                    NUL-terminated: "<host version> <ip>" and the like */
+} sysinfo_blk_t;            /* 152 bytes */
 
 _Static_assert(offsetof(sysinfo_blk_t, fw_str) == 48, "sysinfo_blk_t.fw_str must stay at SI2_FW_STR (+48)");
 _Static_assert(offsetof(sysinfo_blk_t, cic_str) == 72, "sysinfo_blk_t.cic_str must stay at SI2_CIC_STR (+72)");
 _Static_assert(offsetof(sysinfo_blk_t, model_str) == 100, "sysinfo_blk_t.model_str must stay at SI2_MODEL_STR (+100)");
-_Static_assert(sizeof(sysinfo_blk_t) == 128, "sysinfo_blk_t must stay 128 bytes (SI2_SIZE in snes/memmap.i65)");
+_Static_assert(offsetof(sysinfo_blk_t, esp_str) == 128, "sysinfo_blk_t.esp_str must stay at SI2_ESP_STR (+128)");
+_Static_assert(sizeof(sysinfo_blk_t) == 152, "sysinfo_blk_t must stay 152 bytes (SI2_SIZE in snes/memmap.i65)");
 /* the block replaces the 13x40 text layout in place, so it can never outgrow it */
 _Static_assert(sizeof(sysinfo_blk_t) <= 13 * 40, "sysinfo_blk_t must fit the old 13-line text region");
 

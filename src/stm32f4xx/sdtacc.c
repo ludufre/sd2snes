@@ -20,26 +20,48 @@
 extern diskinfo0_t di;
 void sdn_checkinit(BYTE drv);      /* sdnative.c */
 
+/* The measurement goes on across calls: any host command queued (the sd2snes+ Link polls the
+   cart every half second) ends a call so that the screen's loop serves it, and the screen's
+   next pass goes on from the read it stopped at -- before, such a host ended the measurement
+   for good and it never finished.  A command that uses the card, the card gone or the screen
+   left starts it over, and so does the screen opening (sdn_tacc_restart).  *tacc_max and
+   *tacc_avg are written only once all numread reads are in. */
+static int tacc_done;                 /* reads done so far, 0 = not started */
+static uint32_t tacc_tmax, tacc_tavg;
+
+void sdn_tacc_restart(void) {
+  tacc_done = 0;
+}
+
 /* measure sd access time */
 void sdn_gettacc(uint32_t *tacc_max, uint32_t *tacc_avg) {
-  uint32_t sec1 = 0;
-  uint32_t sec2 = 0;
-  uint32_t time, time_max = 0;
-  uint32_t time_avg = 0LL;
+  uint32_t sec1;
+  uint32_t sec2;
+  uint32_t time, time_max = tacc_tmax;
+  uint32_t time_avg = tacc_tavg;
   uint32_t numread = 16384;
-  int i;
+  int i = tacc_done;
   int sec_step = di.sectorcount / numread - 1;
-  if(disk_state == DISK_REMOVED || usbint_server_busy()) return;
-  sdn_checkinit(0);
-  for (i=0; i < 128; i++) {
-    sd_offload_tgt=2;
-    sd_offload=1;
-    sdn_read(0, NULL, 0, 1);
-    sd_offload_tgt=2;
-    sd_offload=1;
-    sdn_read(0, NULL, i*sec_step, 1);
+  if(disk_state == DISK_REMOVED || usbint_server_card_busy()) {
+    tacc_done = 0;
+    return;
   }
-  for (i=0; i < numread && (snes_get_mcu_cmd() == SNES_CMD_SYSINFO) && disk_state != DISK_REMOVED && !usbint_server_busy(); i++) {
+  sdn_checkinit(0);
+  if(!i) {
+    time_max = 0;
+    time_avg = 0;
+    for (int j=0; j < 128; j++) {
+      sd_offload_tgt=2;
+      sd_offload=1;
+      sdn_read(0, NULL, 0, 1);
+      sd_offload_tgt=2;
+      sd_offload=1;
+      sdn_read(0, NULL, j*sec_step, 1);
+    }
+  }
+  sec1 = 2 * i;
+  sec2 = i * sec_step;
+  for (; i < numread && (snes_get_mcu_cmd() == SNES_CMD_SYSINFO) && disk_state != DISK_REMOVED && !usbint_server_busy(); i++) {
   /* reset timer */
     TIM2->CR1 = 0;
     sd_offload_tgt=2;
@@ -65,11 +87,18 @@ void sdn_gettacc(uint32_t *tacc_max, uint32_t *tacc_avg) {
     }
     sec2 += sec_step;
   }
-  time_avg = time_avg / (i+1) * 16;
   sd_offload=0;
   TIM2->CR1 = 0;
-  if(disk_state != DISK_REMOVED && !usbint_server_busy()) {
-    *tacc_max = time_max/(CONFIG_CPU_FREQUENCY / 1000000)-114;
-    *tacc_avg = time_avg/(CONFIG_CPU_FREQUENCY / 1000000)-114;
+  tacc_done = i;
+  tacc_tmax = time_max;
+  tacc_tavg = time_avg;
+  if(i < numread) {
+    if(snes_get_mcu_cmd() != SNES_CMD_SYSINFO || disk_state == DISK_REMOVED || usbint_server_card_busy())
+      tacc_done = 0;
+    return;
   }
+  tacc_done = 0;
+  time_avg = time_avg / (i+1) * 16;
+  *tacc_max = time_max/(CONFIG_CPU_FREQUENCY / 1000000)-114;
+  *tacc_avg = time_avg/(CONFIG_CPU_FREQUENCY / 1000000)-114;
 }

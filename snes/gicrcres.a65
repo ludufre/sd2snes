@@ -25,3 +25,42 @@ gicrc_tick_c2:
   jmp @gicrc_tick
 gtk_no:
   rtl
+
+; ======================================================================
+;  The Satellaview submenu's download speed row (link.a65, bank $C4, which has no room for
+;  it): the row, with its text and its description where the Link wrote them (LINKTXT,
+;  netblk.h), and the entry of its handler.
+; ======================================================================
+; bx_spd_row (bx_tabbuild, by jsl): the row at $7E:Y when the Link's answer says it has the
+; setting (WQ_BSXF_SPEED, bit 6 of SV_FLAGS = SV_VARS+0); Y past it.  .as/.xl, DB = $7E.
+bx_spd_row:
+  .as : .xl
+  bit !SV_VARS
+  bvc bsr_out
+  rep #$20 : .al
+  lda #MENU_ENTRY_SIZE-1
+  ldx #!bx_spd_tmpl
+  mvn $7e, $c1
+  sep #$20 : .as
+bsr_out:
+  .as : .xl
+  rtl
+; the row's handler (show_menu MTYPE_FUNC): bx_h_keep's body with the speed's WQ_BSX_SET_*
+bx_h_spd:
+  php
+  sep #$20 : .as
+  lda #WQ_BSX_SET_SPEED
+  jmp @bshk_go
+bx_spd_tmpl:
+ .byt  MTYPE_FUNC
+ .word !LINKTXT+LT_BSXSPD_ROW
+ .byt  ^LINKTXT
+ .word !bx_h_spd-1
+ .byt  ^bx_h_spd
+ .byt  0
+ .byt  0,0,0
+ .word !LINKTXT+LT_BSXSPD_DESC
+ .byt  ^LINKTXT
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0

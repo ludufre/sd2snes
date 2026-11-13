@@ -73,6 +73,28 @@ static const char *SGB_CASES[][2] = {
   {"Nesting.sfc",       "/sd2snes/saves/NE/Nesting.srm"},
   {"Smash.sfc",         "/sd2snes/saves/SM/Smash.srm"},
 };
+/* The names of a game's save slots: saves_path() / srm_slot_ext() of src/memory.c (extracted
+ * by run_bucket.sh), over the REAL path_asset.  The bucket and the namespace come from the ROM,
+ * never from the leaf.  The SAME 14 rows as SLOT_PATH_CASES in the Manager's sd-layout.spec.ts
+ * (saveSlotPath): change one, change the other in the same commit.  {ROM, kind, slot 1..4, path}. */
+int saves_path(char *p, int n, const char *src, unsigned char kind, unsigned char slot);
+static const struct { const char *rom; int kind, slot; const char *path; } SLOT_CASES[] = {
+  {"Super Mario World (USA).sfc", 0, 1, "sd2snes/saves/SU/Super Mario World (USA).srm"},
+  {"Super Mario World (USA).sfc", 0, 2, "sd2snes/saves/SU/Super Mario World (USA).02.srm"},
+  {"Super Mario World (USA).sfc", 0, 4, "sd2snes/saves/SU/Super Mario World (USA).04.srm"},
+  {"Super Mario World (USA).sfc", 1, 1, "sd2snes/states/SU/Super Mario World (USA)01.state"},
+  {"Super Mario World (USA).sfc", 1, 4, "sd2snes/states/SU/Super Mario World (USA)04.state"},
+  {"Mega Man X2 (USA).sfc",       1, 1, "sd2snes/states/ME/Mega Man X2 (USA)01.state"},
+  {"Mega Man X2.sfc",             1, 2, "sd2snes/states/ME/Mega Man X202.state"},
+  {"A.sfc",                       1, 1, "sd2snes/states/A_/A01.state"},     /* the stem's bucket, never "A0" */
+  {"A.sfc",                       0, 3, "sd2snes/saves/A_/A.03.srm"},
+  {"Tetris.gb",                   0, 2, "sd2snes/saves/sgb/TE/Tetris.02.srm"},
+  {"Tetris.gb",                   1, 3, "sd2snes/states/sgb/TE/Tetris03.state"},
+  {"Poi Poi.st",                  0, 1, "sd2snes/saves/sft/PO/Poi Poi.srm"},
+  {"Tetris (USA).nes",            0, 2, "sd2snes/saves/nes/TE/Tetris (USA).02.srm"},
+  /* a patched load keeps its saves under the patch's leaf, which has no namespace (.ips/.bps) */
+  {"Zelda - PT-BR.ips",           0, 2, "sd2snes/saves/ZE/Zelda - PT-BR.02.srm"},
+};
 int main(void) {
   int bad = 0, i, n = (int)(sizeof(CASES)/sizeof(CASES[0]));
   char b[4];
@@ -110,6 +132,17 @@ int main(void) {
     if(strcmp(p, "/sd2snes/states/sgb/A_/A01.state")) { printf("FAIL sgb pad: %s\n", p); bad++; }
   }
   n += (int)(sizeof(SGB_CASES)/sizeof(SGB_CASES[0]));   /* namespace rows count too */
+  { char p[256]; int m = (int)(sizeof(SLOT_CASES)/sizeof(SLOT_CASES[0]));
+    for(i = 0; i < m; i++) {
+      if(saves_path(p, sizeof p, SLOT_CASES[i].rom, SLOT_CASES[i].kind, SLOT_CASES[i].slot - 1) < 0
+         || p[0] != '/' || strcmp(p + 1, SLOT_CASES[i].path)) {
+        printf("FAIL slot %s %d/%d got %s want /%s\n", SLOT_CASES[i].rom, SLOT_CASES[i].kind,
+               SLOT_CASES[i].slot, p, SLOT_CASES[i].path);
+        bad++;
+      }
+    }
+    n += m;
+  }
   printf("%d/%d bucket cases OK%s\n", n - bad, n, bad ? " (WITH FAILURES)" : "");
   return bad ? 1 : 0;
 }

@@ -424,7 +424,6 @@ static void cfg_make_allchanged(void) {
   CFG.sort_favorites = 0;
   CFG.enable_cheat_overlay = 0;
   CFG.show_game_info = 2;                        /* context */
-  CFG.enable_wifi = 1;
   CFG.game_info_video = 0;
   CFG.game_info_music = 0;
   CFG.bus_compat = 1;
@@ -449,6 +448,9 @@ static void cfg_make_allchanged(void) {
   CFG.theme_use_font = 0;                            /* the box's answers, all off */
   CFG.theme_use_sound = 0;
   CFG.theme_use_music = 0;
+  CFG.ra_enable = 1;                                 /* RetroAchievements on, in hardcore */
+  CFG.ra_hardcore = 1;
+  CFG.link_clock = 0;                                /* the Link leaves the clock alone */
 }
 
 /* ---- the alternating-booleans config ------------------------------------

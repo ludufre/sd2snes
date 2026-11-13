@@ -764,7 +764,7 @@ mkk_aln:
   sec
   sbc #MOUSE_CEK_ALNROW
   bcc mkk_no
-  cmp #$06                       ; six rows of letters
+  cmp #$07                       ; seven rows of letters and symbols (CEK_ALN_ROWS)
   bcs mkk_no
 mkk_row:
   .as : .xl

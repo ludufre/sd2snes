@@ -116,12 +116,15 @@ void usbint_send_block(int blockSize);
 
 // BUSY interface
 int usbint_server_busy(void);
+int usbint_server_card_busy(void);   /* ... with a command that uses the card (not a memory poll) */
 int usbint_cmd_pending(void);
 int usbint_server_dat(void);
 int usbint_server_reset(void);
 
 // menu/game state machine
 int usbint_handler(void);
+int usbint_handler_mem(void);   /* memory/INFO commands only (a wait inside a game load) */
+unsigned int usbint_last_heard(void);  /* the tick (tick_t) the last host command came in, 0 = none since boot */
 //void usbint_handler_server(void);
 int usbint_handler_cmd(void);
 int usbint_handler_dat(void);

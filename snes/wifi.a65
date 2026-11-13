@@ -1,0 +1,1381 @@
+; ======================================================================
+;  The Wi-Fi screen (Settings > Wi-Fi): the status of the sd2snes+ Link's network, a scan
+;  of the networks around, connecting to one (its password typed on the cheat editor's name
+;  keyboard) and forgetting the saved one.
+;
+;  WHO DOES WHAT.  The Link (the network board on the USB port) does all of it.  The menu
+;  writes a request into WIFI_BLK ($FF4000, WQ_* in memmap.i65, the contract is
+;  src/netblk.h) and sends CMD_WIFI_SCAN / GET / CONNECT / FORGET ($30-$33); the firmware
+;  only numbers the request (WQ_SEQ) and queues an event in NETBLK for the Link to see.  The
+;  answer is current when the Link's answered seq (WQ_ANS_SEQ) equals the request's and its
+;  status is past BUSY: OK, or any status >= WIFI_ST_FAIL (wrong password and network not
+;  found get their own popup text).  Until then a box says what it waits for; B
+;  stops waiting, and past the op's time limit the popup says the Link did not answer (no
+;  Link on the port, or one that does not serve the queue).  Every answer carries the Wi-Fi
+;  status (connected, rssi, ssid, ip, the Link's version): the screen copies the answer into
+;  WRAM and draws from the copy, the scan list from the last scan's own copy.
+;
+;  THE ROW.  Settings gets it from lock_menu_body (lock.a65) through fm_menu_hook, after
+;  fm_bank_ok, like the parental lock's row -- and only when the firmware publishes NETBLK
+;  (magic 'NB'): an older firmware has neither the block nor the commands, and the row is
+;  left out rather than offered to fail.  It is the first row of Settings > Link (link.a65,
+;  bank $C4), or Settings' own row when that bank is not there (link_row_c3).  The row's
+;  handler lives here: the bank was checked when the table was built, and Settings never
+;  lends it to the guide viewer.  The password is typed masked (ce_kbd_field, bit 7).
+;
+;  THE WINDOW (WF_NL lines): 0-3 the status, 5 "Look for networks", 6 "Forget the network",
+;  8-13 the networks of the last scan (name, '*' when it takes a password, a 4-cell signal
+;  meter, green on the one the Link is on), 15 the keys.  The bar skips the other lines.
+;
+;  Runs with DP = 0 and DB = $7E (fm_env); the $C0 routines through the ui_call_* /
+;  gi_call_* trampolines.  WRAM scratch: WF_* in $7E9A00-$7E9CFF, the file manager's
+;  selection / conflict table (FMX_TAB2), never in use while Settings is open.
+; ======================================================================
+.link page $c3
+#include "memmap.i65"
+; memmap.i65 re-asserts '.link page $c0' on include; re-declare $c3 AFTER it.
+.link page $c3
+
+; FMX_* of fileman.a65 used here (keep in lockstep)
+#define FMX_TLEN    $7E9800
+#define FMX_L2      $7E980F
+#define FMX_CL      $7E9826
+#define FMX_CN      $7E9832
+
+#define WF_X        6
+#define WF_Y        9
+#define WF_W        52
+#define WF_H        18
+#define WF_TW       48          /* text columns: WF_W - 4 */
+#define WF_NL       16          /* lines inside the window */
+#define WFL_SCAN    5
+#define WFL_FORGET  6
+#define WFL_NET0    8
+#define WFL_LEGEND  15
+#define WF_NMAX     6           /* networks a scan answer holds */
+#define WF_ENT      35          /* bytes a network: i8 rssi, u8 enc, ssid[33] */
+#define WF_SSIDW    34          /* the name's column on a network line */
+/* the wait box: fm_center centres in FMC_X / FMC_W (fileman.a65), the same 10 / 44 */
+#define WFB_X       10
+#define WFB_Y       15
+#define WFB_W       44
+#define WFB_H       3
+/* the answer payload (WQ_ANS + ...) */
+#define WA_CONN     0
+#define WA_RSSI     1
+#define WA_SSID     2
+#define WA_IP       35
+#define WA_COUNT    51
+#define WA_LIST     52
+#define WA_VER      262
+#define WA_VERLEN   10
+#define WA_LEN      272
+/* the op's time limit in frames (60 a second): the Link looks at the cart every few
+   seconds in the menu, a scan takes a few more, a connection up to 30 s before the Link
+   falls back to its own access point */
+#define WFT_STATUS  480
+#define WFT_SCAN    900
+#define WFT_CONNECT 2700
+/* WF_RES */
+#define WFR_OK      0
+#define WFR_FAIL    1
+#define WFR_NOANS   2
+#define WFR_CANCEL  3
+/* signal: rssi + 128 (rssi is an i8 in dBm) */
+#define WF_SIG4     73          /* -55 dBm */
+#define WF_SIG3     63          /* -65 */
+#define WF_SIG2     53          /* -75 */
+#define WF_GREAT    68          /* -60 */
+#define WF_GOOD     58          /* -70 */
+#define WF_GLYPH_ON  19         /* the PCM player's progress bar glyphs (fontedit.py) */
+#define WF_GLYPH_OFF 18
+
+#define WF_ANS      $7E9A00     /* 272 B: the last answer's payload */
+#define WF_SCAN     $7E9B10     /* 272 B: the last scan answer's payload */
+#define WF_LINE     $7E9C20     /* 64 B: the line being composed */
+#define WF_NAME     $7E9C60     /* 34 B: a network's name, made printable */
+#define WF_SEQ      $7E9C82     /* the request's seq */
+#define WF_OP       $7E9C83     /* the request's op */
+#define WF_WAIT     $7E9C84     /* word: frames left */
+#define WF_RES      $7E9C86     /* WFR_* */
+#define WF_HAVE     $7E9C87     /* 1 = WF_SCAN holds a scan */
+#define WF_PAD      $7E9C88     /* scratch byte */
+#define WF_PAL      $7E9C89     /* the palette of the line composed */
+#define WF_IDX      $7E9C8A     /* word: the network picked */
+#define WF_MSG      $7E9C8C     /* word: the wait box's label */
+#define WF_SAVE     $7E9C90     /* 11 B: the caller's window_* / listsel_* / menu_top.. */
+#define WF_BAR      $7E9C9C     /* 3 B: the caller's bar */
+#define WF_ST       $7E9C9F     /* the answer's raw status (WIFI_ST_*) */
+
+; ======================================================================
+;  link_row_c3: Settings' row, appended at FM_TAB_CFG + FMX_TLEN (lock_menu_body, in front of
+;  the tour's row) when the firmware has NETBLK.  With bank $C4 it is "Link", a submenu
+;  (link.a65 link_row builds it, its tables and the RetroAchievements rows) whose first row is
+;  the Wi-Fi one; without the bank, the Wi-Fi row itself, where it always was.  .as/.xl, DP 0,
+;  DB $7E.
+; ======================================================================
+link_row_c3:
+  .as : .xl
+  rep #$20 : .al
+  lda @NETBLK
+  cmp #$424e                ; 'N','B'
+  sep #$20 : .as
+  bne lrc_out
+  rep #$20 : .al
+  lda !FMX_TLEN
+  pha
+  clc
+  adc #MENU_ENTRY_SIZE
+  sta !FMX_TLEN
+  pla
+  clc
+  adc #!FM_TAB_CFG
+  tax                       ; X = the row
+  sep #$20 : .as
+  jsr c4_bank_ok
+  bcc wifi_row              ; no bank $C4: the Wi-Fi row in Settings
+  jsl @link_row             ; link.a65: the Link row at X, LINK_TAB and the rest
+  ldx #!LINK_TAB+4          ; and the Wi-Fi row as LINK_TAB's first
+; wifi_row: the Wi-Fi row at $7E:X, an MTYPE_FUNC (back to the menu it is in after it)
+; calling wifi_h_cfg.  .as/.xl, DP 0, DB $7E.
+wifi_row:
+  .as : .xl
+  phx
+  ldx #!mtext_wifi_row
+  jsr fm_str
+  plx
+  rep #$20 : .al
+  lda print_src
+  sta !$0001, x
+  lda #!wifi_h_cfg-1
+  sta !$0004, x
+  lda #$0000
+  sta !$0007, x             ; +7..+22: no value, no hook, no greying
+  sta !$0009, x
+  sta !$000e, x
+  sta !$0010, x
+  sta !$0012, x
+  sta !$0014, x
+  sta !$0015, x
+  sep #$20 : .as
+  lda #MTYPE_FUNC
+  sta !$0000, x
+  lda print_bank
+  sta !$0003, x
+  lda #^wifi_h_cfg
+  sta !$0006, x
+  phx
+  ldx #!mdesc_wifi_row
+  jsr fm_str
+  plx
+  rep #$20 : .al
+  lda print_src
+  sta !$000b, x
+  sep #$20 : .as
+  lda print_bank
+  sta !$000d, x
+lrc_out:
+  .as : .xl
+  rts
+
+; ======================================================================
+;  wifi_h_cfg: the row's handler (show_menu FUNC, any DBR/DP in, rtl out).  show_menu goes on
+;  with its window, list and bar where they were: kept across the screen.
+; ======================================================================
+wifi_h_cfg:
+  php
+  phb
+  phd
+  jsr fm_env
+  .as : .xl
+  rep #$20 : .al
+  ldx #!window_x
+  ldy #!WF_SAVE
+  lda #$0003
+  mvn $7e, $7e
+  ldx #!listsel_sel
+  lda #$0003
+  mvn $7e, $7e
+  ldx #!menu_top
+  lda #$0002
+  mvn $7e, $7e
+  sep #$20 : .as
+  lda bar_xl
+  sta !WF_BAR
+  lda bar_yl
+  sta !WF_BAR+1
+  lda bar_wl
+  sta !WF_BAR+2
+  jsr wifi_screen
+  rep #$20 : .al
+  ldx #!WF_SAVE
+  ldy #!window_x
+  lda #$0003
+  mvn $7e, $7e
+  ldy #!listsel_sel
+  lda #$0003
+  mvn $7e, $7e
+  ldy #!menu_top
+  lda #$0002
+  mvn $7e, $7e
+  sep #$20 : .as
+  lda !WF_BAR
+  sta bar_xl
+  lda !WF_BAR+1
+  sta bar_yl
+  lda !WF_BAR+2
+  sta bar_wl
+  pld
+  plb
+  plp
+  rtl
+
+; ======================================================================
+;  wifi_screen: the window, the status asked first (no answer = the popup, and back), then
+;  the list until B.  .as/.xl, fm_env.
+; ======================================================================
+wifi_screen:
+  .as : .xl
+  lda #$00
+  sta !WF_HAVE
+  lda #$ff                  ; no bar until the lines are there
+  sta bar_xl
+  sta bar_yl
+  sta bar_wl
+  jsr wf_geom
+  ldx #!mtext_wifi_row
+  jsr fm_str
+  lda print_bank
+  sta window_tbank
+  ldx print_src
+  stx window_taddr
+  jsl @ui_call_wopen
+  jsr fm_env
+  .as : .xl
+  lda #WIFI_OP_STATUS
+  jsr wf_ask
+  lda !WF_RES
+  cmp #WFR_NOANS
+  bcc wsc_have              ; OK or FAIL: an answer came
+  bne wsc_close             ; cancelled
+  jsr wf_noans
+  bra wsc_close
+wsc_have:
+  .as : .xl
+  lda #WFL_SCAN
+  sta listsel_sel
+  stz pat_top               ; the mouse's list position (mouse_listmode_pat)
+  jsr wf_redraw
+  jsr wf_loop
+wsc_close:
+  .as : .xl
+  lda #$ff
+  sta bar_xl
+  sta bar_yl
+  sta bar_wl
+  jsr wf_geom
+  jsl @ui_call_wclose
+  jmp fm_env
+
+; window_* = the screen's
+wf_geom:
+  .as : .xl
+  lda #WF_X
+  sta window_x
+  lda #WF_Y
+  sta window_y
+  lda #WF_W
+  sta window_w
+  lda #WF_H
+  sta window_h
+  rts
+
+; ----------------------------------------------------------------------
+;  wf_loop: Up / Down move over the lines that act, A acts, B leaves.  A mouse target on a
+;  line that does not act is dropped (saves.a65's sv_loop does the same).
+; ----------------------------------------------------------------------
+wf_loop:
+  .as : .xl
+  jsl @bgx_loop_gate        ; the scrolling background composes while the loop waits
+  lda isr_done
+  beq wf_loop
+  stz isr_done
+  jsl @ui_call_time         ; the status bar's clock, as the browser's loop draws it
+  lda mouse_lpend
+  beq wfl_pad
+  lda mouse_ltgt
+  sec
+  sbc window_y
+  dec                       ; the target's line
+  jsr wf_acts
+  bcs wfl_pad
+  stz mouse_lpend
+wfl_pad:
+  .as : .xl
+  jsl @mouse_listmode_pat
+  jsl @ui_call_pad
+  jsr fm_env
+  .as : .xl
+  lda pad_up
+  beq wfl_nup
+  lda #$ff
+  bra wfl_move
+wfl_nup:
+  .as : .xl
+  lda pad_down
+  beq wfl_ndn
+  lda #$01
+  bra wfl_move
+wfl_ndn:
+  .as : .xl
+  lda pad_b
+  bne wfl_out
+  lda pad_a
+  beq wf_loop
+  lda #$02                  ; confirm blip
+  sta @SFX_MAILBOX
+  jsr wf_act
+  bra wf_loop
+wfl_move:
+  .as : .xl
+  jsr wf_move
+  bra wf_loop
+wfl_out:
+  .as : .xl
+  lda #$03                  ; back blip
+  sta @SFX_MAILBOX
+  rts
+
+; wf_acts: carry SET when line A acts (the two actions, a network of the scan).  Keeps A.
+wf_acts:
+  .as : .xl
+  cmp #WFL_SCAN
+  beq wfa_yes
+  cmp #WFL_FORGET
+  beq wfa_yes
+  cmp #WFL_NET0
+  bcc wfa_no
+  pha
+  sec
+  sbc #WFL_NET0
+  sta !WF_PAD
+  jsr wf_count
+  cmp !WF_PAD               ; count > line - 8
+  beq wfa_pno
+  bcc wfa_pno
+  pla
+wfa_yes:
+  .as : .xl
+  sec
+  rts
+wfa_pno:
+  .as : .xl
+  pla
+wfa_no:
+  .as : .xl
+  clc
+  rts
+
+; wf_count: A = networks in WF_SCAN (0 without a scan), at most WF_NMAX; Z = none
+wf_count:
+  .as : .xl
+  lda !WF_HAVE
+  beq wfcn_out
+  lda !WF_SCAN+WA_COUNT
+  cmp #WF_NMAX+1
+  bcc wfcn_z
+  lda #WF_NMAX
+wfcn_z:
+  .as : .xl
+  cmp #$00                  ; Z = none (the cmp above left Z for 7, not for 0)
+wfcn_out:
+  .as : .xl
+  rts
+
+; wf_move: the bar to the next line that acts in direction A (1 or $ff), if there is one
+wf_move:
+  .as : .xl
+  sta !WF_PAD+1             ; WF_PAL as scratch: wf_acts uses WF_PAD
+  lda listsel_sel
+wfm_loop:
+  .as : .xl
+  clc
+  adc !WF_PAD+1
+  cmp #WF_NL
+  bcs wfm_none              ; past either end (0 - 1 = $ff too)
+  jsr wf_acts
+  bcc wfm_loop
+  sta listsel_sel
+  lda #$01                  ; cursor blip
+  sta @SFX_MAILBOX
+  jmp wf_bar
+wfm_none:
+  .as : .xl
+  rts
+
+; wf_bar: the menu's bar on line listsel_sel (show_menu's geometry: text row = bar_yl + 1)
+wf_bar:
+  .as : .xl
+  jsr wf_geom
+  lda #WF_X+2
+  sta bar_xl
+  lda #WF_W-4
+  sta bar_wl
+  lda #WF_Y
+  clc
+  adc listsel_sel
+  sta bar_yl
+  rts
+
+; ----------------------------------------------------------------------
+;  wf_act: A on line listsel_sel
+; ----------------------------------------------------------------------
+wf_act:
+  .as : .xl
+  lda listsel_sel
+  cmp #WFL_SCAN
+  bne wfac_nscan
+  jmp wf_scan
+wfac_nscan:
+  .as : .xl
+  cmp #WFL_FORGET
+  bne wfac_net
+  jmp wf_forget
+wfac_net:
+  .as : .xl
+  sec
+  sbc #WFL_NET0
+  jmp wf_pick
+
+; "Look for networks": the list comes back with the answer, the bar on its first network
+wf_scan:
+  .as : .xl
+  lda #WIFI_OP_SCAN
+  jsr wf_ask
+  ldx #!text_wifi_fail
+  jsr wf_result
+  jsr wf_count
+  beq wfs_out
+  lda !WF_RES
+  bne wfs_out
+  lda #WFL_NET0
+  sta listsel_sel
+wfs_out:
+  .as : .xl
+  jmp wf_redraw
+
+; "Forget the network": the yes/no box (with the network's name when there is one)
+wf_forget:
+  .as : .xl
+  stz !FMX_CN
+  ldx #!text_wifi_forget_ask
+  jsr fm_str
+  jsr fm_cl_add
+  lda !WF_ANS+WA_CONN
+  beq wff_ask
+  ldy #!WF_ANS+WA_SSID
+  jsr wf_mkname
+  ldx #!WF_NAME
+  stx print_src
+  lda #$7e
+  sta print_bank
+  jsr fm_cl_add
+wff_ask:
+  .as : .xl
+  jsr fm_confirm            ; carry SET = Yes
+  jsr fm_env
+  .as : .xl
+  bcc wff_no
+  lda #WIFI_OP_FORGET
+  jsr wf_ask
+  ldx #!text_wifi_fail
+  jsr wf_result
+wff_no:
+  .as : .xl
+  jmp wf_redraw
+
+; A network (A = its index in the scan): its name into the request, the password typed when
+; it takes one, then CONNECT.  The password never stays in the block after the answer.
+wf_pick:
+  .as : .xl
+  rep #$20 : .al
+  and #$00ff
+  sta !WF_IDX
+  sep #$20 : .as
+  jsr wf_ent                ; Y = the entry in WF_SCAN
+  phy
+  ldx #$0000                ; the ssid, NUL-padded to 33 B
+wfp_ssid:
+  .as : .xl
+  lda !WA_SSID, y
+  cpx #$0020
+  bcc wfp_sput
+  lda #$00                  ; byte 33 always ends it
+wfp_sput:
+  .as : .xl
+  sta @WIFI_BLK+WQ_REQ_SSID, x
+  iny
+  inx
+  cpx #$0021
+  bcc wfp_ssid
+  jsr wf_wipe
+  ply
+  phy
+  iny
+  iny                       ; the entry's ssid
+  jsr wf_mkname
+  ply
+  lda !$0001, y             ; enc
+  beq wfp_go
+  jsr wf_password
+  bcs wfp_go
+  jsr wf_wipe               ; cancelled: what was typed does not stay in the block either
+  jmp wf_redraw
+wfp_go:
+  .as : .xl
+  lda #WIFI_OP_CONNECT
+  jsr wf_ask
+  ldx #!text_wifi_cfail
+  jsr wf_result
+  jmp wf_redraw
+
+; Y = the address of network WF_IDX in WF_SCAN (its rssi byte)
+wf_ent:
+  .as : .xl
+  rep #$20 : .al
+  lda !WF_IDX
+  asl
+  asl
+  asl
+  asl
+  asl                       ; * 32
+  clc
+  adc !WF_IDX
+  adc !WF_IDX
+  adc !WF_IDX               ; * 35
+  clc
+  adc #!WF_SCAN+WA_LIST
+  tay
+  sep #$20 : .as
+  rts
+
+; the request's password field zeroed (64 B)
+wf_wipe:
+  .as : .xl
+  ldx #$003f
+  lda #$00
+wfw_loop:
+  .as : .xl
+  sta @WIFI_BLK+WQ_REQ_PASS, x
+  dex
+  bpl wfw_loop
+  rts
+
+; wf_password: the name keyboard on the request's password field, with "Password for
+; <name>" on its first line.  Carry SET = typed (X on the keyboard).
+wf_password:
+  .as : .xl
+  ldx #$0000
+  ldy #!text_wifi_pass
+  jsr wf_lbl
+  jsr wf_sp
+  ldy #!WF_NAME
+  lda #$21
+  jsr wf_raw
+  jsr wf_fin
+  lda #$bf                  ; 63 bytes and the NUL (password[64]); bit 7: drawn as '*'
+  ldx #!WIFI_BLK+WQ_REQ_PASS
+; wf_kbd: the name keyboard on the field at $FF:X, at most A bytes before its NUL, over the
+; screen dimmed, with WF_LINE (composed by the caller) on its first line.  Carry SET = typed.
+; The field keeps what was typed either way: a caller that cancels wipes it.
+wf_kbd:
+  .as : .xl
+  pha
+  phx
+  jsr wf_geom
+  jsl @ui_call_wpush        ; the screen as it is, put back bright on the way out
+  jsl @ui_call_greyout
+  jsr fm_env
+  .as : .xl
+  stz !WF_PAL
+  lda #$00
+  jsr wf_put
+  plx
+  pla
+  jsl @ce_kbd_field         ; cheatedit.a65: the name keyboard on a field of bank $FF
+  php
+  jsr fm_env
+  .as : .xl
+  jsr wf_geom
+  jsl @ui_call_wclose
+  jsr fm_env
+  .as : .xl
+  plp
+  rts
+
+; ----------------------------------------------------------------------
+;  wf_result: after wf_ask; X = the label a FAIL answer shows.  No answer = the popup,
+;  cancelled = nothing.  The bar goes back on the screen.
+; ----------------------------------------------------------------------
+wf_result:
+  .as : .xl
+  lda !WF_RES
+  beq wfr_out
+  cmp #WFR_NOANS
+  beq wfr_noans
+  bcs wfr_out               ; cancelled
+  lda !WF_ST                ; a failure that says why: its own text
+  cmp #WIFI_ST_AUTH
+  bne wfr_nauth
+  ldx #!text_wifi_auth
+wfr_nauth:
+  .as : .xl
+  cmp #WIFI_ST_NONET
+  bne wfr_pop
+  ldx #!text_wifi_notfound
+wfr_pop:
+  .as : .xl
+  lda #$04                  ; error blip
+  sta @SFX_MAILBOX
+  stz !FMX_L2
+  jsr fm_popup
+  bra wfr_out
+wfr_noans:
+  .as : .xl
+  jsr wf_noans
+wfr_out:
+  .as : .xl
+  rts
+
+wf_noans:
+  .as : .xl
+  lda #$04                  ; error blip
+  sta @SFX_MAILBOX
+  stz !FMX_L2
+  ldx #!text_wifi_noans
+  jmp fm_popup
+
+; ======================================================================
+;  wf_ask: request A (WIFI_OP_*) and wait for its answer.  WF_RES = WFR_*; with an answer,
+;  its payload is in WF_ANS (and in WF_SCAN for a scan).  .as/.xl, fm_env.
+; ======================================================================
+wf_ask:
+  .as : .xl
+  sta !WF_OP
+  sta @WIFI_BLK+WQ_OP
+  ldx #!text_wifi_wait
+  ldy #WFT_STATUS
+  cmp #WIFI_OP_SCAN
+  bne wfk_nscan
+  ldx #!text_wifi_scanning
+  ldy #WFT_SCAN
+wfk_nscan:
+  .as : .xl
+  cmp #WIFI_OP_CONNECT
+  bne wfk_time
+  ldx #!text_wifi_connecting
+  ldy #WFT_CONNECT
+wfk_time:
+  .as : .xl
+  stx !WF_MSG
+  sty !WF_WAIT
+  cmp #WIFI_OP_STATUS       ; a status request says the menu's language (WQ_LANG_MARK, netblk.h):
+  bne wfk_op                ;   the Link names its LED legend's row in it, and writes the legend
+  lda cur_lang
+  ora #WQ_LANG_MARK
+  sta @WIFI_BLK+WQ_REQ
+  lda #WIFI_OP_STATUS
+wfk_op:
+  .as : .xl
+  cmp #WIFI_OP_FORGET+1     ; the op's command: CMD_WIFI_SCAN + op - WIFI_OP_SCAN for the
+  bcc wfk_cmd               ;   four with one of their own, CMD_WIFI_GET for the rest (the
+  lda #CMD_WIFI_GET         ;   op byte is what counts: past FORGET the sum would land on
+  bra wfk_send              ;   other commands, CMD_GAME_INFO and on)
+wfk_cmd:
+  .as : .xl
+  clc
+  adc #CMD_WIFI_SCAN-WIFI_OP_SCAN
+wfk_send:
+  .as : .xl
+  pha
+  lda #$00
+  sta @SNES_CMD
+  pla
+  sta @MCU_CMD
+wfk_ack:
+  .as : .xl
+  lda @SNES_CMD             ; ready again = the firmware numbered the request (the echo of
+  cmp #CMD_MCU_RDY          ;   the command comes first, before the handler runs)
+  beq wfk_acked
+  cmp #$aa
+  bne wfk_ack
+wfk_acked:
+  .as : .xl
+  lda #$00                  ; #$00, never #$55: the firmware would run a $55 as a command
+  sta @MCU_CMD
+  lda @WIFI_BLK+WQ_SEQ
+  sta !WF_SEQ
+  jsr wf_box_open
+wfk_loop:
+  .as : .xl
+  jsr fm_frame
+  jsl @ui_call_time         ; the clock goes on under the wait box
+  jsl @ui_call_pad
+  jsr fm_env
+  .as : .xl
+  lda pad_b
+  bne wfk_cancel
+  lda @WIFI_BLK+WQ_ANS_SEQ
+  cmp !WF_SEQ
+  bne wfk_tick
+  lda @WIFI_BLK+WQ_ANS_STATUS
+  sta !WF_ST
+  cmp #WIFI_ST_OK
+  beq wfk_ok
+  bcs wfk_fail              ; >= WIFI_ST_FAIL; NONE / BUSY: still at it (the payload may be
+                            ;   half written until the status moves on)
+wfk_tick:
+  .as : .xl
+  rep #$20 : .al
+  lda !WF_WAIT
+  dec
+  sta !WF_WAIT
+  sep #$20 : .as
+  bne wfk_loop
+  lda #WFR_NOANS
+  bra wfk_end
+wfk_cancel:
+  .as : .xl
+  lda #$03                  ; back blip
+  sta @SFX_MAILBOX
+  lda #WFR_CANCEL
+  bra wfk_end
+wfk_fail:
+  .as : .xl
+  jsr wf_take
+  lda #WFR_FAIL
+  bra wfk_end
+wfk_ok:
+  .as : .xl
+  jsr wf_take
+  lda #WFR_OK
+wfk_end:
+  .as : .xl
+  sta !WF_RES
+  jsr wf_box_close
+  jmp wf_wipe
+
+; wf_take: the answer's payload into WF_ANS, and into WF_SCAN for a scan
+wf_take:
+  .as : .xl
+  phb
+  rep #$20 : .al
+  lda #WA_LEN-1
+  ldx #!WIFI_BLK+WQ_ANS
+  ldy #!WF_ANS
+  mvn $7e, $ff
+  sep #$20 : .as
+  lda !WF_OP
+  cmp #WIFI_OP_SCAN
+  bne wft_out
+  rep #$20 : .al
+  lda #WA_LEN-1
+  ldx #!WF_ANS
+  ldy #!WF_SCAN
+  mvn $7e, $7e
+  sep #$20 : .as
+  lda #$01
+  sta !WF_HAVE
+wft_out:
+  .as : .xl
+  plb
+  rts
+
+; the wait box: the label WF_MSG centred, the bar parked
+wf_box_open:
+  .as : .xl
+  jsr fm_bar_park
+  lda #WFB_X
+  sta window_x
+  lda #WFB_Y
+  sta window_y
+  lda #WFB_W
+  sta window_w
+  lda #WFB_H
+  sta window_h
+  lda #^zero                ; closed top border
+  sta window_tbank
+  ldx #!zero
+  stx window_taddr
+  jsl @ui_call_wopen
+  jsr fm_env
+  .as : .xl
+  lda #WFB_Y+1
+  sta print_y
+  ldx !WF_MSG
+  jsr fm_str
+  jmp fm_center
+
+wf_box_close:
+  .as : .xl
+  lda #WFB_X
+  sta window_x
+  lda #WFB_Y
+  sta window_y
+  lda #WFB_W
+  sta window_w
+  lda #WFB_H
+  sta window_h
+  jsl @ui_call_wclose
+  jsr fm_env
+  .as : .xl
+  jmp fm_bar_back
+
+; ======================================================================
+;  Drawing: each line composed into WF_LINE (WF_TW columns, padded with spaces) and printed.
+;  The composers append at X (the line's length so far) and leave X past what they wrote.
+; ======================================================================
+wf_redraw:
+  .as : .xl
+  jsr wf_acts_sel           ; a scan with fewer networks: the bar back on "Look for networks"
+  jsr wf_draw
+  jmp wf_bar
+
+wf_acts_sel:
+  .as : .xl
+  lda listsel_sel
+  jsr wf_acts
+  bcs wfas_out
+  lda #WFL_SCAN
+  sta listsel_sel
+wfas_out:
+  .as : .xl
+  rts
+
+wf_draw:
+  .as : .xl
+  lda #$00
+wfd_loop:
+  .as : .xl
+  pha
+  jsr wf_line
+  pla
+  pha
+  jsr wf_put
+  pla
+  cmp #WFL_LEGEND
+  bne wfd_next
+  pha
+  jsl @hint_keys            ; the keys in green
+  jsr fm_env
+  .as : .xl
+  pla
+wfd_next:
+  .as : .xl
+  inc
+  cmp #WF_NL
+  bcc wfd_loop
+  rts
+
+; wf_put: WF_LINE on line A of the window, palette WF_PAL
+wf_put:
+  .as : .xl
+  clc
+  adc #WF_Y+1
+  sta print_y
+  stz print_y+1
+  lda #WF_X+2
+  sta print_x
+  stz print_x+1
+  lda #WF_TW
+  sta print_count
+  stz print_count+1
+  lda !WF_PAL
+  sta print_pal
+  stz print_pal+1
+  ldx #!WF_LINE
+  stx print_src
+  lda #$7e
+  sta print_bank
+  jsl @gi_call_hiprint
+  jmp fm_env
+
+; wf_line: line A into WF_LINE, its palette in WF_PAL
+wf_line:
+  .as : .xl
+  stz !WF_PAL
+  ldx #$0000
+  cmp #$04
+  bcs wfln_nstat
+  jmp wf_status
+wfln_nstat:
+  .as : .xl
+  cmp #WFL_SCAN
+  bne wfln_nscan
+  ldy #!text_wifi_scan
+  jsr wf_lbl
+  jmp wf_fin
+wfln_nscan:
+  .as : .xl
+  cmp #WFL_FORGET
+  bne wfln_nfgt
+  ldy #!text_wifi_forget
+  jsr wf_lbl
+  jmp wf_fin
+wfln_nfgt:
+  .as : .xl
+  cmp #WFL_LEGEND
+  bne wfln_nleg
+  ldy #!text_wifi_keys
+  jsr wf_lbl
+  jmp wf_fin
+wfln_nleg:
+  .as : .xl
+  cmp #WFL_NET0
+  bcc wfln_blank
+  cmp #WFL_NET0+WF_NMAX
+  bcs wfln_blank
+  sec
+  sbc #WFL_NET0
+  jmp wf_net
+wfln_blank:
+  .as : .xl
+  jmp wf_fin
+
+; wf_status: status line A (0-3) from WF_ANS.  Connected: the network, the IP, the signal.
+; Not: "Not on a network", the Link's own access point and its IP when it has one.  Then
+; the Link's version when the answer brings it.
+wf_status:
+  .as : .xl
+  cmp #$03
+  beq wst_ver
+  sta !WF_PAD
+  lda !WF_ANS+WA_CONN
+  beq wst_off
+  lda !WF_PAD
+  beq wst_net
+  cmp #$01
+  beq wst_ip
+  ldy #!text_wifi_signal    ; line 2
+  jsr wf_lbl
+  jsr wf_sp
+  lda !WF_ANS+WA_RSSI
+  clc
+  adc #128
+  ldy #!text_wifi_great
+  cmp #WF_GREAT
+  bcs wst_sig
+  ldy #!text_wifi_good
+  cmp #WF_GOOD
+  bcs wst_sig
+  ldy #!text_wifi_weak
+wst_sig:
+  .as : .xl
+  jsr wf_lbl
+  jmp wf_fin
+wst_net:
+  .as : .xl
+  ldy #!text_wifi_net
+  jsr wf_lbl
+  jsr wf_sp
+  ldy #!WF_ANS+WA_SSID
+  lda #$21
+  jsr wf_raw
+  jmp wf_fin
+wst_ip:
+  .as : .xl
+  ldy #!text_wifi_ip
+  jsr wf_lbl
+  jsr wf_sp
+  ldy #!WF_ANS+WA_IP
+  lda #$10
+  jsr wf_raw
+  jmp wf_fin
+wst_off:
+  .as : .xl
+  lda !WF_PAD
+  bne wst_off1
+  ldy #!text_wifi_nonet
+  jsr wf_lbl
+  jmp wf_fin
+wst_off1:
+  .as : .xl
+  cmp #$01
+  bne wst_off2
+  lda !WF_ANS+WA_SSID
+  beq wst_fin
+  ldy #!text_wifi_ap
+  jsr wf_lbl
+  jsr wf_sp
+  ldy #!WF_ANS+WA_SSID
+  lda #$21
+  jsr wf_raw
+  jmp wf_fin
+wst_off2:
+  .as : .xl
+  lda !WF_ANS+WA_IP
+  beq wst_fin
+  bra wst_ip
+wst_ver:
+  .as : .xl
+  lda !WF_ANS+WA_VER
+  beq wst_fin
+  ldy #!text_wifi_link
+  jsr wf_lbl
+  jsr wf_sp
+  ldy #!WF_ANS+WA_VER
+  lda #WA_VERLEN
+  jsr wf_raw
+wst_fin:
+  .as : .xl
+  jmp wf_fin
+
+; wf_net: network A of the scan (no scan: blank; none found: the note on the first line):
+; the name, '*' when it takes a password, the signal meter; green on the one the Link is on.
+wf_net:
+  .as : .xl
+  sta !WF_PAD
+  rep #$20 : .al
+  and #$00ff
+  sta !WF_IDX
+  sep #$20 : .as
+  lda !WF_HAVE
+  beq wfn_fin
+  jsr wf_count
+  bne wfn_some
+  lda !WF_PAD
+  bne wfn_fin
+  ldy #!text_wifi_none
+  jsr wf_lbl
+wfn_fin:
+  .as : .xl
+  jmp wf_fin
+wfn_some:
+  .as : .xl
+  cmp !WF_PAD
+  beq wfn_fin
+  bcc wfn_fin
+  jsr wf_ent
+  phy
+  iny
+  iny                       ; the ssid
+  phy
+  lda #$20
+  jsr wf_raw
+  ply
+  jsr wf_same               ; the network the Link is on: green
+  bcc wfn_pad
+  lda #$02
+  sta !WF_PAL
+wfn_pad:
+  .as : .xl
+  lda #$20
+  cpx #WF_SSIDW
+  bcs wfn_lock
+  sta !WF_LINE, x
+  inx
+  bra wfn_pad
+wfn_lock:
+  .as : .xl
+  ply
+  lda !$0001, y             ; enc
+  beq wfn_open
+  lda #$2a                  ; '*'
+  bra wfn_lk
+wfn_open:
+  .as : .xl
+  lda #$20
+wfn_lk:
+  .as : .xl
+  sta !WF_LINE, x
+  inx
+  lda #$20
+  sta !WF_LINE, x
+  inx
+  lda !$0000, y             ; rssi + 128 -> cells lit
+  clc
+  adc #128
+  ldy #$0004
+  cmp #WF_SIG4
+  bcs wfn_bars
+  dey
+  cmp #WF_SIG3
+  bcs wfn_bars
+  dey
+  cmp #WF_SIG2
+  bcs wfn_bars
+  dey
+wfn_bars:
+  .as : .xl
+  sty !WF_IDX               ; cells lit (WF_IDX is free again)
+  ldy #$0000
+wfn_cell:
+  .as : .xl
+  lda #WF_GLYPH_ON
+  cpy !WF_IDX
+  bcc wfn_cput
+  lda #WF_GLYPH_OFF
+wfn_cput:
+  .as : .xl
+  sta !WF_LINE, x
+  inx
+  iny
+  cpy #$0004
+  bcc wfn_cell
+  jmp wf_fin
+
+; wf_same: carry SET when the ssid at $7E:Y is the one the Link is connected to
+wf_same:
+  .as : .xl
+  lda !WF_ANS+WA_CONN
+  beq wsm_no
+  phx
+  ldx #$0000
+wsm_loop:
+  .as : .xl
+  lda !$0000, y
+  cmp !WF_ANS+WA_SSID, x
+  bne wsm_nox
+  cmp #$00
+  beq wsm_yes
+  iny
+  inx
+  cpx #$0021
+  bcc wsm_loop
+wsm_yes:
+  .as : .xl
+  plx
+  sec
+  rts
+wsm_nox:
+  .as : .xl
+  plx
+wsm_no:
+  .as : .xl
+  clc
+  rts
+
+; wf_mkname: the ssid at $7E:Y, made printable, into WF_NAME (NUL-terminated)
+wf_mkname:
+  .as : .xl
+  ldx #$0000
+wmk_loop:
+  .as : .xl
+  lda !$0000, y
+  beq wmk_end
+  jsr wf_printable
+  sta !WF_NAME, x
+  iny
+  inx
+  cpx #$0020
+  bcc wmk_loop
+wmk_end:
+  .as : .xl
+  lda #$00
+  sta !WF_NAME, x
+  rts
+
+; wf_printable: A, or '?' when the font cannot show it as one cell (control bytes, and
+; anything past ASCII: an ssid is raw bytes, often UTF-8)
+wf_printable:
+  .as : .xl
+  cmp #$20
+  bcc wpr_q
+  cmp #$7f
+  bcc wpr_out
+wpr_q:
+  .as : .xl
+  lda #$3f                  ; '?'
+wpr_out:
+  .as : .xl
+  rts
+
+; wf_lbl: the label Y (bank $C3, fm_str resolves it) appended
+wf_lbl:
+  .as : .xl
+  phx
+  tyx
+  jsr fm_str
+  plx
+  rep #$20 : .al
+  lda print_src
+  sta print_ptr
+  sep #$20 : .as
+  lda print_bank
+  sta print_ptr+2
+  ldy #$0000
+wlb_loop:
+  .as : .xl
+  lda [print_ptr], y
+  cmp #$02                  ; 0 and 1 end a string
+  bcc wlb_out
+  cpx #WF_TW
+  bcs wlb_out
+  sta !WF_LINE, x
+  inx
+  iny
+  bra wlb_loop
+wlb_out:
+  .as : .xl
+  rts
+
+; wf_sp: a space appended
+wf_sp:
+  .as : .xl
+  lda #$20
+  cpx #WF_TW
+  bcs wsp_out
+  sta !WF_LINE, x
+  inx
+wsp_out:
+  .as : .xl
+  rts
+
+; wf_raw: the text at $7E:Y appended, at most A bytes, stopping at a NUL, made printable
+wf_raw:
+  .as : .xl
+  sta !WF_PAD
+wrw_loop:
+  .as : .xl
+  lda !WF_PAD
+  beq wrw_out
+  lda !$0000, y
+  beq wrw_out
+  jsr wf_printable
+  cpx #WF_TW
+  bcs wrw_out
+  sta !WF_LINE, x
+  inx
+  iny
+  dec !WF_PAD
+  bra wrw_loop
+wrw_out:
+  .as : .xl
+  rts
+
+; wf_fin: the line padded with spaces to WF_TW and ended
+wf_fin:
+  .as : .xl
+  lda #$20
+wfi_loop:
+  .as : .xl
+  cpx #WF_TW
+  bcs wfi_end
+  sta !WF_LINE, x
+  inx
+  bra wfi_loop
+wfi_end:
+  .as : .xl
+  lda #$00
+  sta !WF_LINE, x
+  rts
+
+;  ======================================================================
+;  net_icon: printtime's tail, every frame the clock is drawn (menubggate.a65 net_icon_gate,
+;  after the bank's magic): with the Link on the port saying it reached the internet lately
+;  (NB_HS_F_INET in NETBLK's host area), its icon left of the clock, green: a Wi-Fi fan, glyphs
+;  12/13 (utils/fontedit.py STATUS_ICONS).  On cells 40/41, one blank cell before the clock at
+;  $2b: under the scrolling background a composed map word covers an even column and the odd
+;  one after it with ONE palette, the left one's, so an icon ending on cell 42 turned the
+;  clock's first digit green.  The cells are only written while the icon is on, and blanked once
+;  when it goes; the browser's statusbar is redrawn at each change (filesel_dirty), so the
+;  clipboard's icon, which ends at the same column, moves out of its way (fileman.a65
+;  fm_sb_draw).  Any widths/DB/DP in (show_menu's loops draw the clock with their own DP),
+;  P, DB and DP kept; printtime returns right after, so A/X/Y are not.
+; ======================================================================
+net_icon:
+  php
+  phb
+  phd
+  sep #$20 : .as
+  rep #$10 : .xl
+  jsr fm_env
+  .as : .xl
+  ldx #!ni_icon
+  ldy #$0002                ; green
+  rep #$20 : .al
+  lda @NETBLK+NB_HOST_MAGIC
+  cmp #$5348                ; 'H','S'
+  sep #$20 : .as
+  bne ni_off
+  lda @NETBLK+NB_HOST_FLAGS
+  and #NB_HS_F_INET
+  beq ni_off
+  lda !NET_ICON
+  bne ni_print
+  inc !NET_ICON
+  bra ni_change
+ni_off:
+  .as : .xl
+  lda !NET_ICON
+  beq ni_out
+  stz !NET_ICON
+  ldx #!ni_blank
+  ldy #$0000
+ni_change:
+  .as : .xl
+  lda #$01                  ; the statusbar again (the clipboard's icon moves)
+  sta !filesel_dirty
+ni_print:
+  .as : .xl
+  sty print_pal             ; (hiprint reads the low bytes of print_pal/x/y/count only)
+  stx print_src
+  lda #^ni_icon
+  sta print_bank
+  lda #$28                  ; cells 40/41: one composed map word of its own
+  sta print_x
+  lda listdisp
+  clc
+  adc #$0a
+  sta print_y
+  lda #$02
+  sta print_count
+  jsl @gi_call_hiprint
+ni_out:
+  .as : .xl
+  pld
+  plb
+  plp
+  rtl
+ni_icon .byt 12, 13, 0       ; utils/fontedit.py STATUS_ICONS "wifi"
+ni_blank .byt "  ", 0
+
+; ======================================================================
+;  Far entries for bank $C4 (link.a65), which runs like this bank (DP 0, DB $7E) but cannot
+;  jsr here.  Both return in fm_env (.as/.xl).
+; ======================================================================
+; wf_ask_far: request A (WIFI_OP_*) and wait for its answer, at most Y (16 bits) frames, the
+; wait box showing the resolved text FMX_PRE.  Out: A = WF_RES (WFR_*), the answer in WF_ANS
+; and its status in WF_ST, the request's password field wiped (wf_ask).
+wf_ask_far:
+  sep #$20 : .as
+  rep #$10 : .xl
+  pha
+  jsr fm_env
+  .as : .xl
+  pla
+  sta !WF_OP
+  sta @WIFI_BLK+WQ_OP
+  ldx #$0000                ; WF_MSG = 0: fm_str takes FMX_PRE
+  jsr wfk_time
+  lda !WF_RES
+  rtl
+
+; wf_kbd_far: the name keyboard on the field at $FF:X, at most A bytes before its NUL, with
+; the resolved text FMX_PRE on its first line.  Carry SET = typed; a cancel leaves the field
+; as typed (the caller wipes it).
+wf_kbd_far:
+  sep #$20 : .as
+  rep #$10 : .xl
+  pha
+  phx
+  jsr fm_env
+  .as : .xl
+  ldx #$0000
+  txy                       ; Y = label 0: FMX_PRE
+  jsr wf_lbl
+  jsr wf_fin
+  plx
+  pla
+  jsr wf_kbd
+  rtl

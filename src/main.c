@@ -15,6 +15,8 @@
 #include "filetypes.h"
 #include "memory.h"
 #include "snes.h"
+#include "bsx_dl.h"
+#include "radio.h"
 #include "led.h"
 #include "sort.h"
 #include "cic.h"
@@ -34,6 +36,7 @@
 #include "nes.h"
 #include "menucmd.h"
 #include "module.h"
+#include "cheat.h"
 #include "wdiag.h"
 
 //usb
@@ -43,6 +46,7 @@
 #include "usbinterface.h"
 #include "fileman.h"
 #include "ovl.h"
+#include "netblk.h"
 _Static_assert(OVL_ERR_MISSING == MENU_ERR_SUPPLFILE && OVL_ERR_REFUSED == MENU_ERR_OVL,
                "ovl_err is published as the menu's popup code");
 _Static_assert(sizeof("/sd2snes/ovl1.im3") - 9 == SRAM_OVL_NAME_LEN, "the overlay's file name fills OVL_NAME");
@@ -251,6 +255,7 @@ int main(void) {
       cfg_validity_check_listed_games(FAVORITES_FILE);
     }
     if(fpga_config != FPGA_BASE) fpga_pgm((uint8_t*)FPGA_BASE);
+    if(firstboot) netblk_init();   /* PSRAM keeps old contents: never trust them */
     STM.num_recent_games = cfg_dump_listed_games_for_snes(LAST_FILE, SRAM_LASTGAME_ADDR, 1);
     STM.num_favorite_games = cfg_dump_listed_games_for_snes(FAVORITES_FILE, SRAM_FAVORITEGAMES_ADDR, 0);
 #ifdef CONFIG_MK2
@@ -396,6 +401,7 @@ int main(void) {
     fileman_publish();             /* the clipboard icon: what survived in this firmware's RAM */
     STM.reset_to_menu_active = 0;  /* SRAM now holds the flag for the SNES; zero in RAM so later status_load_to_menu() calls don't re-broadcast it */
     STM.restore_browser = 0;       /* same one-shot contract: this boot consumes it (see browser_pos_save) */
+    netblk_menu();
 
     uint8_t cmd = 0;
     uint8_t menu_reload = 0;
@@ -490,6 +496,7 @@ int main(void) {
           cic_videomode(CFG.vidmode_menu);
           fpga_set_dac_boost(CFG.msu_volume_boost);
           cfg_save();
+          netblk_cfg();
           /* re-dump favorites so a just-toggled SortFavorites takes effect the next
              time the list opens (the dump honors CFG.sort_favorites). */
           STM.num_favorite_games = cfg_dump_listed_games_for_snes(FAVORITES_FILE, SRAM_FAVORITEGAMES_ADDR, 0);
@@ -539,6 +546,8 @@ int main(void) {
 
     /* clear SNES cmd */
     snes_set_mcu_cmd(0);
+    /* every way into a game passes here: a menu launch, autoboot, USB BOOT */
+    netblk_game(file_lfn);
 
     if(romprops.has_msu1) {
       while(!msu1_loop());
@@ -568,12 +577,12 @@ int main(void) {
       WD_SITE(WD_SITE_USBINT);
       usb_cmd |= usbint_handler();
       if (usb_cmd == SNES_CMD_GAMELOOP) usb_cmd = 0;
+      /* internet radio in the BS-X Town (radio.h): the DAC's pump, every turn (no-op without a session) */
+      radio_game_service();
       /* Xeno Crisis on the Mk.III without an MSU-1 pack: answer the mixer's music packets */
       if(romprops.has_xc) xc_poll();
 
 //        sleep_ms(250);
-      WD_SITE(WD_SITE_SRAM_REL);
-      sram_reliable();
       /* NES in-game debug snapshot ("NDBG" @ PSRAM 0x400100): PC/regs do
          6502 + contadores da bridge, lidos da config-bus (grupo 0x04) e
          publicados 1x/iteracao.  No-op sem .nes; bounded (ver nes.c). */
@@ -589,6 +598,7 @@ int main(void) {
         reset_changed = 0;
 // TODO have FPGA automatically reset SRTC on detected reset
         fpga_reset_srtc_state();
+        radio_game_reset();        /* the console reset took the DAC's fetcher with it */
       }
       uint8_t resetState = get_snes_reset_state();
       if(resetState == SNES_RESET_LONG) {
@@ -601,7 +611,16 @@ int main(void) {
         
         if(getticks() > loop_ticks + 25) {
           loop_ticks = getticks();
- //         sram_reliable();
+          /* BS-X over-the-air download bridge (bounded; only for the Town / mapper 3) */
+          if(romprops.mapper_id == 3) {
+            bsx_dl_service();
+            radio_town_poll();     /* the host asks for the radio in the Town (radio.h) */
+          }
+          /* 256 PSRAM reads (~5 ms): every pass, it made each USB command wait
+             half of that on average before the cart even looked at it. It
+             only drives the ready LED here; the autosave asks for itself. */
+          WD_SITE(WD_SITE_SRAM_REL);
+          sram_reliable();
           WD_SITE(WD_SITE_CIC_PRINT);
           /* debug print only, but get_cic_state() samples the CIC pin 100,000 times
              (~12 ms on the Mk.III): too long a gap for the Xeno Crisis soft CPU */

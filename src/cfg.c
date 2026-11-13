@@ -69,7 +69,7 @@ _Static_assert(offsetof(cfg_t, bgm_name) == 0xBC, "cfg_t.bgm_name must stay at C
 _Static_assert(offsetof(cfg_t, sort_favorites) == 0x13C, "cfg_t.sort_favorites must stay at CFG_ADDR+$13C");
 _Static_assert(offsetof(cfg_t, enable_cheat_overlay) == 0x13D, "cfg_t.enable_cheat_overlay must stay at CFG_ADDR+$13D");
 _Static_assert(offsetof(cfg_t, show_game_info) == 0x13E, "cfg_t.show_game_info must stay at CFG_ADDR+$13E");
-_Static_assert(offsetof(cfg_t, enable_wifi) == 0x13F, "cfg_t.enable_wifi must stay at CFG_ADDR+$13F (RESERVED for the Companion port; NOT $BD which overlapped bgm_name @ $BC)");
+_Static_assert(offsetof(cfg_t, wifi_rsvd) == 0x13F, "cfg_t.wifi_rsvd must stay at CFG_ADDR+$13F");
 _Static_assert(offsetof(cfg_t, game_info_video) == 0x140, "cfg_t.game_info_video must stay at CFG_ADDR+$140");
 _Static_assert(offsetof(cfg_t, game_info_music) == 0x141, "cfg_t.game_info_music must stay at CFG_ADDR+$141");
 _Static_assert(offsetof(cfg_t, bps_copier_rsvd) == 0x142, "cfg_t.bps_copier_rsvd must stay at CFG_ADDR+$142");
@@ -105,6 +105,9 @@ _Static_assert(offsetof(cfg_t, font_name) == 0x1e1, "cfg_t.font_name must stay a
 _Static_assert(offsetof(cfg_t, theme_use_font) == 0x261, "cfg_t.theme_use_font must stay at CFG_ADDR+$261");
 _Static_assert(offsetof(cfg_t, theme_use_sound) == 0x262, "cfg_t.theme_use_sound must stay at CFG_ADDR+$262");
 _Static_assert(offsetof(cfg_t, theme_use_music) == 0x263, "cfg_t.theme_use_music must stay at CFG_ADDR+$263");
+_Static_assert(offsetof(cfg_t, ra_enable) == 0x264, "cfg_t.ra_enable must stay at CFG_ADDR+$264");
+_Static_assert(offsetof(cfg_t, ra_hardcore) == 0x265, "cfg_t.ra_hardcore must stay at CFG_ADDR+$265");
+_Static_assert(offsetof(cfg_t, link_clock) == 0x266, "cfg_t.link_clock must stay at CFG_ADDR+$266");
 /* The whole struct is blitted to the BSRAM: its end must stay below the next region. */
 _Static_assert(SRAM_MENU_CFG_ADDR + sizeof(cfg_t) <= SRAM_CHEAT_FLAGS_ADDR,
                "cfg_t runs into SRAM_CHEAT_FLAGS_ADDR (memmap.h)");
@@ -113,7 +116,7 @@ _Static_assert(SRAM_MENU_CFG_ADDR + sizeof(cfg_t) <= SRAM_CHEAT_FLAGS_ADDR,
    zeros of the four path fields.  memset gives every field not set below its default 0:
    pair_mode_allowed, bsx_use_usertime, enable_hook_holdoff, hide_extensions, cx4_speed,
    control_type, msu_volume_boost, onechip_transient_fixes, gsu_speed, the sgb_* boosts and
-   overrides, show_tribute, language, bgm_name, enable_wifi, bus_compat, a26_video_width,
+   overrides, show_tribute, language, bgm_name, wifi_rsvd, bus_compat, a26_video_width,
    text_outline_mode / text_antialias_mode (follow the theme), show_sd2snes_folder,
    gbc_mode (Auto: .gbc / $0143 bit 7 -> GBC core), gbc_sync (Genlock), enable_ingame_pad2
    (in-game gestures stay controller-1 only), gbc_stretch (hi-colour screens stay 160x144),
@@ -174,6 +177,7 @@ void cfg_defaults(cfg_t *c) {
   c->boot_intro = 1;              /* the power-on screen is on out of the box */
   c->warn_experimental = 1;       /* ask before an experimental console core starts */
   c->browser_icons = 1;           /* the file-type icons in the browser */
+  c->link_clock = 1;              /* the sd2snes+ Link sets the clock from the network's time */
 }
 
 cfg_t CFG;
@@ -330,7 +334,6 @@ static const cfg_item_t cfg_items[] = {
   CFGI(CFG_SHOW_GAME_INFO,              show_game_info,             CK_NUM,     0x21),
   CFGI(CFG_GAME_INFO_VIDEO,             game_info_video,            CK_BOOL,    0),
   CFGI(CFG_GAME_INFO_MUSIC,             game_info_music,            CK_BOOL,    0),
-  CFGI(CFG_ENABLE_WIFI,                 enable_wifi,                CK_BOOL,    0),
   CFGI(CFG_MENU_MUSIC_RANDOM,           menu_music_random,          CK_BOOL,    0),
   CFGI(CFG_MENU_MUSIC_FOLDER,           menu_music_folder,          CK_STR,     0),
   CFGI(CFG_TEXT_OUTLINE,                text_outline_mode,          CK_NUM,     0x20),
@@ -355,7 +358,10 @@ static const cfg_item_t cfg_items[] = {
   CFGI(CFG_FONT_NAME,                   font_name,                  CK_STR,     0),
   CFGI(CFG_THEME_USE_FONT,              theme_use_font,             CK_BOOL,    0),
   CFGI(CFG_THEME_USE_SOUND,             theme_use_sound,            CK_BOOL,    0),
-  CFGI(CFG_THEME_USE_MUSIC,             theme_use_music,            CK_BOOL,    0)
+  CFGI(CFG_THEME_USE_MUSIC,             theme_use_music,            CK_BOOL,    0),
+  CFGI(CFG_RA_ENABLE,                   ra_enable,                  CK_BOOL,    0),
+  CFGI(CFG_RA_HARDCORE,                 ra_hardcore,                CK_BOOL,    0),
+  CFGI(CFG_LINK_CLOCK,                  link_clock,                 CK_BOOL,    0)
 };
 #undef CFGI
 

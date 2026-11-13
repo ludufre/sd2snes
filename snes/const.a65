@@ -229,7 +229,7 @@ text_mainmenu   .byt "Main Menu", 0
 sysinfo_win_x   .byt 10
 sysinfo_win_y   .byt 9
 sysinfo_win_w   .byt 43
-sysinfo_win_h   .byt 17
+sysinfo_win_h   .byt 18   ; 14 rows + the window: row 14 is the USB host's line
 last_win_x      .byt 2
 last_win_y      .byt 12
 last_win_w      .byt 60
@@ -1102,3 +1102,166 @@ text_lock_on            .byt "The lock is on", 0
 text_lock_off           .byt "The lock is off", 0
 mtext_lock_change       .byt "Change the code", 0
 mtext_lock_remove       .byt "Turn the lock off", 0
+; the Wi-Fi screen (wifi.a65, bank $C3): its Settings row and its text, in bank $C3's pool
+; like the parental lock's.  The screen composes "<label> <value>" lines of 48 columns.
+mtext_wifi_row          .byt "Wi-Fi", 0
+mdesc_wifi_row          .byt "The sd2snes+ Link's network: its status, look for networks and connect, forget the saved one", 0
+text_wifi_net           .byt "Network:", 0
+text_wifi_ip            .byt "IP:", 0
+text_wifi_signal        .byt "Signal:", 0
+text_wifi_great         .byt "great", 0
+text_wifi_good          .byt "good", 0
+text_wifi_weak          .byt "weak", 0
+text_wifi_nonet         .byt "Not on a network", 0
+text_wifi_ap            .byt "Access point:", 0
+text_wifi_link          .byt "Link version:", 0
+text_wifi_scan          .byt "Look for networks", 0
+text_wifi_forget        .byt "Forget the network", 0
+text_wifi_none          .byt "No network found", 0
+text_wifi_keys          .byt "A:Choose  B:Back", 0
+text_wifi_wait          .byt "Waiting for the Link...", 0
+text_wifi_scanning      .byt "Looking for networks...", 0
+text_wifi_connecting    .byt "Connecting...", 0
+text_wifi_pass          .byt "Password for", 0
+text_wifi_noans         .byt "The sd2snes+ Link did not answer", 0
+text_wifi_cfail         .byt "Could not connect to the network", 0
+text_wifi_fail          .byt "The Link could not do it", 0
+text_wifi_auth          .byt "Wrong password", 0
+text_wifi_notfound      .byt "Network not found", 0
+text_wifi_forget_ask    .byt "Forget the saved network?", 0
+; Settings > Link > Firmware updates (fwdl.a65, bank $C3: this pool; the ops WIFI_OP_FW_*): the row, the two rows of the submenu
+; ("<name> <installed> > <latest>" or "<name> <installed> (<state>)"; the names are the same in every language),
+; their descriptions, the popups, and the install window (48 columns)
+mtext_wifi_fw           .byt "Firmware updates", 0
+mdesc_wifi_fw           .byt "New versions of the sd2snes and of the Link", 0
+text_wifi_fw_sd         .byt "sd2snes", 0
+text_wifi_fw_lk         .byt "Link", 0
+text_wifi_fw_look       .byt "Looking for updates...", 0
+text_wifi_fw_upd        .byt "up to date", 0
+text_wifi_fw_nochk      .byt "could not check", 0
+mdesc_wifi_fwc          .byt "A installs it on the card. Then turn the console off and on to apply it", 0
+text_wifi_fw_none       .byt "No update to install", 0
+text_wifi_fw_old        .byt "Update the Link from its web page first", 0
+text_wifi_fw_ask        .byt "Install this version?", 0
+text_wifi_fw_start      .byt "Starting...", 0
+text_wifi_fw_dl         .byt "Downloading...", 0
+text_wifi_fw_inst       .byt "Installing...", 0
+text_wifi_fw_ok         .byt "Installed", 0
+text_wifi_fw_keep       .byt "Do not turn the console off", 0
+text_wifi_fw_cycle      .byt "Turn the console off and on to finish", 0
+text_wifi_fw_rest       .byt "The Link is restarting...", 0
+text_wifi_fw_back       .byt "The Link restarted with", 0
+text_wifi_fw_later      .byt "The Link comes back by itself in a moment", 0
+text_wifi_fw_fail       .byt "The update failed", 0
+text_wifi_fw_edl        .byt "The download failed", 0
+text_wifi_fw_ewr        .byt "The card refused a file", 0
+text_wifi_fw_eimg       .byt "The new version was refused", 0
+; bank $C4 (link.a65 and what is linked after it): its strings, in that bank's own pool
+; (const_lang_c4.a65, read through c4_str), never through resolve_str.
+; Settings > Link (the Wi-Fi row and the RetroAchievements submenu) and that submenu's rows;
+; the account screen composes "<text_ra_as> <name>" in 40 columns.
+mtext_link_row          .byt "Link", 0
+mdesc_link_row          .byt "The sd2snes+ Link: Wi-Fi and RetroAchievements", 0
+mtext_ra_row            .byt "RetroAchievements", 0
+mdesc_ra_row            .byt "RetroAchievements through the sd2snes+ Link: turn it on, pick the mode, sign in to the account", 0
+mtext_ra_enable         .byt "Enabled", 0
+mdesc_ra_enable         .byt "RetroAchievements through the sd2snes+ Link. With the Link connected, it turns the in-game hook on while it is enabled.", 0
+mtext_ra_mode           .byt "Mode", 0
+mdesc_ra_mode           .byt "Hardcore: no cheats, savestates or in-game menu. It needs an account on the Link. A patched ROM stays softcore.", 0
+text_ra_softcore        .byt "Softcore", 0
+text_ra_hardcore        .byt "Hardcore", 0
+mtext_ra_account        .byt "Account", 0
+mdesc_ra_account        .byt "The RetroAchievements account the Link signs in with: see it, sign in, sign out", 0
+text_ra_asking          .byt "Asking the Link...", 0
+text_ra_logging         .byt "Signing in...", 0
+text_ra_as              .byt "Signed in as", 0
+text_ra_waiting         .byt "Connecting as", 0
+text_ra_noacct          .byt "No account on the Link", 0
+text_ra_refused         .byt "The account was refused: sign in again", 0
+text_ra_login           .byt "Sign in...", 0
+text_ra_logout          .byt "Sign out", 0
+text_ra_logout_ask      .byt "Sign out of RetroAchievements?", 0
+text_ra_user            .byt "RetroAchievements user:", 0
+text_ra_pass            .byt "Password:", 0
+text_ra_denied          .byt "Wrong user or password", 0
+text_ra_off             .byt "RetroAchievements is off on the Link", 0
+text_ra_net             .byt "The Link cannot reach RetroAchievements", 0
+text_ra_old             .byt "Update the Link to 0.6 or newer", 0
+text_ra_out             .byt "Signed out", 0
+; the saves screen's cloud column (saves.a65 through link.a65's svc_*): the column's header
+; and its cells, at most 8 columns each, and the slot's "Delete from the cloud" action
+text_svc_head           .byt "Cloud", 0
+text_svc_ok             .byt "yes", 0
+text_svc_pend           .byt "pending", 0
+text_svc_no             .byt "no", 0
+text_svc_unk            .byt "?", 0     ; the Link has not got the cloud's list (no translation)
+text_cdel_row           .byt "Delete from the cloud", 0
+text_cdel_ask           .byt "Delete the cloud copy?", 0
+text_cdel_wait          .byt "Deleting from the cloud...", 0
+text_cdel_ok            .byt "Deleted from the cloud", 0
+text_cdel_nonet         .byt "The cloud did not answer", 0
+text_cdel_long          .byt "The name is too long for the cloud", 0
+; Settings > Link > the LED row ("Enable LED: <on/off/none>", text_link_led), and the popup of a Link
+; row pressed with no Link on the port
+text_link_led           .byt "Enable LED:", 0
+text_link_ledon         .byt "On", 0
+text_link_ledoff        .byt "Off", 0
+text_link_lednone       .byt "no LED", 0
+text_link_nodev         .byt "sd2snes+ Link not found", 0
+; Settings > Link > the clock row (a Link 0.19.0 or later): the Link sets the cart's clock
+; (CFG_LINK_CLOCK).  text_lk3_*: bank $C3's pool (build_const.py), link.a65 resolves them there.
+mtext_lk3_clock        .byt "Set clock via Link", 0
+mdesc_lk3_clock        .byt "Date and time from the internet at power-on", 0
+mdesc_link_led          .byt "The light on the sd2snes+ Link: A turns it on or off, and the Link keeps the choice", 0
+; Settings > Link > the cloud account row ("<text_link_cl> <not paired / name / code>", a Link
+; 0.8.0 or later), the pairing screen (48 columns, centred: the page, its address, the code),
+; and the unpair question.  text_link_cl_url is the same in every language.
+text_link_cl            .byt "Cloud account:", 0
+text_link_cl_none       .byt "Not paired", 0
+text_link_cl_code       .byt "Code", 0
+text_link_cl_as         .byt "Paired as", 0
+text_link_cl_open       .byt "Open this page and type the code:", 0
+text_link_cl_url        .byt "sd2snes.ludufre.com/gamesdb/devices", 0
+text_link_cl_expired    .byt "The code expired", 0
+text_link_cl_ask        .byt "Unpair this cloud account?", 0
+mdesc_link_cl           .byt "Your account at sd2snes.ludufre.com, where the Link keeps the saves: A pairs the Link with it, or unpairs it", 0
+; Settings > Link > Radio (link.a65, radio.h): the row and its description, the screen (48 columns)
+; and what it says: the title of the window, the Link's and the cartridge's states, the buffer's label, the keys
+mtext_link_radio        .byt "Radio", 0
+mdesc_link_radio        .byt "Internet radio through the sd2snes+ Link: the stations come from the GameDB, the Link downloads the stream and the cartridge plays it", 0
+text_link_radio_title   .byt "Radio", 0
+text_link_radio_wait    .byt "Waiting for the Link...", 0
+text_link_radio_conn    .byt "Connecting...", 0
+text_link_radio_buf     .byt "Buffering...", 0
+text_link_radio_play    .byt "Playing", 0
+text_link_radio_net     .byt "No network", 0
+text_link_radio_bad     .byt "This station cannot be played", 0
+text_link_radio_none    .byt "No stations on the Link", 0
+text_link_radio_lost    .byt "The Link did not answer", 0
+text_link_radio_level   .byt "Buffer", 0
+text_link_radio_keys    .byt "A: Next station   B: Stop", 0
+text_link_radio_keys1   .byt "B: Stop", 0
+text_link_radio_end     .byt "The Link stopped the radio", 0
+; Settings > Link > Satellaview (link.a65, a Link 0.18.0 or later): the row, the submenu's rows ("<label> <value>"),
+; the grey line under Status (why nothing is on the air, or that the choice waits for the Town), the source list's card
+; row (21 columns at most: the list's names are cut there), and the schedule screen (48 columns)
+mtext_link_bsx          .byt "Satellaview", 0
+text_link_bsx_src       .byt "Source:", 0
+text_link_bsx_card      .byt "Card (/sd2snes/bsx/)", 0
+mdesc_lk3_bsxcard       .byt "Saved on the card", 0
+mdesc_link_bsx_src      .byt "A GameDB transmission, or /sd2snes/bsx/ on the card (offline). It applies at the next start of the Town", 0
+text_link_bsx_st        .byt "Status:", 0
+text_link_bsx_on        .byt "Online", 0
+text_link_bsx_off       .byt "Offline", 0
+text_link_bsx_m1        .byt "No transmission at the moment", 0
+text_link_bsx_m2        .byt "No transmission on the air now", 0
+text_link_bsx_m3        .byt "No broadcast in /sd2snes/bsx/", 0
+text_link_bsx_m4        .byt "This transmission is off the air", 0
+text_link_bsx_m5        .byt "Satellaview is off on the Link", 0
+text_link_bsx_pend      .byt "Applies at the next start of the Town", 0
+text_link_bsx_keep      .byt "Save the last transmission:", 0
+mdesc_link_bsx_keep     .byt "Saves it to /sd2snes/bsx/ on the card, so the Card source plays it offline", 0
+mtext_link_bsx_sch      .byt "Schedule", 0
+text_link_sch_card      .byt "No schedule for the card", 0
+text_link_sch_none      .byt "No schedule for today", 0
+text_link_sch_keys      .byt 241, 242, ":Scroll <>:Page L/R:Top/End B:Back", 0

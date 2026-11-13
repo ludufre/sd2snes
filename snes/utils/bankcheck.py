@@ -10,7 +10,10 @@ every build and fails when one drops below the floor, so the headroom is a
 number in the build log instead of archaeology over bin/m3nu.bin.
 
 Tail = trailing run of 0x00/0xFF filler. Bank $C0 is measured up to $FF00 (the
-fixed header.ips block owns $C0FF00-$C0FFFF).
+fixed header.ips block owns $C0FF00-$C0FFFF). Bank $C4 is measured up to $7000:
+in menu mode the guide viewer writes $C47000-$C4C0FF, so everything linked there
+has to end below $C47000 -- a single byte of the link at $C47000 or above fails
+the build (src/memmap.h asserts the viewer's side of the rule).
 """
 import sys
 from pathlib import Path
@@ -21,6 +24,9 @@ from pathlib import Path
 # belong in $C1/$C2, which is what the higher floors defend.
 FLOORS = {0: 16}
 FLOOR_DEFAULT = 256
+# Banks whose usable part ends before the bank does. $C0's end is the header block
+# (handled below); $C4's is the guide viewer's tilemaps and palettes.
+LIMITS = {4: 0x7000}
 
 def tail_free(chunk: bytes) -> int:
     i = len(chunk)
@@ -37,6 +43,17 @@ def main() -> int:
         chunk = img[b * 0x10000:(b + 1) * 0x10000]
         if b == 0:
             chunk = chunk[:0xFF00]  # header.ips owns $C0FF00+
+        limit = LIMITS.get(b)
+        if limit is not None:
+            # strictly the 0xFF the Makefile pads with: a table of zeros linked there would
+            # read as filler to tail_free
+            used = [i for i, v in enumerate(chunk[limit:]) if v != 0xFF]
+            if used:
+                print(f"*** bank $C{b:X}: bytes linked at ${0xC0 + b:02X}{limit + used[0]:04X} "
+                      f"(at or above ${0xC0 + b:02X}{limit:04X}) -- the guide viewer "
+                      f"overwrites that part of the bank")
+                return 1
+            chunk = chunk[:limit]
         free = tail_free(chunk)
         floor = FLOORS.get(b, FLOOR_DEFAULT)
         print(f"  bank $C{b:X}: {free} bytes free")

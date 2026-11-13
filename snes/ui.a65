@@ -109,6 +109,12 @@ ui_call_pad:
   jsr read_pad
   rtl
 
+; ui_call_time: the status bar's clock (and the internet icon), for the screens of $C3/$C4 with a
+; loop of their own -- the browser's loop and show_menu draw it every frame, so must they
+ui_call_time:
+  jsr printtime
+  rtl
+
 ; ui_call_confirm: the cheat editor (snes/cheatedit.a65, bank $C1) asks "delete this
 ; cheat?" through the browser's confirm_delete, which is rts-near here.  The caller
 ; fills confirm_prompt_*/confirm_name_* first; carry comes back as confirm_delete leaves it.

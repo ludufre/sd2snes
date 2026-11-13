@@ -1026,7 +1026,9 @@ show_menu:
     jsr push_window
     lda [w_menu_addr]
     sta listsel_step
-    stz listsel_sel
+    lda menu_presel            ; fork: the row the caller asked to open on (0 = the first),
+    sta listsel_sel            ;   once: a row on the first screen of a menu that fits
+    stz menu_presel
     ldy #$0001
     rep #$20 : .al
     lda [w_menu_addr], y

@@ -814,6 +814,7 @@ printtime:
     stx print_src
     stz print_pal
     jsr hiprint
+    jsl @net_icon_gate  ; fork: the internet icon left of the clock (menubggate.a65)
   plb
   plp
   rts

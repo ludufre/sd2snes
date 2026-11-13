@@ -8,7 +8,8 @@
 #
 # path_bucket2/path_asset are pure string functions, so rather than shim the whole of fileops.c
 # (FATFS, f_mount, ...) this extracts just those two from the REAL source at build time -- same
-# spirit as run.sh copying patch.c into build/. They are never duplicated.
+# spirit as run.sh copying patch.c into build/. They are never duplicated.  The save slots' names
+# (saves_path, memory.c) are a third mirror, of the Manager's saveSlotPath: same table there.
 set -u
 cd "$(dirname "$0")"
 CC="${CC:-cc}"
@@ -22,7 +23,21 @@ if ! grep -q "^int path_asset" build/bucket_under_test.c; then
   exit 1
 fi
 printf '#include <string.h>\n' | cat - build/bucket_under_test.c > build/.t && mv build/.t build/bucket_under_test.c
+# the save slots' names (memory.c): srm_slot_ext() and saves_path(), pure string functions over
+# path_asset, extracted the same way, with the three constants they name
+{
+  printf '#include <stdint.h>\n#include <stddef.h>\n#include <string.h>\n'
+  grep -E '^#define (SAVE_BASEDIR|SAVES_KIND_SRM) ' ../../src/memory.h
+  grep -E '^#define SS_BASEDIR ' ../../src/savestate.h
+  echo 'int path_asset(char *buf, int buflen, const char *root, const char *src, const char *ext);'
+  awk '/^void srm_slot_ext\(/{p=1} p{print} p&&/^}/{p=0}' ../../src/memory.c
+  awk '/^int saves_path\(/{p=1} p{print} p&&/^}/{p=0}' ../../src/memory.c
+} > build/slots_under_test.c
+if ! grep -q "^int saves_path" build/slots_under_test.c || ! grep -q "^void srm_slot_ext" build/slots_under_test.c; then
+  echo "!! extraction failed -- did saves_path/srm_slot_ext move or get renamed in memory.c?" >&2
+  exit 1
+fi
 
 $CC -O1 -Wall -Wextra -fsanitize=address,undefined \
-    bucket_cli.c build/bucket_under_test.c -o build/bucket_cli || exit 1
+    bucket_cli.c build/bucket_under_test.c build/slots_under_test.c -o build/bucket_cli || exit 1
 exec ./build/bucket_cli

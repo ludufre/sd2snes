@@ -32,10 +32,27 @@
 // menu): bit 23 of sfx_len says the body is mono s16, 2 bytes a frame.  Each frame
 // is written to dac_buf twice (L then R), so the MCU stores and the fetcher reads
 // half the bytes; sfx_len[22:0] is the body length in PSRAM bytes either way.
+// The mk2 BS-X Town core (BSX_MK2) has it too: the radio plays
+// through this fetcher with the Town running.
 //////////////////////////////////////////////////////////////////////////////////
+// SFX_GAME_SLOT: outside the menu (any mapper but 7) the SFX fetcher may also take the
+// cycle-END slot (free_end_sel) that the MCU and the ctx use, and counts the half-buffer
+// refills it finished late (0xf7 bits 7:3).  Same scope as BSX_RX: the mk3 base core and the
+// mk2 BS-X Town core; every other view of these sources is unchanged.
+`ifndef BOOTLEG
+ `ifndef MK2
+  `define SFX_GAME_SLOT
+ `elsif BSX_MK2
+  `define SFX_GAME_SLOT
+ `endif
+`endif
+`ifdef BSX_MK2
+`define SFX_MONO
+`else
 `ifndef BOOTLEG
 `ifndef BASE_EXT
 `define SFX_MONO
+`endif
 `endif
 `endif
 module sfxdma(
@@ -75,6 +92,9 @@ module sfxdma(
 
   // status (mcu_cmd 0xf7)
   output        active,
+`ifdef SFX_GAME_SLOT
+  output [4:0]  late_cnt,    // refills the DAC caught up with (it entered the half being written), wraps
+`endif
   output        done
 );
 
@@ -134,6 +154,20 @@ assign active     = active_r;
 assign done       = done_r;
 
 wire [2:0] next_silence = {1'b0, silence_halves} + 3'd1;
+`ifdef SFX_GAME_SLOT
+// Late refill: while a refill (not the prime) is still writing, the DAC flips into the half it
+// writes.  Counted once per refill; the MCU reads it in 0xf7 bits 7:3 (diagnostics).
+reg [4:0]  late_r;        initial late_r = 0;
+reg        late_seen;     initial late_seen = 0;   // this refill already counted
+assign late_cnt = late_r;
+always @(posedge clkin) begin
+  if (state == ST_RUN) late_seen <= 1'b0;
+  else if (active_r & ~prime_r & ~late_seen & (state != ST_IDLE) & (DAC_STATUS != dac_prev)) begin
+    late_r    <= late_r + 1'b1;
+    late_seen <= 1'b1;
+  end
+end
+`endif
 
 always @(posedge clkin) begin
   dac_we_r <= WE_OFF; // default: no dac_buf write this cycle

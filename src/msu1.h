@@ -77,6 +77,19 @@ int  menu_music_seek(uint32_t pos);       /* .pcm: refill the DAC from body byte
 typedef unsigned (*menu_music_gen_fn)(void *ctx, int16_t *pcm, unsigned frames);
 int  menu_music_play_gen(menu_music_gen_fn gen, void *ctx, uint32_t ring); /* ring: PSRAM bytes from SRAM_ROM_ADDR */
 uint32_t menu_music_gen_played(void);     /* bytes the DAC played since menu_music_play_gen */
+/* An endless ring written from outside the firmware (the internet radio, radio.h) */
+int  menu_music_play_ext(uint32_t base, uint32_t ring, uint32_t lead_ms, uint32_t resume_ms, int in_game);  /* ring: run bytes at base, a power of two */
+void menu_music_ext_hold(int on);         /* hold that ring's DAC around a long blocking op (no-op without one) */
+int  menu_music_ext_fmt(int mono);        /* stereo/mono ring, before the DAC starts; returns what is in force */
+void menu_music_ext_feed(uint32_t wr);    /* the writer's count of run bytes written */
+uint32_t menu_music_ext_level(uint8_t *st); /* run bytes buffered; *st bit 0 started, bit 1 held, bit 2 still ours */
+/* How fast the fetcher primes the DAC after each (re)start (radio.h, RADIO_DIAG), us */
+typedef struct {
+  uint16_t kicks, samples, prime_us, gap_us, prime_min_us, prime_max_us, gap_max_us, probes;
+  uint8_t  fmt;
+} menu_music_diag_t;
+void menu_music_diag(menu_music_diag_t *d); /* the counters since menu_music_play_ext */
+int  menu_music_probe(void);              /* restart an outside ring's fetcher where the DAC is (diagnostics) */
 
 uint8_t msu_readbyte(uint16_t addr);
 uint16_t msu_readshort(uint16_t addr);

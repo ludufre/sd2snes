@@ -7,6 +7,7 @@
 #include "usbinterface.h"
 #include "msu1.h"
 #include "sysinfo.h"
+#include "netblk.h"
 
 void sysinfo_loop(void) {
   int v2, sd_measured = 0;
@@ -23,6 +24,7 @@ void sysinfo_loop(void) {
     }
     delay_ms(100);
     usbint_handler();
+    netblk_host_watch();   /* the Link's line goes with a Link gone quiet, as in the menu */
   }
   echo_mcu_cmd();
 }

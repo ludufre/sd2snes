@@ -15,8 +15,8 @@
 ;   editor    same geometry as the list.  Items: [Name] [#01..#NN code] [Save] [Delete]
 ;             (Delete only when editing).  A = act on the item, Select = append a code
 ;             and type it, Y = remove the code under the cursor, B = back, no save.
-;   keyboard  a 44x12 box: the field with a '_' cursor, then the key grid.  Hex keys
-;             (0-9 A-F -) for a code, six rows of letters/digits/punctuation for the
+;   keyboard  a 44x13 box: the field with a '_' cursor, then the key grid.  Hex keys
+;             (0-9 A-F -) for a code, seven rows of letters/digits/symbols for the
 ;             name.  A types, Y deletes, Select = space (name only), X = OK, B = cancel.
 ;             START is not the OK on purpose: in the in-game shell START closes the
 ;             whole menu before any tab sees the pad, and the two keyboards share one
@@ -52,14 +52,14 @@
 #define CEK_X           10
 #define CEK_Y           12
 #define CEK_W           44
-#define CEK_H           12
+#define CEK_H           13
 #define CEK_FIELD_ROW   13      /* CEK_Y + 1 */
 #define CEK_FIELD_COL   12
 #define CEK_FIELD_W     39      /* name field viewport: '_' lands on col 51 at most */
 #define CEK_KEY_COL     12
 #define CEK_HEX_ROW     16      /* CEK_Y + 4 */
-#define CEK_ALN_ROW0    15      /* CEK_Y + 3 .. +8 */
-#define CEK_ALN_ROWS    6
+#define CEK_ALN_ROW0    15      /* CEK_Y + 3 .. +9 */
+#define CEK_ALN_ROWS    7
 #define CEK_HEX_ROWS    2       /* hex keyboard is now two rows: 0-9 then A-F - */
 #define CEK_ALN_BASE    32      /* alnum rows start 32 bytes into ce_kbd_keys */
 #define CEK_STRIDE      16      /* bytes per alnum key row in the table */
@@ -1181,8 +1181,9 @@ ce_kbd_out:
   rts
 
 ; ce_kbd_field: the name keyboard on a field of bank $FF, for the file manager's rename and
-; new folder (fileman.a65, bank $C3).  X = the field's offset in $FF, A = the most bytes it
-; takes.  Carry set = OK (the field holds the text).  Any DBR/DP in.
+; new folder (fileman.a65, bank $C3) and the Link's passwords (wifi.a65).  X = the field's
+; offset in $FF, A = the most bytes it takes (bit 7 set: a password, its text drawn as '*',
+; ce_kmode 2).  Carry set = OK (the field holds the text).  Any DBR/DP in.
 ce_kbd_field:
   php
   phb
@@ -1196,9 +1197,13 @@ ce_kbd_field:
   pha
   plb
   pla
+  cmp #$80                  ; carry = bit 7: masked
+  and #$7f
   sta ce_kmax
   stx ce_kfield
-  lda #$01
+  lda #$00
+  rol
+  inc                       ; 1 = names, 2 = a password
   sta ce_kmode
   jsr ce_kbd_open
   pld
@@ -1650,6 +1655,27 @@ ce_kbd_draw_field:
   sep #$20 : .as
   lda #$ff
   sta print_bank
+  lda ce_kmode
+  cmp #$02
+  bne cdf_show
+  ldx #!ce_linebuf          ; a password: as many '*' as the view shows (at most 40)
+  stx print_src
+  lda #$7e
+  sta print_bank
+  rep #$20 : .al
+  lda ce_tmp
+  and #$00ff
+  tax
+  sep #$20 : .as
+cdf_star:
+  .as : .xl
+  dex
+  bmi cdf_show
+  lda #$2a                  ; '*'
+  sta !ce_linebuf, x
+  bra cdf_star
+cdf_show:
+  .as : .xl
   lda #CEK_FIELD_COL
   sta print_x
   lda ce_tmp
@@ -1670,7 +1696,7 @@ ce_kbd_draw_lr:
   jsl @hint_keys
   rts
 
-; the key grid: one row (hex) or six (alnum), each glyph followed by a space
+; the key grid: two rows (hex) or seven (alnum), each glyph followed by a space
 ce_kbd_draw_keys:
   sep #$20 : .as
   rep #$10 : .xl
@@ -1821,9 +1847,10 @@ ce_kbd_draw_fmt:
 ; ======================================================================
 ;  Data (language-neutral; the translated labels come from const.a65)
 ; ======================================================================
-; key grid: row 0 = hex (17 keys, padded to CEK_ALN_BASE), then six alnum rows of
-; CEK_STRIDE bytes each.  Every glyph is ASCII = its font code.  No '"' and no '\'
-; (the .yml writer/parser treat them specially) and no ';' (assembler comment).
+; key grid: row 0 = hex (17 keys, padded to CEK_ALN_BASE), then seven alnum rows of
+; CEK_STRIDE bytes each: every printable ASCII char.  Every glyph is ASCII = its font code.
+; The last row is written as numbers ('"' and '\' would end or escape the literal, ';' starts
+; a comment); the .yml writer escapes '"' and '&' (yaml_puts_escaped).
 ce_kbd_keys:
   .byt "0123456789", 0,0,0,0,0,0       ; hex row 0 (offset 0)
   .byt "ABCDEF-", 0,0,0,0,0,0,0,0,0    ; hex row 1 (offset 16 = CEK_STRIDE)
@@ -1833,10 +1860,12 @@ ce_kbd_keys:
   .byt "nopqrstuvwxyz", 0,0,0
   .byt "0123456789-_.,", 0,0
   .byt "'!?()/:+=*#<>", 0,0,0
+  ; the rest of printable ASCII (a WiFi password takes any of it): @ $ % & ^ ~ [ ] { } \ | " ` ;
+  .byt $40, $24, $25, $26, $5e, $7e, $5b, $5d, $7b, $7d, $5c, $7c, $22, $60, $3b, 0
 ce_kbd_hex_len:
   .byt 10, 7
 ce_kbd_aln_len:
-  .byt 13, 13, 13, 13, 14, 13
+  .byt 13, 13, 13, 13, 14, 13, 15
 ce_lr_hint:
   .byt "L:<  R:>", 0          ; language-neutral, like the code formats below
 ; code-format hint (code keyboard only). The dash after the 4th char = Game Genie.

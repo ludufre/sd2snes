@@ -50,6 +50,7 @@
 #include "cheat.h"
 #include "yaml.h"
 #include "wdiag.h"
+#include "netblk.h"
 
 static inline void __DMB2(void) { asm volatile ("dmb" ::: "memory"); }
 
@@ -178,6 +179,12 @@ static volatile uint8_t usbint_bus_resets = 0;
 /* usbint_bus_resets when the command in cmd_buffer came in: a command queued before a bus
    reset was sent by the host that is gone, and runs as if that reset came mid-transfer. */
 static volatile uint8_t usbint_cmd_gen = 0;
+/* The tick a host command last came in (the interrupt's side, usbint_recv_block); 0 = none
+   since boot.  Read by usbint_last_heard (netblk_host_watch). */
+static volatile tick_t usbint_heard;
+unsigned int usbint_last_heard(void) {
+    return usbint_heard;
+}
 /* Bumped when a transfer is abandoned, so the per-transfer byte counters in
    usbint_recv_block and usbint_handler_dat start over. */
 static uint8_t usbint_abort_gen = 0;
@@ -203,6 +210,7 @@ struct usbint_server_info_t {
 volatile struct usbint_server_info_t server_info;
 extern snes_romprops_t romprops;
 extern uint16_t current_features;
+extern mcu_status_t STM;
 
 unsigned recv_buffer_offset = 0;
 /* recv_buffer (512 B) is filled only by PIO memcpy/memmove from the CDC data --
@@ -330,6 +338,9 @@ void usbint_bus_reset(void) {
 
 /* Thread mode only (it may close a file). Drops the transfer in progress and
    leaves the server idle for the next host. */
+/* data blocks the interrupt has taken (usbint_recv_block): the PUT wait above times out on it */
+static volatile uint32_t usbint_put_blocks;
+
 static void usbint_abort(void) {
     if (server_info.space == USBINT_SERVER_SPACE_FILE
         && (server_info.opcode == USBINT_SERVER_OPCODE_GET || server_info.opcode == USBINT_SERVER_OPCODE_PUT)) {
@@ -430,6 +441,7 @@ void usbint_recv_block(void) {
 
             //PRINT_STATE(server_state);
             usbint_cmd_gen = usbint_bus_resets;
+            usbint_heard = getticks() | 1;
             server_state = USBINT_SERVER_STATE_HANDLE_CMD;
             //PRINT_STATE(server_state);
 
@@ -439,6 +451,7 @@ void usbint_recv_block(void) {
     }
     else {
         // data operations
+        usbint_put_blocks++;
 
         if (server_info.space == USBINT_SERVER_SPACE_FILE) {
             UINT bytesRecv = 0;
@@ -575,10 +588,48 @@ int usbint_server_busy() {
     return server_state == USBINT_SERVER_STATE_HANDLE_CMD || server_state == USBINT_SERVER_STATE_HANDLE_DAT || server_state == USBINT_SERVER_STATE_HANDLE_DATPUSH || server_state == USBINT_SERVER_STATE_HANDLE_STREAM;
 }
 
+/* The queued command only reads or writes memory: INFO, VGET/VPUT, GET/PUT of the SNES space,
+   without the execute flags.  Never a card file, a boot, a reset or the hook flags. */
+static int usbint_cmd_is_mem(void) {
+    uint8_t op = cmd_buffer[4], space = cmd_buffer[5], fl = cmd_buffer[6];
+    if (fl & (USBINT_SERVER_FLAGS_CLRX | USBINT_SERVER_FLAGS_SETX)) return 0;
+    switch (op) {
+    case USBINT_SERVER_OPCODE_INFO:
+    case USBINT_SERVER_OPCODE_VGET:
+    case USBINT_SERVER_OPCODE_VPUT:
+        return 1;
+    case USBINT_SERVER_OPCODE_GET:
+    case USBINT_SERVER_OPCODE_PUT:
+        return space == USBINT_SERVER_SPACE_SNES;
+    default:
+        return 0;
+    }
+}
+
+/* usbint_server_busy for the card: a command queued or running that the card serves (a file,
+   a directory, a boot, a stream).  A host that keeps polling memory (the sd2snes+ Link reads
+   NETBLK every half second) is not using the card, and the System Information screen, which
+   leaves the card alone while the USB server needs it, kept flashing "SD removed/USB busy". */
+int usbint_server_card_busy(void) {
+    if (server_state == USBINT_SERVER_STATE_HANDLE_CMD) return !usbint_cmd_is_mem();
+    return usbint_server_busy();
+}
+
 // a host command the interrupt has queued and only usbint_handler() consumes (polled by
 // the menu loop's nap; the other busy states never outlive usbint_handler_cmd)
 int usbint_cmd_pending(void) {
     return server_state == USBINT_SERVER_STATE_HANDLE_CMD;
+}
+
+/* A command the interrupt has queued, served only when it cannot start anything a game load
+   must not see under it: INFO, VGET/VPUT, and GET/PUT of memory (never a card file, a boot, a
+   reset or the hook flags). Anything else stays queued for the next usbint_handler(). For a
+   bounded wait inside load_rom (netblk_bsx_wait). Returns 1 when it served one. */
+int usbint_handler_mem(void) {
+    usbint_check_connect();
+    if (server_state != USBINT_SERVER_STATE_HANDLE_CMD || !usbint_cmd_is_mem()) return 0;
+    usbint_handler_cmd();
+    return 1;
 }
 
 int usbint_server_dat() {
@@ -765,9 +816,12 @@ int usbint_handler_cmd(void) {
         break;
     }
     case USBINT_SERVER_OPCODE_TIME: {
+        /* The cart's own clock (the one the menu's clock and SNES_CMD_SETRTC set), local
+           time: [8] sec, [9] min, [10] hour, [11] day 1-31, [12] month 1-12, [13..14] year
+           (big-endian, 2000-2099: the STM32 RTC keeps two digits), [15] weekday (ignored,
+           set_rtc derives it).  Out-of-range fields are refused (error 1), nothing set. */
         struct tm time;
 
-        // FIXME: figure out where we want to store this data
         time.tm_sec = (uint8_t) cmd_buffer[4+4];
         time.tm_min = (uint8_t) cmd_buffer[5+4];
         time.tm_hour = (uint8_t) cmd_buffer[6+4];
@@ -776,7 +830,33 @@ int usbint_handler_cmd(void) {
         time.tm_year = (uint16_t) ((cmd_buffer[9+4] << 8) + cmd_buffer[10+4]);
         time.tm_wday = (uint8_t) cmd_buffer[11+4];
 
+        if(time.tm_sec > 59 || time.tm_min > 59 || time.tm_hour > 23
+           || time.tm_mday < 1 || time.tm_mday > 31 || time.tm_mon < 1 || time.tm_mon > 12
+           || time.tm_year < 2000 || time.tm_year > 2099) {
+          server_info.error = 1;
+          break;
+        }
         set_rtc(&time);
+        STM.rtc_valid = 0;
+        /* BS-X: push the new time to the FPGA RTC IMMEDIATELY: the BS-X Time channel serves
+           the FPGA clock live -- without this a running Town keeps the stale time until the
+           next boot.  (The Town evaluates every program's broadcast schedule against this
+           clock; a date mismatch reads as "out of the broadcast window" -> St.GIGA "program
+           ended" + the whole city goes offline.)  Only with a BS-X cart loaded: the RTC
+           opcode means something else to other cores (0xe5 is the ST018 VSUM start).
+           HONOR the same clock policy as memory.c at load time: a user-configured custom
+           BS-X time (date-gated Satellaview content) must not be clobbered.
+           In the menu (base core) the menu's clock reads the FPGA RTC too: push it there as
+           well, as SNES_CMD_SETRTC does, so the new time shows at once. */
+        if(romprops.mapper_id == 3) {
+          if(CFG.bsx_use_usertime) {
+            set_fpga_time(srtctime2bcdtime(CFG.bsx_time));
+          } else {
+            set_fpga_time(get_bcdtime());
+          }
+        } else if(netblk_current_mode() == NB_MODE_MENU) {
+          set_fpga_time(get_bcdtime());
+        }
         break;
     }
     case USBINT_SERVER_OPCODE_MV: {
@@ -964,10 +1044,25 @@ int usbint_handler_cmd(void) {
     tick_t wd_t0 = getticks();
     WD_SITE(WD_SITE_USB_LOCK);
 #endif
+    /* A PUT waits for its data blocks with no bound of its own: a host that restarts in the middle
+       of one (no bus reset the firmware sees) froze the MCU here.  The bound is between blocks,
+       not on the whole transfer, so a big file that keeps coming is never cut. */
+    uint32_t put_seen = usbint_put_blocks;
+    tick_t put_t = getticks();
+    int put_stuck = 0;
     while(server_state == USBINT_SERVER_STATE_HANDLE_LOCK || server_state == USBINT_SERVER_STATE_HANDLE_DAT || server_state == USBINT_SERVER_STATE_HANDLE_STREAM) {
         usbint_check_connect();
         if (resets != usbint_bus_resets) break;
+        if (server_state == USBINT_SERVER_STATE_HANDLE_LOCK) {
+            if (usbint_put_blocks != put_seen) { put_seen = usbint_put_blocks; put_t = getticks(); }
+            else if (getticks() - put_t > MS_TO_TICKS(1000)) { put_stuck = 1; break; }
+        }
     };
+    if (put_stuck) {
+        USB_DisableIRQ();
+        usbint_abort();
+        return ret;
+    }
 #ifdef GBC_WEDGE_DIAG
     wd_usb_spin(WD_SITE_USB_LOCK, getticks() - wd_t0);
     WD_SITE_RESTORE(wd_prev);

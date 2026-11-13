@@ -87,6 +87,11 @@ SRC += menucmd.c psram_io.c strutil.c yamlw.c trainer.c cheatcode.c cheatedit.c 
 SRC += dirindex.c themereg.c
 # Per-game options (the .opt sidecar): today the 1CHIP transient fix per game.
 SRC += gameopt.c
+SRC += netblk.c
+SRC += radio.c
+# BS-X over-the-air program download: the bridge between the host's mailbox and the
+# receiver in the base core (bsx.v).  Every config: the Mk.II runs it on fpga_basex.
+SRC += bsx_dl.c
 # RAM connection test driven from the menu ("Memory test").  Every config: the Mk.II is
 # exactly where users need the triage, and it is the board that has no serial console to
 # run the standalone diagnostic through.
@@ -122,8 +127,8 @@ OVL1_SRC += giload.c
 # OVL2_SRC go to /sd2snes/ovl2.<img|im3|stm>, loaded in place of ovl1 (one image at a time):
 # the patch dialog (scan, list, Slot B picker, the per-ROM patch sidecar) and the patch
 # restage of a list launch, the patched-ROM export and a deleted ROM's sidecars, the saves
-# screen's actions, the bootleg identification of a game load
-OVL2_SRC = patchui.c patchmeta.c patchexp.c savesop.c
+# screen's actions and its cloud column, the bootleg identification of a game load
+OVL2_SRC = patchui.c patchmeta.c patchexp.c savesop.c cloudidx.c
 # the copy-protected bootleg identification: a game load, after the patch query
 OVL2_SRC += bootleg.c
 OVL2_RENAME = query_ips_patches stage_patch_from_entry patchmeta_save patch_export_exists \

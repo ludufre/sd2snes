@@ -1557,3 +1557,38 @@ pcm_flush:
   plp
   .as : .xl
   rts
+
+; ----------------------------------------------------------------------
+;  radio_audio -- the internet radio's way into the audio path (Settings > Link > Radio,
+;  link.a65 in bank $C4, which reaches this by jsl).  A = 0: pcm_prepare_audio (music playing
+;  costs the warm reset, the screen dark meanwhile, then the browser list painted under the
+;  radio's window like under the players'); A = 1: the fade-in over the finished window, when
+;  that left the screen dark.  Any widths/DB/DP in, everything kept.
+; ----------------------------------------------------------------------
+radio_audio:
+  php
+  phb
+  phd
+  sep #$20 : .as
+  rep #$10 : .xl
+  pha                         ; the op
+  pea $0000
+  pld
+  lda #$00
+  pha
+  plb                         ; DB = 0: the $21xx/$214x writes below are absolute
+  pla
+  bne ra_light
+  stz media_dark              ; (WRAM is $55 at boot: a gate has to be cleared before use)
+  jsl @ui_call_coversync      ; a cover still loading would answer the reset's command
+  sep #$20 : rep #$10 : .as : .xl
+  jsr pcm_prepare_audio
+  bra ra_out
+ra_light:
+  .as : .xl
+  jsr media_light
+ra_out:
+  pld
+  plb
+  plp
+  rtl

@@ -1,0 +1,7 @@
+; The LAST object of bank $C4 (its place in O65, snes/Makefile): the end of what the menu
+; links into the bank.  With a bank after it the linker fills the rest of $C4 with $00;
+; utils/c4fill.py finds this mark and turns the fill after it back into $FF, which is what
+; utils/bankcheck.py takes for "nothing linked here" above $C47000 (the guide viewer's part
+; of the bank).  Nothing reads it at run time.
+.link page $c4
+c4_end_mark .byt "C4END", $a5, $5a, $c4

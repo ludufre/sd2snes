@@ -11,7 +11,11 @@
 ;  with a block per kind (a blue header naming the kind and the Date / Size columns, one row
 ;  per slot, green on the slot the game starts with, like the in-game menu), the buttons'
 ;  hint at the bottom, and a list loop of its own (sv_loop) whose bar skips the header,
-;  blank and hint lines.  The levels opened over it (actions, a copy's destinations, the
+;  blank and hint lines.  With the sd2snes+ Link paired, a "Cloud" column after the size says
+;  whether each slot has its copy in the cloud (the firmware compares the slots with the
+;  Link's index: SVF_CLOUD, SVE_CLOUD; the texts are bank $C4's, link.a65 cloud_*), and a slot
+;  with a copy there gets "Delete from the cloud".  Without the flag the screen is the same as
+;  before the column existed.  The levels opened over it (actions, a copy's destinations, the
 ;  confirm box) leave the ones below on screen, greyed.  The actions and the destinations of a copy
 ;  are show_menu tables built here in WRAM (show_menu reads any bank).
 ;
@@ -35,33 +39,36 @@
 ; WRAM scratch: $7E9000-$7E93FF, the unused end of the iris block (memmap.i65), which only
 ; setup_gfx zeroes.  The screen is modal: nothing else runs while it is open.
 #define SV_LINES    $7E9000     ; 16 B: the window's lines: row index, or SVL_*
-#define SV_LINE     $7E9010     ; a header / legend line being composed (up to SV_LBLW)
 #define SV_NL       $7E9040     ; lines in SV_LINES
 #define SV_DCOL     $7E9041     ; column of the date
-#define SV_W        $7E9042     ; width of every line (the size column ends there)
+#define SV_W        $7E9042     ; width of every line
+#define SV_SZE      $7E9043     ; column the size ends at (SV_W without the cloud column)
+#define SV_CCOL     $7E9044     ; column of the cloud column, 0 = no column (SV_W and SV_CCOL in
+                                ;   lockstep with link.a65's cloud_geom)
+#define SV_LINE     $7E9048     ; a header / legend line being composed (up to SV_LBLW)
 #define SVL_BLANK   $ff
 #define SVL_HSRM    $80         ; the battery saves' header
 #define SVL_HSTATE  $81         ; the savestates' header
 #define SVL_LEGEND  $82         ; the buttons' hint (text_saves_keys)
-#define SV_ACT      $7E90C0     ; a row's actions (up to 3)
-#define SV_DSTT     $7E9110     ; "duplicate to": the other three slots
+#define SV_ACT      $7E9080     ; a row's actions (up to 4)
+#define SV_DSTT     $7E90E8     ; "duplicate to": the other three slots
 #define SV_LBL      $7E9160     ; the rows' text, SV_LBLW bytes each
-#define SV_LBLW     48
-#define SV_WHERE    $7E92E0     ; SVW_*: where the game is
-#define SV_KS       $7E92E1     ; the row acted on: kind << 4 | slot
-#define SV_DST      $7E92E2     ; a copy's destination slot
-#define SV_ROW      $7E92E3     ; the row acted on
-#define SV_N        $7E92E4     ; entries written into the table being built
-#define SV_PAD      $7E92E6     ; scratch byte
-#define SV_CROW     $7E92E7     ; the row whose text a confirm box shows
-#define SV_ROWMAP   $7E92E8     ; 8 B: row -> kind << 4 | slot
-#define SV_DSTMAP   $7E92F0     ; 4 B: destination row -> slot
+#define SV_LBLW     56
+#define SV_WHERE    $7E9320     ; SVW_*: where the game is
+#define SV_KS       $7E9321     ; the row acted on: kind << 4 | slot
+#define SV_DST      $7E9322     ; a copy's destination slot
+#define SV_ROW      $7E9323     ; the row acted on
+#define SV_N        $7E9324     ; entries written into the table being built
+#define SV_PAD      $7E9326     ; scratch byte
+#define SV_CROW     $7E9327     ; the row whose text a confirm box shows
+#define SV_ROWMAP   $7E9328     ; 8 B: row -> kind << 4 | slot
+#define SV_DSTMAP   $7E9330     ; 4 B: destination row -> slot
 #define SV_PBAK     GI_PBAK      ; 4 B: MCU_PARAM[0..3] across the screen (game info screen, memmap.i65)
-#define SV_SAVE     $7E92F8     ; 4 levels x SV_SAVEW: the caller's window/list state
+#define SV_SAVE     $7E9338     ; 4 levels x SV_SAVEW: the caller's window/list state
 #define SV_SAVEW    11
-#define SV_E        $7E9330     ; the entry being written, as it goes into a table (23 B)
-#define SV_T        $7E9348     ; scratch word
-#define SV_CNAME    $7E9350     ; the confirm box's "Slot N - <date>" (up to 40 B)
+#define SV_E        $7E9370     ; the entry being written, as it goes into a table (23 B)
+#define SV_T        $7E9388     ; scratch word
+#define SV_CNAME    $7E9390     ; the confirm box's "Slot N - <date>" (up to 40 B, to $7E93B7)
 
 ; ======================================================================
 ;  Entry points.  Any DBR/DP in, rtl out.
@@ -459,6 +466,13 @@ svc_kword:
   plx
   jsr sv_right
   jsr sv_copy
+  lda @SV_CCOL                               ; the cloud column's header
+  beq svc_nocl
+  jsr sv_padto
+  lda #$80
+  jsl @cloud_cell
+svc_nocl:
+  .as
   lda #$03                                   ; palette 3: the window border's blue
   bra svc_end
 svc_legend:
@@ -512,12 +526,13 @@ sv_cps:
   plx
   jmp sv_copy
 
-; sv_right: pad $7E:X (the line from SV_T) so a field of A columns ends at SV_W.
+; sv_right: pad $7E:X (the line from SV_T) so a field of A columns ends at SV_SZE (the size
+; column's end: SV_W without the cloud column).
 sv_right:
   .as
   eor #$ff
   sec
-  adc @SV_W                                 ; SV_W - A
+  adc @SV_SZE                               ; SV_SZE - A
   ; fall through
 ; sv_padto: spaces to $7E:X until the line (from SV_T) is A columns wide.  .as/.xl.
 sv_padto:
@@ -707,7 +722,11 @@ svb_legend:
   jsr sv_line
 svb_geo:
   .as
-  ; w = SV_W + 4, centred; h = lines + 3, centred in text rows 9..25
+  ; w = SV_W + 4, centred on an even column; h = lines + 3, centred in text rows 9..25.
+  ; Even, because under the scrolling background a map word of the composed layer covers
+  ; two columns (an even one and the odd one after it) with ONE palette, the left one's
+  ; when it is not blank: a left border on an odd column took the grey of the context
+  ; menu's text in the column before it.
   lda @SV_W
   clc
   adc #$04
@@ -716,6 +735,7 @@ svb_geo:
   sec
   sbc @SV_W
   lsr
+  and #$fe
   sta window_x
   lda @SV_NL
   clc
@@ -799,6 +819,19 @@ svg_sw:
   adc @SV_DCOL
   adc #20                                   ; the date (16) and four spaces
   sta @SV_W
+  sta @SV_SZE
+  lda #$00
+  sta @SV_CCOL
+  ; fall through
+; sv_cloud_geom: the cloud column (link.a65 cloud_geom: SV_CCOL and the wider SV_W), when bank
+; $C4 is there.  Without it SV_W and the rows are what they always were.
+sv_cloud_geom:
+  .as
+  jsr c4_bank_ok
+  bcc scg_out
+  jsl @cloud_geom
+scg_out:
+  .as
   rts
 svg_max:
   .as
@@ -889,6 +922,15 @@ sar_empty:
   lda #^text_saves_empty
   jsr sv_cps
 sar_eol:
+  .as
+  lda @SV_CCOL                               ; the cloud column's cell (SVE_CLOUD)
+  beq sar_nocl
+  jsr sv_padto
+  jsr sv_entry_ptr
+  ldy #SVE_CLOUD
+  lda [longptr], y
+  jsl @cloud_cell
+sar_nocl:
   .as
   lda @SV_W
   jsr sv_padto
@@ -986,14 +1028,15 @@ sv_lbl_addr:
   .as
   rep #$20 : .al
   and #$00ff
+  asl
+  asl
+  asl                                       ; * 8
   sta @SV_T
   asl
-  clc
-  adc @SV_T                                 ; * 3
   asl
-  asl
-  asl
-  asl                                       ; * 48
+  asl                                       ; * 64
+  sec
+  sbc @SV_T                                 ; * 56 (SV_LBLW)
   clc
   adc #!SV_LBL
   tax
@@ -1094,6 +1137,7 @@ sea_done:
 ;    Start the game with this slot -- when its kind has slots
 ;    Duplicate to...               -- when the file exists and its kind has slots
 ;    Delete                        -- when the file exists
+;    Delete from the cloud         -- when the cloud column says the cloud has a copy
 ; ======================================================================
 saves_row:
   .as
@@ -1127,7 +1171,7 @@ sr_copy:
   .as
   jsr sv_entry_ptr
   and #$01
-  beq sr_done
+  beq sr_cloud
   jsr sv_kind_slots
   beq sr_del
   ldx #!text_saves_copy
@@ -1139,6 +1183,21 @@ sr_del:
   ldx #!text_filesel_context_delete_file
   lda #^text_filesel_context_delete_file
   ldy #!saves_act_del-1
+  jsr sr_add
+sr_cloud:
+  .as
+  lda @SV_CCOL                               ; a copy in the cloud: "Delete from the cloud"
+  beq sr_done
+  jsr sv_entry_ptr
+  ldy #SVE_CLOUD
+  lda [longptr], y
+  cmp #SVC_OK                                ; in the cloud, an older copy, or only there
+  bcc sr_done
+  cmp #SVC_UNK                               ; not known ("?"): nothing to delete
+  bcs sr_done
+  lda #$00
+  jsl @cloud_label
+  ldy #!saves_act_cdel-1
   jsr sr_add
 sr_done:
   .as
@@ -1235,6 +1294,41 @@ saves_act_del:
   lda #SVOP_DELETE
   jsr sv_act
 sad_out:
+  .as
+  pld
+  plb
+  plp
+  rtl
+
+; saves_act_cdel: the cloud copy of the slot deleted through the Link: the yes/no box, the
+; slot's card path from the firmware into the Wi-Fi request (SVOP_CLOUDPATH), then the request
+; and its popups (link.a65 cloud_delete).  Deleted: the block again, so the cell says so.  The
+; request's wait box and popups draw their own windows: the list's state is kept across.
+saves_act_cdel:
+  php
+  phb
+  phd
+  jsr sv_env
+  lda @SV_ROW
+  sta @SV_CROW
+  lda #$01
+  jsl @cloud_label                           ; the prompt, X/A
+  jsr sv_confirm
+  bcc sacd_out
+  lda #SVOP_CLOUDPATH
+  jsr sv_cmd
+  ldx #SV_SAVEW*3
+  jsr sv_state_save
+  lda @SAVES_BLK+SVB_RESULT
+  jsl @cloud_delete
+  php
+  ldx #SV_SAVEW*3
+  jsr sv_state_load
+  plp
+  bcc sacd_out
+  lda #SVOP_INFO
+  jsr sv_cmd
+sacd_out:
   .as
   pld
   plb
@@ -1370,7 +1464,8 @@ scp_out:
   rtl
 
 ; sv_confirm: the yes/no box (confirm_delete, "No" first) with the prompt X/A and, under
-; it, "Slot N - <date>" of row SV_CROW (its save exists: a delete or an overwrite) -- the
+; it, "Slot N - <date>" of row SV_CROW ("Slot N" alone when the slot has no file: a copy only in
+; the cloud) -- the
 ; row's own text is padded to the list's width and the box centres what it is given.
 ; Carry SET = yes.  The box draws its own window through window_*, so the list under it
 ; gets its state back afterwards.  .as/.xl.
@@ -1390,15 +1485,19 @@ sv_confirm:
   sta @SV_KS
   ldx #!SV_CNAME
   jsr sv_slotname
+  jsr sv_entry_ptr                           ; no file (a copy only in the cloud): no date
+  and #$01
+  beq scf_name
   lda #$20
   jsr sv_putc
   lda #$2d                                   ; '-'
   jsr sv_putc
   lda #$20
   jsr sv_putc
-  jsr sv_entry_ptr
   ldy #SVE_DATE
   jsr sv_copy_lp
+scf_name:
+  .as
   lda #$00
   sta @$7E0000, x
   pla

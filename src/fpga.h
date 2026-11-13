@@ -90,6 +90,13 @@ extern uint8_t fpga_boot_led;
    Memory Pack slot / BS-LoROM remap. Chosen in load_reconfigure_fpga() -- never stored in
    romprops.fpga_conf, so every "is this the base core" test still sees the base core. */
 #define FPGA_BASEX ((const uint8_t*)"/sd2snes/fpga_basex." FPGA_CONF_EXT)
+/* mk2-only variant of the base core (verilog/sd2snes_bsx: the same source with BSX_MK2) with
+   the BS-X satellite receiver for the over-the-air program download (bsx.v), which does not
+   fit next to the rest in fpga_base/fpga_basex on the Spartan-3.  Loaded for every BS-X cart
+   (mapper 3), chosen like FPGA_BASEX.  It is built on the lean base core: no Sufami Turbo,
+   Gamars, BS Memory Pack slot or BS-LoROM remap (FPGA_BASEX has those).  The mk3 has the
+   receiver in fpga_base. */
+#define FPGA_BSX ((const uint8_t*)"/sd2snes/fpga_bsx." FPGA_CONF_EXT)
 #define FPGA_DSP ((const uint8_t*)"/sd2snes/fpga_dsp." FPGA_CONF_EXT)
 /* mk2-only variant of the dsp core (verilog/sd2snes_dspx: the same source with DSP_COMP).
    The Spartan-3 dsp core leaves the event cart logic (Campus Challenge '92 / PowerFest '94

@@ -1,4 +1,5 @@
 #include "config.h"
+#include "netblk.h"
 #include "fileops.h"
 #include "uart.h"
 #include "memory.h"
@@ -222,6 +223,14 @@ void savestate_program() {
                       || dsp_ok || sa1_ok || gsu_ok || obc1_ok || sdd1_ok || cx4_ok);
   int overlay_only = !savestate_ok
                   && CFG.enable_ingame_hook && CFG.enable_cheat_overlay;
+#ifdef CONFIG_RA_SNAP
+  /* RetroAchievements hardcore: no states, and no in-game menu either (its cheat
+     list, trainer and cheat editor are all forbidden there) */
+  if(ra_hardcore) {
+    savestate_ok = overlay_only = 0;
+    sram_writebyte(0, SS_CTRL_ADDR);   /* the handler is off too; this only keeps the flag honest */
+  }
+#endif
 
   savestate_enable_handler(savestate_ok || overlay_only);
   if(savestate_ok) {
@@ -496,7 +505,7 @@ void save_backup_state() {
   if(ss_slot_path(line, sizeof(line), ss_base(), slot) < 0) return;
   path_asset_mkdir(line);                     /* create only AFTER the name exists */
 
-  save_sram((uint8_t*) line, 0x50000L, 0xF00000L);
+  if(save_sram((uint8_t*) line, 0x50000L, 0xF00000L)) netblk_saved(NB_SAVE_STATE, slot, line);
   /* Reflect fresh occupancy for the STATES tab without a re-scan: OR this slot's bit
      into the published mask. */
   if(slot >= 1 && slot <= 4) {

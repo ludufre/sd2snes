@@ -33,6 +33,7 @@ memory.c: RAM operations
 #include "cic.h"
 #include "crc.h"
 #include "crc32.h"
+#include "netblk.h"
 #include "bootleg.h"
 #include "ff.h"
 #include "fileops.h"
@@ -49,6 +50,7 @@ memory.c: RAM operations
 #include "bootzx0.h"    /* generated: snesboot.h re-packed as ZX0 (Makefile); on the Mk.II
                            only the size and CRC of the card file /sd2snes/bootscr.img */
 #include "msu1.h"
+#include "radio.h"
 #include "sufami.h"
 #include "cli.h"
 #include "cheat.h"
@@ -379,6 +381,12 @@ static void load_stream(const load_ctx_t *c) {
      desambigua um wedge nessa janela de um wedge no nes_load_prg. */
   nes_dbg_log("PRE_STUB");
   if(flags & LOADROM_WAIT_SNES) snes_set_snes_cmd(0x77);
+  /* BS-X base-unit: the loaded file IS the BIOS -> stream it straight into the cart-ROM
+     window at SRAM_BSX_BIOS_ADDR (where address.v maps $00-$3f/$80-$bf in BS-X mode), not
+     the 0x0 ROM-staging area the .bs pack path uses. */
+  if(romprops.mapper_id == 3 && romprops.bsx_baseunit) {
+    base_addr = SRAM_BSX_BIOS_ADDR;
+  }
   set_mcu_addr(base_addr + romprops.load_address);
   /* skip the stream on a survived recore reload (patched ROM is already in PSRAM) */
   if(!(ips_recore_active && ips_recore_skip_restream)) {
@@ -840,30 +848,76 @@ static void load_set_features(const load_ctx_t *c) {
    Takes ticksstart only to close out the load timer printed here. */
 static uint8_t load_st018(const uint8_t *filename);
 
-static void load_stage_bios(tick_t ticksstart) {
+static void load_stage_bios(uint8_t *filename, tick_t ticksstart) {
   tick_t ticks_total=0;
   printf("rom header map: %02x; mapper id: %d\n", romprops.header.map, romprops.mapper_id);
   ticks_total=getticks()-ticksstart;
   printf("%u ticks total\n", ticks_total);
   if(romprops.mapper_id==3) {
     printf("BSX Flash cart image\n");
-    printf("attempting to load BSX BIOS /sd2snes/bsxbios.bin...\n");
-    load_sram_offload((uint8_t*)"/sd2snes/bsxbios.bin", 0x800000, LOADRAM_AUTOSKIP_HEADER);
-    printf("attempting to load BS data file /sd2snes/bsxpage.bin...\n");
-    load_sram_offload((uint8_t*)"/sd2snes/bsxpage.bin", 0x900000, 0);
+    if(romprops.bsx_baseunit) {
+      /* the loaded .sfc IS the BS-X BIOS, already streamed to SRAM_BSX_BIOS_ADDR by
+         load_stream.  The Memory Pack is a SEPARATE, PERSISTENT <sfc>.mpk at the writable
+         SRAM_BSX_BASE_PACK_ADDR; absent -> a blank pack the city formats and saves its
+         over-the-air downloads into.  Seed the autosave baseline so prepare_reset only
+         writes the .mpk back when the city actually changed the pack. */
+      load_bs_baseunit_pack(filename);
+      bs_pack_crc_old = calc_sram_crc(SRAM_BSX_BASE_PACK_ADDR, SRAM_BSX_BASE_PACK_SIZE, 0);
+      bs_pack_crc = bs_pack_offset = bs_pack_diff = bs_pack_same = 0;
+      bs_pack_didnotsave = bs_pack_save_failed = 0;
+    } else {
+      /* .bs pack game: the BIOS comes from the SD; the loaded .bs is the pack.  The .bs at
+         0x000000 (ROM staging) is READ-ONLY, so the SNES can't save there -- copy it to the
+         WRITABLE pack too (address.v serves every mapper-3 pack view from there).
+         load_sram_offload = sd_offload DMA, no MCU buffer. */
+      printf("attempting to load BSX BIOS /sd2snes/bsxbios.bin...\n");
+      load_sram_offload((uint8_t*)"/sd2snes/bsxbios.bin", SRAM_BSX_BIOS_ADDR, LOADRAM_AUTOSKIP_HEADER);
+      load_sram_offload(filename, SRAM_BSX_BASE_PACK_ADDR, LOADRAM_AUTOSKIP_HEADER);
+    }
+    /* bsxpage.bin is optional: absent -> the broadcast page is left for a live satellite
+       feed (the host writes it before boot; the Town reads the Channel Map once at boot) */
+    if(file_exists("/sd2snes/bsxpage.bin")) {
+      printf("attempting to load BS data file /sd2snes/bsxpage.bin...\n");
+      load_sram_offload((uint8_t*)"/sd2snes/bsxpage.bin", SRAM_BSX_PAGE_ADDR, 0);
+    } else {
+      printf("no bsxpage.bin: broadcast page left for a live feed\n");
+    }
+    /* the base unit's PSRAM is volatile and apart from the pack (memmap.h): it starts empty, so
+       nothing a previous session left there (the Town's cache, a dest-1 program) is seen as a file */
+    sram_memset(SRAM_BSX_PSRAM_ADDR, SRAM_BSX_PSRAM_SIZE, 0x00);
+    /* over-the-air download: a descriptor left in PSRAM by an earlier session must not
+       arm the receiver of this one (bsx_dl.c) -- wipe the mailbox magic */
+    sram_memset(SRAM_BSX_DL_MBOX_ADDR, 4, 0x00);
+    sram_memset(SRAM_BSX_DL_STATUS_ADDR, BSX_DL_STATUS_BYTES, 0x00);
+    /* the radio's block: a Town request (RH_REQ) left from an earlier Town must not open a session in
+       this one before its host asks (radio.h, THE TOWN) */
+    sram_memset(SRAM_RADIO_ADDR, RADIO_BLK_SIZE, 0x00);
+    /* sync the pack erase seq to the FPGA's current value so a stale seq doesn't trigger a
+       spurious erase of the freshly-loaded pack on the first in-game poll. */
+    bs_pack_erase_seq = (fpga_status() >> 11) & 0x3;
     printf("Type: %02x\n", romprops.header.destcode);
     set_bsx_regs(0xf6, 0x09);
-    uint16_t rombase;
-    if(romprops.header.ramsize & 1) {
-      rombase = romprops.load_address + 0xff00;
+    if(!romprops.bsx_baseunit) {
+      /* .bs game header sanitize (limited-play / date-gate): the BIOS re-walks the block
+         header on boot.  Written to BOTH the 0x0 ROM staging AND the writable pack copy,
+         since every pack view is served from the latter.  NOT done for a base unit: there
+         the pack holds a real Memory Pack directory, not a game header. */
+      uint16_t rombase;
+      if(romprops.header.ramsize & 1) {
+        rombase = romprops.load_address + 0xff00;
 // set_bsx_regs(0x36, 0xc9);
-    } else {
-      rombase = romprops.load_address + 0x7f00;
+      } else {
+        rombase = romprops.load_address + 0x7f00;
 // set_bsx_regs(0x34, 0xcb);
+      }
+      sram_writebyte(0x33, rombase+0xda);
+      sram_writebyte(0x00, rombase+0xd4);
+      sram_writebyte(0x00, rombase+0xd5);
+      uint32_t packfix = SRAM_BSX_BASE_PACK_ADDR + (uint32_t)(rombase - romprops.load_address);
+      sram_writebyte(0x33, packfix+0xda);
+      sram_writebyte(0x00, packfix+0xd4);
+      sram_writebyte(0x00, packfix+0xd5);
     }
-    sram_writebyte(0x33, rombase+0xda);
-    sram_writebyte(0x00, rombase+0xd4);
-    sram_writebyte(0x00, rombase+0xd5);
     if(CFG.bsx_use_usertime) {
       set_fpga_time(srtctime2bcdtime(CFG.bsx_time));
     } else {
@@ -1453,10 +1507,15 @@ static uint32_t load_identify(load_ctx_t *c) {
    needs one of them gets fpga_basex, the same core with all of them in.  The pack slot
    is only confirmed after the ROM is staged (load_bs_pack_slot), i.e. after the FPGA is
    configured, so a base-mapper cart with a .mpk next to it takes the variant up front:
-   it is a superset of the base core.  Everywhere else there is one base core. */
+   it is a superset of the base core.  A BS-X cart (mapper 3) gets fpga_bsx: the base core
+   with the satellite receiver for the over-the-air download (bsx.v, BSX_MK2), which fits
+   neither of the other two; it is built on the lean one, since mapper 3 needs none of the
+   basex extensions (the pack slot is never armed for it).  Everywhere else there is one
+   base core. */
 static const uint8_t *load_base_core(const load_ctx_t *c) {
 #ifdef CONFIG_MK2
   if(!romprops.fpga_conf) {
+    if(romprops.mapper_id == 3) return FPGA_BSX;
     if(romprops.has_sufami || romprops.mapper_id == 4
        || (romprops.fpga_features & FEAT_BSLOROM)) return FPGA_BASEX;
     if((c->flags & LOADROM_WITH_SRAM)
@@ -1499,14 +1558,19 @@ static int load_is_experimental(void) {
    through file_handle, which still holds the ROM. */
 uint8_t exp_warn_dismissed;
 
-static int load_confirm_experimental(void) {
+/* The feature bits of the menu image in PSRAM (MENU_CAP_FEAT_*, the marker's 4th byte), 0
+   for a menu without the marker. */
+uint8_t menu_cap_feat(void) {
   uint8_t caps[4];
+  sram_readblock(caps, SRAM_MENU_ADDR + MENU_ADDR_SYSINFO_CAPS, sizeof(caps));
+  return caps[0] == MENU_CAP_MAGIC0 && caps[1] == MENU_CAP_MAGIC1 ? caps[3] : 0;
+}
+
+static int load_confirm_experimental(void) {
   uint8_t answer = 0;
   tick_t start;
   if(!CFG.warn_experimental) return 1;
-  sram_readblock(caps, SRAM_MENU_ADDR + MENU_ADDR_SYSINFO_CAPS, sizeof(caps));
-  if(caps[0] != MENU_CAP_MAGIC0 || caps[1] != MENU_CAP_MAGIC1
-     || !(caps[3] & MENU_CAP_FEAT_EXPWARN)) return 1;
+  if(!(menu_cap_feat() & MENU_CAP_FEAT_EXPWARN)) return 1;
   sram_writebyte(0, SRAM_EXP_ANSWER_ADDR);
   sram_writebyte(EXP_ASK_MAGIC, SRAM_EXP_ASK_ADDR);
   printf("experimental core: asking the menu\n");
@@ -1572,14 +1636,12 @@ static uint32_t load_check_prereqs(load_ctx_t *c) {
   if(romprops.has_sufami && !file_exists((const char*)STBIOS_FW)) {
     return load_abort_missing(flags, MENU_ERR_SUPPLFILE, "stbios.bin");
   }
-  /* BS-X BIOS + data page (mapper_id 3 = BS-X Flash cart); both are loaded by
-     the BS-X path in load_stage_bios with their result ignored. */
-  if(romprops.mapper_id == 3) {
+  /* BS-X BIOS (mapper_id 3 = BS-X Flash cart), loaded by the BS-X path in
+     load_stage_bios.  A base unit needs none (the loaded .sfc IS the BIOS), and the data
+     page bsxpage.bin is optional: absent, the broadcast page is left for a live feed. */
+  if(romprops.mapper_id == 3 && !romprops.bsx_baseunit) {
     if(!file_exists("/sd2snes/bsxbios.bin")) {
       return load_abort_missing(flags, MENU_ERR_SUPPLFILE, "bsxbios.bin");
-    }
-    if(!file_exists("/sd2snes/bsxpage.bin")) {
-      return load_abort_missing(flags, MENU_ERR_SUPPLFILE, "bsxpage.bin");
     }
   }
   /* SGB boot ROM (sgbN_boot.bin); the SNES BIOS sgbN_snes.bin was already
@@ -1630,7 +1692,8 @@ static void load_reconfigure_fpga(const load_ctx_t *c) {
 #ifdef CONFIG_MK2
   /* the FPGA holds the other flavour of the base core: it has to be swapped */
   uint8_t base_swap = fpga_config != base_core
-                      && (fpga_config == FPGA_BASE || fpga_config == FPGA_BASEX);
+                      && (fpga_config == FPGA_BASE || fpga_config == FPGA_BASEX
+                          || fpga_config == FPGA_BSX);
 #else
   const uint8_t base_swap = 0;
 #endif
@@ -1677,6 +1740,9 @@ uint32_t load_rom(uint8_t* filename, uint32_t base_addr, uint8_t flags) {
      SPC7110 RTC) must stop before the core changes under it, and a menu module's screen
      is gone. */
   module_drop();
+  /* An internet radio session also belongs to what ran before: a load that is not the menu's own
+     (a BOOT or a MENU_RESET by USB) must not leave the host writing PCM into the ROM area. */
+  if(radio_active()) { menu_sfx_stop(); radio_shutdown(); }
 #ifndef CONFIG_MK2
   nesave_detach();                    /* the previous game's battery must not follow this load */
 #endif
@@ -1715,7 +1781,10 @@ uint32_t load_rom(uint8_t* filename, uint32_t base_addr, uint8_t flags) {
      load, and between pass 1 and the recore reload. */
   if(!c.is_menu && (flags & LOADROM_WAIT_SNES) && !load_check_prereqs(&c)) return 0;
   /* the game is going to run: the clipboard's names in $E1.. are about to be its save RAM */
-  if(!c.is_menu) fileman_forget();
+  if(!c.is_menu) {
+    fileman_forget();
+    sram_writelong(0, SRAM_CLOUDIDX_ADDR);   /* the host's CLOUDIDX (netblk.h) is save RAM from here */
+  }
   if(flags & LOADROM_WAIT_SNES) {
     printf("Setting cmd=0x55...");
     snes_set_snes_cmd(0x55);
@@ -1763,7 +1832,10 @@ uint32_t load_rom(uint8_t* filename, uint32_t base_addr, uint8_t flags) {
   }
 #endif
 
-  load_stage_bios(ticksstart);
+  load_stage_bios(c.filename, ticksstart);
+  /* BS-X: a host on the USB port that plays the broadcast writes the page window now, before
+     the Town boots and reads its Channel Map (netblk.h, "BS-X"); bounded */
+  if(romprops.mapper_id == 3 && (flags & LOADROM_WAIT_SNES) && !ips_recore_active) netblk_bsx_wait();
   load_setup_masks(&c);
   readled(0);
 
@@ -1929,9 +2001,15 @@ void init(uint8_t *filename) {
     manual_stage_meta(filename);
   }
   if(staged) {
+#ifdef CONFIG_RA_SNAP
+    ra_snap_reset();   /* hardcore is decided here, before the two below arm anything */
+#endif
     cheat_program();
     savestate_program();
   }
+#ifdef CONFIG_RA_SNAP
+  else ra_hardcore = ra_off = ra_hook_forced = 0;   /* no hooks to lock down, and no capture either */
+#endif
   fpga_set_features(romprops.fpga_features);
   fpga_reset_srtc_state();
   snes_set_mcu_cmd(0);
@@ -2224,7 +2302,8 @@ void slot_sidecar_state_set(const char *src, uint8_t ss) {
    file exists, its date and its size, as text the menu prints as is.  The date follows
    the menu language like the clock does (snes/time.a65 time_date_sep, lockstep below). */
 _Static_assert(SAVES_BLK_SIZE == 264, "SAVES_BLK: memmap.h reserves 264 B");
-_Static_assert(SAVES_E_SIZE + SAVES_SIZE_LEN <= SAVES_ENTRY_SIZE && SAVES_E_DATE + SAVES_DATE_LEN <= SAVES_E_SIZE,
+_Static_assert(SAVES_E_SIZE + SAVES_SIZE_LEN <= SAVES_E_CLOUD && SAVES_E_DATE + SAVES_DATE_LEN <= SAVES_E_SIZE
+               && SAVES_E_CLOUD < SAVES_E_FDATE && SAVES_E_FTIME + 2 <= SAVES_ENTRY_SIZE,
                "SAVES_BLK entry fields overlap");
 static const uint8_t saves_date_fmt[] = {   /* bit 7 = day first, bit 6 = year first; low 6 bits = separator */
   0x2f, 0xaf, 0xaf, 0xae, 0xaf, 0xaf, 0xae, 0xad, 0x6f, 0x2f
@@ -2248,14 +2327,18 @@ static void saves_entry(const char *src, uint8_t kind, uint8_t slot, uint8_t on)
   uint8_t e[SAVES_ENTRY_SIZE];
   char path[256];
   FILINFO fno;
+  uint32_t sz = 0;
+  uint8_t i = kind * SAVES_SLOTS + slot;
   memset(e, 0, sizeof(e));
   fno.lfname = NULL;
   if(on && saves_path(path, sizeof(path), src, kind, slot) >= 0
      && f_stat((TCHAR *)path, &fno) == FR_OK) {
     uint8_t f = saves_date_fmt[CFG.language < sizeof(saves_date_fmt) ? CFG.language : 0];
     unsigned d = fno.fdate & 0x1f, m = (fno.fdate >> 5) & 0x0f;
-    uint32_t sz = fno.fsize;
+    sz = fno.fsize;
     e[SAVES_E_FLAGS] = SAVES_EF_EXISTS;
+    memcpy(e + SAVES_E_FDATE, &fno.fdate, 2);   /* the raw FAT stamp, for the cloud column */
+    memcpy(e + SAVES_E_FTIME, &fno.ftime, 2);
     /* FAT fdate [15:9] year-1980, [8:5] month, [4:0] day; ftime [15:11] hour, [10:5] min */
     unsigned y = 1980 + (fno.fdate >> 9);
     snprintf((char *)e + SAVES_E_DATE, SAVES_DATE_LEN,
@@ -2267,8 +2350,8 @@ static void saves_entry(const char *src, uint8_t kind, uint8_t slot, uint8_t on)
     else snprintf((char *)e + SAVES_E_SIZE, SAVES_SIZE_LEN, "%lu B", (unsigned long)sz);
   }
   file_res = FR_OK;
-  sram_writeblock(e, SRAM_SAVES_ADDR + SAVES_HDR_SIZE
-                     + (kind * SAVES_SLOTS + slot) * SAVES_ENTRY_SIZE, sizeof(e));
+  sram_writeblock(e, SRAM_SAVES_ADDR + SAVES_HDR_SIZE + i * SAVES_ENTRY_SIZE, sizeof(e));
+  sram_writelong(sz, SRAM_SAVES_FSIZE_ADDR + i * 4);   /* the exact size, for the cloud column */
 }
 
 /* Publish SAVES_BLK for the saves keyed off src: the battery saves always, the savestates
@@ -2337,7 +2420,8 @@ void save_srm(uint8_t* filename, uint32_t sram_size, uint32_t base_addr) {
        and can never diverge. */
     if(append_srm_name(srmfile, sizeof(srmfile), filename, srm_slot) < 0) return;
     path_asset_mkdir(srmfile);                /* create only AFTER the name exists */
-    save_sram((uint8_t*)srmfile, sram_size, base_addr);
+    if(save_sram((uint8_t*)srmfile, sram_size, base_addr))
+      netblk_saved(NB_SAVE_SRM, srm_slot + 1, srmfile);
 }
 
 /* Stage the in-game SAVES-tab status block ($FF0730, 48B, SRAM_SAVEINFO_ADDR) that the
@@ -2401,6 +2485,31 @@ void saveinfo_stage(uint8_t *filename) {
   sram_writebyte(slotmask, SRAM_SRM_SLOT_STATUS_ADDR);
 }
 
+/* BS-X base unit: stage its persistent Memory Pack (<sfc>.mpk) into the WRITABLE pack at
+   SRAM_BSX_BASE_PACK_ADDR (address.v serves every mapper-3 pack view from there).  Absent
+   -> a blank erased-flash (0xFF) pack the city formats on first use.  Own frame (256 B
+   path buffer) to keep load_rom's stack small. */
+__attribute__((noinline)) void load_bs_baseunit_pack(uint8_t* filename) {
+  char mpk[256];
+  if(append_save_basename(mpk, sizeof(mpk), filename, ".mpk") >= 0
+     && file_exists((const char*)mpk)) {
+    printf("loading Memory Pack %s\n", mpk);
+    load_sram_offload((uint8_t*)mpk, SRAM_BSX_BASE_PACK_ADDR, 0);
+  } else {
+    printf("no Memory Pack: blank (0xFF)\n");
+    sram_memset(SRAM_BSX_BASE_PACK_ADDR, SRAM_BSX_BASE_PACK_SIZE, 0xff);
+  }
+}
+
+/* persist the base unit's writable Memory Pack back to <sfc>.mpk. */
+__attribute__((noinline)) void save_bs_baseunit_pack(uint8_t* filename) {
+  char mpk[256];
+  if(append_save_basename(mpk, sizeof(mpk), filename, ".mpk") < 0) return;
+  path_asset_mkdir(mpk);                      /* create only AFTER the name exists */
+  if(save_sram((uint8_t*)mpk, SRAM_BSX_BASE_PACK_SIZE, SRAM_BSX_BASE_PACK_ADDR))
+    netblk_saved(NB_SAVE_MPK, 0, mpk);
+}
+
 /* stage <rom>.mpk into PSRAM at BS_PACK_ADDR.  returns 1 if a pack loaded, 0 = empty
    slot (no file -> nothing mapped, game boots standalone).  .mpk not .bs (.bs is a
    bootable BS-X ROM type in the browser). */
@@ -2428,7 +2537,8 @@ void save_bs_pack(uint8_t* filename) {
   char bsfile[256];
   if(append_save_basename(bsfile, sizeof(bsfile), filename, ".mpk") < 0) return;
   path_asset_mkdir(bsfile);                   /* create only AFTER the name exists */
-  save_sram((uint8_t*)bsfile, BS_PACK_SIZE, BS_PACK_ADDR);
+  if(save_sram((uint8_t*)bsfile, BS_PACK_SIZE, BS_PACK_ADDR))
+    netblk_saved(NB_SAVE_MPK, 0, bsfile);
 }
 
 /* Returns 1 on success, 0 on any failure.  The three legacy callers (.srm, .mpk,

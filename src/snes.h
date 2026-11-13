@@ -73,16 +73,14 @@
 #define SNES_CMD_CLR_THEME           (0x2d) /* clear the menu theme back to the baked default, then reload menu */
 #define SNES_CMD_SET_MENU_SPC        (0x2e) /* selected .spc (any visible folder): get_selected_name -> store full path in CFG.bgm_name, enable music, then reload menu (in-place restart black-screened; see main.c) */
 #define SNES_CMD_CLR_MENU_SPC        (0x2f) /* clear CFG.bgm_name -> revert menu BGM to the /sd2snes/menu.spc fallback */
-/* WiFi-in-menu commands (bridged to the ESP via uart_proto WIFI_* opcodes).
-   RESERVED here so the command map stays lockstep with feat-esp32companion: the
-   Companion port owns 0x30-0x33, which is why game-info lives at 0x34-0x37 below.
-   No MCU handler in this branch (no ESP link yet) -- adding WiFi later is purely
-   additive (fill in the cases), with zero command renumbering. */
-#define SNES_CMD_WIFI_SCAN           (0x30) /* RESERVED (Companion): queue an AP scan on the ESP */
-#define SNES_CMD_WIFI_GET            (0x31) /* RESERVED (Companion): write current status + scan list to SRAM (WIFI_BLK) */
-#define SNES_CMD_WIFI_CONNECT        (0x32) /* RESERVED (Companion): connect using ssid/pass the menu wrote to SRAM */
-#define SNES_CMD_WIFI_FORGET         (0x33) /* RESERVED (Companion): forget the saved network */
-/* game-info commands live at 0x34-0x37 (WiFi owns 0x30-0x33) -- see reservation note above */
+/* WiFi-in-menu commands: the menu has written a request into WIFI_BLK (layout WQ_* in
+   netblk.h); the firmware only numbers it for the host on the USB port (netblk_wifi_req)
+   and ACKs. The opcode the menu sends is a hint, the request's op byte is what counts. */
+#define SNES_CMD_WIFI_SCAN           (0x30) /* request: scan for networks */
+#define SNES_CMD_WIFI_GET            (0x31) /* request: status (also the generic "a request is queued") */
+#define SNES_CMD_WIFI_CONNECT        (0x32) /* request: connect to the ssid/password in the payload */
+#define SNES_CMD_WIFI_FORGET         (0x33) /* request: forget the saved network */
+/* game-info commands live at 0x34-0x37 (WiFi owns 0x30-0x33) */
 #define SNES_CMD_GAME_INFO           (0x34) /* parse /sd2snes/info/<rom>.yml + stage cover/screenshot for the pre-boot info screen (non-booting; like LOAD_COVER) */
 #define SNES_CMD_GAME_INFO_RECENT    (0x35) /* like GAME_INFO but for the recent game at the index in MCU_PARAM (resolved via LAST_FILE) */
 #define SNES_CMD_GAME_INFO_FAVORITE  (0x36) /* like GAME_INFO but for the favorite game at the index in MCU_PARAM (resolved via FAVORITES_FILE) */
@@ -95,21 +93,6 @@
 #define SNES_CMD_MEMTEST             (0x3d) /* "Memory test" (menu): walk the data/address lines of the PSRAM and of the 4 Mbit SRAM and publish the findings in SRAM_MEMTEST_ADDR (src/memtest.h). Always the full test (~60s): the line walk, then a write/verify sweep of every cell in both arrays, skipped when the walk already failed. MCU_PARAM+7 is ignored (menus still write $5a there, the byte that selected the full test on firmware that offered a walk-only mode). Reconfigures the FPGA to fpga_test and holds the SNES in reset throughout, so the reloaded menu is what reports the result -- same shape as EXPORT_PATCHED_ROM. Refuses IN PLACE (writes MEMTEST_STATE_NOCORE, ACKs $55, SNES left running) when /sd2snes/fpga_test.<ext> is not on the card, so a missing core costs no blind reload. */
 #define SNES_CMD_PLAY_PCM            (0x3e) /* menu PCM player: play the selected .pcm (an MSU-1 audio track) on the cartridge DAC. MCU_PARAM carries cwd+direntry exactly like LOADROM; the handler is get_selected_name + pcmplay_start. Non-booting and non-reloading -- the menu stays up and the player screen reads progress from PCMPLAY_BLK, which the MCU republishes once per menu-loop pass with no command of its own. Lockstep with CMD_PLAY_PCM in snes/memmap.i65. */
 #define SNES_CMD_PCM_CTL             (0x3f) /* menu PCM player transport: MCU_PARAM low byte = PCMPLAY_CTL_* (0 stop, 1 pause, 2 resume). Pause only freezes the DAC read pointer, keeping the file open and the position (see pcmplay_pause). Non-booting. Lockstep with CMD_PCM_CTL in snes/memmap.i65. */
-
-/* WiFi SRAM block layout (base = SRAM_WIFI_ADDR; menu side = WIFI_BLK $FF4000).
-   RESERVED for the Companion port -- its own dedicated 437-byte block ($FF4000..$FF41B5),
-   no longer aliases the sysinfo block (so the two can coexist). Kept here so the future
-   WiFi code uses these offsets. */
-#define WIFI_OFF_CONNECTED  0    /* u8  */
-#define WIFI_OFF_RSSI       1    /* i8  */
-#define WIFI_OFF_SSID       2    /* char[33] */
-#define WIFI_OFF_IP         35   /* char[16] */
-#define WIFI_OFF_SCAN_CNT   51   /* u8  */
-#define WIFI_OFF_SCAN_SEQ   52   /* u8  */
-#define WIFI_OFF_APS        53   /* scan_cnt * { i8 rssi, u8 enc, char ssid[33] } = 35B each */
-#define WIFI_AP_STRIDE      35
-#define WIFI_OFF_REQ_SSID   340  /* char[33] - menu writes (CONNECT) */
-#define WIFI_OFF_REQ_PASS   373  /* char[64] - menu writes (CONNECT) */
 
 #define SNES_CMD_SAVESTATE           (0x40)
 #define SNES_CMD_LOADSTATE           (0x41)
@@ -124,6 +107,7 @@
 #define SNES_CMD_MOD_OPEN            (0x4d) /* open a card module (module.h) on the selected file: MCU_PARAM carries cwd+direntry like CMD_PLAY_PCM, MCU_PARAM+7 = the MODULE_ID_*. The module publishes its own status block; SRAM_MODULE_STATUS says whether it loaded. Lockstep with CMD_MOD_OPEN in snes/memmap.i65. */
 #define SNES_CMD_GAMEOPT             (0x51) /* per-game options (gameopt.h): MCU_PARAM+9 = GAMEOPT_OP_*, +10 = option, +11 = value. From the menu, +8 = where the game is (0 browser, 1 recents, 2 favorites; +0..7 as for that family's other commands); in game, the running game (the value takes effect at once). Answers in GAMEOPT_BLK. Lockstep with CMD_GAMEOPT in snes/memmap.i65. */
 #define SNES_CMD_THEME_INFO          (0x53) /* before the box shown for a .thm: theme_info(selected entry) */
+#define SNES_CMD_RADIO               (0x54) /* internet radio (radio.h): MCU_PARAM+0 = RADIO_OP_START / RADIO_OP_STOP.  The menu has put WIFI_OP_RADIO_START / _STOP in WIFI_BLK first; the firmware arms (or releases) the DAC and then numbers that request for the host (netblk_wifi_req). Non-booting. Old firmware ACKs it as unknown: the menu sees no RADIO_BLK magic. Lockstep with CMD_RADIO in snes/memmap.i65 */
 #define SNES_CMD_CLR_FONT            (0x52) /* back to the menu's own font: clear CFG.font_name (the .sfn), then reload menu */
 #define SNES_CMD_INTRO_MSU           (0x57) /* the menu's power-on intro (snes/introclip.a65): stream /sd2snes/intro.msu (msu1conv video) through the MSU-1 data port and intro.pcm as its audio track, until SNES_CMD_INTRO_END (msu1_intro, msu1.c). The echo comes first, then the MCU stays in that loop; MCU_CMD_RDY after the end. Lockstep with snes/memmap.i65 */
 #define SNES_CMD_INTRO_END           (0x58)

@@ -170,6 +170,7 @@
 #include "sdnative.h"
 #include "cfg.h"
 #include "wdiag.h"
+#include "bserase.h"
 
 extern cfg_t CFG;   /* bus_compat -> featurebits[13] in fpga_set_features */
 
@@ -339,6 +340,51 @@ uint16_t fpga_status() {
   return result;
 }
 
+int8_t fpga_bs_erase_all(uint8_t seq) {
+  fpga_test();   /* a core without FPGA_CMD_BSERASEINFO then answers 0xA5 0xA5 */
+  FPGA_SELECT();
+  FPGA_TX_BYTE(FPGA_CMD_BSERASEINFO);
+  uint8_t b1 = FPGA_RX_BYTE();
+  uint8_t b2 = FPGA_RX_BYTE();
+  FPGA_DESELECT();
+  return bs_erase_all_of(b1, b2, seq);
+}
+
+/* BS-X over-the-air download bridge (FPGA receiver in bsx.v, BSX_RX; only sent with a BS-X
+ * cart loaded, i.e. the base core or the mk2 bsx variant).
+ * ctl: bit0 = arm (1 keeps the receiver armed on `chan`), bit1 = stage a fragment, bit2 = the
+ * fragment's prefix table is at its slot + 0x8100 (relayed as the host wrote it; bsx_dl.h).
+ * A fragment lives in the ring at SRAM_BSX_DL_RING_ADDR + base; `frames` = ceil(size/22).
+ * The base/frames are clocked into the FPGA before the stage strobe (byte 10). */
+void fpga_bs_dl_set(uint8_t ctl, uint16_t chan, uint32_t base, uint16_t frames) {
+  FPGA_SELECT();
+  FPGA_TX_BYTE(FPGA_CMD_BSXDLSET);       /* 1: opcode */
+  FPGA_TX_BYTE(ctl);                     /* 2: bit0=arm, bit1=stage */
+  FPGA_TX_BYTE(chan & 0xff);             /* 3: channel lo */
+  FPGA_TX_BYTE((chan >> 8) & 0x03);      /* 4: channel hi (2 bits) */
+  FPGA_TX_BYTE(base & 0xff);             /* 5: ring base lo */
+  FPGA_TX_BYTE((base >> 8) & 0xff);      /* 6: ring base mid */
+  FPGA_TX_BYTE((base >> 16) & 0x01);     /* 7: ring base hi (1 bit, <=128KB) */
+  FPGA_TX_BYTE(frames & 0xff);           /* 8: frames lo (16-bit: a 32KB data group = 1490) */
+  FPGA_TX_BYTE((frames >> 8) & 0xff);    /* 9: frames hi */
+  FPGA_TX_BYTE(0x00);                    /* 10: apply arm + stage strobe (rising) */
+  FPGA_TX_BYTE(0x00);                    /* 11: clear the stage strobe */
+  FPGA_DESELECT();
+}
+
+/* Read the receiver's state (BSX_DL_FPGA_BYTES): out[0] = drain notify (bumps mod 4 once
+   each time the Town fully consumes the loaded fragment with none staged behind it,
+   edge-compared like bs_erase_seq), out[1..2] = the channel the Town tuned stream 0 to
+   (10 bits, LE), out[3] = flags (BS_DL_ST_F_* in bsx_dl.h; an older core sets only bits 0-1),
+   out[4..8] = the debug probe (bsx.v bs_dl_dbg_*; zeros without it, as on the mk2),
+   out[9] = fragment loads (wraps; zero on an older core). */
+void fpga_bs_dl_status(uint8_t *out) {
+  FPGA_SELECT();
+  FPGA_TX_BYTE(FPGA_CMD_BSXDLSEQ);
+  for(uint8_t i = 0; i < BSX_DL_FPGA_BYTES; i++) out[i] = FPGA_RX_BYTE();
+  FPGA_DESELECT();
+}
+
 void fpga_set_sddma_range(uint16_t start, uint16_t end) {
   DBG_SD_OFFLOAD printf("FPGA set partial range %u - %u\n", start, end);
   FPGA_SELECT();
@@ -398,6 +444,17 @@ uint8_t fpga_sfx_status(void) {
   st = FPGA_RX_BYTE();
   FPGA_DESELECT();
   return st;
+}
+
+/* The MSU-1 volume register (msu.v volume_r): only the SNES writes it ($2006), and a configuration of
+   the FPGA puts it back to its initial value. */
+uint8_t fpga_msu_volume(void) {
+  uint8_t v;
+  FPGA_SELECT();
+  FPGA_TX_BYTE(FPGA_CMD_MSUGETVOLUME);   /* 0xf4 */
+  v = FPGA_RX_BYTE();
+  FPGA_DESELECT();
+  return v;
 }
 
 /* Abort the SFX fetcher and hand the dac_buf write port back to the MCU SD-DMA path

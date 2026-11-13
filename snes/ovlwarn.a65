@@ -17,10 +17,10 @@
 ; generic "load error" line is shown instead.
 ; ===========================================================================
 
-.link page $c1
+; Bank $C0: every access here is long and it is only reached by jsl, so it lives where there
+; is room ($C1 is the tighter bank).
+.link page $c0
 #include "memmap.i65"
-; memmap.i65 re-asserts '.link page $c0' on include; re-declare $c1 AFTER it.
-.link page $c1
 
 ovl_warn:
   php

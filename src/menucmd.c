@@ -10,6 +10,8 @@
 #include "fpga_spi.h"
 #include "filetypes.h"
 #include "memory.h"
+#include "netblk.h"
+#include "radio.h"
 #include "snes.h"
 #include "cover.h"
 #include "gameinfo.h"
@@ -655,6 +657,24 @@ aborted:
 
 uint8_t menucmd_dispatch(uint8_t cmd, uint8_t *menu_reload) {
   switch(cmd) {
+    case SNES_CMD_WIFI_SCAN:
+    case SNES_CMD_WIFI_GET:
+    case SNES_CMD_WIFI_CONNECT:
+    case SNES_CMD_WIFI_FORGET:
+      netblk_wifi_req();          /* the host on the USB port serves it (netblk.h) */
+      return 0;
+    case SNES_CMD_RADIO:
+      /* internet radio (radio.h): the menu's request for the host is already in WIFI_BLK */
+      if(snescmd_readbyte(SNESCMD_MCU_PARAM) == RADIO_OP_START) { radio_start(); return 0; }
+      radio_stop();
+      if(snescmd_readbyte(SNESCMD_MCU_PARAM + 1)) {
+        /* the radio stopped the menu music with a warm reset, which blanked the screen under
+           Settings: back to the browser by a menu reload, which also starts the music again */
+        browser_pos_save(NULL);
+        *menu_reload = 1;
+        return cmd;
+      }
+      return 0;
     case SNES_CMD_QUERY_IPS_PATCHES:
       query_ips_patches();
       return 0;

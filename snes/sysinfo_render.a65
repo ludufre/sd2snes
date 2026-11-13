@@ -6,7 +6,7 @@
 ; program flash than the Mk.II has to spare.  Now the MCU publishes a small BINARY
 ; block (SI2, see memmap.i65) and the MENU formats the 13 lines from templates that
 ; live in the language pool it already ships.  A template is an ordinary localized
-; string in which the bytes $02..$16 are PLACEHOLDERS: si_fmt_tbl maps each one to a
+; string in which the bytes $02..$17 are PLACEHOLDERS: si_fmt_tbl maps each one to a
 ; formatter plus the field it reads.  Placeholders start at $02 because hiprint (and
 ; strlen) treat BOTH $00 and $01 as end-of-string.
 ;
@@ -27,7 +27,7 @@
 .link page $c1
 
 #define SI_COLS         40
-#define SI_FMT_N        21
+#define SI_FMT_N        22
 #define SI_MODEL_ROW    13
 #define CM_TITLE_MAX    46
 
@@ -289,6 +289,21 @@ si_db_u16_flush:
   lda #^text_si_model
   ldx #!text_si_model
   jsr si_line
+  jsr si_flush
+  ; row 14: the host on the USB port.  The flag alone is enough: it lives in the v1 part of
+  ; the block and no v1 firmware sets it, so SI2_ESP_STR (v2) is only read when it is there.
+  ; No host: the row stays blank (draw_window cleared it, and si_draw_empty/oldfw never
+  ; come after a block in the same screen).
+  lda si_flags
+  and #SI2_F_ESP
+  beq si_db_nohost
+  lda #^text_si_link
+  ldx #!text_si_link
+  jsr si_line
+  bra si_db_host_flush
+si_db_nohost:
+  jsr si_blank
+si_db_host_flush:
   jsr si_flush
   plp
   .as : .xl
@@ -1057,9 +1072,14 @@ si_fmt_tbl:
   .word si_f_dec   : .word SI2_SNES_CLK_HZ    : .byt $40  ; $14 SNES master clock
   .word si_f_dec   : .word SI2_U16_SERIAL     : .byt $20  ; $15 Ultra16 serial number
   .word si_f_str   : .word SI2_MODEL_STR      : .byt 28   ; $16 hardware model
+  .word si_f_str   : .word SI2_ESP_STR        : .byt 24   ; $17 the USB host's line (v2+)
   ; si_dispatch reads the parameter with a 16-bit load, so the last entry needs one
   ; byte of padding after it.
   .byt 0
+
+; Row 14's template.  "Link" is the product's name (sd2snes+ Link) and the field is plain
+; ASCII from the host, so the line is the same in every language and needs no pool entry.
+text_si_link .byt "Link: ", $17, 0
 
 ; si_sgb_tbl[state] = 24-bit pointer, padded to four bytes so the index is two shifts.
 si_sgb_tbl:

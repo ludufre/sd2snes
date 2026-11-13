@@ -18,18 +18,19 @@
 ;           $aa: the screen comes back and the gate takes the B path, so the question
 ;           is not asked again on every boot.
 ;
-; WHY $C3: $C0 and $C1 are full. Bank $C3 is lent to the game info screen's guide viewer,
-; so this is only reached through the gates in onboarding_res.a65 ($C1), which check the
-; bank with fm_bank_ok first. Only the `jsl` in main.a65 costs $C0; the near routines this
+; WHY $C4: $C0, $C1 and $C3 are full. Bank $C4 is lent like $C3 (only $C40000-$C46FFF is
+; linked, see link.a65), so this is only reached through the gates in onboarding_res.a65
+; ($C1), which check $C3 with fm_bank_ok and then $C4 with c4_bank_okf first. Only the
+; `jsl` in main.a65 costs $C0; the near routines this
 ; needs are reached through the existing trampolines (ui_call_wopen/wclose/pad/coversync,
 ; gi_call_hiprint) and the fade through onb_call_fade_in/out (memtest's, in $C1).
 ; ===========================================================================
 
-.link page $c3
+.link page $c4
 #include "memmap.i65"
-; memmap.i65 re-asserts '.link page $c0' on include; re-declare $c3 AFTER it (last
-; '.link page' wins and they emit no bytes) so every byte of this object lands in $C3.
-.link page $c3
+; memmap.i65 re-asserts '.link page $c0' on include; re-declare $c4 AFTER it (last
+; '.link page' wins and they emit no bytes) so every byte of this object lands in $C4.
+.link page $c4
 
 #define ONBG_WIN_X   6
 #define ONBG_WIN_Y   11
@@ -45,7 +46,7 @@
 #define ONBG_NLANG   10    /* the language clamps in main.a65/menu.a65 (the tour and the in-game menu fall back to English past their own counts) */
 
 ; -- onboarding_gate: the hook. jsl from $C0; forces DP=0 / DB=$7E like memtest. --
-onbg_gate_c3:
+onbg_gate_c4:
   php
   phb
   phd
@@ -188,22 +189,22 @@ onbg_load_tour:
 ;    list in contextdata.a65 gets a line per release). Same load as the gate's A; a
 ;    refusal shows the firmware's popup (it staged "file missing" + the name) and
 ;    the menu stays where it was. A menu FUNC runs with DP != 0: force DP=0/DB=$7E. --
-onbg_replay_all_c3:
+onbg_replay_all_c4:
   php
   rep #$30 : .al : .xl
   lda #$b500               ; ONB_START_MAGIC in the high byte, the section in the low one
   bra onboarding_replay
-onbg_replay_217_c3:
+onbg_replay_217_c4:
   php
   rep #$30 : .al : .xl
   lda #$b501
   bra onboarding_replay
-onbg_replay_218_c3:
+onbg_replay_218_c4:
   php
   rep #$30 : .al : .xl
   lda #$b502
   bra onboarding_replay
-onbg_replay_219_c3:
+onbg_replay_219_c4:
   php
   rep #$30 : .al : .xl
   lda #$b503

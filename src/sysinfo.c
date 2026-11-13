@@ -18,11 +18,16 @@
 #include "cfg.h"
 #include "sgb.h"
 #include "msu1.h"   /* menu_sfx_pump/active: menu sound effects via the MSU-1 DAC */
+#include "netblk.h"
 
 extern snes_status_t STS;
 extern cfg_t CFG;
 
 static uint32_t sd_tacc_max, sd_tacc_avg;
+/* 1 = this screen already published the card's fields: the partial block of a pass that
+   measures (FS_BUSY, below) goes out only before that, not at every pass of a measurement
+   that a polling host spreads over many passes (sdn_gettacc) -- the card lines blinked */
+static uint8_t si_card_shown;
 
 /* the measured SNES master clock count (this screen is its only reader) */
 uint32_t get_snes_sysclk() {
@@ -47,6 +52,8 @@ int sysinfo_open(void) {
   int v2;
   sd_tacc_max = 0;
   sd_tacc_avg = 0;
+  si_card_shown = 0;
+  sdn_tacc_restart();
   /* Which screen is on the other side? A menu that carries the capability marker reads the
      binary sysinfo_blk_t; anything older still expects 13 formatted text lines it cannot get
      any more. Probed once here, not per pass: the menu image cannot change while the screen
@@ -89,6 +96,39 @@ static void si_setstr(char *dst, size_t cap, const char *src) {
   dst[cap - 1] = 0;
 }
 
+/* Append src (at most its first max bytes, up to a NUL) to the line at *pos, plain ASCII only:
+   the field reaches the menu's font as it is, so anything outside 0x20..0x7e becomes '?'. */
+static int si_cat(char *dst, int pos, const char *src, int max) {
+  for(; max-- && *src && pos < (int)sizeof(((sysinfo_blk_t *)0)->esp_str) - 1; src++) {
+    char c = *src;
+    dst[pos++] = (c < 0x20 || c > 0x7e) ? '?' : c;
+  }
+  return pos;
+}
+
+/* The USB host's line (NETBLK's host area, netblk.h), read only: "<version> <state>", where the
+   state is the address when the host is on a network and paired, and otherwise what is missing.
+   No 'H','S' = no line (the flag stays clear). */
+static void si_host(sysinfo_blk_t *si) {
+  uint8_t h[NB_HOST_LEN];
+  const char *st;
+  int n;
+  sram_readblock(h, SRAM_NETBLK_ADDR + NB_HOST, sizeof(h));
+  if(h[NB_HS_MAGIC] != 'H' || h[NB_HS_MAGIC + 1] != 'S' || h[NB_HS_VER] < NB_HS_VERSION) return;
+  si->flags |= SYSINFO_FLAG_ESP;
+  n = si_cat(si->esp_str, 0, (const char *)h + NB_HS_LINKVER, NB_HS_LINKVER_LEN);
+  si->esp_str[n++] = ' ';
+  st = (const char *)h + NB_HS_IP;
+  if(h[NB_HS_FLAGS] & NB_HS_F_WIFI) {
+    if(!(h[NB_HS_FLAGS] & NB_HS_F_PAIRED)) st = "not paired";
+  } else if(h[NB_HS_FLAGS] & NB_HS_F_AP) {
+    n = si_cat(si->esp_str, n, "AP ", 3);
+  } else {
+    st = "no Wi-Fi";
+  }
+  si_cat(si->esp_str, n, st, NB_HS_IP_LEN);
+}
+
 /* sgb.h orders its enum CHECK/OK/MISMATCH/MISSING; the block orders by severity so the menu can
    index a word table with it. Neither side may assume the other's order. */
 static uint8_t si_sgb_canon(uint8_t state) {
@@ -126,6 +166,7 @@ static int write_sysinfo(int sd_measured) {
   si.sgb_state = si_sgb_canon(sgb_state);
   si.cic_state = get_cic_state();
   si_setstr(si.cic_str, sizeof(si.cic_str), get_cic_statefriendlyname(si.cic_state));
+  si_host(&si);
   if(sysclk == -1) {
     si.flags |= SYSINFO_FLAG_CLK_MEASURING;
   } else {
@@ -139,7 +180,7 @@ static int write_sysinfo(int sd_measured) {
     }
   }
 
-  if (!sd_measured) {
+  if (!sd_measured && !si_card_shown) {
     /* Publish everything that does not depend on the card BEFORE the slow f_getfree, so the
        screen shows live values while the free space is being counted instead of sitting on the
        previous pass' block. Idempotent: the magic is already in place, so the menu never sees a
@@ -158,7 +199,7 @@ static int write_sysinfo(int sd_measured) {
   fssize = ((uint64_t)fatfs.n_fatent - 2LL) * (uint64_t)fatfs.csize * 512LL / 1048576LL;
   fsfree = ((uint64_t)fsfree) * (uint64_t)fatfs.csize * 512LL / 1048576LL;
 
-  if(disk_state == DISK_REMOVED || usbint_server_busy()) {
+  if(disk_state == DISK_REMOVED || usbint_server_card_busy()) {
     /* every card-derived field stays zero from the memset; the flag tells the menu to blank
        those lines rather than print zeros */
     si.flags |= SYSINFO_FLAG_SD_GONE;
@@ -166,6 +207,7 @@ static int write_sysinfo(int sd_measured) {
     sd_tacc_max = 0;
     sd_tacc_avg = 0;
     sd_ok = 0;
+    si_card_shown = 0;
   } else {
     si.sd_maker = sd_cid[1];
     si.sd_oem[0] = sd_cid[2];
@@ -200,6 +242,7 @@ static int write_sysinfo(int sd_measured) {
     }
     si.sgb_state = si_sgb_canon(sgb_state);
     sd_ok = 1;
+    si_card_shown = 1;
   }
   sram_writeblock(&si, SRAM_SYSINFO_ADDR, sizeof(si));
 

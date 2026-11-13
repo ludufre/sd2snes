@@ -1,0 +1,1350 @@
+; ======================================================================
+;  Settings > Link > Firmware updates (the ops WIFI_OP_FW_*, src/netblk.h).  The sd2snes+ Link
+;  looks for, downloads and installs both: the cartridge's firmware (the latest sd2snes+ release,
+;  written to /sd2snes on the card through the USB port) and its own.
+;
+;  WHERE.  Bank $C3, like the Wi-Fi screen (wifi.a65), whose helpers it uses (the request queue's
+;  wfk_time, the line composers wf_lbl / wf_raw / wf_fin / wf_put): bank $C4 has no room left.  It
+;  is reached from Settings > Link only (link.a65 link_h_open calls fw_row_far), and Settings is
+;  open only behind fm_bank_ok, so the bank is there.  Strings: text_wifi_fw_* and their mtext_ /
+;  mdesc_, this bank's pool (fm_str).
+;
+;  THE ROW.  Appended to LINK_TAB (fw_row_far, after the Satellaview row) whenever the Link
+;  answered its status.  A on it: a status request that makes the Link look for both updates
+;  first (the wait box; B gives up), then a submenu of two rows, each "<name> <installed> >
+;  <latest>" when there is something to install, or "<name> <installed> (<why not>)".  A Link
+;  that does not know the ops answers without the 'F' (a popup says to update it from its page).
+;
+;  INSTALL.  A on a row with something to install: the yes/no box ("No" first), then the window
+;  below, which follows the install in WIFI_BLK alone: the request goes out once, and nothing more
+;  is sent until it ends -- in the cartridge's install the Link holds the USB port and the firmware
+;  is busy writing the files the Link sends, so a command would wait for it.  The Link answers BUSY
+;  again and again with the same seq (the state, the percentage and a tick that moves at every
+;  answer), then OK or FAIL.  No sign of life for FW_STALE frames: the Link did not answer.  The
+;  keys do nothing until the end (B closes then).
+;    the cartridge's  OK: the files are on the card and take effect at the next power-on (the
+;                     bootloader flashes the firmware, the menu is read again): the window says to
+;                     turn the console off and on.
+;    the Link's       OK: its new image is the boot one and it restarts a moment later.  The window
+;                     then watches NETBLK's host area (which the Link writes when it finds the
+;                     cartridge again) for a version text other than the one before, at most
+;                     FW_BACKWAIT frames, and says which version came back, or that the Link comes
+;                     back by itself.
+;  Writing the files with the menu running is the Link's web page's case too: the menu runs from
+;  PSRAM, the firmware image is read only by the bootloader, and every file is written as
+;  "<name>.part" and renamed over the old one only once the whole release arrived.
+;
+;  Runs like wifi.a65 (DP 0, DB $7E, fm_env, .as/.xl).  WRAM: FW_* in memmap.i65.
+; ======================================================================
+.link page $c3
+#include "memmap.i65"
+; memmap.i65 re-asserts '.link page $c0' on include; re-declare $c3 AFTER it.
+.link page $c3
+
+/* fileman.a65's (lockstep) */
+#define FMX_L2      $7E980F
+#define FMX_CN      $7E9832
+/* wifi.a65's (lockstep): the window, the answer copy and the request's results, the line */
+#define WF_X        6
+#define WF_Y        9
+#define WF_W        52
+#define WF_TW       48
+#define WF_ANS      $7E9A00
+#define WF_LINE     $7E9C20
+#define WF_OP       $7E9C83
+#define WF_RES      $7E9C86
+#define WF_PAL      $7E9C89
+#define WFR_OK      0
+#define WFR_FAIL    1
+#define WFR_NOANS   2
+#define WFR_CANCEL  3
+#define FW_H        10          /* the install window: 8 lines */
+#define FW_MH       4           /* the submenu's window (fw_menu): 2 rows and the borders */
+#define FW_STALE    5400        /* frames with no sign of life from the Link: 90 s */
+#define FW_BACKWAIT 5400        /* frames for the Link to come back after its update: 90 s */
+#define FW_CHKWAIT  3000        /* frames the status request with the look waits (the Link's 40 s and some) */
+#define FW_TXTLIM   47          /* the rows' texts: FW_CTXT / FW_HTXT hold 48 B */
+#define FW_BARCELLS 40          /* the bar: pct * 2 / 5 cells lit; 40 and " 100%" fit WF_TW */
+#define FW_GLYPH_ON  19         /* the menu's progress bar glyphs (fontedit.py addprogressbar), */
+#define FW_GLYPH_OFF 18         /* as the PCM player's and the paste window's */
+#define FW_VERLEN   10          /* the Link's version text (WQ_A_VER, NB_HOST_LINKVER) */
+/* FW_VARS */
+#define FW_CST      FW_VARS+0   /* the answer's WQ_A_FW_CST .. WQ_A_FW_ERR */
+#define FW_CPCT     FW_VARS+1
+#define FW_HST      FW_VARS+2
+#define FW_HPCT     FW_VARS+3
+#define FW_FLAGS    FW_VARS+4
+#define FW_ERR      FW_VARS+5
+#define FW_ACT      FW_VARS+6   /* the row taken: WQ_FW_CART / WQ_FW_HOST, 0 = B */
+#define FW_SEQ      FW_VARS+7   /* the install request's seq */
+#define FW_WHAT     FW_VARS+8   /* what the install is of */
+#define FW_PHASE    FW_VARS+9   /* the window: 0 installing, 1 the Link restarting, 2 over (B closes) */
+#define FW_WAIT     FW_VARS+10  /* word: frames since the last sign of life */
+#define FW_SIG      FW_VARS+12  /* 3 B: what the window shows: the state, the percentage, the tick */
+#define FW_T        FW_VARS+15  /* scratch */
+#define FW_LIM      FW_VARS+16  /* word: where fw_cat stops */
+#define FW_OLDV     FW_VARS+18  /* 10 B: the Link's version before its update (WQ_A_VER) */
+#define FW_SAVE     FW_VARS+32  /* 14 B: the Link submenu's window, list and bar (link_h_fw) */
+
+; ======================================================================
+;  fw_row_far: the Firmware updates row at the end of LINK_TAB (link.a65 link_h_open, after the
+;  Satellaview row; jsl, DB $7E, .as/.xl in and out).  Its text, FW_ROWTXT, is the label and a
+;  submenu's ellipsis (the row is a function, show_menu adds the ellipsis only to submenus).
+;  Before it, the LED legend's row (link.a65 lg_h_open), when the status answer in WF_ANS names
+;  one (WQ_A_LG_LABEL, netblk.h: a Link that has a legend; the text and the description are the
+;  Link's, in the menu's language, kept in LG_ROWTXT and LG_DESC).  It is built here because
+;  bank $C4 has no room for it.
+; ======================================================================
+fw_row_far:
+  .as : .xl
+  jsr fm_env
+  .as : .xl
+  lda !WF_ANS+WQ_A_LG_LABEL
+  beq fwr_fw
+  rep #$20 : .al
+  lda #WQ_A_LG_LABEL_LEN-1
+  ldx #!WF_ANS+WQ_A_LG_LABEL
+  ldy #!LG_ROWTXT
+  mvn $7e, $7e
+  lda #WQ_A_LG_DESC_LEN-2   ; LG_DESC's last byte stays the NUL it is
+  ldx #!WF_ANS+WQ_A_LG_DESC
+  ldy #!LG_DESC
+  mvn $7e, $7e
+  sep #$20 : .as
+  jsr fwr_end
+  bcs fwr_fw
+  ldx #!lk_lgrow
+  jsr fwr_copy
+  lda #$00
+  sta !$0000, y             ; the end of the table
+fwr_fw:
+  .as : .xl
+  rep #$20 : .al
+  lda #!FW_ROWTXT+28
+  sta !FW_LIM
+  sep #$20 : .as
+  ldx #!FW_ROWTXT
+  ldy #!mtext_wifi_fw
+  jsr fw_lcat
+  lda #$7f
+  sta !$0000, x
+  lda #$80
+  sta !$0001, x
+  stz !$0002, x
+  jsr fwr_end
+  bcs fwr_out               ; LINK_TAB is full (10 rows): no row
+  ldx #!lk_fwrow
+  jsr fw_addrow
+  lda #$00
+  sta !$0000, y             ; the end of the table
+fwr_out:
+  .as : .xl
+  rtl
+
+; fwr_end: Y = the end of LINK_TAB (the row after its last); carry SET when it is full
+fwr_end:
+  .as : .xl
+  ldy #!LINK_TAB+4
+  clc
+fwq_loop:
+  .as : .xl
+  lda !$0000, y
+  beq fwq_out               ; (carry clear: the clc, or the cpy below)
+  rep #$20 : .al
+  tya
+  clc
+  adc #MENU_ENTRY_SIZE
+  tay
+  sep #$20 : .as
+  cpy #!LINK_TAB+4+9*MENU_ENTRY_SIZE
+  bcc fwq_loop
+fwq_out:
+  .as : .xl
+  rts
+
+; fw_addrow: the template row $C3:X at $7E:Y, its description resolved (fm_str: a template holds
+; the label).  Y past it.  fwr_copy: the row copied as it is.
+fw_addrow:
+  .as : .xl
+  phy
+  jsr fwr_copy
+  plx
+  phy
+  phx
+  rep #$20 : .al
+  lda !$000b, x
+  tax
+  sep #$20 : .as
+  jsr fm_str
+  plx
+  rep #$20 : .al
+  lda print_src
+  sta !$000b, x
+  sep #$20 : .as
+  lda print_bank
+  sta !$000d, x
+  ply
+  rts
+fwr_copy:
+  .as : .xl
+  rep #$20 : .al
+  lda #MENU_ENTRY_SIZE-1
+  mvn $7e, $c3
+  sep #$20 : .as
+  rts
+
+; fw_lcat: label Y of this bank appended at $7E:X (fw_cat).  fw_cat: [print_src] appended at $7E:X,
+; up to FW_LIM; X past it, a NUL at X.  fw_vcat: the version text at $7E:Y, at most A characters,
+; '?' for what the font cannot show; "?" for an empty one.  fw_ch: the character A appended.
+fw_lcat:
+  .as : .xl
+  phx
+  tyx
+  jsr fm_str
+  plx
+fw_cat:
+  .as : .xl
+  rep #$20 : .al
+  lda print_src
+  sta print_ptr
+  sep #$20 : .as
+  lda print_bank
+  sta print_ptr+2
+  ldy #$0000
+fwc_loop:
+  .as : .xl
+  cpx !FW_LIM
+  bcs fwc_end
+  lda [print_ptr], y
+  cmp #$02                  ; 0 and 1 end a string
+  bcc fwc_end
+  sta !$0000, x
+  inx
+  iny
+  bra fwc_loop
+fwc_end:
+  .as : .xl
+  stz !$0000, x
+  rts
+fw_vcat:
+  .as : .xl
+  sta !FW_T
+  lda !$0000, y
+  bne fwv_loop
+  lda #$3f                  ; '?'
+  jmp fw_ch
+fwv_loop:
+  .as : .xl
+  cpx !FW_LIM
+  bcs fwv_end
+  lda !$0000, y
+  beq fwv_end
+  jsr wf_printable
+  sta !$0000, x
+  inx
+  iny
+  dec !FW_T
+  bne fwv_loop
+fwv_end:
+  .as : .xl
+  stz !$0000, x
+  rts
+fw_ch:
+  .as : .xl
+  cpx !FW_LIM
+  bcs fwch_out
+  sta !$0000, x
+  inx
+  stz !$0000, x
+fwch_out:
+  .as : .xl
+  rts
+
+; ======================================================================
+;  The row's handler (show_menu MTYPE_FUNC, any DBR/DP in, rtl out).  The Link submenu's window,
+;  list and bar are kept across it (FW_SAVE), as wifi_h_cfg keeps Settings'.
+; ======================================================================
+link_h_fw:
+  php
+  phb
+  phd
+  jsr fm_env
+  .as : .xl
+  jsr fw_keep
+  rep #$20 : .al
+  lda @NETBLK+NB_HOST_MAGIC
+  cmp #$5348                ; 'H','S': the Link may have gone since the row was made
+  sep #$20 : .as
+  beq lhf_dev
+  jsr wf_noans
+  bra lhf_back
+lhf_dev:
+  .as : .xl
+  jsr fw_ask
+  bcc lhf_back
+lhf_menu:
+  .as : .xl
+  jsr fw_tab
+  stz !FW_ACT
+  jsr fw_menu
+  lda !FW_ACT
+  beq lhf_back
+  jsr fw_act                ; carry SET: an install ran, back to the Link submenu
+  bcs lhf_back
+  lda !FW_ACT               ; the submenu again, the bar on the row taken (the Link's is the
+  cmp #WQ_FW_HOST           ; second): show_menu's menu_presel
+  bne lhf_menu
+  lda #$01
+  sta menu_presel
+  bra lhf_menu
+lhf_back:
+  .as : .xl
+  jsr fw_back
+  pld
+  plb
+  plp
+  rtl
+
+; fw_keep / fw_back: window_x/y/w/h, listsel_sel/step/max/pickbutton, menu_top/vis/scroll_active
+; and the bar into / from FW_SAVE
+fw_keep:
+  .as : .xl
+  rep #$20 : .al
+  ldx #!window_x
+  ldy #!FW_SAVE
+  lda #$0003
+  mvn $7e, $7e
+  ldx #!listsel_sel
+  lda #$0003
+  mvn $7e, $7e
+  ldx #!menu_top
+  lda #$0002
+  mvn $7e, $7e
+  sep #$20 : .as
+  lda bar_xl
+  sta !FW_SAVE+11
+  lda bar_yl
+  sta !FW_SAVE+12
+  lda bar_wl
+  sta !FW_SAVE+13
+  rts
+fw_back:
+  .as : .xl
+  rep #$20 : .al
+  ldx #!FW_SAVE
+  ldy #!window_x
+  lda #$0003
+  mvn $7e, $7e
+  ldy #!listsel_sel
+  lda #$0003
+  mvn $7e, $7e
+  ldy #!menu_top
+  lda #$0002
+  mvn $7e, $7e
+  sep #$20 : .as
+  lda !FW_SAVE+11
+  sta bar_xl
+  lda !FW_SAVE+12
+  sta bar_yl
+  lda !FW_SAVE+13
+  sta bar_wl
+  rts
+
+; fw_ask: WIFI_OP_FW_STATUS with the look (wf_ask's wait box, B gives up).  Carry SET with the
+; answer taken; otherwise its popup (none on B) and carry CLEAR.
+fw_ask:
+  .as : .xl
+  lda #$01
+  sta @WIFI_BLK+WQ_REQ_FW_CHECK
+  lda #WIFI_OP_FW_STATUS
+  sta !WF_OP
+  sta @WIFI_BLK+WQ_OP
+  ldx #!text_wifi_fw_look
+  ldy #FW_CHKWAIT
+  jsr wfk_time
+  lda !WF_RES
+  cmp #WFR_CANCEL
+  beq fwk_no
+  cmp #WFR_NOANS
+  bne fwk_ans
+  jsr wf_noans
+  bra fwk_no
+fwk_ans:
+  .as : .xl
+  lda !WF_ANS+WQ_A_FW_MAGIC
+  cmp #$46                  ; 'F': a Link that knows the ops
+  beq fwk_take
+  ldx #!text_wifi_fw_old
+  jsr fw_pop
+fwk_no:
+  .as : .xl
+  clc
+  rts
+fwk_take:
+  .as : .xl
+  ldx #$0005
+fwk_cp:
+  .as : .xl
+  lda !WF_ANS+WQ_A_FW_CST, x
+  sta !FW_CST, x
+  dex
+  bpl fwk_cp
+  sec
+  rts
+
+; fw_pop: the one-line popup with label X, the error blip
+fw_pop:
+  .as : .xl
+  lda #$04                  ; error blip
+  sta @SFX_MAILBOX
+  stz !FMX_L2
+  jmp fm_popup
+
+; fw_menu: show_menu on FW_TAB, one step in from the Link submenu and over its lower rows: the
+; window (its 2 rows and borders, FW_MH) ends on the Link window's last row, so its description
+; box goes under the Link window, where the Link's own goes.  One row down, the box landed on the
+; Link's rows below the window and only one of them stayed in sight.  A Link window too short for
+; that gets the window one row down.
+fw_menu:
+  .as : .xl
+  jsr fw_back
+  lda window_x
+  inc
+  inc
+  sta window_x
+  lda window_h              ; the Link window: window_y .. window_y + window_h - 1, its last
+  cmp #FW_MH+2              ; row window_y + window_h - 2
+  bcs fwm_low
+  inc window_y
+  bra fwm_go
+fwm_low:
+  .as : .xl
+  clc
+  adc window_y
+  sec
+  sbc #FW_MH+1
+  sta window_y
+fwm_go:
+  .as : .xl
+  lda #$7e
+  pha
+  plb
+  ldx #!FW_TAB
+  jsl @ui_call_show_menu
+  jsr fm_env
+  .as : .xl
+  rts
+
+; the rows (MTYPE_FUNC_CLOSE): link_h_fw acts once the submenu is closed
+fw_pk_c:
+  php
+  sep #$20 : .as
+  lda #WQ_FW_CART
+  sta @FW_ACT
+  plp
+  rtl
+fw_pk_h:
+  php
+  sep #$20 : .as
+  lda #WQ_FW_HOST
+  sta @FW_ACT
+  plp
+  rtl
+; the rows' greying predicate (show_menu, menu_check_disabled_func): carry = bit 0 of byte 17
+fw_flagged:
+  .as
+  lda !17, x
+  lsr
+  rtl
+
+; ======================================================================
+;  The submenu's table, FW_TAB: the title, the sd2snes row (FW_CTXT), the Link row (FW_HTXT).
+;  A row with nothing to install is grey (cosmetic: its handler says why).
+; ======================================================================
+fw_tab:
+  .as : .xl
+  jsr fw_texts
+  lda #$01                  ; one line a row
+  sta !FW_TAB
+  ldx #!mtext_wifi_fw
+  jsr fm_str
+  rep #$20 : .al
+  lda print_src
+  sta !FW_TAB+1
+  sep #$20 : .as
+  lda print_bank
+  sta !FW_TAB+3
+  ldy #!FW_TAB+4
+  ldx #!lk_fw_c
+  jsr fw_addrow
+  lda !FW_CST
+  jsr fw_grey
+  sta !FW_TAB+4+17
+  ldx #!lk_fw_h
+  jsr fw_addrow
+  lda !FW_HST
+  jsr fw_grey
+  sta !FW_TAB+4+MENU_ENTRY_SIZE+17
+  lda #$00
+  sta !$0000, y
+  rts
+; fw_grey: A = 1 (grey) unless the state A has something to install
+fw_grey:
+  .as : .xl
+  cmp #WQ_FWS_AVAILABLE
+  beq fwg_no
+  lda #$01
+  rts
+fwg_no:
+  .as : .xl
+  lda #$00
+  rts
+
+; fw_texts: FW_CTXT = "sd2snes <installed> <what>" and FW_HTXT = "Link <installed> <what>", <what>
+; by the state (fw_what)
+fw_texts:
+  .as : .xl
+  rep #$20 : .al
+  lda #!FW_CTXT+FW_TXTLIM
+  sta !FW_LIM
+  sep #$20 : .as
+  ldx #!FW_CTXT
+  ldy #!text_wifi_fw_sd
+  jsr fw_lcat
+  lda #$20
+  jsr fw_ch
+  ldy #!WF_ANS+WQ_A_FW_CINST
+  lda #WQ_A_FW_VERLEN-1
+  jsr fw_vcat
+  lda !FW_CST
+  ldy #!WF_ANS+WQ_A_FW_CLAT
+  jsr fw_what
+  rep #$20 : .al
+  lda #!FW_HTXT+FW_TXTLIM
+  sta !FW_LIM
+  sep #$20 : .as
+  ldx #!FW_HTXT
+  ldy #!text_wifi_fw_lk
+  jsr fw_lcat
+  lda #$20
+  jsr fw_ch
+  ldy #!WF_ANS+WQ_A_VER
+  lda #FW_VERLEN
+  jsr fw_vcat
+  lda !FW_HST
+  ldy #!WF_ANS+WQ_A_FW_HLAT
+  ; fall through
+; fw_what: at X, for the state A and the latest version at $7E:Y: " > <latest>" when there is
+; something to install, also " (Installed)" once it is; " (could not check)" after a failed look;
+; " (Not on a network)" without one; " (up to date)" with the latest known; nothing otherwise.
+fw_what:
+  .as : .xl
+  cmp #WQ_FWS_AVAILABLE
+  beq fwt_arrow
+  cmp #WQ_FWS_DONE
+  beq fwt_arrow
+  cmp #WQ_FWS_RESTART
+  beq fwt_arrow
+  phy
+  ldy #!text_wifi_fw_nochk
+  cmp #WQ_FWS_ERROR
+  beq fwt_par
+  ldy #!text_wifi_nonet
+  lda !FW_FLAGS
+  and #WQ_FWF_NONET
+  bne fwt_par
+  ply
+  lda !$0000, y
+  beq fwt_out               ; the latest not known: nothing to say
+  phy
+  ldy #!text_wifi_fw_upd
+fwt_par:
+  .as : .xl
+  jsr fw_par
+  ply
+fwt_out:
+  .as : .xl
+  rts
+fwt_arrow:
+  .as : .xl
+  pha                       ; the state (fw_vcat counts in FW_T)
+  lda #$20
+  jsr fw_ch
+  lda #$3e                  ; '>'
+  jsr fw_ch
+  lda #$20
+  jsr fw_ch
+  lda #WQ_A_FW_VERLEN-1
+  jsr fw_vcat
+  pla
+  cmp #WQ_FWS_AVAILABLE
+  beq fwt_out
+  ldy #!text_wifi_fw_ok
+  ; fall through
+; fw_par: " (<label Y>)" appended
+fw_par:
+  .as : .xl
+  lda #$20
+  jsr fw_ch
+  lda #$28                  ; '('
+  jsr fw_ch
+  jsr fw_lcat
+  lda #$29                  ; ')'
+  jmp fw_ch
+
+; ======================================================================
+;  A on a row (FW_ACT): why nothing can be installed, or the yes/no box and the install.
+;  Carry SET = an install ran (link_h_fw goes back to the Link submenu).
+; ======================================================================
+fw_act:
+  .as : .xl
+  lda !FW_ACT
+  sta !FW_WHAT
+  ldx #!FW_CTXT
+  cmp #WQ_FW_CART
+  beq fwa_cart
+  lda !FW_HST
+  ldx #!FW_HTXT
+  bra fwa_st
+fwa_cart:
+  .as : .xl
+  lda !FW_CST
+fwa_st:
+  .as : .xl
+  cmp #WQ_FWS_AVAILABLE
+  beq fwa_ask
+  ldx #!text_wifi_fw_cycle  ; the cartridge's installed already: the power-on is what is left
+  cmp #WQ_FWS_DONE
+  beq fwa_pop
+  ldx #!text_wifi_nonet
+  lda !FW_FLAGS
+  and #WQ_FWF_NONET
+  bne fwa_pop
+  ldx #!text_wifi_fw_none
+fwa_pop:
+  .as : .xl
+  jsr fw_pop
+  clc
+  rts
+fwa_ask:
+  .as : .xl
+  phx
+  stz !FMX_CN
+  ldx #!text_wifi_fw_ask
+  jsr fm_str
+  jsr fm_cl_add
+  plx                       ; the row's text: what goes in, what comes
+  stx print_src
+  lda #$7e
+  sta print_bank
+  jsr fm_cl_add
+  jsr fm_confirm            ; carry SET = Yes ("No" comes first)
+  jsr fm_env
+  .as : .xl
+  bcc fwa_out
+  jsr fw_install
+  sec
+  rts
+fwa_out:
+  .as : .xl
+  clc
+  rts
+
+; ======================================================================
+;  The install window (FW_WHAT): the request, then the window follows WIFI_BLK a frame at a time.
+;    line 0  the row's text (green)
+;    line 2  what is going on, or the result
+;    line 3  the bar and the percentage, or why it failed
+;    line 4  the file being written (the cartridge's install)
+;    line 6  "Do not turn the console off", "Turn the console off and on to finish"
+;    line 7  "B: Close" once it is over
+; ======================================================================
+fw_install:
+  .as : .xl
+  ldx #FW_VERLEN-1          ; the Link's version now: its update is over when another comes back
+fwi_ov:
+  .as : .xl
+  lda !WF_ANS+WQ_A_VER, x
+  sta !FW_OLDV, x
+  dex
+  bpl fwi_ov
+  stz !FW_PHASE
+  rep #$20 : .al
+  lda #$0000
+  sta !FW_WAIT
+  sep #$20 : .as
+  lda #$ff
+  sta !FW_SIG
+  sta !FW_SIG+1
+  sta !FW_SIG+2
+  sta bar_xl                ; no bar on the screen (fw_back puts show_menu's back)
+  sta bar_yl
+  sta bar_wl
+  jsr fw_geom
+  ldx #!mtext_wifi_fw
+  jsr fm_str
+  ldx print_src
+  stx window_taddr
+  lda print_bank
+  sta window_tbank
+  jsl @ui_call_wopen
+  jsr fm_env
+  .as : .xl
+  ldy #!FW_CTXT             ; line 0: the row's text, green
+  lda !FW_WHAT
+  cmp #WQ_FW_CART
+  beq fwi_head
+  ldy #!FW_HTXT
+fwi_head:
+  .as : .xl
+  ldx #$0000
+  lda #FW_TXTLIM
+  jsr wf_raw
+  lda #$00
+  jsr fw_putl0
+  ldx #!text_wifi_fw_start
+  lda #$02
+  jsr fw_lput
+  lda #$01
+  jsr fw_blank
+  lda #$03
+  jsr fw_blank
+  lda #$04
+  jsr fw_blank
+  lda #$05
+  jsr fw_blank
+  ldx #!text_wifi_fw_keep
+  lda #$06
+  jsr fw_lput
+  lda #$07
+  jsr fw_blank
+  lda !FW_WHAT
+  sta @WIFI_BLK+WQ_REQ_FW_WHAT
+  lda #WIFI_OP_FW_INSTALL
+  jsr fw_send
+  bcs fwi_loop
+  jsr fw_lost               ; the firmware did not take the request
+fwi_loop:
+  .as : .xl
+  jsl @bgx_loop_gate        ; the scrolling background composes while the loop waits
+  lda isr_done
+  beq fwi_loop
+  stz isr_done
+  jsl @ui_call_time         ; the status bar's clock, as the browser's loop draws it
+  jsl @ui_call_pad
+  jsr fm_env
+  .as : .xl
+  lda !FW_PHASE
+  cmp #$02
+  bne fwi_run
+  lda pad_b
+  beq fwi_loop
+  lda #$03                  ; back blip
+  sta @SFX_MAILBOX
+  jsr fw_geom
+  jsl @ui_call_wclose
+  jmp fm_env
+fwi_run:
+  .as : .xl
+  rep #$20 : .al
+  lda !FW_WAIT
+  inc
+  sta !FW_WAIT
+  sep #$20 : .as
+  lda !FW_PHASE
+  bne fwi_back
+  jsr fw_watch
+  bra fwi_loop
+fwi_back:
+  .as : .xl
+  jsr fw_backwatch
+  bra fwi_loop
+
+; fw_geom: window_* = the install window's (the Wi-Fi screen's columns: wf_put prints there)
+fw_geom:
+  .as : .xl
+  lda #WF_X
+  sta window_x
+  lda #WF_W
+  sta window_w
+  lda #WF_Y
+  sta window_y
+  lda #FW_H
+  sta window_h
+  rts
+
+; fw_blank: line A blank.  fw_lput: line A = label X.  fw_putl: line A = WF_LINE as composed up
+; to X (padded).  fw_putl0: the same in green.
+fw_blank:
+  .as : .xl
+  ldx #$0000
+  bra fw_putl
+fw_lput:
+  .as : .xl
+  pha
+  txy
+  ldx #$0000
+  jsr wf_lbl
+  pla
+fw_putl:
+  .as : .xl
+  stz !WF_PAL
+fwpl_go:
+  .as : .xl
+  pha
+  jsr wf_fin
+  pla
+  jmp wf_put
+fw_putl0:
+  .as : .xl
+  pha
+  lda #$02                  ; green
+  sta !WF_PAL
+  pla
+  bra fwpl_go
+
+; fw_send: request A with the payload already in WIFI_BLK, sent without waiting for its answer:
+; CMD_WIFI_GET, then the firmware's ready again (it numbered the request), at most a few
+; seconds.  FW_SEQ = its seq.  Carry SET = the firmware took it.  MCU_CMD is cleared with #$00.
+fw_send:
+  .as : .xl
+  sta @WIFI_BLK+WQ_OP
+  lda #$00
+  sta @SNES_CMD
+  lda #CMD_WIFI_GET
+  sta @MCU_CMD
+  ldx #$0010
+fws_o:
+  .as : .xl
+  ldy #$0000
+fws_i:
+  .as : .xl
+  lda @SNES_CMD
+  cmp #CMD_MCU_RDY
+  beq fws_ok
+  cmp #$aa
+  beq fws_ok
+  dey
+  bne fws_i
+  dex
+  bne fws_o
+  lda #$00
+  sta @MCU_CMD
+  clc
+  rts
+fws_ok:
+  .as : .xl
+  lda #$00                  ; #$00, never #$55: the firmware would run a $55 as a command
+  sta @MCU_CMD
+  lda @WIFI_BLK+WQ_SEQ
+  sta !FW_SEQ
+  sec
+  rts
+
+; fw_watch: phase 0, once a frame.  The answer to the request: BUSY with the state, the
+; percentage and the tick (painted again when one of the first two moved; any of the three is a
+; sign of life), OK, FAIL; none for FW_STALE frames: the Link did not answer.
+fw_watch:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS_SEQ
+  cmp !FW_SEQ
+  bne fwh_tick
+  lda @WIFI_BLK+WQ_ANS_STATUS
+  cmp #WIFI_ST_BUSY
+  beq fwh_busy
+  cmp #WIFI_ST_OK
+  beq fwh_ok
+  bcs fwh_fail              ; >= WIFI_ST_FAIL; NONE: not yet
+fwh_tick:
+  .as : .xl
+  rep #$20 : .al
+  lda !FW_WAIT
+  cmp #FW_STALE
+  sep #$20 : .as
+  bcc fwh_out
+  jmp fw_lost
+fwh_out:
+  .as : .xl
+  rts
+fwh_busy:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS+WQ_A_FW_MAGIC
+  cmp #$46                  ; 'F'
+  bne fwh_tick
+  jsr fw_now                ; A = the state, FW_T = the percentage
+  cmp !FW_SIG
+  bne fwh_new
+  lda !FW_T
+  cmp !FW_SIG+1
+  bne fwh_new
+  lda @WIFI_BLK+WQ_ANS+WQ_A_FW_TICK
+  cmp !FW_SIG+2
+  beq fwh_tick
+  sta !FW_SIG+2             ; only the tick: alive, nothing to paint
+  bra fwh_alive
+fwh_new:
+  .as : .xl
+  jsr fw_now
+  sta !FW_SIG
+  lda !FW_T
+  sta !FW_SIG+1
+  lda @WIFI_BLK+WQ_ANS+WQ_A_FW_TICK
+  sta !FW_SIG+2
+  jsr fw_progress
+fwh_alive:
+  .as : .xl
+  rep #$20 : .al
+  lda #$0000
+  sta !FW_WAIT
+  sep #$20 : .as
+  rts
+fwh_ok:
+  .as : .xl
+  lda #100
+  sta !FW_T
+  lda !FW_WHAT
+  cmp #WQ_FW_CART
+  bne fwh_host
+  ldx #!text_wifi_fw_ok     ; the cartridge's files are on the card: "Installed" in green
+  lda #$02
+  jsr fw_lgreen
+  jsr fw_bar
+  lda #$04
+  jsr fw_blank
+  ldx #!text_wifi_fw_cycle
+  lda #$06
+  jsr fw_lgreen
+  lda #$02                  ; confirm blip
+  jmp fw_over
+fwh_host:
+  .as : .xl
+  lda #$01                  ; the Link restarts: watch for it to come back
+  sta !FW_PHASE
+  rep #$20 : .al
+  lda #$0000
+  sta !FW_WAIT
+  sep #$20 : .as
+  ldx #!text_wifi_fw_rest
+  lda #$02
+  jsr fw_lput
+  jmp fw_bar
+fwh_fail:
+  .as : .xl
+  lda #WQ_FWE_OTHER
+  sta !FW_ERR
+  lda @WIFI_BLK+WQ_ANS+WQ_A_FW_MAGIC
+  cmp #$46
+  bne fwh_fcode
+  lda @WIFI_BLK+WQ_ANS+WQ_A_FW_ERR
+  sta !FW_ERR
+fwh_fcode:
+  .as : .xl
+  ldx #!text_wifi_fw_fail
+  lda #$02
+  jsr fw_lput
+  jsr fw_errlabel           ; X = why, 0 = nothing more to say
+  lda #$03
+  cpx #$0000
+  beq fwh_fnone
+  jsr fw_lput
+  bra fwh_fend
+fwh_fnone:
+  .as : .xl
+  jsr fw_blank
+fwh_fend:
+  .as : .xl
+  lda #$04
+  jsr fw_blank
+  lda #$06                  ; nothing changed: the card is as it was
+  jsr fw_blank
+  lda #$04                  ; error blip
+  ; fall through
+; fw_over: the window is over: the blip A, "B: Close" in green, phase 2
+fw_over:
+  .as : .xl
+  sta @SFX_MAILBOX
+  lda #$02
+  sta !FW_PHASE
+  ldx #!text_pcm_promptb    ; "B: Close" (the media players' own, resolve_str's)
+  stx print_src
+  lda #^text_pcm_promptb
+  sta print_bank
+  jsl @ui_call_resolve
+  jsr fm_env
+  .as : .xl
+  jsr fw_cat48
+  lda #$07
+  jmp fw_putl0
+
+; fw_lgreen: line A = label X in green
+fw_lgreen:
+  .as : .xl
+  pha
+  txy
+  ldx #$0000
+  jsr wf_lbl
+  pla
+  jmp fw_putl0
+
+; fw_cat48: [print_src] into WF_LINE from its start (wf_lbl's copy loop); X past it
+fw_cat48:
+  .as : .xl
+  rep #$20 : .al
+  lda print_src
+  sta print_ptr
+  sep #$20 : .as
+  lda print_bank
+  sta print_ptr+2
+  ldx #$0000
+  txy
+fwc48_l:
+  .as : .xl
+  lda [print_ptr], y
+  cmp #$02
+  bcc fwc48_e
+  cpx #WF_TW
+  bcs fwc48_e
+  sta !WF_LINE, x
+  inx
+  iny
+  bra fwc48_l
+fwc48_e:
+  .as : .xl
+  rts
+
+; fw_lost: the Link did not answer (no sign of life for FW_STALE frames, or the request never went)
+fw_lost:
+  .as : .xl
+  ldx #!text_wifi_noans
+  lda #$02
+  jsr fw_lput
+  lda #$03
+  jsr fw_blank
+  lda #$04
+  jsr fw_blank
+  lda #$04                  ; error blip
+  jmp fw_over
+
+; fw_backwatch: phase 1, once a frame: the Link's area back with another version text (the new
+; one: "The Link restarted with <version>"), or, after FW_BACKWAIT frames, "comes back by itself"
+fw_backwatch:
+  .as : .xl
+  rep #$20 : .al
+  lda @NETBLK+NB_HOST_MAGIC
+  cmp #$5348                ; 'H','S'
+  sep #$20 : .as
+  bne fwb_tick
+  ldx #$0000
+fwb_cmp:
+  .as : .xl
+  lda @NETBLK+NB_HOST_LINKVER, x
+  cmp !FW_OLDV, x
+  bne fwb_back
+  cmp #$00
+  beq fwb_tick              ; the same text to its end: not back yet
+  inx
+  cpx #FW_VERLEN
+  bcc fwb_cmp
+fwb_tick:
+  .as : .xl
+  rep #$20 : .al
+  lda !FW_WAIT
+  cmp #FW_BACKWAIT
+  sep #$20 : .as
+  bcc fwb_out
+  ldx #!text_wifi_fw_later
+  lda #$02
+  jsr fw_lput
+  lda #$03
+  jsr fw_blank
+  lda #$06
+  jsr fw_blank
+  lda #$02                  ; the install itself went well
+  jmp fw_over
+fwb_out:
+  .as : .xl
+  rts
+fwb_back:
+  .as : .xl
+  ldx #FW_VERLEN-1          ; the new version, to bank $7E (wf_raw reads it there)
+fwb_cp:
+  .as : .xl
+  lda @NETBLK+NB_HOST_LINKVER, x
+  sta !FW_TMP, x
+  dex
+  bpl fwb_cp
+  ldy #!text_wifi_fw_back
+  ldx #$0000
+  jsr wf_lbl
+  jsr wf_sp
+  ldy #!FW_TMP
+  lda #FW_VERLEN
+  jsr wf_raw
+  lda #$02
+  jsr fw_putl0
+  lda #$03
+  jsr fw_blank
+  lda #$06
+  jsr fw_blank
+  lda #$02                  ; confirm blip
+  jmp fw_over
+
+; fw_now: the install's state from the answer in WIFI_BLK (the cartridge's or the Link's, FW_WHAT)
+; in A, its percentage in FW_T
+fw_now:
+  .as : .xl
+  lda !FW_WHAT
+  cmp #WQ_FW_CART
+  bne fwn_h
+  lda @WIFI_BLK+WQ_ANS+WQ_A_FW_CPCT
+  sta !FW_T
+  lda @WIFI_BLK+WQ_ANS+WQ_A_FW_CST
+  rts
+fwn_h:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS+WQ_A_FW_HPCT
+  sta !FW_T
+  lda @WIFI_BLK+WQ_ANS+WQ_A_FW_HST
+  rts
+
+; fw_progress: lines 2-4 from the state FW_SIG and the percentage FW_T
+fw_progress:
+  .as : .xl
+  lda !FW_SIG
+  ldx #!text_wifi_fw_dl
+  cmp #WQ_FWS_DOWNLOADING
+  beq fwp_l2
+  ldx #!text_wifi_fw_inst   ; the files put in place / the Link's image checked
+  cmp #WQ_FWS_WRITING
+  beq fwp_l2
+  ldx #!text_wifi_fw_start
+fwp_l2:
+  .as : .xl
+  lda #$02
+  jsr fw_lput
+  lda !FW_SIG
+  cmp #WQ_FWS_DOWNLOADING
+  bcc fwp_nobar
+  jsr fw_bar
+  bra fwp_file
+fwp_nobar:
+  .as : .xl
+  lda #$03
+  jsr fw_blank
+fwp_file:
+  .as : .xl
+  ldx #$0000
+  lda !FW_WHAT
+  cmp #WQ_FW_CART
+  bne fwp_fput
+  ldx #WQ_A_FW_FILELEN-1    ; the file, to bank $7E (wf_raw reads it there)
+fwp_cp:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS+WQ_A_FW_FILE, x
+  sta !FW_TMP, x
+  dex
+  bpl fwp_cp
+  ldx #$0000
+  ldy #!FW_TMP
+  lda #WQ_A_FW_FILELEN-1
+  jsr wf_raw
+fwp_fput:
+  .as : .xl
+  lda #$04
+  jmp fw_putl
+
+; fw_bar: line 3 = the bar (FW_BARCELLS glyphs, lit / track) and " 45%", FW_T percent (0..100)
+fw_bar:
+  .as : .xl
+  lda !FW_T
+  cmp #101
+  bcc fwb_pct
+  lda #100
+  sta !FW_T
+fwb_pct:
+  .as : .xl
+  rep #$20 : .al
+  lda #!WF_LINE+WF_TW
+  sta !FW_LIM
+  sep #$20 : .as
+  ldx #!WF_LINE
+  lda !FW_T
+  asl                       ; cells lit: pct * 2 / 5 (0..40)
+  ldy #$0000
+fwb_div:
+  .as : .xl
+  cmp #5
+  bcc fwb_q
+  sbc #5
+  iny
+  bra fwb_div
+fwb_q:
+  .as : .xl
+  tya
+  sta !FW_TMP
+  ldy #$0000
+fwba_c:
+  .as : .xl
+  tya
+  cmp #FW_BARCELLS
+  bcs fwba_close
+  cmp !FW_TMP
+  lda #FW_GLYPH_ON          ; (lda keeps the carry)
+  bcc fwba_put
+  lda #FW_GLYPH_OFF
+fwba_put:
+  .as : .xl
+  jsr fw_ch
+  iny
+  bra fwba_c
+fwba_close:
+  .as : .xl
+  lda #$20
+  jsr fw_ch
+  lda !FW_T                 ; the percentage in decimal, no leading zeroes
+  ldy #$0000                ; Y = the hundreds
+fwba_h:
+  .as : .xl
+  cmp #100
+  bcc fwba_ht
+  sbc #100
+  iny
+  bra fwba_h
+fwba_ht:
+  .as : .xl
+  sta !FW_TMP
+  cpy #$0000
+  beq fwba_tens
+  tya
+  clc
+  adc #$30
+  jsr fw_ch
+fwba_tens:
+  .as : .xl
+  lda !FW_TMP
+  ldy #$0000
+fwba_t:
+  .as : .xl
+  cmp #10
+  bcc fwba_tt
+  sbc #10
+  iny
+  bra fwba_t
+fwba_tt:
+  .as : .xl
+  sta !FW_TMP
+  cpy #$0000
+  bne fwba_tput
+  lda !FW_T                 ; 100: its tens digit 0 is shown
+  cmp #100
+  bcc fwba_ones
+fwba_tput:
+  .as : .xl
+  tya
+  clc
+  adc #$30
+  jsr fw_ch
+fwba_ones:
+  .as : .xl
+  lda !FW_TMP
+  clc
+  adc #$30
+  jsr fw_ch
+  lda #$25                  ; '%'
+  jsr fw_ch
+  rep #$20 : .al
+  txa
+  sec
+  sbc #!WF_LINE             ; X = the line's length, for wf_fin
+  tax
+  sep #$20 : .as
+  lda #$03
+  jmp fw_putl
+
+; fw_errlabel: X = the label saying why the install failed (FW_ERR, WQ_FWE_*), 0 = none (no such
+; code today: every failure gets a line)
+fw_errlabel:
+  .as : .xl
+  lda !FW_ERR
+  ldx #!text_wifi_fw_edl
+  cmp #WQ_FWE_DOWNLOAD
+  beq fwe_out
+  ldx #!text_wifi_fw_ewr
+  cmp #WQ_FWE_WRITE
+  beq fwe_out
+  ldx #!text_wifi_fw_eimg
+  cmp #WQ_FWE_IMAGE
+  beq fwe_out
+  ldx #!text_wifi_fw_none
+  cmp #WQ_FWE_NOUPD
+  beq fwe_out
+  ldx #!text_wifi_nonet
+  cmp #WQ_FWE_NONET
+  beq fwe_out
+  ldx #!text_wifi_fail      ; the radio playing, an update running already, anything else
+fwe_out:
+  .as : .xl
+  rts
+
+; ======================================================================
+;  Templates (the descriptions are labels, resolved by fw_addrow)
+; ======================================================================
+; the LED legend's row (fw_row_far): its text and its description are the Link's
+lk_lgrow:
+ .byt  MTYPE_FUNC
+ .word !LG_ROWTXT
+ .byt  $7e
+ .word !lg_h_open-1
+ .byt  ^lg_h_open
+ .byt  0
+ .byt  0,0,0
+ .word !LG_DESC
+ .byt  $7e
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+
+; the Link submenu's row (fw_row_far): its text is FW_ROWTXT
+lk_fwrow:
+ .byt  MTYPE_FUNC
+ .word !FW_ROWTXT
+ .byt  $7e
+ .word !link_h_fw-1
+ .byt  ^link_h_fw
+ .byt  0
+ .byt  0,0,0
+ .word !mdesc_wifi_fw
+ .byt  ^mdesc_wifi_fw
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+
+; FW_TAB's rows (fw_tab writes byte 17: 1 = grey, fw_flagged)
+lk_fw_c:
+ .byt  MTYPE_FUNC_CLOSE
+ .word !FW_CTXT
+ .byt  $7e
+ .word !fw_pk_c-1
+ .byt  ^fw_pk_c
+ .byt  0
+ .byt  0,0,0
+ .word !mdesc_wifi_fwc
+ .byt  ^mdesc_wifi_fwc
+ .byt  0,0,0
+ .byt  0,0,0
+ .word !(fw_flagged-1)
+ .byt  ^(fw_flagged-1)
+lk_fw_h:
+ .byt  MTYPE_FUNC_CLOSE
+ .word !FW_HTXT
+ .byt  $7e
+ .word !fw_pk_h-1
+ .byt  ^fw_pk_h
+ .byt  0
+ .byt  0,0,0
+ .word !mdesc_wifi_fw       ; (the submenu's own: the Link restarts by itself, the window says so)
+ .byt  ^mdesc_wifi_fw
+ .byt  0,0,0
+ .byt  0,0,0
+ .word !(fw_flagged-1)
+ .byt  ^(fw_flagged-1)

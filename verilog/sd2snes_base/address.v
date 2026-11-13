@@ -17,6 +17,28 @@
 // Additional Comments:
 //
 //////////////////////////////////////////////////////////////////////////////////
+// BS-X satellite receiver (over-the-air program download, BSX_RX): built into the mk3
+// base core and, on the mk2, only into the sd2snes_bsx variant (BSX_MK2 macro), which the
+// firmware loads for BS-X carts.  The lean mk2 base core, the basex variant, the bootleg
+// and the atari variant leave it out, and their view of this source is unchanged.
+// Both also carry the base-unit pack write path (BSX_PACKWR: the full $C0-$DF flash window
+// for the BS-X cart, its FPGA block erase, the decoupled program write into the writable pack,
+// where the Town saves a dest 2/3 download; on the mk2 only in the lean variant, not over
+// BASE_EXT), and the mk3 the download debug probe (BSX_DLDBG) too.
+`ifndef BSX_RX
+ `ifndef BOOTLEG
+  `ifndef MK2
+   `define BSX_RX
+   `define BSX_PACKWR
+   `define BSX_DLDBG
+  `elsif BSX_MK2
+   `define BSX_RX
+   `ifndef BASE_EXT
+    `define BSX_PACKWR
+   `endif
+  `endif
+ `endif
+`endif
 module address(
   input CLK,
   input [15:0] featurebits, // peripheral enable/disable
@@ -61,7 +83,15 @@ module address(
   output map_enable,
   input [8:0] bs_page_offset,
   input [9:0] bs_page,
+`ifdef BSX_RX
+  input bs_page_enable,
+  // armed $218B/$218C reads: decode only, served from prefetch regs (not ROM_HIT)
+  input bs_dl_armed_in,          // bsx: download armed on the tuned channel
+  output bs_dl_data_early_hit,   // armed $218C read this cycle (serve DL_DATA_BYTEr)
+  output bs_dl_pfx_early_hit     // armed $218B read this cycle (serve DL_PFX_BYTEr)
+`else
   input bs_page_enable
+`endif
 );
 
 /* feature bits. see src/fpga_spi.c for mapping */
@@ -109,7 +139,18 @@ reg [23:0] SNES_ADDR; always @(posedge CLK) SNES_ADDR <= SNES_ADDR_early;
 // the Spartan-3 fit cannot meet the CLK2 period. So the mk2 base core is built without
 // them (it then closes timing) and the mk2 variant sd2snes_basex -- this same source with
 // BASE_EXT defined -- carries them; the firmware loads that one for the carts that need
-// it. The mk3 core has all of them.
+// it. The mk2 BS-X variant (sd2snes_bsx, BSX_MK2) is lean as well: no BS-X cart uses them.
+// The mk3 core has all of them.
+// The mk2 BS-X variant also leaves out the S-RTC: no BS-X cart has one.
+`ifndef BSX_LEAN
+ `ifdef MK2
+  `ifdef BSX_MK2
+   `ifndef BASE_EXT
+    `define BSX_LEAN
+   `endif
+  `endif
+ `endif
+`endif
 `ifdef BASE_LEAN
 wire BS_SLOT = 1'b0;
 wire BSLOROM = 1'b0;
@@ -272,6 +313,16 @@ assign IS_WRITABLE = IS_SAVERAM
 wire [23:0] BSX_ADDR = bsx_regs[2] ? {1'b0, SNES_ADDR[22:0]}
                                    : {2'b00, SNES_ADDR[22:16], SNES_ADDR[14:0]};
 
+`ifdef BSX_RX
+wire bs_stream_early = bs_dl_armed_in
+                     & ~SNES_ADDR[22]
+                     & (SNES_ADDR[15:8] == 8'h21)
+                     & (SNES_ADDR[7:0] >= 8'h88) & (SNES_ADDR[7:0] <= 8'h9f);
+wire bs_dl_data_early = bs_stream_early & (SNES_ADDR[4:0] == 5'h0c);
+wire bs_dl_pfx_early  = bs_stream_early & (SNES_ADDR[4:0] == 5'h0b);
+assign bs_dl_data_early_hit = bs_dl_data_early;
+assign bs_dl_pfx_early_hit  = bs_dl_pfx_early;
+`endif
 
 assign SRAM_SNES_ADDR = IS_PATCH
                         ? SNES_ADDR
@@ -325,10 +376,23 @@ assign SRAM_SNES_ADDR = IS_PATCH
                               : BSX_IS_CARTROM
                               ? (24'h800000 + ({SNES_ADDR[22:16], SNES_ADDR[14:0]} & 24'h0fffff))
                               : BSX_IS_PSRAM
+`ifdef BSX_RX
+                              /* the base unit's own 512 KB PSRAM, apart from the pack copy at
+                                 0x400000 (two chips on the real hardware: a dest-1 download, or
+                                 the Town's cache, written here must not show up in the pack) */
+                              ? (24'h500000 + (BSX_ADDR & 24'h07FFFF))
+`else
                               ? (24'h400000 + (BSX_ADDR & 24'h07FFFF))
+`endif
                               : bs_page_enable
                               ? (24'h900000 + {bs_page,bs_page_offset})
+`ifdef BSX_RX
+                              /* all pack views resolve to the one writable 0x400000 copy
+                                 (the base-unit pack the Town saves a download into) */
+                              : (24'h400000 + (BSX_ADDR & 24'h0fffff))
+`else
                               : (BSX_ADDR & 24'h0fffff)
+`endif
                            )
                            :(MAP_SUFAMI)  /* Sufami Turbo */
                            ?(IS_SAVERAM
@@ -375,7 +439,11 @@ assign dma_enable = (featurebits[FEAT_DMA1] | map_unlock | snescmd_unlock) & (!S
 /* bsx.v flash FSM: on for the BS-X base cart (mapper 3) or a slot with a pack
    (FEAT_BSSLOT, set only when a .mpk exists).  No pack -> off -> empty slot. */
 assign use_bsx = (MAPPER_DEC[3'b011]) | BS_SLOT;
+`ifdef BSX_LEAN
+assign srtc_enable = 1'b0;
+`else
 assign srtc_enable = featurebits[FEAT_SRTC] & (!SNES_ADDR[22] && ((SNES_ADDR[15:0] & 16'hfffe) == 16'h2800));
+`endif
 assign exe_enable =                           (!SNES_ADDR[22] && ((SNES_ADDR[15:0] & 16'hffff) == 16'h2C00));
 assign map_enable =                           (!SNES_ADDR[22] && ((SNES_ADDR[15:0] & 16'hffff) == 16'h2BB2));
 

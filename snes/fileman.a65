@@ -119,10 +119,14 @@ fm_wrest:
 ; ======================================================================
 ;  fm_str: the string label X (bank $C3) names in the menu language -> print_src/bank.
 ;  A label in [fmtab_lo, fmtab_hi) is a table of one word per language (build_const.py),
-;  the bank from fmpool_bank; any other label is the string itself.  .as/.xl, DB = $7E.
+;  the bank from fmpool_bank; any other label is the string itself.  X = $0000 (never a
+;  label: the bank's magic is there) takes the string already resolved in FMX_PRE, so the
+;  helpers below show a text of bank $C4 (or of WRAM) too.  .as/.xl, DB = $7E.
 ; ======================================================================
 fm_str:
   .as : .xl
+  cpx #$0000
+  beq fms_pre
   cpx #!fmtab_lo
   bcc fms_plain
   cpx #!fmtab_hi
@@ -153,6 +157,13 @@ fms_plain:
   .as
   stx print_src
   lda #$c3
+  sta print_bank
+  rts
+fms_pre:
+  .as
+  ldx !FMX_PRE
+  stx print_src
+  lda !FMX_PRE+2
   sta print_bank
   rts
 
@@ -2187,6 +2198,7 @@ fcf_lines_done:
 fcf_loop:
   .as : .xl
   jsr fm_frame
+  jsl @ui_call_time         ; the status bar's clock goes on under the question
   jsl @ui_call_pad
   jsr fm_env
   .as : .xl
@@ -2552,6 +2564,7 @@ fm_popup:
 fpp_wait:
   .as : .xl
   jsr fm_frame
+  jsl @ui_call_time         ; the status bar's clock goes on under the popup
   jsl @ui_call_pad
   jsr fm_env
   .as : .xl
@@ -3089,9 +3102,17 @@ fsd_icon:
   sta print_count
   eor #$ffff
   sec
-  adc #$002a                ; ends one cell before the clock at $2b
-  sta print_x
+  adc #$002a                ; ends one cell before the clock at $2b, or before the internet
+  sta print_x               ;   icon (wifi.a65 net_icon) when that is up
   sep #$20 : .as
+  lda !NET_ICON
+  beq fsd_noni
+  lda print_x
+  sec
+  sbc #$03
+  sta print_x
+fsd_noni:
+  .as
   lda listdisp
   clc
   adc #$0a
@@ -3242,4 +3263,134 @@ fmd_next:
 
 fmr_pow .word 1, 10, 100, 1000, 10000
 
+; ======================================================================
+;  c4_bank_ok: carry set when bank $C4 is the menu's ("LNK1" at $C40000), asked back from
+;  the firmware (FM_OP_BANK restages $C3 and $C4 together) when it is not: an image without
+;  the bank, a firmware that restages $C3 alone, or a guide viewer that one day reaches
+;  below $C47000.  Called (jsr) by code of this bank, which already passed fm_bank_ok, and
+;  through c4_bank_okf (jsl) by the onboarding gates in $C1 right after their own
+;  fm_bank_ok: those are the only jumps into $C4 from outside $C3 / $C4 (onboarding_gate.a65
+;  lives there).  Any widths in, all registers but P kept.
+; ======================================================================
+c4_bank_ok:
+  php
+  rep #$30 : .al : .xl
+  pha
+  phx
+  phy
+  sep #$20 : .as
+  jsr c4b_magic
+  bcs c4b_out
+  lda #FM_OP_BANK
+  jsl @fm_cmd
+  jsr c4b_magic
+c4b_out:                    ; carry = the answer (rep and the pulls keep it)
+  .as
+  rep #$30 : .al : .xl
+  ply
+  plx
+  pla
+  bcc c4b_no
+  plp
+  sec
+  rts
+c4b_no:
+  .al : .xl
+  plp
+  clc
+  rts
 
+; c4_bank_okf: c4_bank_ok for a caller outside this bank that just passed fm_bank_ok
+; (onboarding_res.a65).  Carry as c4_bank_ok's.
+c4_bank_okf:
+  jsr c4_bank_ok
+  rtl
+
+; carry set = bank $C4 starts with "LNK1" and bank $C5, which holds the strings of $C4's
+; tables, with "LNK5".  .as in and out.
+c4b_magic:
+  .as
+  rep #$20 : .al
+  lda @C4_BANK_MAGIC
+  cmp #$4e4c                ; "LN"
+  bne c4m_no
+  lda @C4_BANK_MAGIC+2
+  cmp #$314b                ; "K1"
+  bne c4m_no
+  lda @C5_BANK_MAGIC
+  cmp #$4e4c                ; "LN"
+  bne c4m_no
+  lda @C5_BANK_MAGIC+2
+  cmp #$354b                ; "K5"
+  bne c4m_no
+  sep #$20 : .as
+  sec
+  rts
+c4m_no:
+  .al
+  sep #$20 : .as
+  clc
+  rts
+
+; ======================================================================
+;  Far entries for bank $C4 (link.a65): the helpers of this file are jsr-only.  Bank $C4's
+;  code runs like this bank's (DP 0, DB $7E); each entry sets fm_env and returns in it
+;  (.as/.xl).  Texts go in resolved: the popup takes FMX_PRE (fm_str's label 0), the yes/no
+;  box its lines from print_src / print_bank.
+; ======================================================================
+; fmf_env: fm_env, for a caller coming from another bank
+fmf_env:
+  jsr fm_env
+  rtl
+
+; fmf_str: fm_str for bank $C4 (label X of this bank in the menu language -> print_src /
+; print_bank: link.a65 lk_fix, the text_lk3_* strings)
+fmf_str:
+  .as : .xl
+  jsr fm_str
+  rtl
+
+; fmf_popup: the one-line popup with the text FMX_PRE (no second line).  fmf_popx: the same
+; with this bank's label X (16 bits; 0 = FMX_PRE).
+fmf_popup:
+  rep #$10 : .xl
+  ldx #$0000
+fmf_popx:
+  .xl
+  phx
+  jsr fm_env
+  .as : .xl
+  plx
+  stz !FMX_L2
+  jsr fm_popup
+  rtl
+
+; fmf_cl_first / fmf_cl_add: print_src / print_bank as the yes/no box's first / next line
+fmf_cl_first:
+  jsr fm_env
+  .as : .xl
+  stz !FMX_CN
+  bra fmfc_add
+fmf_cl_add:
+  jsr fm_env
+fmfc_add:
+  .as : .xl
+  jsr fm_cl_add
+  rtl
+
+; fmf_confirm: the yes/no box with those lines.  Carry SET = Yes.
+fmf_confirm:
+  jsr fm_env
+  jsr fm_confirm
+  jsr fm_env                ; keeps the carry
+  rtl
+
+; fmf_bar_park / fmf_bar_back: the menu's bar off the screen and back (fm_bar_park)
+fmf_bar_park:
+  jsr fm_env
+  jsr fm_bar_park
+  rtl
+fmf_bar_back:
+  jsr fm_env
+  jsr fm_bar_back
+  rtl

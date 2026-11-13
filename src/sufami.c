@@ -34,6 +34,7 @@
 #include "patch.h"
 #include "snes.h"
 #include "sufami.h"
+#include "netblk.h"
 
 extern cfg_t CFG;
 extern uint8_t crc_valid;
@@ -182,7 +183,8 @@ static void slotb_write(void) {
     return;
   }
   path_asset_mkdir(srmfile);          /* write path only, and only after the name */
-  save_sram((uint8_t*)srmfile, sufami_slotb_ramsize, SUFAMI_SLOTB_SAVE_ADDR);
+  if(save_sram((uint8_t*)srmfile, sufami_slotb_ramsize, SUFAMI_SLOTB_SAVE_ADDR))
+    netblk_saved(NB_SAVE_SLOTB, 0, srmfile);
   slotb_save_failed = file_res ? 1 : 0;
 }
 

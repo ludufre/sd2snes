@@ -148,7 +148,6 @@ dist
 src/obj-mk2
 src/obj-mk3
 src/obj-mk3-stm32
-companion/.pio
 .dep
 .dep-*
 src/.ARG_VERSION
@@ -171,6 +170,8 @@ snes/const_lang_str.a65
 snes/const_lang_tab.a65
 snes/const_lang_cjk.a65
 snes/const_lang_fm.a65
+snes/const_lang_c4.a65
+snes/const_lang_c5.a65
 snes/lang_*.bin
 snes/lang_*.fnt
 # generated in-game HELP tab i18n tables (snes/utils/gen_igmenu_lang.py)

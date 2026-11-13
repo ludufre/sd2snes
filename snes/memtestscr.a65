@@ -1,0 +1,439 @@
+; RAM connection test screen (the part that lives in bank $C3).
+;
+; Split out of memtest.a65 when bank $C1 filled up: this is the screen itself (the window,
+; the input loop, the run and the page layout).  Bank $C3 is lent to the
+; game info screen's guide viewer, so nothing jumps in here without the bank checked first:
+; the two entries are reached only from the gates in memtest.a65 ($C1), show_memtest and
+; mt_result_check, after fm_bank_ok.  Everything this file calls outside $C3 is a jsl: what
+; turns MEMTEST_BLK into lines (one finding, the cell verdict, the scrollbar) and the line
+; helpers the media players share stay in memtest.a65 and are reached through the mtf_*
+; trampolines there, the fade through onb_call_fade_in/out (onboarding_res.a65).
+;
+; ENTRY POINTS (jml from the gates, rtl back to whoever called the gate; both force DP=0
+; and DB=$7E, because a menu FUNC runs with DP != 0):
+;   show_memtest_c3  - the menu entry
+;   mt_result_c3     - the browser's check after a full repaint (the gate already saw a
+;                      fresh result; this re-checks it anyway)
+.link page $c3
+#include "memmap.i65"
+; memmap.i65 re-asserts '.link page $c0' on include; re-declare $c3 AFTER it (last
+; '.link page' wins and they emit no bytes) so every byte of this object lands in $C3.
+.link page $c3
+#include "memtest_defs.i65"
+
+; ======================================================================
+;  show_memtest -- the menu entry.  Shows the last result (or "no test yet") and
+;  offers to run one.  A runs it, B closes.
+; ======================================================================
+; The unwind order is pld / plb / plp -- the MIRROR of php / phb / phd.  Getting it
+; backwards restores DP and DBR from each other's bytes, assembles clean, and hands the
+; caller a menu whose direct page points at rubbish.
+show_memtest_c3:
+  php
+  phb
+  phd
+  rep #$30 : .al : .xl
+  pea $0000
+  pld                         ; DP = 0 (show_menu dispatches FUNCs with DP != 0)
+  sep #$20 : .as
+  rep #$10 : .xl
+  lda #$7e
+  pha
+  plb                         ; DB = $7E: every var below lives in the data segment
+  jsr mt_screen
+  pld
+  plb
+  plp
+  .as : .xl
+  rtl
+
+
+; ======================================================================
+;  mt_result_check -- called by the browser right after a full repaint.
+;  Self-gating: does nothing unless the firmware left a FRESH result behind.
+;
+;  The test holds the SNES in reset from start to finish, so this deferred screen is the
+;  only place a result can ever be shown.  "Fresh" means MT_ST_DONE specifically: on the
+;  way out the state is demoted to MT_ST_SEEN, which renders identically when the user
+;  opens the screen from the menu but never re-opens it by itself -- without that the
+;  browser would pop this screen on every single repaint.
+; ======================================================================
+mt_result_c3:
+  php
+  phb
+  phd
+  rep #$30 : .al : .xl
+  pea $0000
+  pld
+  sep #$20 : .as
+  rep #$10 : .xl
+  lda #$7e
+  pha
+  plb
+  jsl @mtf_magic_ok
+  bcs mt_rc_out
+  lda @MEMTEST_BLK+MT_STATE
+  cmp #MT_ST_DONE
+  beq mt_rc_show
+  cmp #MT_ST_COREFAIL         ; the one failure that can only be reported after the reload
+  bne mt_rc_out
+mt_rc_show:
+  jsr mt_screen
+  ; One-shot AFTER the screen, not before: the screen renders out of this very byte.
+  lda #MT_ST_SEEN
+  sta @MEMTEST_BLK+MT_STATE
+mt_rc_out:
+  pld
+  plb
+  plp
+  .as : .xl
+  rtl                         ; the browser ($C0) reaches this with a plain jsl
+
+
+; ======================================================================
+;  mt_screen -- the window: open, draw, run the input loop, close.
+;  Entry/exit .as/.xl, DB=$7E, DP=0.  Shared by both entry points above.
+; ======================================================================
+mt_screen:
+  php
+  sep #$20 : .as
+  rep #$10 : .xl
+  ; mt_put_str borrows longptr, the menu's general-purpose direct-page long pointer, so
+  ; save and put back whatever the caller had in it: this screen has to be a black box
+  ; for the browser it can pop up over, not just for the menu entry.
+  lda longptr+2
+  pha
+  rep #$20 : .al
+  lda longptr
+  pha
+  sep #$20 : .as
+  ; Park the selection bar off-screen.  It is a hardware colour window driven by the NMI
+  ; (bar_xl/yl/wl), not part of the pushed tilemap, so it would otherwise keep sweeping
+  ; across this window.  Saved and restored, because the caller may be the LIVE browser.
+  lda bar_xl
+  pha
+  lda bar_yl
+  pha
+  lda bar_wl
+  pha
+  lda #$ff
+  sta bar_xl
+  sta bar_yl
+  sta bar_wl
+
+  lda #^mtext_mm_memtest
+  sta window_tbank
+  ldx #!mtext_mm_memtest
+  stx window_taddr
+  lda @sysinfo_win_x
+  sta window_x
+  stz print_x+1
+  lda @sysinfo_win_y
+  sta window_y
+  stz print_y+1
+  lda @sysinfo_win_w
+  sta window_w
+  lda @sysinfo_win_h
+  sta window_h                ; also what pop_window counts rows with, so nothing
+                              ; between here and the close may touch it
+  jsl @ui_call_wopen
+  stz print_pal
+
+  stz mt_top                  ; always open at the head of the list
+  jsr mt_draw
+mt_loop:
+  jsl @bgx_loop_gate  ; fork: the scrolling background composes while the loop waits
+  lda isr_done
+  beq mt_loop
+  stz isr_done
+  jsl @ui_call_pad
+  lda pad_b
+  bne mt_screen_out
+  ; A = the test: the wiring walk, then every cell (the firmware skips the cells when the
+  ; walk already failed).
+  lda pad_a
+  beq mt_loop_dn
+  jsr mt_run
+  bra mt_loop
+  ; Up/Down scroll the findings viewport.  Both self-gate on mt_maxtop, so on a screen
+  ; whose list fits (every healthy board, and every refusal) they do nothing at all and
+  ; the prompt has no reason to mention them -- the scrollbar appears exactly when they
+  ; start working.
+mt_loop_dn:
+  lda pad_down
+  beq mt_loop_up
+  jsl @mtf_maxtop               ; A = the largest first-visible index
+  cmp mt_top
+  beq mt_loop                 ; already at the bottom
+  bcc mt_loop
+  inc mt_top
+  jsr mt_draw
+  bra mt_loop
+mt_loop_up:
+  lda pad_up
+  beq mt_loop
+  lda mt_top
+  beq mt_loop                 ; already at the top
+  dec mt_top
+  jsr mt_draw
+  bra mt_loop
+
+mt_screen_out:
+  jsl @ui_call_wclose
+  pla
+  sta bar_wl
+  pla
+  sta bar_yl
+  pla
+  sta bar_xl
+  rep #$20 : .al
+  pla
+  sta longptr
+  sep #$20 : .as
+  pla
+  sta longptr+2
+  plp
+  .as : .xl
+  rts
+
+
+; ======================================================================
+;  mt_run -- ask the firmware to run the test.
+;
+;  Everything before the command exists because of ONE fact: the firmware asserts SNES
+;  reset within milliseconds of taking it, and the picture on screen at that instant is
+;  the picture for the whole run.  So the banner is painted AND uploaded first.
+; ======================================================================
+mt_run:
+  php
+  sep #$20 : .as
+  rep #$10 : .xl
+  jsr mt_draw_running
+  jsl @mtf_wait_frame
+  jsl @mtf_wait_frame           ; two frames: let the NMI actually land it in VRAM
+  jsr mt_hold_banner          ; long enough to actually read it before the screen goes
+  jsl @onb_call_fade_out             ; ...and then go dark, see the comment there
+
+  ; Drain an in-flight cover request FIRST -- its $55 ACK would read as the answer to
+  ; the command below (and would land after we are gone, putting box art back on screen).
+  jsl @ui_call_coversync
+
+  ; CAPABILITY SENTINEL.  A firmware that predates CMD_MEMTEST falls into its
+  ; dispatcher's default and re-arms $55 anyway, so the ACK alone cannot tell "refused"
+  ; from "no handler".  The real handler either halts us outright (a test that runs) or
+  ; writes MT_STATE before its $55 (the refusal), and never writes MT_ST_RUNNING -- so a
+  ; RUNNING that survives the ACK means this firmware has no memtest.
+  lda #MT_ST_RUNNING
+  sta @MEMTEST_BLK+MT_STATE
+  ; The full-test marker, in the slot LOADROM and EXPORT_PATCHED_ROM use for their own
+  ; parameter.  Current firmware always runs the full test and ignores the byte; it is
+  ; written so that a firmware from when a walk-only mode existed runs the same test this
+  ; screen describes.  AFTER the cover sync on purpose: a cover request in flight goes
+  ; through set_mcu_addr and would leave its own bytes here.
+  lda #MT_MODE_FULL
+  sta @MCU_PARAM+7
+  lda #$00
+  sta @SNES_CMD
+  lda #CMD_MEMTEST
+  sta @MCU_CMD
+mt_run_wait:
+  lda @SNES_CMD
+  cmp #$55
+  bne mt_run_wait
+  lda #$00
+  sta @MCU_CMD
+  ; Still executing => the test did NOT start (missing fpga_test, or no handler at all).
+  ; A run that started never reaches this instruction: the CPU is in reset until the menu
+  ; cold-boots, and the reloaded browser reports the result through mt_result_check.
+  ; Repaint BEFORE lifting the blank, so the refusal is what fades back in -- not the
+  ; "testing, please wait" banner the user would read as a test that is still running.
+  stz mt_top                  ; a fresh verdict is read from the top
+  jsr mt_draw
+  jsl @mtf_wait_frame
+  jsl @mtf_wait_frame
+  jsl @onb_call_fade_in
+  plp
+  .as : .xl
+  rts
+
+
+; ----------------------------------------------------------------------
+;  mt_hold_banner -- keep the "testing" banner up long enough to be read.
+;  Entry/exit .as/.xl, DB=$7E.
+; ----------------------------------------------------------------------
+mt_hold_banner:
+  php
+  sep #$20 : .as
+  rep #$10 : .xl
+  ldx #MT_BANNER_FRAMES
+mt_hb_loop:
+  phx
+  jsl @mtf_wait_frame
+  plx
+  dex
+  bne mt_hb_loop
+  plp
+  .as : .xl
+  rts
+
+
+
+
+; ----------------------------------------------------------------------
+;  mt_draw -- the whole screen from MEMTEST_BLK.
+;  Fixed rows, so a branch never shifts the lines below it.
+;  Entry/exit .as/.xl, DB=$7E, DP=0.
+; ----------------------------------------------------------------------
+mt_draw:
+  php
+  sep #$20 : .as
+  rep #$10 : .xl
+  stz mt_row
+
+  ; --- row 0: what there is to say at all
+  jsl @mtf_blank
+  jsl @mtf_magic_ok
+  bcs mt_dr_oldfw
+  lda @MEMTEST_BLK+MT_STATE
+  cmp #MT_ST_NOCORE
+  beq mt_dr_nocore
+  cmp #MT_ST_COREFAIL         ; same message: the user needs a good fpga_test either way
+  beq mt_dr_nocore
+  cmp #MT_ST_NOMODULE
+  beq mt_dr_nomod
+  cmp #MT_ST_RUNNING
+  beq mt_dr_oldfw             ; the sentinel survived an ACK: no handler on the other side
+  cmp #MT_ST_DONE
+  beq mt_dr_ran
+  cmp #MT_ST_SEEN             ; SEEN renders exactly like DONE
+  bne mt_dr_none
+mt_dr_ran:
+  lda @MEMTEST_BLK+MT_NFIND
+  bne mt_dr_fail
+  lda #^text_mtl_pass
+  ldx #!text_mtl_pass
+  bra mt_dr_status
+mt_dr_fail:
+  lda #^text_mtl_fail
+  ldx #!text_mtl_fail
+  bra mt_dr_status
+mt_dr_none:
+  lda #^text_mtl_none
+  ldx #!text_mtl_none
+  bra mt_dr_status
+mt_dr_nocore:
+  lda #^text_mtl_nocore
+  ldx #!text_mtl_nocore
+  bra mt_dr_status
+mt_dr_nomod:
+  lda #^text_mtl_nomod
+  ldx #!text_mtl_nomod
+  bra mt_dr_status
+mt_dr_oldfw:
+  lda #^text_si_updatefw      ; already localized, so this branch costs no new string
+  ldx #!text_si_updatefw
+mt_dr_status:
+  jsl @mtf_put_str
+  jsl @mtf_flush
+
+  ; --- row 1: the cell sweep's verdict (blank when there is none to show: no test yet,
+  ;     a refusal, or a block from a firmware that did not sweep)
+  jsl @mtf_line_cell
+  jsl @mtf_flush
+
+  ; --- rows 2..10: one line per finding, blank for the rest
+  jsl @mtf_visible              ; A = findings to draw
+  sta mt_nvis                 ; NOT mt_tmp: mt_put_chip/mt_put_kind clobber that one
+                              ; inside the loop below
+  rep #$20 : .al
+  lda mt_top
+  and #$00ff
+  asl                         ; * MT_FIND_SIZE (4): the viewport starts at mt_top, not at
+  asl                         ;   the head of the list
+  sta mt_off                  ; likewise NOT a register: mt_blank and mt_flush both use X
+  sep #$20 : .as
+mt_dr_floop:
+  lda mt_row
+  cmp #MT_ROW_END
+  bcs mt_dr_fdone
+  lda mt_row
+  sec
+  sbc #MT_ROW_FIRST
+  cmp mt_nvis
+  bcs mt_dr_fblank
+  jsl @mtf_line_finding         ; reads mt_off
+  rep #$20 : .al
+  lda mt_off
+  clc
+  adc #MT_FIND_SIZE
+  sta mt_off
+  sep #$20 : .as
+  bra mt_dr_fflush
+mt_dr_fblank:
+  jsl @mtf_blank
+mt_dr_fflush:
+  jsl @mtf_flush
+  bra mt_dr_floop
+mt_dr_fdone:
+
+  ; --- row 11: the "there are more of these" note
+  jsl @mtf_blank
+  jsl @mtf_more_needed
+  bcs mt_dr_nomore
+  lda #^text_mtl_more
+  ldx #!text_mtl_more
+  jsl @mtf_put_str
+mt_dr_nomore:
+  jsl @mtf_flush
+
+  ; --- rows 12-13: the key legend, which is also the confirmation prompt: there is no
+  ;     separate "are you sure?", the legend says what A costs.  Two rows because the
+  ;     buttons plus the warning do not fit in 40 columns, and an over-long line would be
+  ;     silently clipped by mt_emit rather than caught at build time.
+  jsl @mtf_blank
+  lda #^text_mtl_prompt
+  ldx #!text_mtl_prompt
+  jsl @mtf_put_str
+  jsl @mtf_flush
+  jsl @hint_keys              ; keys in green (mt_flush is a hiprint; manhost.a65)
+  jsl @mtf_blank
+  lda #^text_mtl_prompt2
+  ldx #!text_mtl_prompt2
+  jsl @mtf_put_str
+  jsl @mtf_flush
+
+  ; LAST, and that ordering is the whole reason the bar is safe: it writes one column
+  ; that the finding lines above are also allowed to reach, so it has to win.  It cannot
+  ; actually collide -- a finding line is "U501: " plus a fragment capped at 32 columns,
+  ; so 38 of the 40 -- but drawing it after the rows makes that a margin rather than a
+  ; constraint on the translations.
+  jsl @mtf_scrollbar
+  plp
+  .as : .xl
+  rts
+
+
+; ----------------------------------------------------------------------
+;  mt_draw_running -- the frame the console FREEZES on.  Everything but the banner is
+;  cleared: the old result must not sit there looking like it belongs to this run.
+;  Entry/exit .as/.xl, DB=$7E, DP=0.
+; ----------------------------------------------------------------------
+mt_draw_running:
+  php
+  sep #$20 : .as
+  rep #$10 : .xl
+  stz mt_row
+  jsl @mtf_blank
+  lda #^text_mtl_run
+  ldx #!text_mtl_run
+  jsl @mtf_put_str
+  jsl @mtf_flush
+mt_dw_loop:
+  jsl @mtf_blank
+  jsl @mtf_flush
+  lda mt_row
+  cmp #MT_ROWS
+  bcc mt_dw_loop
+  plp
+  .as : .xl
+  rts

@@ -1,0 +1,48 @@
+/* sd2snes - SD card based universal cartridge for the SNES
+   Copyright (C) 2026 Luan Freitas
+
+   SPDX-License-Identifier: GPL-2.0-only OR MIT
+
+   This file is dual-licensed: you may use it under the terms of the GNU General
+   Public License, version 2 only (as the rest of this firmware), or under the MIT
+   License below, at your option.  It describes the interface between the cartridge
+   and the host on its USB port (addresses and data layouts), so that a host program
+   may follow it whatever its own license.
+
+   Permission is hereby granted, free of charge, to any person obtaining a copy
+   of this software and associated documentation files (the "Software"), to deal
+   in the Software without restriction, including without limitation the rights
+   to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+   copies of the Software, and to permit persons to whom the Software is
+   furnished to do so, subject to the following conditions:
+
+   The above copyright notice and this permission notice shall be included in all
+   copies or substantial portions of the Software.
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+   SOFTWARE.
+
+   link_abi.h: the addresses of the cartridge's map that a host on the USB port uses
+
+   The host (the sd2snes+ Link, or any program on the other end of the USB cable) reads and
+   writes these blocks with VGET/VPUT, space SNES.  Their layouts are in netblk.h and radio.h;
+   the rest of the map, and the guards that keep these regions clear of their neighbours,
+   are in memmap.h, which includes this file.  Lockstep with snes/memmap.i65.
+
+   Macros only -- no storage, no includes.
+*/
+
+#ifndef LINK_ABI_H
+#define LINK_ABI_H
+
+#define SRAM_WIFI_ADDR         (0xFF4000L) /* WIFI_BLK, the menu's requests to the host and its answers (WQ_* in netblk.h) */
+#define SRAM_RADIO_ADDR        (0xFF4400L) /* RADIO_BLK, the internet radio (radio.h) */
+#define SRAM_RADIO_DIAG_ADDR   (0xFF4540L) /* RADIO_DIAG, the radio's diagnostics (radio.h) */
+#define SRAM_CLOUDIDX_ADDR     (0xEC0000L) /* CLOUDIDX, the cloud's save index, 32 KB (netblk.h) */
+
+#endif

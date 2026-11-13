@@ -176,7 +176,7 @@
 #define FPGA_CMD_MSUGETVOLUME    (0xf4)
 #define FPGA_CMD_MSUREAD         (0xf5)
 #define FPGA_CMD_MSUGETSCADDR    (0xf6)
-#define FPGA_CMD_SFX_STATUS      (0xf7) /* read: bit2 = plays mono bodies, bit1 = fetcher active, bit0 = done (sfxdma.v) */
+#define FPGA_CMD_SFX_STATUS      (0xf7) /* read: bits 7:3 = late refills mod 32 (mk3 base, mk2 bsx), bit2 = plays mono bodies, bit1 = fetcher active, bit0 = done (sfxdma.v) */
 #define FPGA_SFX_ST_MONO         (0x04)
 #define FPGA_SFX_MONO            (0x800000UL) /* fpga_sfx_play len bit 23: the body is mono s16 (needs FPGA_SFX_ST_MONO) */
 #define FPGA_CMD_SFX_PLAY        (0xfb) /* 6 param bytes base[23:0]+len[23:0]; last byte kicks playback (base core, menu) */
@@ -184,6 +184,15 @@
 /* 0xfb is a PER-CORE opcode: the base core decodes it as SFX_PLAY (menu only); the DSP and
    SA-1 cores decode it as the savestate halt below (in-game only). The contexts never overlap. */
 #define FPGA_CMD_DSPSSHALT       (0xfb) /* DSP1-4 / SA-1 savestate halt (in-game; shares 0xfb with SFX_PLAY -- different cores) */
+/* BS-X over-the-air program download (the receiver in bsx.v; base core and the mk2 bsx
+   variant, sent only with a BS-X cart loaded).  The descriptor took 0xdc because 0xf7, its
+   first opcode, is now FPGA_CMD_SFX_STATUS; 0xdc is free in every core's mcu_cmd.v. */
+#define FPGA_CMD_BSXDLSET        (0xdc) /* write: download descriptor (arm, channel, ring base, frames, stage) */
+/* read: 0xB5, then {5'b0, chip erase, erase seq} (bserase.h).  Base core (mk3) and the
+   mk2 basex variant only; any other core leaves the FPGA_CMD_TEST echo in the buffer.
+   0xdd is free in every core's mcu_cmd.v. */
+#define FPGA_CMD_BSERASEINFO     (0xdd)
+#define FPGA_CMD_BSXDLSEQ        (0xf8) /* read: drain notify (byte 1), tuned channel (2-3), flags (4), debug probe (5-9), fragment loads (10) */
 #define FPGA_CMD_CONFIG_READ     (0xf9)
 #define FPGA_CMD_CONFIG_WRITE    (0xfa)
 #define FPGA_CMD_GETSYSCLK       (0xfe)
@@ -201,6 +210,10 @@ int  __attribute__((noinline)) fpga_wait_rdy_to(void); /* 1 = MCU_RDY never asse
 void fpga_spi_init(void);
 uint8_t fpga_test(void);
 uint16_t fpga_status(void);
+int8_t fpga_bs_erase_all(uint8_t seq); /* 1 = chip erase, 0 = block erase, -1 = can't tell */
+void fpga_bs_dl_set(uint8_t ctl, uint16_t chan, uint32_t base, uint16_t frames);
+#define BSX_DL_FPGA_BYTES        (10)   /* bytes fpga_bs_dl_status() reads */
+void fpga_bs_dl_status(uint8_t *out); /* drain notify, tuned channel, flags, probe (BS-X download) */
 void set_mcu_addr(uint32_t);
 void set_dac_addr(uint16_t);
 void dac_play(void);
@@ -208,6 +221,7 @@ void dac_pause(void);
 void dac_reset(uint16_t);
 void fpga_sfx_play(uint32_t base, uint32_t len); /* arm + start the FPGA SFX fetcher (sfxdma.v) */
 uint8_t fpga_sfx_status(void);                   /* FPGA_CMD_SFX_STATUS (base core) */
+uint8_t fpga_msu_volume(void);                    /* FPGA_CMD_MSUGETVOLUME: the MSU-1 volume register */
 void fpga_sfx_disable(void);                     /* abort it + release the DAC write port */
 void msu_reset(uint16_t);
 void set_msu_addr(uint16_t);

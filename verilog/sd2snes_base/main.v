@@ -20,6 +20,69 @@
 //////////////////////////////////////////////////////////////////////////////////
 `include "config.vh"
 
+// BS-X satellite receiver (over-the-air program download, BSX_RX): built into the mk3
+// base core and, on the mk2, only into the sd2snes_bsx variant (BSX_MK2 macro), which the
+// firmware loads for BS-X carts.  The lean mk2 base core, the basex variant, the bootleg
+// and the atari variant leave it out, and their view of this source is unchanged.
+// Both also carry the base-unit pack write path (BSX_PACKWR: the full $C0-$DF flash window
+// for the BS-X cart, its FPGA block erase, the decoupled program write into the writable pack,
+// where the Town saves a dest 2/3 download; on the mk2 only in the lean variant, not over
+// BASE_EXT), and the mk3 the download debug probe (BSX_DLDBG) too.
+`ifndef BSX_RX
+ `ifndef BOOTLEG
+  `ifndef MK2
+   `define BSX_RX
+   `define BSX_PACKWR
+   `define BSX_DLDBG
+  `elsif BSX_MK2
+   `define BSX_RX
+   `ifndef BASE_EXT
+    `define BSX_PACKWR
+   `endif
+  `endif
+ `endif
+`endif
+// BSX_ERASEALL: the flash FSM flags a chip erase ($A7/$D0) on its own (bs_erase_all, read by
+// the MCU via opcode 0xdd), since block 15 of a 1MB pack is a real block too.  Wherever a
+// slotted .mpk runs (the mk3 base core and the mk2 basex variant), and always with BSX_PACKWR,
+// which brings it to the mk2 BS-X Town core for the base-unit pack.
+`ifndef BSX_ERASEALL
+ `ifdef BSX_PACKWR
+  `define BSX_ERASEALL
+ `elsif BOOTLEG
+ `elsif MK2
+  `ifdef BASE_EXT
+   `ifndef BSX_MK2
+    `define BSX_ERASEALL
+   `endif
+  `endif
+ `else
+  `define BSX_ERASEALL
+ `endif
+`endif
+// SFX_GAME_SLOT: outside the menu (any mapper but 7) the SFX fetcher may also take the
+// cycle-END slot (free_end_sel) that the MCU and the ctx use, and counts the half-buffer
+// refills it finished late (0xf7 bits 7:3).  Same scope as BSX_RX: the mk3 base core and the
+// mk2 BS-X Town core; every other view of these sources is unchanged.
+// The mk2 BS-X variant (BSX_MK2 on the lean base, no BASE_EXT) runs mapper 3 only: it
+// leaves out the S-RTC and the .mpk slot, which no BS-X cart uses (mapper 3 never arms
+// FEAT_BSSLOT).
+`ifndef BSX_LEAN
+ `ifdef MK2
+  `ifdef BSX_MK2
+   `ifndef BASE_EXT
+    `define BSX_LEAN
+   `endif
+  `endif
+ `endif
+`endif
+`ifndef BOOTLEG
+ `ifndef MK2
+  `define SFX_GAME_SLOT
+ `elsif BSX_MK2
+  `define SFX_GAME_SLOT
+ `endif
+`endif
 module main(
 `ifdef MK2
   /* Bus 1: PSRAM, 128Mbit, 16bit, 70ns */
@@ -126,6 +189,9 @@ wire        sfx_kick_out;
 wire        sfx_disable_out;
 wire        sfx_active;     // to mcu_cmd (0xf7 status)
 wire        sfx_done;
+`ifdef SFX_GAME_SLOT
+wire [4:0]  sfx_late_cnt;   // refills that finished after the DAC entered their half (wraps), to mcu_cmd 0xf7
+`endif
 wire [23:0] SFX_ADDR;       // sfxdma -> PSRAM arbiter
 wire        SFX_RRQ;
 wire        SFX_RDY;
@@ -168,7 +234,11 @@ wire [15:0] chipfeat;
 `endif
 wire feat_cmd_unlock = featurebits[5];
 wire feat_bs_base_enable = featurebits[12];
+`ifdef BSX_LEAN
+wire feat_bs_slot = 1'b0;
+`else
 wire feat_bs_slot = featurebits[14];
+`endif
 
 wire r213f_enable;
 
@@ -439,12 +509,20 @@ parameter ST_DMA_WR_ADDR = 13'b0001000000000;
 parameter ST_DMA_WR_END  = 13'b0010000000000;
 parameter ST_SFX_RD_ADDR = 13'b0100000000000; // SFX fetcher PSRAM read (lowest priority)
 parameter ST_SFX_RD_END  = 13'b1000000000000;
+`ifdef BSX_RX
+parameter ST_DLP_RD_ADDR = 15'b010000000000000;  // BS-X download serve-byte PREFETCH read
+parameter ST_DLP_RD_END  = 15'b100000000000000;
+`endif
 
 parameter SNES_DEAD_TIMEOUT = 17'd96000; // 1ms
 
 parameter ROM_CYCLE_LEN = 4'd7;
 
+`ifdef BSX_RX
+reg [14:0] STATE;
+`else
 reg [12:0] STATE;
+`endif
 initial STATE = ST_IDLE;
 
 assign SRTC_SNES_DATA_IN = BUS_DATA[3:0];
@@ -532,9 +610,21 @@ sfxdma snes_sfxdma(
   .dac_active(sfx_dac_active),
   .prime_hold(sfx_prime_hold),
   .active(sfx_active),
+`ifdef SFX_GAME_SLOT
+  .late_cnt(sfx_late_cnt),
+`endif
   .done(sfx_done)
 );
 
+`ifdef BSX_LEAN
+assign SRTC_SNES_DATA_OUT = 8'h00;
+assign srtc_rtc_data_out = 60'h0;
+wire srtc_rtc_we = 1'b0;   // no S-RTC: nothing writes the clock but the MCU
+assign DBG_srtc_state = 5'h0;
+assign DBG_srtc_we_rising = 1'b0;
+assign DBG_srtc_ptr = 4'h0;
+assign DBG_srtc_we_sreg = 6'h0;
+`else
 srtc snes_srtc (
   .clkin(CLK2),
   .addr_in(SNES_ADDR[0]),
@@ -553,6 +643,7 @@ srtc snes_srtc (
   .srtc_rtc_ptr(DBG_srtc_ptr),
   .srtc_we_sreg(DBG_srtc_we_sreg)
 );
+`endif
 
 rtc snes_rtc (
   .clkin(CLKIN),
@@ -706,6 +797,68 @@ dma snes_dma (
 // BS Memory Pack flash-erase request -> exposed in the MCU status word (mcu_cmd)
 wire [1:0] bs_erase_seq;
 wire [3:0] bs_erase_blk;
+`ifdef BSX_ERASEALL
+wire       BS_ERASE_ALL;  // bsx: the erase is a chip erase (block 15 is a real block)
+`endif
+`ifdef BSX_RX
+wire [7:0] bs_dl_pard_data;   // LATCHED value for armed $218A/$218D reads (bsx.v)
+wire bs_dl_pard_hit;
+wire [16:0] bs_dl_daddr;
+wire [10:0] bs_dl_pidx;
+wire bs_dl_data_early_hit;    // armed $218C read decode (address.v)
+wire bs_dl_pfx_early_hit;     // armed $218B read decode (address.v)
+wire bs_dl_armed_dbg;         // bsx: download armed on the tuned channel
+wire [9:0] bs_dl_tuned;       // bsx: the channel the Town tuned stream 0 to -> mcu_cmd 0xf8
+wire bs_dl_reload;            // bsx: serve pointers (re)loaded -> invalidate the prefetch
+// armed $218B/$218C serve from prefetched registers: PSRAM must not be read during
+// the B-bus window (other ROM-machine clients interleave and corrupt the sample).
+// Both pointers advance only at the end of the consuming read, next read >=1.4us away,
+// so a dedicated client prefetches the next byte and serves the window.
+reg  [7:0] DL_DATA_BYTEr = 8'h00;   // prefetched next $218C data byte
+reg  [7:0] DL_PFX_BYTEr  = 8'h00;   // prefetched next $218B prefix byte
+reg        DL_DATA_VLDr  = 1'b0;
+reg        DL_PFX_VLDr   = 1'b0;
+reg [16:0] DL_DATA_TAGr  = 17'h0;   // daddr the data byte was fetched for
+reg [10:0] DL_PFX_TAGr   = 11'h0;   // pidx the prefix byte was fetched for
+reg [16:0] DLP_DTAG_CAPr = 17'h0;   // fetch target captured at request time
+reg [10:0] DLP_PTAG_CAPr = 11'h0;
+reg        DLP_RD_PENDr  = 1'b0;
+reg        DLP_SELr      = 1'b0;    // in-flight fetch: 0 = data, 1 = prefix
+reg        DLP_ABORTr    = 1'b0;    // reload hit mid-flight -> discard the result
+reg [23:0] DLP_ROM_ADDRr = 24'h0;
+reg  [7:0] DLP_DINr      = 8'h00;
+reg        DL_RELOAD_dr  = 1'b0;
+// BS-X over-the-air download (satellite receiver): FPGA serves the program stream
+// from the ring at 0x980000; the MCU feeds fragments + polls the drain notify.
+wire bs_dl_enable;          // bsx-internal decode (kept for data_ovr gating; unused here)
+wire [16:0] bs_dl_offset;   // idem
+wire [1:0] bs_dl_seq;       // notify -> mcu_cmd opcode 0xf8
+wire [7:0] bs_dl_loads;     // fragment loads -> mcu_cmd opcode 0xf8
+wire bs_dl_pend;            // a staged fragment waits -> idem
+wire bs_dl_slot;            // ring slot of the loaded fragment -> idem
+wire bs_dl_ptab;            // the loaded fragment's prefix table is in slot B -> prefetcher
+wire bs_dl_ptsel;           // mcu_cmd -> bsx: the staged fragment brings its own prefix table
+// armed by the mcu_cmd 0xdc descriptor opcode; resets to 0, so the legacy
+// page/RTC/pack/erase path is unchanged until a download arms it.
+wire bs_dl_arm;
+wire [9:0] bs_dl_chan;
+wire bs_dl_stage;
+wire [16:0] bs_dl_base;
+wire [15:0] bs_dl_frames;
+`ifdef BSX_DLDBG
+wire [15:0] bs_dl_dbg_q;    // debug probe
+wire [15:0] bs_dl_dbg_sf;
+wire [7:0]  bs_dl_dbg_fl;
+// declared here, ahead of its use below as the bsx probe input (XST refuses a name used
+// as an implicit net and declared as a reg later); without the probe it stays in the CTX block
+reg [23:0] CTX_ROM_ADDRr;
+`endif
+`ifdef BSX_PACKWR
+wire [23:0] BS_CTX_TARGET;
+wire        BS_CTX_USE;
+reg         BS_ERASE_ACTr  = 1'b0;
+`endif
+`endif
 bsx snes_bsx(
   .clkin(CLK2),
   .use_bsx(use_bsx),
@@ -714,6 +867,9 @@ bsx snes_bsx(
 
   .pgm_we(bsx_regs_reset_we),
   .snes_addr_in(SNES_ADDR),
+`ifdef BSX_DLDBG
+  .mapped_addr_in(CTX_ROM_ADDRr),  // debug probe only
+`endif
   .reg_data_in(BSX_SNES_DATA_IN),
   .reg_data_out(BSX_SNES_DATA_OUT),
   .reg_oe_falling(SNES_RD_start),
@@ -730,6 +886,42 @@ bsx snes_bsx(
   .bs_page_offset(bs_page_offset),
   .feat_bs_base_enable(feat_bs_base_enable),
   .bs_erase_seq(bs_erase_seq),
+`ifdef BSX_ERASEALL
+  .bs_erase_all(BS_ERASE_ALL),
+`endif
+`ifdef BSX_RX
+  .bs_dl_armed_out(bs_dl_armed_dbg),
+  .bs_dl_tuned_out(bs_dl_tuned),
+  .bs_dl_pard_data(bs_dl_pard_data),
+  .bs_dl_pard_hit(bs_dl_pard_hit),
+  .bs_dl_enable(bs_dl_enable),
+  .bs_dl_offset(bs_dl_offset),
+  .bs_dl_daddr(bs_dl_daddr),
+  .bs_dl_pidx(bs_dl_pidx),
+  .bs_dl_pfx_srv(DL_PFX_BYTEr),
+  .bs_dl_reload(bs_dl_reload),
+  .bs_dl_seq(bs_dl_seq),
+  .bs_dl_loads(bs_dl_loads),
+  .bs_dl_pend(bs_dl_pend),
+  .bs_dl_slot(bs_dl_slot),
+  .bs_dl_ptab(bs_dl_ptab),
+  .bs_dl_arm(bs_dl_arm),
+  .bs_dl_chan(bs_dl_chan),
+  .bs_dl_stage(bs_dl_stage),
+  .bs_dl_base(bs_dl_base),
+  .bs_dl_frames(bs_dl_frames),
+  .bs_dl_ptsel(bs_dl_ptsel),
+`ifdef BSX_PACKWR
+  .bs_erase_act(BS_ERASE_ACTr),
+  .bs_ctx_target(BS_CTX_TARGET), // base-unit pack target computed in bsx.v from its held snes_addr
+  .bs_ctx_use(BS_CTX_USE),       // 1 = this flash write is a non-slotted (broadcast) write
+`endif
+`ifdef BSX_DLDBG
+  .bs_dl_dbg_q(bs_dl_dbg_q),
+  .bs_dl_dbg_sf(bs_dl_dbg_sf),
+  .bs_dl_dbg_fl(bs_dl_dbg_fl),
+`endif
+`endif
   .bs_erase_blk(bs_erase_blk)
 );
 
@@ -798,6 +990,9 @@ mcu_cmd snes_mcu_cmd(
   .MSU_STATUS(msu_status_out),
   .bs_erase_seq(bs_erase_seq),
   .bs_erase_blk(bs_erase_blk),
+`ifdef BSX_ERASEALL
+  .bs_erase_all(BS_ERASE_ALL),
+`endif
   .msu_status_reset_out(msu_status_reset_bits),
   .msu_status_set_out(msu_status_set_bits),
   .msu_status_reset_we(msu_status_reset_we),
@@ -816,6 +1011,25 @@ mcu_cmd snes_mcu_cmd(
   .bsx_regs_set_out(bsx_regs_set_bits),
   .bsx_regs_reset_out(bsx_regs_reset_bits),
   .bsx_regs_reset_we(bsx_regs_reset_we),
+`ifdef BSX_RX
+  .bs_dl_arm_out(bs_dl_arm),
+  .bs_dl_chan_out(bs_dl_chan),
+  .bs_dl_base_out(bs_dl_base),
+  .bs_dl_frames_out(bs_dl_frames),
+  .bs_dl_stage_out(bs_dl_stage),
+  .bs_dl_ptsel_out(bs_dl_ptsel),
+  .bs_dl_seq_in(bs_dl_seq),
+  .bs_dl_armed_in(bs_dl_armed_dbg),
+  .bs_dl_tuned_in(bs_dl_tuned),
+  .bs_dl_loads_in(bs_dl_loads),
+  .bs_dl_pend_in(bs_dl_pend),
+  .bs_dl_slot_in(bs_dl_slot),
+`ifdef BSX_DLDBG
+  .bs_dl_dbg_q_in(bs_dl_dbg_q),
+  .bs_dl_dbg_sf_in(bs_dl_dbg_sf),
+  .bs_dl_dbg_fl_in(bs_dl_dbg_fl),
+`endif
+`endif
   .rtc_data_out(rtc_data_in),
   .rtc_pgm_we(rtc_pgm_we),
   .srtc_reset(srtc_reset),
@@ -846,6 +1060,9 @@ mcu_cmd snes_mcu_cmd(
   .sfx_kick_out(sfx_kick_out),
   .sfx_disable_out(sfx_disable_out),
   .sfx_active(sfx_active),
+`ifdef SFX_GAME_SLOT
+  .sfx_late_cnt(sfx_late_cnt),
+`endif
   .sfx_done(sfx_done)
 );
 // (MCU-driven copier reg wires MCU_DMA_*/DMA_BUSY are declared above the dma instance,
@@ -886,6 +1103,11 @@ address snes_addr(
   .bs_page_offset(bs_page_offset),
   .bs_page(bs_page),
   .bs_page_enable(bs_page_enable),
+`ifdef BSX_RX
+  .bs_dl_armed_in(bs_dl_armed_dbg),
+  .bs_dl_data_early_hit(bs_dl_data_early_hit),
+  .bs_dl_pfx_early_hit(bs_dl_pfx_early_hit),
+`endif
   .bsx_tristate(bsx_tristate),
   //SRTC
   .srtc_enable(srtc_enable),
@@ -1018,6 +1240,13 @@ assign SNES_DATA = (r213f_enable & ~SNES_PARD) ? (r213f_forceread ? 8'bZ : r213f
                                 ? (srtc_enable ? SRTC_SNES_DATA_OUT
                                   :msu_enable ? MSU_SNES_DATA_OUT
                                   :dma_enable ? DMA_SNES_DATA_OUT
+`ifdef BSX_RX
+                                  // armed BS-X stream regs: window-stable values ONLY --
+                                  // $218A/$218D latched in bsx.v, $218B/$218C prefetched here
+                                  :bs_dl_pard_hit ? bs_dl_pard_data
+                                  :bs_dl_data_early_hit ? DL_DATA_BYTEr
+                                  :bs_dl_pfx_early_hit ? DL_PFX_BYTEr
+`endif
                                   :(bsx_data_ovr & ~IS_PATCH) ? BSX_SNES_DATA_OUT
                                   :(cheat_hit & ~feat_cmd_unlock) ? cheat_data_out
                                   // put spinloop below cheat so we don't overwrite jmp target after NMI
@@ -1037,7 +1266,9 @@ reg [23:0] ROM_ADDRr;
 // CTX
 reg CTX_WR_PENDr;
 initial CTX_WR_PENDr = 0;
+`ifndef BSX_DLDBG
 reg [23:0] CTX_ROM_ADDRr;
+`endif
 initial CTX_ROM_ADDRr = 24'h0;
 reg [15:0] CTX_ROM_DATAr;
 initial CTX_ROM_DATAr = 16'h0000;
@@ -1095,6 +1326,10 @@ wire DMA_HIT = DMA_WR_HIT | DMA_RD_HIT;
 // SFX fetcher (read-only)
 wire SFX_RD_HIT = |(STATE & (ST_SFX_RD_ADDR | ST_SFX_RD_END));
 wire SFX_HIT = SFX_RD_HIT;
+`ifdef BSX_RX
+// BS-X download prefetch (read-only client)
+wire DLP_HIT = |(STATE & (ST_DLP_RD_ADDR | ST_DLP_RD_END));
+`endif
 
 `ifdef MK2
 my_dcm snes_dcm(
@@ -1104,8 +1339,13 @@ my_dcm snes_dcm(
   .RST(DCM_RST)
 );
 
+`ifdef BSX_RX
+assign ROM_ADDR  = (SD_DMA_TO_ROM) ? MCU_ADDR[23:1] : CTX_HIT ? CTX_ROM_ADDRr[23:1] : DMA_HIT ? DMA_ROM_ADDRr[23:1] : MCU_HIT ? ROM_ADDRr[23:1] : SFX_HIT ? SFX_ROM_ADDRr[23:1] : DLP_HIT ? DLP_ROM_ADDRr[23:1] : MAPPED_SNES_ADDR[23:1];
+assign ROM_ADDR0 = (SD_DMA_TO_ROM) ? MCU_ADDR[0]    : CTX_HIT ? CTX_ROM_ADDRr[0]    : DMA_HIT ? DMA_ROM_ADDRr[0]    : MCU_HIT ? ROM_ADDRr[0]    : SFX_HIT ? SFX_ROM_ADDRr[0]    : DLP_HIT ? DLP_ROM_ADDRr[0]    : MAPPED_SNES_ADDR[0];
+`else
 assign ROM_ADDR  = (SD_DMA_TO_ROM) ? MCU_ADDR[23:1] : CTX_HIT ? CTX_ROM_ADDRr[23:1] : DMA_HIT ? DMA_ROM_ADDRr[23:1] : MCU_HIT ? ROM_ADDRr[23:1] : SFX_HIT ? SFX_ROM_ADDRr[23:1] : MAPPED_SNES_ADDR[23:1];
 assign ROM_ADDR0 = (SD_DMA_TO_ROM) ? MCU_ADDR[0]    : CTX_HIT ? CTX_ROM_ADDRr[0]    : DMA_HIT ? DMA_ROM_ADDRr[0]    : MCU_HIT ? ROM_ADDRr[0]    : SFX_HIT ? SFX_ROM_ADDRr[0]    : MAPPED_SNES_ADDR[0];
+`endif
 //always @(posedge CLK2) ROM_ADDR_PRE <= (SD_DMA_TO_ROM) ? MCU_ADDR[23:1] : CTX_HIT ? CTX_ROM_ADDRr[23:1] : DMA_HIT ? DMA_ROM_ADDRr[23:1] : MCU_HIT ? ROM_ADDRr[23:1] : MAPPED_SNES_ADDR[23:1];
 //always @(posedge CLK2) ROM_ADDR0_PRE <= (SD_DMA_TO_ROM) ? MCU_ADDR[0] : CTX_HIT ? CTX_ROM_ADDRr[0] : DMA_HIT ? DMA_ROM_ADDRr[0] : MCU_HIT ? ROM_ADDRr[0] : MAPPED_SNES_ADDR[0];
 
@@ -1137,9 +1377,15 @@ pll snes_pll(
 );
 
 wire ROM_ADDR22;
+`ifdef BSX_RX
+assign ROM_ADDR22 = (SD_DMA_TO_ROM) ? MCU_ADDR[1]    : CTX_HIT ? CTX_ROM_ADDRr[1]    : DMA_HIT ? DMA_ROM_ADDRr[1]    : MCU_HIT ? ROM_ADDRr[1]    : SFX_HIT ? SFX_ROM_ADDRr[1]    : DLP_HIT ? DLP_ROM_ADDRr[1]    : MAPPED_SNES_ADDR[1];
+assign ROM_ADDR   = (SD_DMA_TO_ROM) ? MCU_ADDR[23:2] : CTX_HIT ? CTX_ROM_ADDRr[23:2] : DMA_HIT ? DMA_ROM_ADDRr[23:2] : MCU_HIT ? ROM_ADDRr[23:2] : SFX_HIT ? SFX_ROM_ADDRr[23:2] : DLP_HIT ? DLP_ROM_ADDRr[23:2] : MAPPED_SNES_ADDR[23:2];
+assign ROM_ADDR0  = (SD_DMA_TO_ROM) ? MCU_ADDR[0]    : CTX_HIT ? CTX_ROM_ADDRr[0]    : DMA_HIT ? DMA_ROM_ADDRr[0]    : MCU_HIT ? ROM_ADDRr[0]    : SFX_HIT ? SFX_ROM_ADDRr[0]    : DLP_HIT ? DLP_ROM_ADDRr[0]    : MAPPED_SNES_ADDR[0];
+`else
 assign ROM_ADDR22 = (SD_DMA_TO_ROM) ? MCU_ADDR[1]    : CTX_HIT ? CTX_ROM_ADDRr[1]    : DMA_HIT ? DMA_ROM_ADDRr[1]    : MCU_HIT ? ROM_ADDRr[1]    : SFX_HIT ? SFX_ROM_ADDRr[1]    : MAPPED_SNES_ADDR[1];
 assign ROM_ADDR   = (SD_DMA_TO_ROM) ? MCU_ADDR[23:2] : CTX_HIT ? CTX_ROM_ADDRr[23:2] : DMA_HIT ? DMA_ROM_ADDRr[23:2] : MCU_HIT ? ROM_ADDRr[23:2] : SFX_HIT ? SFX_ROM_ADDRr[23:2] : MAPPED_SNES_ADDR[23:2];
 assign ROM_ADDR0  = (SD_DMA_TO_ROM) ? MCU_ADDR[0]    : CTX_HIT ? CTX_ROM_ADDRr[0]    : DMA_HIT ? DMA_ROM_ADDRr[0]    : MCU_HIT ? ROM_ADDRr[0]    : SFX_HIT ? SFX_ROM_ADDRr[0]    : MAPPED_SNES_ADDR[0];
+`endif
 
 
 assign ROM_ZZ = 1'b1;
@@ -1165,6 +1411,128 @@ assign ROM_OE = 1'b0;
 reg[17:0] SNES_DEAD_CNTr;
 initial SNES_DEAD_CNTr = 0;
 
+`ifdef BSX_RX
+// BS-X download serve-byte prefetcher. Request when the held byte isn't the next one
+// consumed, commit at the fetch state's end; a reload invalidates both bytes and any
+// in-flight fetch (written last to win a same-edge collision with the commit).
+wire dl_data_need = bs_dl_armed_dbg & (~DL_DATA_VLDr | (DL_DATA_TAGr != bs_dl_daddr));
+wire dl_pfx_need  = bs_dl_armed_dbg & (~DL_PFX_VLDr  | (DL_PFX_TAGr  != bs_dl_pidx));
+always @(posedge CLK2) begin
+  DL_RELOAD_dr <= bs_dl_reload;
+  if (~DLP_RD_PENDr) begin
+    if (dl_data_need) begin
+      DLP_RD_PENDr  <= 1'b1;  DLP_SELr <= 1'b0;
+      DLP_ROM_ADDRr <= 24'h980000 + {7'b0, bs_dl_daddr};
+      DLP_DTAG_CAPr <= bs_dl_daddr;
+    end else if (dl_pfx_need) begin
+      DLP_RD_PENDr  <= 1'b1;  DLP_SELr <= 1'b1;
+      DLP_ROM_ADDRr <= 24'h988100 + {7'b0, bs_dl_ptab, 16'h0} + {13'b0, bs_dl_pidx};   // the slot's table
+      DLP_PTAG_CAPr <= bs_dl_pidx;
+    end
+  end else if (STATE & ST_DLP_RD_END) begin
+    DLP_RD_PENDr <= 1'b0;
+    if (~DLP_ABORTr) begin
+      if (DLP_SELr) begin DL_PFX_BYTEr  <= DLP_DINr; DL_PFX_TAGr  <= DLP_PTAG_CAPr; DL_PFX_VLDr  <= 1'b1; end
+      else          begin DL_DATA_BYTEr <= DLP_DINr; DL_DATA_TAGr <= DLP_DTAG_CAPr; DL_DATA_VLDr <= 1'b1; end
+    end
+    DLP_ABORTr <= 1'b0;
+  end
+  if (bs_dl_reload != DL_RELOAD_dr) begin
+    DL_DATA_VLDr <= 1'b0;
+    DL_PFX_VLDr  <= 1'b0;
+    // ~END guard: DLP_RD_PENDr still reads 1 during a same-edge commit clear; without it
+    // the abort would orphan and discard the next clean fetch.
+    if (DLP_RD_PENDr & ~|(STATE & ST_DLP_RD_END)) DLP_ABORTr <= 1'b1;
+  end
+  // SD->ROM DMA owns the ROM_ADDR mux asynchronously: a DLP fetch overlapping it sampled
+  // the SD stream, not the ring -- discard and refetch.
+  if (DLP_RD_PENDr & SD_DMA_TO_ROM & ~|(STATE & ST_DLP_RD_END)) DLP_ABORTr <= 1'b1;
+end
+
+`endif
+
+`ifdef BSX_PACKWR
+// FPGA synchronous broadcast-pack erase. On a bsx erase-seq change ($D0 confirm) memset
+// the target block to 0xFF word-by-word via the CTX write engine, within the flash
+// busy-timer window. Base-unit pack only (~feat_bs_slot); slotted .mpk keeps the MCU
+// erase. bs_erase_blk = block 0-15; BS_ERASE_ALL = chip erase (whole 1MB pack).
+reg [1:0]  bs_erase_seq_d = 2'b0;
+reg [23:0] BS_ERASE_PTRr  = 24'h0;
+reg [23:0] BS_ERASE_TOPr  = 24'h0;
+reg        CTX_OWNER_ERASEr = 1'b0;  // the in-flight CTX write is the erase's own word
+reg        BS_FLWR_PENDr  = 1'b0;    // flash program byte latched, awaiting the engine
+reg [23:0] BS_FLWR_ADDRr  = 24'h0;
+reg [7:0]  BS_FLWR_DATAr  = 8'h00;
+wire [23:0] bs_erase_blk_base = {4'h4, bs_erase_blk, 16'h0000};   // 0x400000 + blk*0x10000
+
+// context engine request -- also reused for the BS flash program write AND the FPGA pack erase.
+always @(posedge CLK2) begin
+  bs_erase_seq_d <= bs_erase_seq;
+  if(CTX_WRQ) begin
+    CTX_WR_PENDr <= 1'b1;
+    RQ_CTX_RDYr <= 1'b0;
+    CTX_ROM_ADDRr <= CTX_ADDR;
+    CTX_ROM_DATAr <= CTX_DOUT;
+    CTX_ROM_WORDr <= CTX_WORD;
+    CTX_OWNER_ERASEr <= 1'b0;
+  end
+  // FPGA pack-erase: write 0xFFFF word-by-word over the block. RQ_CTX_RDYr drops while
+  // in flight so a ctx-snoop WRQ can't retarget the erase word; RDY reopens one cycle
+  // between words so the snoop interleaves instead of starving.
+  else if(BS_ERASE_ACTr & ~CTX_WR_PENDr & (BS_ERASE_PTRr != BS_ERASE_TOPr)) begin
+    CTX_WR_PENDr <= 1'b1;
+    RQ_CTX_RDYr <= 1'b0;
+    CTX_ROM_ADDRr <= BS_ERASE_PTRr;
+    CTX_ROM_DATAr <= 16'hffff;
+    CTX_ROM_WORDr <= 1'b1; // word write
+    CTX_OWNER_ERASEr <= 1'b1;
+  end
+  // BS flash program byte -- claimed from the private pend latched below (never lost).
+  else if(BS_FLWR_PENDr & ~CTX_WR_PENDr) begin
+    CTX_WR_PENDr <= 1'b1;
+    RQ_CTX_RDYr <= 1'b0;
+    CTX_ROM_ADDRr <= BS_FLWR_ADDRr;
+    CTX_ROM_DATAr <= {BS_FLWR_DATAr, BS_FLWR_DATAr};
+    CTX_ROM_WORDr <= 1'b0; // byte write
+    CTX_OWNER_ERASEr <= 1'b0;
+    BS_FLWR_PENDr <= 1'b0;
+  end
+  else if(STATE & ST_CTX_WR_END) begin
+    CTX_WR_PENDr <= 1'b0;
+    RQ_CTX_RDYr <= 1'b1;
+    // advance the erase pointer only when the completed write was the erase's own,
+    // else a ctx-snoop completion would skip a word without writing 0xFFFF.
+    if(BS_ERASE_ACTr & CTX_OWNER_ERASEr) begin
+      BS_ERASE_PTRr <= BS_ERASE_PTRr + 24'd2;
+      if((BS_ERASE_PTRr + 24'd2) >= BS_ERASE_TOPr) BS_ERASE_ACTr <= 1'b0;
+    end
+    CTX_OWNER_ERASEr <= 1'b0;
+  end
+  // flash program byte capture: live SNES byte valid at WR_end. Skip $FF (flash AND
+  // makes it a no-op, preserving the earlier byte, e.g. the name). WR_end is a one-cycle
+  // pulse; latch into a private pend (flash bytes >=2.8us apart, single depth suffices).
+  // Placed after the claim chain so a same-edge new byte wins the clear.
+  if(SNES_WR_end & IS_FLASHWR & (SNES_DATA != 8'hff)) begin
+    BS_FLWR_PENDr <= 1'b1;
+`ifdef BSX_LEAN
+    // no slotted pack in this view (feat_bs_slot = 0): every flash byte is the base unit's, and
+    // the mapper's address would only add a dead (but timed) path from the address mux
+    BS_FLWR_ADDRr <= BS_CTX_TARGET;
+`else
+    BS_FLWR_ADDRr <= BS_CTX_USE ? BS_CTX_TARGET : MAPPED_SNES_ADDR;  // broadcast: bsx-computed pack target; .mpk: original mapper
+`endif
+    BS_FLWR_DATAr <= SNES_DATA;
+  end
+  // arm the erase on a fresh erase-seq from bsx (broadcast pack only); placed last so a
+  // new $D0 always restarts a full block memset.
+  if((bs_erase_seq != bs_erase_seq_d) & ~feat_bs_slot) begin
+    BS_ERASE_ACTr <= 1'b1;
+    BS_ERASE_PTRr <= BS_ERASE_ALL ? 24'h400000 : bs_erase_blk_base;
+    BS_ERASE_TOPr <= BS_ERASE_ALL ? 24'h500000 : (bs_erase_blk_base + 24'h010000);
+  end
+end
+
+`else
 // context engine request -- also reused for the BS flash program write.
 always @(posedge CLK2) begin
   if(CTX_WRQ) begin
@@ -1187,6 +1555,8 @@ always @(posedge CLK2) begin
     RQ_CTX_RDYr <= 1'b1;
   end
 end
+
+`endif
 
 // MCU r/w request
 always @(posedge CLK2) begin
@@ -1266,7 +1636,18 @@ always @(posedge CLK2) begin
     ST_IDLE: begin
       STATE <= ST_IDLE;
       if(free_slot | SNES_DEADr) begin
+`ifdef BSX_RX
+        // DLP first: the download prefetch is the only latency-critical client (deadline
+        // is the next armed B-bus read, ~1.4us away). One 10-cycle fetch per consumed
+        // byte so it can't starve the throughput-class clients, which just slip a grant.
+        if(DLP_RD_PENDr) begin
+          STATE <= ST_DLP_RD_ADDR;
+          ST_MEM_DELAYr <= ROM_CYCLE_LEN;
+        end
+        else if(CTX_WR_PENDr) begin
+`else
         if(CTX_WR_PENDr) begin
+`endif
           STATE <= ST_CTX_WR_ADDR;
           ST_MEM_DELAYr <= ROM_CYCLE_LEN;
         end
@@ -1293,7 +1674,18 @@ always @(posedge CLK2) begin
         // overlap a heavy MCU PSRAM burst (e.g. the cover reload on Game-Info exit) and
         // get starved, that is avoided MENU-SIDE by firing the SFX AFTER the burst
         // (snes/gameinfo.a65 gms_cancel), NOT by giving the fetcher more bus priority.
+`ifdef SFX_GAME_SLOT
+        // In a game (any mapper but the menu's 7) the fetcher may also take the cycle-END slot
+        // (free_end_sel), the one the MCU and the ctx have always used in games: one access
+        // that ends before the S-CPU's next data phase, still after every other client.  A game
+        // that idles on ROM (WAI or a wait loop in ROM, the BS-X BIOS and programs run from
+        // the pack) leaves too few non-ROM cycles for the 88 KB/s a radio ring needs and the
+        // DAC replays its stale halves ("half speed").  The menu keeps the free_strobe-only
+        // rule above: there the fetcher competes with the menu's own code in PSRAM.
+        else if(SFX_RD_PENDr && (free_strobe | (MAPPER != 3'b111))) begin
+`else
         else if(SFX_RD_PENDr && free_strobe) begin
+`endif
           STATE <= ST_SFX_RD_ADDR;
           ST_MEM_DELAYr <= ROM_CYCLE_LEN;
         end
@@ -1334,7 +1726,17 @@ always @(posedge CLK2) begin
       // byte read, same select convention as the SNES/MCU read path
       SFX_DINr <= (ROM_ADDR0 ? ROM_DATA[7:0] : ROM_DATA[15:8]);
     end
+`ifdef BSX_RX
+    ST_DLP_RD_ADDR: begin
+      STATE <= ST_DLP_RD_ADDR;
+      ST_MEM_DELAYr <= ST_MEM_DELAYr - 1;
+      if(ST_MEM_DELAYr == 0) STATE <= ST_DLP_RD_END;
+      DLP_DINr <= (ROM_ADDR0 ? ROM_DATA[7:0] : ROM_DATA[15:8]);
+    end
+    ST_MCU_RD_END, ST_MCU_WR_END, ST_CTX_WR_END, ST_DMA_RD_END, ST_DMA_WR_END, ST_SFX_RD_END, ST_DLP_RD_END: begin
+`else
     ST_MCU_RD_END, ST_MCU_WR_END, ST_CTX_WR_END, ST_DMA_RD_END, ST_DMA_WR_END, ST_SFX_RD_END: begin
+`endif
       STATE <= ST_IDLE;
     end
   endcase
@@ -1436,7 +1838,14 @@ assign ROM_WE = SD_DMA_TO_ROM
                 : CTX_WE_HIT ? 1'b0
                 : DMA_WE_HIT ? 1'b0
                 // flash program writes (IS_FLASHWR) are done by the CTX path above, not here
+`ifdef BSX_PACKWR
+                // ~IS_FLASHWR guards a base-unit pack address that also satisfies IS_WRITABLE
+                // (BSX_IS_PSRAM) from firing this synchronous write with the stale pre-WR_end
+                // byte and clobbering the decoupled CTX write.
+                : (ROM_HIT & ~loop_enable & IS_WRITABLE & ~IS_FLASHWR & SNES_CPU_CLK) ? SNES_WRITE
+`else
                 : (ROM_HIT & ~loop_enable & IS_WRITABLE & SNES_CPU_CLK) ? SNES_WRITE
+`endif
                 : MCU_WE_HIT ? 1'b0
                 : 1'b1;
 
@@ -1456,7 +1865,11 @@ assign SNES_DATABUS_OE =
                          (bsx_data_ovr & ~IS_PATCH & ReadOrWrite_r) ? 1'b0 :
                          (srtc_enable & ReadOrWrite_r) ? 1'b0 :
                          (snescmd_enable & ReadOrWrite_r) ? (~(snescmd_unlock | feat_cmd_unlock | (map_snescmd_wr_unlock_r & ~SNES_WRITE) | (map_snescmd_rd_unlock_r & ~SNES_READ_sel))) :
+`ifdef BSX_RX
+                         ((bs_page_enable | bs_dl_data_early_hit | bs_dl_pfx_early_hit | bs_dl_pard_hit) & ~SNES_READ_sel) ? 1'b0 :
+`else
                          (bs_page_enable & ~SNES_READ_sel) ? 1'b0 :
+`endif
                          (r213f_enable & ~SNES_PARD) ? 1'b0 :
                          (r2100_enable & ~SNES_PAWR) ? 1'b0 :
                          (snoop_4200_enable & ~SNES_WRITE) ? 1'b0 :

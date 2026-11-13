@@ -1,0 +1,34 @@
+// RAM connection test: the layout shared by memtest.a65 ($C1, the gates and the
+// helpers) and memtestscr.a65 ($C3, the screen).
+#define MT_COLS         40
+// Layout inside the window, in content rows (row r prints at win_y + 2 + r), sized to the
+// same 14 rows the System Information screen uses -- this screen borrows sysinfo_win_*
+// outright, so the two are identical in position and, crucially, in what pop_window sees.
+/* Row 1 was a blank separator and now carries the cell-sweep verdict, and the prompt grew
+   to two rows (one naming the buttons, one explaining them).  Both had to come out of the
+   findings list -- MT_ROWS is fixed at 14 by the borrowed window height, so a row added
+   here is a row taken from there.  Nine visible faults instead of ten costs nothing in
+   practice: past a couple of broken lines the verdict is already "check this chip", and
+   MT_ROW_MORE says the list was cut. */
+#define MT_ROW_STATUS   0
+#define MT_ROW_CELL     1
+#define MT_ROW_FIRST    2
+#define MT_VIS_FIND     9       /* rows 2..10 */
+#define MT_ROW_END      11      /* == MT_ROW_FIRST + MT_VIS_FIND, spelled out: snescom
+                                   takes the operand of an immediate literally */
+#define MT_ROW_MORE     11
+#define MT_ROW_PROMPT   12
+#define MT_ROW_PROMPT2  13
+#define MT_ROWS         14
+#define MT_VIS_FIND_1   10      /* == MT_VIS_FIND + 1, for the "more than fits" compare */
+#define MT_MAX_FIND_1   13      /* == MT_MAX_FIND + 1; snescom takes immediates literally */
+#define MT_BAR_COL      41      /* == 2 + (MT_COLS - 1): the last content column, which is
+                                   where the scrollbar goes.  Same place listsel_scrollbar
+                                   puts the browser's (window_x + window_w - 2), reached
+                                   from sysinfo_win_x so this screen never has to read the
+                                   window_* bytes pop_window is counting rows with. */
+/* Frames the "testing, please wait" banner stays up before the screen fades out. The
+   console is then dark for the ~60s the test takes, so this is
+   the only chance the user gets to read WHY it went dark -- long enough for that, short
+   enough not to feel like the button did nothing. */
+#define MT_BANNER_FRAMES 90
