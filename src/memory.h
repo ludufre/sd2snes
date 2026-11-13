@@ -52,6 +52,10 @@ extern char current_filename[];
  _a < _b ? _a : _b; })
 
 uint32_t load_rom(uint8_t* filename, uint32_t base_addr, uint8_t flags);
+/* How the last load_rom's stream of the file into PSRAM ended: 0 = to the end of the file, a FatFs
+   error, or 0xff = it stopped before the end.  The menu's load checks it (main.c): a menu image
+   that is not whole is never booted. */
+extern uint8_t load_stream_res;
 /* abort a game load with the menu's popup (code + basename) and the NACK; returns 0 */
 uint32_t load_abort_missing(uint8_t flags, int err, const char *name);
 extern uint8_t exp_warn_dismissed;   /* the experimental-core box said "don't warn again"; see menucmd_launch_rom */

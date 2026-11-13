@@ -54,6 +54,19 @@ static void nb_str(const char *s, uint32_t off, uint16_t cap) {
   sram_writebyte(0, NB(off + n));
 }
 
+/* What never changes after the boot: the magic, the version, the size, the queue's length, the
+   four offsets and the version text.  Written at the boot and again at every menu load: the
+   block lives in a bank the console can write, and with these gone (found zeroed once, after a
+   menu reload) the host stops seeing a block at all and never writes its area again -- no
+   Settings > Link, no internet icon -- until the next power cycle.  The mode byte in between is
+   the caller's to set right after (netblk_mode); seq, the game flags and the queue stay. */
+static void nb_fixed(void) {
+  sram_writeblock((void *)nb_hdr, NB(0), NB_H_GFLAGS);
+  sram_writebyte(NB_EV_N, NB(NB_H_EVN));
+  sram_writeblock((void *)(nb_hdr + NB_H_VER_OFF), NB(NB_H_VER_OFF), sizeof(nb_hdr) - NB_H_VER_OFF);
+  nb_str(CONFIG_VERSION, NB_FWVER, NB_FWVER_LEN);
+}
+
 /* Once per firmware boot, the host area and the host's CLOUDIDX included: PSRAM keeps
    them across a short power cycle, and a host's line on System Information (or its
    hardcore request, or its cloud index) would outlive the host. */
@@ -63,7 +76,7 @@ void netblk_init(void) {
   sram_writelong(0, SRAM_CLOUDIDX_ADDR);
   sram_memset(NB(0), NETBLK_SIZE, 0);
   sram_writeblock((void *)nb_hdr, NB(0), sizeof(nb_hdr));
-  nb_str(CONFIG_VERSION, NB_FWVER, NB_FWVER_LEN);
+  nb_fixed();
   radio_init();
 }
 
@@ -129,6 +142,7 @@ static void nb_caps(void) {
 /* Every menu load, right before the menu loop: the caps from the image just loaded, then
    the mode and the event. */
 void netblk_menu(void) {
+  nb_fixed();
   nb_caps();
   netblk_mode(NB_MODE_MENU, NB_EV_MENU_READY, 0);
 }

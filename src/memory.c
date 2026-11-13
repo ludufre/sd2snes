@@ -370,6 +370,8 @@ typedef struct {
    ALREADY-PATCHED image in PSRAM across the fpga_pgm, so pass 2 must not overwrite it
    from the file.  The $77 and the set_mcu_addr stay OUTSIDE the skip: the SNES-side
    stub stream and the MCU write pointer are needed on every pass. */
+uint8_t load_stream_res;   /* memory.h */
+
 static void load_stream(const load_ctx_t *c) {
   uint8_t  *filename  = c->filename;
   uint32_t  base_addr = c->base_addr;
@@ -388,6 +390,7 @@ static void load_stream(const load_ctx_t *c) {
     base_addr = SRAM_BSX_BIOS_ADDR;
   }
   set_mcu_addr(base_addr + romprops.load_address);
+  load_stream_res = 0;
   /* skip the stream on a survived recore reload (patched ROM is already in PSRAM) */
   if(!(ips_recore_active && ips_recore_skip_restream)) {
     file_open(filename, FA_READ);
@@ -409,6 +412,9 @@ static void load_stream(const load_ctx_t *c) {
       // misreport size?  Or is this for BSX?
       if((flags & LOADROM_WITH_COMBO) && (total_bytes_read >= romprops.romsize_bytes)) break;
     }
+    /* a read error, or (a plain file) an end before the file's own */
+    load_stream_res = file_res ? file_res
+                    : (!(flags & LOADROM_WITH_COMBO) && f_tell(&file_handle) < f_size(&file_handle)) ? 0xff : 0;
     uart_putc('\n');
     file_close();
   }

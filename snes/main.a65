@@ -168,8 +168,27 @@ cb_apu_done:
   jsr setup_hdma
   jsr detect_ultra16
   jsr detect_satellaview
-  jsr wait_mcu_ready
+  ; The firmware raises $55 only once it reaches its menu loop, and between releasing the
+  ; console and that point it still checks the CIC, looks for autoboot.cfg on the card and
+  ; reads the PSRAM sentinel: a slow card there outlasts one wait_mcu_ready (~0.3 s), and
+  ; emu_mode is a dead end on a real cart (no command is ever sent: logo and an empty list
+  ; until power-off). Up to 16 waits (~5 s) before deciding there is no MCU at all.
   sep #$20 : .as
+  lda #$10
+  pha
+cb_wait_mcu:
+  .as
+  jsr wait_mcu_ready
+  lda @SNES_CMD
+  cmp #$55
+  beq cb_mcu_up
+  lda 1,s
+  dec
+  sta 1,s
+  bne cb_wait_mcu
+cb_mcu_up:
+  .as
+  pla
   lda @SNES_CMD
   cmp #$55
   bne emu_mode

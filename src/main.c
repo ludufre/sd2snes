@@ -279,9 +279,23 @@ int main(void) {
     /* The first-boot tour boots through this same menu load: it needs the menu's
        mapper and command window, not a game's.  A load failure falls back to the
        menu. */
-    if(!onboarding_pending || !load_rom((uint8_t*)ONBOARDING_FILENAME, SRAM_MENU_ADDR, 0)) {
+    if(!onboarding_pending || !load_rom((uint8_t*)ONBOARDING_FILENAME, SRAM_MENU_ADDR, 0)
+       || load_stream_res) {
       onboarding_pending = 0;
-      load_rom((uint8_t*)MENU_FILENAME, SRAM_MENU_ADDR, 0);
+      /* The menu image, whole or not at all: a load that could not open the file or stopped
+         short of its end (load_stream_res) is done again, never booted -- the banks it did
+         not reach would still hold the image before it.  Meanwhile the console stays in
+         reset and a USB host is served: it can put the file back. */
+      while(!load_rom((uint8_t*)MENU_FILENAME, SRAM_MENU_ADDR, 0) || load_stream_res) {
+        printf("menu load failed\n");
+        snes_reset(1);
+        menu_handoff = 0;
+        for(int i = 0; i < 50; i++) {
+          usbint_handler();
+          cli_entrycheck();
+          sleep_ms(10);
+        }
+      }
     }
     /* card overlays: an image still in RAM must not vouch for a file that is gone or
        replaced, and a file refused before may have been fixed: re-read both from the
@@ -350,9 +364,12 @@ int main(void) {
        and jumps into the menu once MCU_CMD_RDY shows up, with the S-SMP still playing.
        The byte tells the menu's coldboot to leave the APU alone. */
     snescmd_writebyte(menu_handoff ? MENU_HANDOFF_MAGIC : 0, SNESCMD_MENU_HANDOFF);
+    /* The card is read here, with the console still held: once it is released the menu
+       waits for this loop's ready, and every card access in between lengthens that wait. */
+    STM.autoboot_enabled = cfg_is_autoboot_enabled();
     /* The power-on screen: only on the first menu load since power-on, and not when
-       autoboot is about to start a game (the file is read only on that first load). */
-    snescmd_writebyte((firstboot && CFG.boot_intro && !cfg_is_autoboot_enabled())
+       autoboot is about to start a game. */
+    snescmd_writebyte((firstboot && CFG.boot_intro && !STM.autoboot_enabled)
                       ? BOOT_INTRO_MAGIC : 0, SNESCMD_BOOT_INTRO);
     /* ...and the intro on the card after it (or alone): the menu's coldboot streams it
        (SNES_CMD_INTRO_MSU, msu1_intro) */
@@ -396,7 +413,6 @@ int main(void) {
       default:
         STM.pairmode = 0;
     }
-    STM.autoboot_enabled = cfg_is_autoboot_enabled();
     status_load_to_menu();
     fileman_publish();             /* the clipboard icon: what survived in this firmware's RAM */
     STM.reset_to_menu_active = 0;  /* SRAM now holds the flag for the SNES; zero in RAM so later status_load_to_menu() calls don't re-broadcast it */
@@ -540,7 +556,16 @@ int main(void) {
           break;
       }
     }
-    if(menu_reload) continue; /* reload menu.bin from SD (outer loop) */
+    if(menu_reload) {
+      /* reload menu.bin from SD (outer loop).  The console is held in reset from HERE, as it
+         is on the way back from a game, not only at the end of the load: the load streams
+         the image over the one the menu is running from, and the SD DMA takes the memory
+         bus while it does, so a console left running executes whatever the bus holds for as
+         long as the load takes -- and it can write banks $F0-$FF.  Not the tour's
+         hand-over: that one waits in WRAM and is never reset. */
+      if(!menu_handoff) snes_reset(1);
+      continue;
+    }
     printf("loaded %lu bytes\n", filesize);
     printf("cmd was %x, going to snes main loop\n", cmd);
 
