@@ -89,11 +89,11 @@ run_case copier-ok-bps       0    -      copier ok-small.bps           rom4k.bin
 # so a probe spaced by a power of two keeps landing in the same phase.
 # Wanted at every point: exit 1, i.e. the patcher REFUSED. Not 124 (wedged), not
 # 125 (ran off the region), not 3 (kept moving bytes), and no sanitizer report.
-run_fault_cases() { # <label> <patch> <rom>
-  local label=$1 patch=$2 rom=$3
+run_fault_cases() { # <label> <patch> <rom> [mode]
+  local label=$1 patch=$2 rom=$3 mode=${4:-apply}
   local out rc total n k probes
 
-  out=$(./harness apply "corpus/$patch" "corpus/$rom" 2>&1)
+  out=$(./harness "$mode" "corpus/$patch" "corpus/$rom" 2>&1)
   rc=$?
   total=$(printf '%s\n' "$out" | sed -n 's/^waits=\([0-9][0-9]*\).*/\1/p')
   if san_report "$out"; then
@@ -113,7 +113,7 @@ run_fault_cases() { # <label> <patch> <rom>
   probes="$probes $((total - 1))"
 
   for n in $probes; do
-    out=$(HOST_FPGA_FAULT_AFTER=$n ./harness apply "corpus/$patch" "corpus/$rom" 2>&1)
+    out=$(HOST_FPGA_FAULT_AFTER=$n ./harness "$mode" "corpus/$patch" "corpus/$rom" 2>&1)
     rc=$?
     if san_report "$out"; then
       echo "FAIL  stall-$label@$n/$total: sanitizer report (exit $rc)"
@@ -134,6 +134,25 @@ run_fault_cases() { # <label> <patch> <rom>
 
 run_fault_cases ips ok-small.ips rom4k.bin
 run_fault_cases bps ok-small.bps rom4k.bin
+
+# --- bps_apply_staged: a patch for an image staged from its own file --------
+# Exit 1 here also asserts the image is still what the file has (the harness turns a
+# refusal that left anything else behind into exit 2): "not applied" and "applied half
+# way, then put back" are the same thing to the caller.
+run_case staged-ok            0    -      staged staged-ok.bps          image64k.bin        staged-ok.bps.target
+run_case staged-ok-headered   0    -      staged staged-ok.bps          image64k.smc        staged-ok.bps.target
+run_case staged-no-patch      1    -      staged no-such-file.bps       image64k.bin
+run_case staged-other-image   1    -      staged staged-ok.bps          image64k-other.bin
+run_case staged-other-source  1    -      staged staged-othersrc.bps    image64k.bin
+run_case staged-patched-twice 1    -      staged staged-ok.bps          staged-ok.bps.target
+run_case staged-bad-crc       1    -      staged staged-badcrc.bps      image64k.bin
+run_case staged-truncated     1    -      staged staged-truncated.bps   image64k.bin
+run_case staged-grow          1    -      staged staged-grow.bps        image64k.bin
+run_case staged-not-bps       1    -      staged ok-small.ips           image64k.bin
+run_case staged-wrong-size    1    -      staged ok-small.bps           image64k.bin
+run_case staged-mid-fail      1    -      staged staged-midfail.bps     image64k.bin
+run_case staged-short         1    -      staged staged-short.bps       image64k.bin
+run_fault_cases staged staged-ok.bps image64k.bin staged
 
 echo "== summary: $pass pass, $fail fail, $xfail xfail, $xpass xpass =="
 [ "$fail" -eq 0 ] || exit 1

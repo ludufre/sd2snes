@@ -100,6 +100,7 @@
 #define CFG_RA_HARDCORE                  ("RetroAchievementsHardcore")
 #define CFG_LINK_CLOCK                   ("LinkClock")
 #define CFG_RA_SOUND                     ("RetroAchievementsSound")
+#define CFG_BSX_AUTO_TRANSLATE           ("BsxAutoTranslate")
 
 #define CFG_MENU_COMBO_MIN_BUTTONS       (3)
 
@@ -330,6 +331,11 @@ typedef struct __attribute__ ((__packed__)) _cfg_block {
      RetroAchievements unlock (netblk.h RA_SFX, netblk_ra_sfx_poll): global, no per-game value.  0 = none,
      1..4 = which one: /sd2snes/sfx_achievement.pcm for 1, sfx_achievement<n>.pcm for the others (netblk.c).
      Default 1.  YAML RetroAchievementsSound (a number; the true / false of an older file read as 1 / 0). */
+  uint8_t  bsx_auto_translate;      /* CFG @ $268: the BS-X BIOS in the menu's language: at every BS-X
+     load the patch /sd2snes/bsx/<code>.bps (en pt es de fr it ru nl zh; Japanese is the BIOS's own
+     language) goes over the BIOS just staged, when the card has it and the BIOS is the image the
+     patch was made from (bps_apply_staged, patch.c; load_bsx_translate, memory.c).  Default 1.
+     YAML BsxAutoTranslate, no menu entry. */
 } cfg_t;
 
 int cfg_save(void);

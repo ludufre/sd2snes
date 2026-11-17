@@ -195,8 +195,20 @@ void snes_init() {
   snes_reset(1);
 }
 
+/* A reset that restarts the running program (the button with ShortReset2Menu off or a short
+   press in its "Duration" mode, the reset combo, a reset over USB) has to restart the
+   Satellaview BIOS when the BS-X Town is loaded -- but the cartridge's MMC registers
+   ($00-0F:5000, bsx.v) do not see the reset: after a program the Town started (from the
+   house, or "play now") they still map the program, the reset vector comes from it, and the
+   screen is garbage.  Put the boot mapping back with the console held in reset (every caller
+   holds it), so the BIOS boots and the city comes back. */
+void bsx_reset_mapping(void) {
+  if(romprops.mapper_id == 3 && romprops.bsx_baseunit) set_bsx_regs(BSX_MMC_BOOT_SET, BSX_MMC_BOOT_RESET);
+}
+
 void snes_reset_pulse() {
   snes_reset(1);
+  bsx_reset_mapping();
   delay_ms(SNES_RESET_PULSELEN_MS);
   snes_reset(0);
 }
@@ -274,7 +286,10 @@ uint8_t get_snes_reset() {
    (double press within 230ms / ~1s held). Mode 4 keeps that detection alive, so
    a SHORT press just resets the running game while a LONG one goes back to the
    menu exactly like mode 3 (Rom). Everything downstream already treats it as a
-   menu mode (main.c uses >= 2, snes/main.a65 uses >= 2, snes/filesel.a65 >= 3). */
+   menu mode (main.c uses >= 2, snes/main.a65 uses >= 2, snes/filesel.a65 >= 3).
+   The BS-X Town follows the option like any other game: a BIOS restarted by the button
+   comes back without its broadcast, so modes 1..3 leave for the menu on every press there
+   too (the pack and the base unit's SRAM are flushed by prepare_reset on the way out). */
 #define RESET_TO_MENU_DURATION  4
 
 uint8_t get_snes_reset_state(void) {
@@ -311,8 +326,7 @@ uint8_t get_snes_reset_state(void) {
   if(resbutton) { /* Yes (e.g. reset-button is pressed) */
 
     uint8_t rtm = cfg_is_reset_to_menu();
-    result = (rtm && rtm != RESET_TO_MENU_DURATION) ? SNES_RESET_LONG
-                                                    : SNES_RESET_SHORT;
+    result = (rtm && rtm != RESET_TO_MENU_DURATION) ? SNES_RESET_LONG : SNES_RESET_SHORT;
     reset_flag = 1;
 
     if(!resbutton_prev) { /* push, reset tick-timer */

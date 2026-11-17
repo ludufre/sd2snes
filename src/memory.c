@@ -854,6 +854,24 @@ static void load_set_features(const load_ctx_t *c) {
    Takes ticksstart only to close out the load timer printed here. */
 static uint8_t load_st018(const uint8_t *filename);
 
+/* The BS-X BIOS in the menu's language (CFG.bsx_auto_translate): the card's
+   /sd2snes/bsx/<code>.bps over the BIOS that was just staged at SRAM_BSX_BIOS_ADDR from
+   `bios`.  bps_apply_staged (patch.c) only applies a whole patch to the image it was made
+   from, so a card without the file, a BIOS that is another dump or was translated already
+   and a damaged patch all leave the BIOS as the card has it, without a word to the user.
+   Japanese is the BIOS's own language and has no file.  Called before anything is put in
+   the broadcast megabyte and before the host is told of the load; the second copy of the
+   BIOS goes where the Town's radio will have its ring. */
+static void load_bsx_translate(uint8_t *bios) {
+  static const char codes[] = "enptesdefritrunl\0\0zh";   /* cfg_t.language order */
+  char path[] = "/sd2snes/bsx/xx.bps";
+  uint8_t lang = CFG.language;
+  if(!CFG.bsx_auto_translate || lang >= (sizeof(codes) - 1) / 2 || !codes[lang * 2]) return;
+  path[13] = codes[lang * 2];
+  path[14] = codes[lang * 2 + 1];
+  bps_apply_staged((uint8_t*)path, bios, SRAM_BSX_BIOS_ADDR, SRAM_BSX_XLATE_ADDR, SRAM_BSX_BIOS_SIZE);
+}
+
 static void load_stage_bios(uint8_t *filename, tick_t ticksstart) {
   tick_t ticks_total=0;
   printf("rom header map: %02x; mapper id: %d\n", romprops.header.map, romprops.mapper_id);
@@ -867,6 +885,8 @@ static void load_stage_bios(uint8_t *filename, tick_t ticksstart) {
          SRAM_BSX_BASE_PACK_ADDR; absent -> a blank pack the city formats and saves its
          over-the-air downloads into.  Seed the autosave baseline so prepare_reset only
          writes the .mpk back when the city actually changed the pack. */
+      /* a patch the user picked for this very file is the user's choice of BIOS */
+      if(!ips_pending_index) load_bsx_translate(filename);
       load_bs_baseunit_pack(filename);
       bs_pack_crc_old = calc_sram_crc(SRAM_BSX_BASE_PACK_ADDR, SRAM_BSX_BASE_PACK_SIZE, 0);
       bs_pack_crc = bs_pack_offset = bs_pack_diff = bs_pack_same = 0;
@@ -878,6 +898,7 @@ static void load_stage_bios(uint8_t *filename, tick_t ticksstart) {
          load_sram_offload = sd_offload DMA, no MCU buffer. */
       printf("attempting to load BSX BIOS /sd2snes/bsxbios.bin...\n");
       load_sram_offload((uint8_t*)"/sd2snes/bsxbios.bin", SRAM_BSX_BIOS_ADDR, LOADRAM_AUTOSKIP_HEADER);
+      load_bsx_translate((uint8_t*)"/sd2snes/bsxbios.bin");
       load_sram_offload(filename, SRAM_BSX_BASE_PACK_ADDR, LOADRAM_AUTOSKIP_HEADER);
     }
     /* bsxpage.bin is optional: absent -> the broadcast page is left for a live satellite
@@ -902,7 +923,7 @@ static void load_stage_bios(uint8_t *filename, tick_t ticksstart) {
        spurious erase of the freshly-loaded pack on the first in-game poll. */
     bs_pack_erase_seq = (fpga_status() >> 11) & 0x3;
     printf("Type: %02x\n", romprops.header.destcode);
-    set_bsx_regs(0xf6, 0x09);
+    set_bsx_regs(BSX_MMC_BOOT_SET, BSX_MMC_BOOT_RESET);
     if(!romprops.bsx_baseunit) {
       /* .bs game header sanitize (limited-play / date-gate): the BIOS re-walks the block
          header on boot.  Written to BOTH the 0x0 ROM staging AND the writable pack copy,

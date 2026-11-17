@@ -150,6 +150,25 @@ FRESULT f_lseek(FIL *fp, DWORD ofs) {
   return FR_OK;
 }
 
+/* memory.c's load_sram_offload: the whole file to the SDRAM by DMA (so not through the
+   window, and through the one global file handle), a 512-byte copier header skipped. */
+uint32_t load_sram_offload(uint8_t *filename, uint32_t base_addr, uint8_t flags) {
+  file_open(filename, FA_READ);
+  if (file_res != FR_OK) return 0;
+  uint32_t filesize = file_handle.fsize, n = filesize;
+  if ((flags & LOADRAM_AUTOSKIP_HEADER) && (filesize & 0xffff) == 0x200) {
+    fseek(file_handle.fp, 0x200, SEEK_SET);
+    n -= 0x200;
+  }
+  for (uint32_t i = 0; i < n; i++) {
+    int c = fgetc(file_handle.fp);
+    if (c == EOF) break;
+    host_sdram[(base_addr + i) & SDRAM_MASK] = (uint8_t)c;
+  }
+  file_close();
+  return filesize;
+}
+
 FRESULT f_opendir(DIR *dp, const TCHAR *path) { (void)dp; (void)path; return FR_NO_PATH; }
 FRESULT f_readdir(DIR *dp, FILINFO *fno) { (void)dp; fno->fname[0] = 0; return FR_OK; }
 FRESULT f_closedir(DIR *dp) { (void)dp; return FR_OK; }

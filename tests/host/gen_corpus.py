@@ -122,6 +122,57 @@ def main(outdir):
     # truncated at a record boundary: no EOF marker
     (out / "truncated-noeof.ips").write_bytes(b"PATCH" + bytes(recs))
 
+    # -- bps_apply_staged: an image staged from its own file (a BIOS) ---------
+    # 64 KB is enough for every path: the engine only ever moves file_buf-sized runs.
+    img = bytes((i * 13 + (i >> 8) * 5 + 1) & 0xFF for i in range(0x10000))
+    (out / "image64k.bin").write_bytes(img)
+    (out / "image64k.smc").write_bytes(bytes(512) + img)        # with a copier header
+    other = bytes([img[0] ^ 0xFF]) + img[1:]                    # one byte off: another dump
+    (out / "image64k-other.bin").write_bytes(other)
+
+    def staged(parts, src=img, size=len(img)):
+        """parts: (action bytes, bytes the action yields) pairs covering the whole image."""
+        acts = b"".join(a for a, _ in parts)
+        tgt = b"".join(t for _, t in parts)
+        return bps(len(src), size, acts, src=src, tgt=tgt), tgt
+
+    lit = bytes((i * 3 + 7) & 0xFF for i in range(700))        # longer than file_buf
+    # The literal lands on image[0:700] FIRST; the SourceCopy that follows asks for those
+    # very source bytes, so it only comes out right when Source* reads the second copy.
+    tgt = bytearray()
+    parts = []
+    parts.append((a_targetread(lit), lit));                      tgt += lit
+    parts.append((a_sourcecopy(600, 0), img[0:600]));            tgt += img[0:600]
+    t = bytes(tgt[100:400])
+    parts.append((a_targetcopy(300, 100), t));                   tgt += t
+    rest = len(img) - len(tgt)
+    parts.append((a_sourceread(rest), img[len(tgt):]))
+    ok, okt = staged(parts)
+    assert len(okt) == len(img)
+    (out / "staged-ok.bps").write_bytes(ok)
+    (out / "staged-ok.bps.target").write_bytes(okt)
+    # made from another image: whole and well-formed, but its source CRC is not this one's
+    oth, _ = staged(parts, src=other)
+    (out / "staged-othersrc.bps").write_bytes(oth)
+    # one byte of the literal flipped on the card: the patch's own CRC no longer holds
+    bad = bytearray(ok)
+    bad[40] ^= 0x01
+    (out / "staged-badcrc.bps").write_bytes(bytes(bad))
+    # cut short (a copy that stopped half way)
+    (out / "staged-truncated.bps").write_bytes(ok[:len(ok) // 2])
+    # a patch that would grow the image
+    grow = bps(len(img), len(img) + 0x8000, a_sourceread(len(img)) + a_targetread(bytes(0x8000)),
+               src=img, tgt=img + bytes(0x8000))
+    (out / "staged-grow.bps").write_bytes(grow)
+    # Whole file, right source, but the action stream goes wrong AFTER it wrote 700 bytes
+    # of the image: a SourceCopy past the end of the source.  The image must come back.
+    midacts = a_targetread(lit) + a_sourcecopy(64, len(img) - 8) + a_sourceread(len(img) - 764)
+    (out / "staged-midfail.bps").write_bytes(
+        bps(len(img), len(img), midacts, src=img, tgt=b""))
+    # ... and one whose actions end before the image is whole
+    (out / "staged-short.bps").write_bytes(
+        bps(len(img), len(img), a_targetread(lit) + a_sourceread(1000), src=img, tgt=b""))
+
     print(f"corpus written to {out}/")
 
 

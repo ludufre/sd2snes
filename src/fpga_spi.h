@@ -246,6 +246,10 @@ uint64_t get_fpga_time(void);
 void get_spc7110_rtc(uint8_t *state);
 void set_spc7110_rtc(const uint8_t *state);
 void set_bsx_regs(uint8_t set, uint8_t reset);
+/* the BS-X cartridge MMC ($01-$08 of $00-0F:5000) as at power-on (bsx.v): BIOS mapped, the
+   Memory Pack and the base unit's PSRAM where the BIOS expects them at boot */
+#define BSX_MMC_BOOT_SET    0xf6
+#define BSX_MMC_BOOT_RESET  0x09
 void fpga_reset_srtc_state(void);
 void fpga_reset_dspx_addr(void);
 void fpga_write_dspx_pgm(uint32_t data);

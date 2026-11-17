@@ -635,7 +635,10 @@ int main(void) {
         prepare_reset();
         break;
       } else {
-        if (resetState == SNES_RESET_SHORT) resetButtonState = 1;
+        if (resetState == SNES_RESET_SHORT) {
+          resetButtonState = 1;
+          bsx_reset_mapping();     /* the console is held (get_snes_reset_state): the Town's boot mapping */
+        }
         
         if(getticks() > loop_ticks + 25) {
           loop_ticks = getticks();

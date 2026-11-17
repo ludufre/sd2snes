@@ -304,6 +304,22 @@ uint32_t patch_apply_copier(uint32_t sram_addr, uint8_t index, uint32_t rom_base
                             uint32_t original_rom_size, uint32_t rom_header_size,
                             uint32_t header_addr);
 
+/*
+ * bps_apply_staged
+ *   Apply the BPS at patch_path to the `size`-byte image that was staged at
+ *   image_addr from the file image_path (LOADRAM_AUTOSKIP_HEADER form), when --
+ *   and only when -- the patch file is whole (its own CRC-32), describes an image
+ *   of `size` bytes that stays `size` bytes, and the staged image has the CRC-32
+ *   the patch asks of its source.  scratch_addr is `size` free bytes of PSRAM: a
+ *   second copy of the file is staged there for the Source* actions.
+ *   Returns 1 with the patched image at image_addr.  Returns 0 with the image as
+ *   the file has it: untouched when the patch is absent, damaged or made for
+ *   another image, staged from the file again when the apply failed half way.
+ *   Never fails a load and never waits unbounded (the patcher's own windows).
+ */
+uint8_t bps_apply_staged(const uint8_t *patch_path, uint8_t *image_path,
+                         uint32_t image_addr, uint32_t scratch_addr, uint32_t size);
+
 /* Outcome of a "create patched ROM" run, as parked in SRAM_EXPORT_RESULT_ADDR for
  * the reloaded browser to report.  These ARE the on-the-wire values: keep them in
  * lockstep with EXPORT_RESULT in snes/memmap.i65 and with export_result_check in

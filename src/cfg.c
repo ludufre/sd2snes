@@ -109,6 +109,7 @@ _Static_assert(offsetof(cfg_t, ra_enable) == 0x264, "cfg_t.ra_enable must stay a
 _Static_assert(offsetof(cfg_t, ra_hardcore) == 0x265, "cfg_t.ra_hardcore must stay at CFG_ADDR+$265");
 _Static_assert(offsetof(cfg_t, link_clock) == 0x266, "cfg_t.link_clock must stay at CFG_ADDR+$266");
 _Static_assert(offsetof(cfg_t, ra_sound) == 0x267, "cfg_t.ra_sound must stay at CFG_ADDR+$267");
+_Static_assert(offsetof(cfg_t, bsx_auto_translate) == 0x268, "cfg_t.bsx_auto_translate must stay at CFG_ADDR+$268");
 /* The whole struct is blitted to the BSRAM: its end must stay below the next region. */
 _Static_assert(SRAM_MENU_CFG_ADDR + sizeof(cfg_t) <= SRAM_CHEAT_FLAGS_ADDR,
                "cfg_t runs into SRAM_CHEAT_FLAGS_ADDR (memmap.h)");
@@ -180,6 +181,7 @@ void cfg_defaults(cfg_t *c) {
   c->browser_icons = 1;           /* the file-type icons in the browser */
   c->link_clock = 1;              /* the sd2snes+ Link sets the clock from the network's time */
   c->ra_sound = 1;                /* the RetroAchievements unlock sound */
+  c->bsx_auto_translate = 1;      /* the BS-X BIOS in the menu's language, when the card has the patch */
 }
 
 cfg_t CFG;
@@ -364,7 +366,8 @@ static const cfg_item_t cfg_items[] = {
   CFGI(CFG_RA_ENABLE,                   ra_enable,                  CK_BOOL,    0),
   CFGI(CFG_RA_HARDCORE,                 ra_hardcore,                CK_BOOL,    0),
   CFGI(CFG_LINK_CLOCK,                  link_clock,                 CK_BOOL,    0),
-  CFGI(CFG_RA_SOUND,                    ra_sound,                   CK_NUM,     0x41)
+  CFGI(CFG_RA_SOUND,                    ra_sound,                   CK_NUM,     0x41),
+  CFGI(CFG_BSX_AUTO_TRANSLATE,          bsx_auto_translate,         CK_BOOL,    0)
 };
 #undef CFGI
 

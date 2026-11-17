@@ -488,6 +488,9 @@
    its own.  Size = RADIO_RING + RADIO_PAD (radio.c asserts it). */
 #define SRAM_BSX_RADIO_ADDR          (0x580000L)
 #define SRAM_BSX_RADIO_SIZE          (0x200800L)
+/* A second copy of the BIOS while its translation patch is applied at load (memory.c
+   load_bsx_translate): inside the radio's ring, which nothing uses before the Town runs. */
+#define SRAM_BSX_XLATE_ADDR          (0x600000L)
 #define SRAM_BSX_PAGE_ADDR           (BS_PACK_ADDR)   /* bsxpage.bin: 512 KB */
 #define SRAM_BSX_PAGE_SIZE           (0x080000L)
 #define SRAM_BSX_DL_RING_ADDR        (0x980000L)      /* bsx.v: 0x980000 + bs_dl_offset (17 bits) */
@@ -680,6 +683,9 @@ _Static_assert(SRAM_BSX_BASE_PACK_ADDR + SRAM_BSX_BASE_PACK_SIZE <= SRAM_BSX_PSR
                && SRAM_BSX_DL_MBOX_ADDR + BSX_DL_MBOX_BYTES <= SRAM_BSX_DL_STATUS_ADDR
                && SRAM_BSX_DL_STATUS_ADDR + BSX_DL_STATUS_BYTES <= BS_PACK_ADDR + BS_PACK_SIZE,
                "the BS-X regions (pack, PSRAM, radio ring, BIOS, broadcast page, download ring, mailboxes) must stay in order inside their megabytes");
+_Static_assert(SRAM_BSX_XLATE_ADDR >= SRAM_BSX_RADIO_ADDR
+               && SRAM_BSX_XLATE_ADDR + SRAM_BSX_BIOS_SIZE <= SRAM_BSX_RADIO_ADDR + SRAM_BSX_RADIO_SIZE,
+               "the BIOS copy of the BS-X translation must stay inside the radio's ring");
 _Static_assert(BS_PACK_ADDR + BS_PACK_SIZE <= SRAM_NSF_BK_ADDR && SRAM_NSF_BK_ADDR < SRAM_DIRINDEX_ADDR,
                "the BS-X broadcast megabyte must stay below the menu-mode NSF and directory index regions");
 _Static_assert(SRAM_BSX_DL_RING_ADDR + 0x8100L + 0x800L <= SRAM_BSX_DL_RING_ADDR + SRAM_BSX_DL_RING_SIZE,

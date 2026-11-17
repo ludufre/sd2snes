@@ -254,6 +254,7 @@ extern uint8_t resetButtonState;
 void prepare_reset(void);
 void snes_init(void);
 void snes_reset_pulse(void);
+void bsx_reset_mapping(void);
 void snes_reset(int state);
 uint8_t get_snes_reset(void);
 uint8_t get_snes_reset_state(void);
