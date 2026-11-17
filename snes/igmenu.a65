@@ -762,10 +762,19 @@ ig_tb_chk_y:
 	lda @ovl_edge
 	bit #$4000                              ; Y -> the GAME OPTIONS screen (igopt.i65)
 	sep #$20 : .as
-	beq ig_loop_tail
+	beq ig_tb_chk_x
 	jsr ig_lock_ask                         ; the parental lock first (lock.i65)
 	bcs ig_loop_tail
 	jsr gopt_open
+	bra ig_loop_tail
+ig_tb_chk_x:
+	.as
+	rep #$20 : .al
+	lda @ovl_edge
+	bit #$0040                              ; X -> the ACHIEVEMENTS screen (igra.i65): ra_open
+	sep #$20 : .as
+	beq ig_loop_tail                        ;   does nothing without the Link's list
+	jsr ra_open
 ig_loop_tail:
 	sep #$20 : .as
 	- lda @$004212 : bmi -                  ; wait out of vblank
@@ -1043,6 +1052,8 @@ cde_lang_ok:
 #define IGM_SH_FT_GOPT_ED 9
 #define IGM_SH_LOCK_ENTER 10                      ; the parental lock's keypad row (lock.i65)
 #define IGM_SH_LOCK_WRONG 11
+#define IGM_SH_FT_RA      12                      ; footer, ACHIEVEMENTS screen (igra.i65)
+#define IGM_SH_FT_TAB_RA  13                      ; footer, tab-bar focus with the Link's list there (X opens it)
 #define igo_editing       $F48434   ; GAME OPTIONS: 1 = a value is being edited (igopt.i65)
 
 ; ---- draw shell-chrome string A(16)=line index centered on absolute row X(16).
@@ -3199,6 +3210,12 @@ igmenu_draw_footer:
 	lda @igmenu_flags
 	bit #$0002
 	bne ig_ft_content                         ; content focus -> per-tab content line
+	jsr ra_present                            ; the Link's achievement list is there: the footer
+	beq ig_ft_tab                             ;   that also offers X (igra.i65)
+	lda #IGM_SH_FT_TAB_RA
+	bra ig_ft_go
+ig_ft_tab:
+	.al : .xl
 	lda #IGM_SH_FT_TAB
 	bra ig_ft_go
 ig_ft_content:
@@ -3235,6 +3252,12 @@ ig_ft_gopt_l:
 	lda #IGM_SH_FT_GOPT                       ; GAME OPTIONS screen: A edits a value
 	bra ig_ft_go
 ig_ft_gen2:
+	.al : .xl
+	cmp #$0007
+	bne ig_ft_gen3
+	lda #IGM_SH_FT_RA                         ; ACHIEVEMENTS screen: a list to walk
+	bra ig_ft_go
+ig_ft_gen3:
 	.al : .xl
 	lda #IGM_SH_FT_GENERIC
 ig_ft_go:
@@ -4128,6 +4151,7 @@ iot_done:
 #include "lock.i65"                ; the parental lock's keypad
 #include "ighelp.i65"              ; HELP screen (SELECT at the bar) + the pad-combo renderer
 #include "igopt.i65"               ; GAME OPTIONS screen (Y at the bar): the per-game options
+#include "igra.i65"                ; ACHIEVEMENTS screen (X at the bar): the Link's RetroAchievements list
 
 ; ======================================================================
 ;  Data (bank $C8; never executed).
@@ -4140,6 +4164,7 @@ tab_enter_tbl:
 	.word trainer_enter                      ; 4 TRAINER (WRAM search)
 	.word help_enter                         ; 5 HELP   (off the bar: SELECT opens it, ighelp.i65)
 	.word gopt_enter                         ; 6 GAME OPTIONS (off the bar: Y opens it, igopt.i65)
+	.word ra_enter                           ; 7 ACHIEVEMENTS (off the bar: X opens it, igra.i65)
 tab_input_tbl:
 	.word cheats_input                       ; 0 CHEATS
 	.word states_input                       ; 1 SAVESTATES
@@ -4148,6 +4173,7 @@ tab_input_tbl:
 	.word trainer_input                      ; 4 TRAINER
 	.word help_input                         ; 5 HELP  (SELECT closes it; B comes via ig_focus_leave)
 	.word gopt_input                         ; 6 GAME OPTIONS (Y closes it; B via ig_focus_leave)
+	.word ra_input                           ; 7 ACHIEVEMENTS (X closes it; B via ig_focus_leave)
 tab_tick_tbl:
 	.word cheats_tick                        ; 0 CHEATS
 	.word ig_noop                            ; 1 SAVESTATES
@@ -4156,6 +4182,7 @@ tab_tick_tbl:
 	.word ig_noop                            ; 4 TRAINER
 	.word ig_noop                            ; 5 HELP
 	.word ig_noop                            ; 6 GAME OPTIONS
+	.word ra_tick                            ; 7 ACHIEVEMENTS (follows the Link's rewrites of the list)
 tab_leave_tbl:
 	.word cheats_leave                       ; 0 CHEATS
 	.word ig_noop                            ; 1 SAVESTATES
@@ -4164,6 +4191,7 @@ tab_leave_tbl:
 	.word trainer_leave                      ; 4 TRAINER (persist the session block)
 	.word ig_noop                            ; 5 HELP
 	.word ig_noop                            ; 6 GAME OPTIONS
+	.word ig_noop                            ; 7 ACHIEVEMENTS
 
 ; ---- two-level focus: A at the tab bar drills into a tab's content. Tab 0 (Cheats) un-greys +
 ;      shows the cursor; tabs 1-4 just take content focus (their input becomes live). ----
@@ -4175,6 +4203,7 @@ tab_focus_tbl:
 	.word ig_focus_setbit1                   ; 4 TRAINER
 	.word ig_focus_setbit1                   ; 5 HELP
 	.word ig_focus_setbit1                   ; 6 GAME OPTIONS
+	.word ig_focus_setbit1                   ; 7 ACHIEVEMENTS
 
 ; Tab icons: 6 x 8x8 1bpp (bit set = ink). Order = tab order (Cheats/Savestates/Saves/Guides/Trainer/Help).
 ; Uploaded to OBJ tiles 0..4 by ig_obj_load; ig_obj_tabbar draws ONE sprite (tile = active_tab)
@@ -4215,6 +4244,8 @@ ig_frame_geom:
 	.byt  5, 4, 54, 18     ; 3 GUIDES: list r5-14 / prompt r6..19 (keys r18/19)
 	.byt  5, 4, 54, 18     ; 4 TRAINER: title r6, fields r8+, actions, hint r20
 	.byt  1, 3, 62, 22     ; 5 HELP screen (ighelp.i65): the full body, interior cols 2..61
+	.byt  1, 3, 62, 22     ; 6 GAME OPTIONS: never read (ig_frame_if_static skips it), keeps the index
+	.byt  1, 3, 62, 22     ; 7 ACHIEVEMENTS screen (igra.i65): the full body, like HELP
 
 ig_thm_math_def:
 	.byt $01, $00, $2a                       ; 1 line : $2131 = $00, $2132 = $2a  (bar colour)

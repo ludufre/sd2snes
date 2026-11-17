@@ -99,6 +99,7 @@
 #define CFG_RA_ENABLE                    ("RetroAchievements")
 #define CFG_RA_HARDCORE                  ("RetroAchievementsHardcore")
 #define CFG_LINK_CLOCK                   ("LinkClock")
+#define CFG_RA_SOUND                     ("RetroAchievementsSound")
 
 #define CFG_MENU_COMBO_MIN_BUTTONS       (3)
 
@@ -325,6 +326,10 @@ typedef struct __attribute__ ((__packed__)) _cfg_block {
      network's time (when the menu comes up after the Link found the cart, and every few hours in
      the menu). Off = the firmware says so in NETBLK's caps (NB_CAP_CLOCK_MANUAL, netblk.c) and the
      Link leaves the clock alone. Default 1. YAML LinkClock; Settings > Link (a Link that knows it). */
+  uint8_t  ra_sound;                /* CFG @ $267: a short sound through the MSU-1 DAC when the host sees a
+     RetroAchievements unlock (netblk.h RA_SFX, netblk_ra_sfx_poll): global, no per-game value.  0 = none,
+     1..4 = which one: /sd2snes/sfx_achievement.pcm for 1, sfx_achievement<n>.pcm for the others (netblk.c).
+     Default 1.  YAML RetroAchievementsSound (a number; the true / false of an older file read as 1 / 0). */
 } cfg_t;
 
 int cfg_save(void);

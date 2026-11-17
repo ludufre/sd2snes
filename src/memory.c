@@ -1790,6 +1790,10 @@ uint32_t load_rom(uint8_t* filename, uint32_t base_addr, uint8_t flags) {
   if(!c.is_menu) {
     fileman_forget();
     sram_writelong(0, SRAM_CLOUDIDX_ADDR);   /* the host's CLOUDIDX (netblk.h) is save RAM from here */
+    sram_writeshort(0, SRAM_RALOOK_ADDR);    /* ... and so is the list it looked up for the game info screen */
+    /* ... and the line it answered that screen with (WIFI_OP_RA_GAME) is of before this game: the
+       queue's block outlives the game, and the menu would show the old count over a list that is gone */
+    sram_writebyte(0, SRAM_WIFI_ADDR + WQ_ANS + WQ_A_RG_MAGIC);
   }
   if(flags & LOADROM_WAIT_SNES) {
     printf("Setting cmd=0x55...");

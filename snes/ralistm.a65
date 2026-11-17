@@ -1,0 +1,1051 @@
+; ======================================================================
+;  The RetroAchievements list of the game on the game info screen (START there, when the
+;  sd2snes+ Link published one).  Bank $C4, linked after link.a65 and before c4end.a65.
+;
+;  With a sd2snes+ Link on the port that publishes such lists (rlm_link), START on the game
+;  info screen opens this window AT ONCE, whatever the screen's own line says: the window
+;  shows "Loading..." while it waits for the ROM's CRC32 (a large ROM takes seconds), asks
+;  the Link about that CRC with the mark that says the menu shows the list (WIFI_OP_RA_GAME,
+;  WQ_RG_LIST_MARK) and waits for the final answer of ITS request.  The Link writes the
+;  game's list before that answer: a RALIST block of src/netblk.h (source: a game looked up,
+;  key: the CRC) at RALOOK, with the rows, or with the header alone and a status that says
+;  why there are none.  Rows -> the list; anything else -> a line in the window (no
+;  achievements, no connection, did not load, the Link did not answer).  The wait has a
+;  limit and B or START leave at any moment.  A block already there for this CRC with rows
+;  is shown without asking: the firmware zeroes the block's magic at every game load, so it
+;  is of this visit to the menu.
+;
+;  START goes gameinfo.a65 -> ralist_from_gi (fmres.a65, fm_bank_ok) -> ralist_gi_c3
+;  (fileman.a65, c4_bank_ok) -> ralist_gi here.  Like the cheats, the saves and the options
+;  of that screen (gameopt.a65 gopt_gi), the info screen is torn down to the browser, the
+;  window runs as a window of the menu, and the info screen is queried and rebuilt on the
+;  way back.
+;
+;  The info screen's own RetroAchievements line (the hint "Start: RA" from the start, the
+;  Link's line when it answers) is here too: gira_draw_c4 / gira_tick_c4, reached from
+;  gicrcres.a65 ($C1) once that file has seen the three banks' magics.
+;
+;  The list itself (the block, the page, the keys, the rows, the description) is
+;  ralist_core.i65, the source the in-game menu's ACHIEVEMENTS screen is made of (igra.i65):
+;  this file is its other host.  Here the rows are printed by hiprint from a row buffer in
+;  WRAM, the bar is the menu's own, and the scroll bar is listsel_scrollbar.
+;
+;  Runs like link.a65: DP 0, DB $7E; .as/.xl outside the core, .al/.xl inside it.
+; ======================================================================
+.link page $c4
+#include "memmap.i65"
+; memmap.i65 re-asserts '.link page $c0' on include; re-declare $c4 AFTER it.
+.link page $c4
+
+; the window: rows 9..26, columns 2..61; the rows' text in columns 3..58, the scroll bar in 60
+#define RLM_WX      2
+#define RLM_WY      9
+#define RLM_WW      60
+#define RLM_WH      18
+#define RLM_X0      3           /* the first column a row prints */
+#define RLM_W       56          /* ... and how many */
+#define RLM_KEYS    25          /* the keys' row */
+
+; the core's names (ralist_core.i65)
+#define RA_BLK           RALOOK
+#define RA_RB            !RLM_RB
+#define RA_PAL           RLM_PAL
+#define RA_HDR_ROW       10
+#define RA_HDR_COL       4
+#define RA_ROW0          12
+#define RA_ROWS          9
+#define RA_DESC_ROW      22
+#define RA_DESC_LINES    3
+#define RA_DESC_COL      4
+#define RA_DESC_W        54
+#define RA_MARK_COL      4
+#define RA_TITLE_COL     8
+#define RA_TITLE_END     44
+#define RA_MEAS_COL      45
+#define RA_MEAS_END      53
+#define RA_PTS_COL       56
+#define ra_n             RLM_VARS+0
+#define ra_sel           RLM_VARS+2
+#define ra_top           RLM_VARS+4
+#define ra_gen           RLM_VARS+6
+#define ra_ok            RLM_VARS+8
+#define ra_row           RLM_VARS+10
+#define ra_t             RLM_VARS+12
+#define ra_tmp           RLM_VARS+14
+#define ra_e             RLM_VARS+16
+#define ra_len           RLM_VARS+18
+#define ra_live          RLM_VARS+20
+#define ra_cap           RLM_VARS+22
+#define ra_dl            RLM_VARS+24
+#define ra_frow          RLM_VARS+26
+#define ra_in            RLM_VARS+28
+#define ra_rep           RLM_VARS+30
+#define ra_wait          RLM_VARS+32
+#define ra_new           RLM_VARS+34
+#define RAH_CLEAR        rlm_clear
+#define RAH_FLUSH        rlm_flush
+#define RAH_DEC          rlm_dec
+#define RAH_PUTS         rlm_puts
+#define RAH_STR          rlm_str
+#define RAH_SP3          rlm_sp3
+#define RAH_PAGE         rlm_nop
+#define RAH_ROW          rlm_nop
+#define RAH_NONE         rlm_nop
+#define RAH_ROWS_DONE    rlm_bar
+; this file's own scratch, after the core's words
+#define RLM_T       RLM_VARS+40     /* scratch bytes */
+#define RLM_T2      RLM_VARS+41
+#define RLM_D       RLM_VARS+42     /* word: rlm_dec's number */
+#define RLM_C       RLM_VARS+44     /* word: a digit, a column */
+#define RLM_Z       RLM_VARS+46     /* word: rlm_dec wrote a digit */
+#define RLM_DIG     RLM_VARS+48     /* 8 B: the CRC's digits */
+#define RLM_SEQ     RLM_VARS+56     /* byte: the seq of this window's request */
+#define RLM_ST      RLM_VARS+57     /* byte: 0 = not asked yet (the CRC is not there), 1 = asked */
+#define RLM_TO      RLM_VARS+58     /* word: frames waited */
+#define RLM_MSG     RLM_VARS+60     /* word: the label of the line shown instead of a list */
+#define RLM_TK      RLM_VARS+62     /* byte: the answer's WQ_A_RG_TICK as seen last */
+#define RLM_TMAX    1800            /* frames a wait lasts at most: the Link answers within 20 s (a tick
+                                       that moves, while it hashes a ROM, starts the count again) */
+#define RLM_MSGROW  16              /* the row of "Loading..." and of the line shown instead */
+
+; ralist_gi: START on the game info screen (rtl back to gameinfo.a65, which redraws nothing
+; when this did nothing: no Link).
+ralist_gi:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  jsr rlm_link              ; no Link that publishes lists: nothing
+  bcs rgi_go
+  jmp rgi_out
+rgi_go:
+  .as : .xl
+  rep #$20 : .al            ; MCU_PARAM[0..3] across the screen, on the stack: for Recents and
+  lda @MCU_PARAM+2          ;   Favorites its low byte IS the index the query needs, and
+  pha                       ;   gi_dc_restore's setup_gfx zeroes this bank's WRAM ($7ED200 up),
+  lda @MCU_PARAM            ;   where a copy would be lost (the screen came back on the
+  pha                       ;   list's first game)
+  sep #$20 : .as
+  jsr rlm_db0
+  jsl @gi_call_dc_restore   ; menu graphics back, screen_dma_disable = 0
+  jsl @fmf_env
+  .as : .xl
+  jsr rlm_nmi               ; the menu NMI's tile DMA draws the window
+  lda #$02                  ; confirm blip, after the restore's cover burst
+  sta @SFX_MAILBOX
+  jsr rlm_screen
+  rep #$20 : .al
+  pla
+  sta @MCU_PARAM
+  pla
+  sta @MCU_PARAM+2
+  sep #$20 : .as
+  jsr rlm_db0
+  jsl @gi_call_query
+  jsr rlm_db0
+  jsr rlm_nmi               ; NMI on before gi_dc_show / gin_syncread
+  jsl @gi_call_dc_show
+rgi_out:
+  pld
+  plb
+  plp
+  rtl
+
+rlm_nmi:
+  .as
+  lda #$81
+  sta @$004200
+  lda #$00
+  sta @isr_done
+  rts
+
+; DB = 0 for the $C0 game info routines
+rlm_db0:
+  sep #$20 : .as
+  rep #$10 : .xl
+  lda #$00
+  pha
+  plb
+  rts
+
+; rlm_link: carry SET = a sd2snes+ Link is on the port (its area in NETBLK: 'H','S') and its
+; version is 0.20 or later, the first that answers WIFI_OP_RA_GAME with a list.  Long
+; addresses only: any DB.  .as/.xl in and out.
+rlm_link:
+  .as : .xl
+  rep #$20 : .al
+  lda @NETBLK+NB_HOST_MAGIC
+  cmp #$5348                ; 'H','S'
+  sep #$20 : .as
+  bne rlk_no
+  lda @NETBLK+NB_HOST_LINKVER
+  cmp #$30
+  bne rlk_major             ; not "0.": 1.x and later
+  lda @NETBLK+NB_HOST_LINKVER+1
+  cmp #$2e                  ; '.'
+  bne rlk_no
+  lda @NETBLK+NB_HOST_LINKVER+3
+  sec
+  sbc #$30
+  cmp #$0a
+  bcs rlk_no                ; a minor of one digit
+  lda @NETBLK+NB_HOST_LINKVER+2
+  cmp #$3a
+  bcs rlk_no
+  cmp #$32                  ; 0.2x and later: carry set
+  rts
+rlk_major:
+  .as : .xl
+  cmp #$31
+  bcc rlk_no
+  cmp #$3a
+  bcs rlk_no
+  sec
+  rts
+rlk_no:
+  .as : .xl
+  clc
+  rts
+
+; rlm_mine: carry SET = RALOOK holds the block of a game looked up whose key (the CRC32 the
+; Link was asked with, little-endian) is the eight digits of GI_CRC: the ROM the game info
+; screen shows.  .as/.xl, DB $7E.
+rlm_mine:
+  .as : .xl
+  rep #$20 : .al
+  lda @RALOOK+RL_MAGIC
+  cmp #$4c52                ; 'R','L'
+  bne rry_no
+  lda @RALOOK+RL_VERSION
+  cmp #$0201                ; version 1, source 2: a game looked up
+  bne rry_no
+  sep #$20 : .as
+  lda @GI_CRC+9
+  cmp #$02                  ; the screen has its CRC
+  bne rry_no8
+  ldx #$0007
+rry_dig:
+  .as : .xl
+  lda @GI_CRC, x
+  cmp #$3a
+  bcc rry_d                 ; '0'..'9'
+  and #$df                  ; a..f as A..F
+  sec
+  sbc #$07
+rry_d:
+  .as : .xl
+  and #$0f
+  sta !RLM_DIG, x
+  dex
+  bpl rry_dig
+  ldx #$0003                ; the key's bytes, the highest first
+  ldy #$0000
+rry_key:
+  .as : .xl
+  lda !RLM_DIG, y
+  asl
+  asl
+  asl
+  asl
+  ora !RLM_DIG+1, y
+  cmp @RALOOK+RL_KEY, x
+  bne rry_no8
+  iny
+  iny
+  dex
+  bpl rry_key
+  sec
+  rts
+rry_no:
+  .al : .xl
+  sep #$20 : .as
+rry_no8:
+  .as : .xl
+  clc
+  rts
+
+; rlm_ready: carry SET = rlm_mine, and the block has rows.  .as/.xl, DB $7E.
+rlm_ready:
+  .as : .xl
+  jsr rlm_mine
+  bcc rrd_out
+  lda @RALOOK+RL_STATUS
+  cmp #RL_ST_OK
+  bne rry_no8
+  rep #$20 : .al
+  lda @RALOOK+RL_N
+  sep #$20 : .as
+  beq rry_no8
+  sec
+rrd_out:
+  .as : .xl
+  rts
+
+; rlm_text: the string X of this bank's tables, centred on the window's row RLM_MSGROW (the
+; row blanked first).  .as/.xl, DB $7E.
+rlm_text:
+  .as : .xl
+  phx
+  rep #$30 : .al : .xl
+  lda #$2000
+  sta @RLM_PAL
+  jsr rlm_clear
+  ldx #RLM_MSGROW
+  jsr rlm_flush
+  sep #$20 : .as
+  plx
+  jsr c4_str
+  ldy #$0000
+rtx2_len:
+  .as : .xl
+  lda [print_src], y
+  beq rtx2_put
+  iny
+  cpy #RLM_W
+  bcc rtx2_len
+rtx2_put:
+  .as : .xl
+  sty print_count
+  rep #$20 : .al
+  tya
+  eor #$ffff
+  sec
+  adc #RLM_W                ; RLM_W - the length
+  lsr
+  clc
+  adc #RLM_X0
+  sta print_x
+  lda #RLM_MSGROW
+  sta print_y
+  stz print_pal
+  sep #$20 : .as
+  jsl @gi_call_hiprint
+  jsl @fmf_env
+  .as : .xl
+  rts
+
+; rlm_ask: the request (the CRC's digits, the mark), its seq in RLM_SEQ.  Carry SET = sent;
+; clear = the firmware is busy, the next frame.  The game info screen's line is asked with
+; it: gira_asked / gira_shown as gira_tick_c4 leaves them.  .as/.xl, DB $7E.
+rlm_ask:
+  .as : .xl
+  lda @SNES_CMD
+  cmp #CMD_MCU_RDY
+  bne rak_no
+  lda @MCU_CMD
+  bne rak_no
+  jsr gira_send
+  lda @WIFI_BLK+WQ_SEQ
+  sta !RLM_SEQ
+  sec
+  rts
+rak_no:
+  .as : .xl
+  clc
+  rts
+
+; rlm_wait: until the list of the screen's ROM is at RALOOK.  Carry SET = it is, with rows.
+; Carry clear = it is not: RLM_MSG = the label of the line that says why, 0 when B or START
+; left the wait.  At most RLM_TMAX frames for the CRC and RLM_TMAX for the Link.
+rlm_wait:
+  .as : .xl
+  stz !RLM_MSG
+  stz !RLM_MSG+1
+  stz !RLM_ST
+  stz !RLM_TO
+  stz !RLM_TO+1
+  jsr rlm_ready
+  bcc rwt_load
+  rts
+rwt_load:
+  .as : .xl
+  ldx #!text_ra_loading
+  jsr rlm_text
+rwt_loop:
+  .as : .xl
+  jsr lk_frame
+  .as : .xl
+  lda pad_b
+  ora pad_start
+  beq rwt_time
+  clc                       ; left: RLM_MSG = 0
+  rts
+rwt_time:
+  .as : .xl
+  rep #$20 : .al
+  inc !RLM_TO
+  lda !RLM_TO
+  cmp #RLM_TMAX
+  sep #$20 : .as
+  bcs rwt_noans
+  lda !RLM_ST
+  bne rwt_sent
+  lda @GI_CRC+9
+  cmp #$03                  ; the ROM could not be read
+  beq rwt_noload
+  cmp #$02
+  bne rwt_loop              ; the CRC is still being computed
+  jsr rlm_ask
+  bcc rwt_loop
+  inc !RLM_ST
+  stz !RLM_TO
+  stz !RLM_TO+1
+  bra rwt_loop
+rwt_sent:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS_SEQ
+  cmp !RLM_SEQ
+  bne rwt_loop
+  lda @WIFI_BLK+WQ_ANS_STATUS
+  cmp #WIFI_ST_OK
+  beq rwt_final
+  cmp #WIFI_ST_FAIL
+  bcs rwt_noans
+  lda @WIFI_BLK+WQ_ANS+WQ_A_RG_TICK
+  cmp !RLM_TK               ; nothing yet, or BUSY: the Link is asking; its tick moved = it is
+  beq rwt_loop              ;   still at it (reading the ROM for its hash): the limit starts again
+  sta !RLM_TK
+  stz !RLM_TO
+  stz !RLM_TO+1
+  bra rwt_loop
+rwt_noans:
+  .as : .xl
+  ldx #!text_link_radio_lost
+  bra rwt_msg
+rwt_final:
+  .as : .xl
+  jsr rlm_ready
+  bcc rwt_why
+  rts
+rwt_why:
+  .as : .xl
+  jsr rlm_mine
+  ldx #!text_ra_noset       ; no block (a Link that writes one only with rows), or no set
+  bcc rwt_msg
+  lda @RALOOK+RL_STATUS
+  cmp #RL_ST_OK
+  beq rwt_msg               ; a set without rows
+  cmp #RL_ST_NOSET
+  beq rwt_msg
+  ldx #!text_ra_net
+  cmp #RL_ST_NONET
+  beq rwt_msg
+rwt_noload:
+  .as : .xl
+  ldx #!text_ra_noload
+rwt_msg:
+  .as : .xl
+  stx !RLM_MSG
+  clc
+  rts
+
+; rlm_geom: window_* = the list's window
+rlm_geom:
+  .as : .xl
+  lda #RLM_WX
+  sta window_x
+  lda #RLM_WY
+  sta window_y
+  lda #RLM_WW
+  sta window_w
+  lda #RLM_WH
+  sta window_h
+  rts
+
+; rlm_screen: the window, the wait for the list (rlm_wait), the list and its loop, or the
+; line that says why there is none.  B or START leaves.
+rlm_screen:
+  .as : .xl
+  lda #$ff                  ; the browser's bar goes: this screen has its own
+  sta bar_xl
+  sta bar_yl
+  sta bar_wl
+  jsr rlm_geom
+  ldx #!mtext_ra_row        ; the title: "RetroAchievements"
+  jsr c4_str
+  ldx print_src
+  stx window_taddr
+  lda print_bank
+  sta window_tbank
+  jsl @ui_call_wopen
+  jsl @fmf_env
+  .as : .xl
+  jsr rlm_wait
+  bcs rls_list
+  ldx !RLM_MSG
+  beq rls_shut              ; B or START during the wait
+  jsr rlm_text
+rls_msg:
+  .as : .xl
+  jsr lk_frame
+  .as : .xl
+  lda pad_b
+  ora pad_start
+  ora pad_a
+  beq rls_msg
+rls_shut:
+  .as : .xl
+  jmp rls_close
+rls_list:
+  .as : .xl
+  rep #$30 : .al : .xl
+  lda #$0000
+  sta @ra_sel
+  sta @ra_top
+  sta @ra_live
+  sta @ra_rep
+  jsr ra_load
+  rep #$30 : .al : .xl
+  jsr ra_draw_all
+  sep #$20 : .as
+  ldx #!text_link_sch_keys  ; the keys: the schedule screen's are these
+  jsr c4_str
+  lda #RLM_KEYS
+  sta print_y
+  stz print_y+1
+  lda #RLM_X0+1
+  sta print_x
+  stz print_x+1
+  lda #RLM_W-2
+  sta print_count
+  stz print_count+1
+  stz print_pal
+  stz print_pal+1
+  jsl @gi_call_hiprint
+  jsl @fmf_env
+  .as : .xl
+  jsr rlm_selbar
+rls_loop:
+  .as : .xl
+  jsr lk_frame
+  .as : .xl
+  lda pad_b
+  ora pad_start
+  bne rls_close
+  stz !RLM_T                ; the core's keys: the joypad's bits, high byte then low
+  stz !RLM_T2
+  lda pad_up
+  beq rls_k1
+  lda #$08
+  sta !RLM_T
+rls_k1:
+  .as : .xl
+  lda pad_down
+  beq rls_k2
+  lda #$04
+  ora !RLM_T
+  sta !RLM_T
+rls_k2:
+  .as : .xl
+  lda pad_left
+  beq rls_k3
+  lda #$02
+  ora !RLM_T
+  sta !RLM_T
+rls_k3:
+  .as : .xl
+  lda pad_right
+  beq rls_k4
+  lda #$01
+  ora !RLM_T
+  sta !RLM_T
+rls_k4:
+  .as : .xl
+  lda pad_l
+  beq rls_k5
+  lda #$20
+  sta !RLM_T2
+rls_k5:
+  .as : .xl
+  lda pad_r
+  beq rls_k6
+  lda #$10
+  ora !RLM_T2
+  sta !RLM_T2
+rls_k6:
+  .as : .xl
+  lda !RLM_T
+  ora !RLM_T2
+  beq rls_loop
+  lda !RLM_T2
+  sta !ra_in
+  lda !RLM_T
+  sta !ra_in+1
+  rep #$30 : .al : .xl
+  lda @ra_sel
+  pha
+  jsr ra_nav
+  rep #$30 : .al : .xl
+  pla
+  cmp @ra_sel
+  sep #$20 : .as
+  beq rls_loop
+  lda #$01                  ; cursor blip
+  sta @SFX_MAILBOX
+  jsr rlm_selbar
+  bra rls_loop
+rls_close:
+  .as : .xl
+  lda #$03                  ; back blip
+  sta @SFX_MAILBOX
+  lda #$ff                  ; no bar over the info screen that comes back
+  sta bar_xl
+  sta bar_yl
+  sta bar_wl
+  jsr rlm_geom
+  jsl @ui_call_wclose
+  jsl @fmf_env
+  .as : .xl
+  rts
+
+; rlm_selbar: the menu's bar on the row under the cursor
+rlm_selbar:
+  .as : .xl
+  lda #RLM_X0
+  sta bar_xl
+  lda #RLM_W
+  sta bar_wl
+  lda !ra_sel
+  sec
+  sbc !ra_top
+  clc
+  adc #RA_ROW0-1            ; (the bar's row counts from the line above, as show_menu's)
+  sta bar_yl
+  rts
+
+; ---- the core's host routines (.al/.xl in and out, DB $7E) ----
+; rlm_clear: the row buffer blank.  Keeps A, X, Y.
+rlm_clear:
+  .al : .xl
+  php
+  pha
+  phx
+  sep #$20 : .as
+  lda #$20
+  ldx #$003f
+rcl_l:
+  .as : .xl
+  sta !RLM_RB, x
+  dex
+  bpl rcl_l
+  rep #$20 : .al
+  plx
+  pla
+  plp
+  rts
+
+; rlm_flush: the row buffer's columns RLM_X0.. on tile row X, in the palette RLM_PAL says
+; ($2000 the text, $2800 green, $2c00 the frame's: bits 2-4 of its high byte)
+rlm_flush:
+  .al : .xl
+  php
+  sep #$20 : .as
+  txa
+  sta print_y
+  stz print_y+1
+  lda #RLM_X0
+  sta print_x
+  stz print_x+1
+  lda #RLM_W
+  sta print_count
+  stz print_count+1
+  lda !RLM_PAL+1
+  lsr
+  lsr
+  and #$07
+  sta print_pal
+  stz print_pal+1
+  ldx #!RLM_RB+RLM_X0
+  stx print_src
+  lda #$7e
+  sta print_bank
+  jsl @gi_call_hiprint
+  jsl @fmf_env
+  plp
+  rts
+
+; rlm_dec: A(16) in decimal at column Y, Y advances
+rlm_dec:
+  .al : .xl
+  php
+  sta !RLM_D
+  stz !RLM_Z
+  ldx #$0000
+rmd_pow:
+  .al : .xl
+  stz !RLM_C
+rmd_sub:
+  .al : .xl
+  lda !RLM_D
+  cmp @rlm_pow10, x
+  bcc rmd_dig
+  sbc @rlm_pow10, x
+  sta !RLM_D
+  inc !RLM_C
+  bra rmd_sub
+rmd_dig:
+  .al : .xl
+  lda !RLM_C
+  bne rmd_put
+  lda !RLM_Z
+  beq rmd_next              ; a leading zero
+  lda #$0000
+rmd_put:
+  .al : .xl
+  ora #$0030
+  sep #$20 : .as
+  sta !RLM_RB, y
+  rep #$20 : .al
+  iny
+  lda #$0001
+  sta !RLM_Z
+rmd_next:
+  .al : .xl
+  inx
+  inx
+  cpx #$0008
+  bcc rmd_pow
+  lda !RLM_D                ; the ones
+  ora #$0030
+  sep #$20 : .as
+  sta !RLM_RB, y
+  rep #$20 : .al
+  iny
+  plp
+  rts
+rlm_pow10 .word 10000, 1000, 100, 10
+
+; rlm_puts: the host's string A at column Y, Y advances.  The only one is 0, the header's
+; title: here the game's, as the block has it (RL_TITLE, the menu font's codes), cut at
+; RLM_TITLE columns -- the window's own title already says "RetroAchievements".
+#define RLM_TITLE   30
+rlm_puts:
+  .al : .xl
+  php
+  sep #$20 : .as
+  ldx #$0000
+rmp_l:
+  .as : .xl
+  lda @RALOOK+RL_TITLE, x
+  cmp #$02                  ; 0 and 1 end a string
+  bcc rmp_d
+  sta !RLM_RB, y
+  iny
+  inx
+  cpx #RLM_TITLE
+  bcc rmp_l
+rmp_d:
+  .as : .xl
+  plp
+  rts
+
+; rlm_str: the NUL-terminated string X of this bank at column Y, Y advances
+rlm_str:
+  .al : .xl
+  php
+  sep #$20 : .as
+rms_l:
+  .as : .xl
+  lda @$c40000, x
+  beq rms_d
+  sta !RLM_RB, y
+  inx
+  iny
+  bra rms_l
+rms_d:
+  .as : .xl
+  plp
+rlm_nop:
+  rts
+rlm_sp3 .byt "   ", 0
+
+; rlm_bar: after a page's rows: the menu's scroll bar (listsel_scrollbar, bank $C0, a near
+; routine: entered by a long jump, back through the rtl that ends ui_call_wclose, as
+; link.a65's bxs_bar).  Its count is a byte: a longer list is halved, with its top, until it
+; fits.  A last page that is not full counts as the list's end.
+rlm_bar:
+  .al : .xl
+  php
+  lda @ra_n
+  sta !RLM_D
+  sec
+  sbc #RA_ROWS
+  bcc rmb_top               ; the list fits: no bar, any top will do
+  cmp @ra_top
+  bcc rmb_set
+rmb_top:
+  .al : .xl
+  lda @ra_top
+rmb_set:
+  .al : .xl
+  sta !RLM_C
+rmb_half:
+  .al : .xl
+  lda !RLM_D
+  cmp #$0100
+  bcc rmb_go
+  lsr !RLM_D
+  lsr !RLM_C
+  bra rmb_half
+rmb_go:
+  .al : .xl
+  sep #$20 : .as
+  lda listsel_max
+  pha
+  lda !RLM_D
+  sta listsel_max
+  lda !RLM_C
+  sta lsb_top
+  lda #RA_ROWS
+  sta lsb_vis
+  jsr rlm_geom
+  lda #RA_ROW0-1            ; its first cell on the first row
+  sta window_y
+  phk
+  per rmb_ret-1
+  rep #$20 : .al
+  lda #!ui_call_wclose+2
+  pha
+  sep #$20 : .as
+  jmp @listsel_scrollbar
+rmb_ret:
+  jsl @fmf_env
+  .as : .xl
+  pla
+  sta listsel_max
+  jsr rlm_geom
+  plp
+  rts
+
+; ======================================================================
+;  The game info screen's RetroAchievements line (WIFI_OP_RA_GAME of src/netblk.h).
+;  Once the ROM's CRC32 is there (GI_CRC) and a Link is on the port, the screen asks the Link
+;  about that CRC through the request queue (WIFI_BLK), once per game, and goes on: nothing
+;  waits for the answer.  The Link looks the game up and answers with a line of text it made
+;  itself ("Start: RA 5/89  11/713", right-aligned in 24 columns), printed on the blank row
+;  under the title when it comes -- and only on the screen of the ROM it is for (the answer
+;  carries the CRC) and only when THIS visit to the menu asked for it (gira_asked): WIFI_BLK
+;  outlives a game, and the answer of before a game was played is an old count over a list
+;  the firmware took away.  Until the line comes, and with a Link that opens the list
+;  (rlm_link), the row says "Start: RA": the key works from the start.
+;  Entered from gicrcres.a65 ($C1) by jsl, with any DB: long addresses, but for gira_hint.
+; ======================================================================
+#define GIRA_ROW   18        ; the blank row between the title and the publisher
+#define GIRA_X     38        ; 24 columns, 38..61: under the CRC, right-aligned by the Link
+
+; gira_match: Z set = WIFI_BLK holds the Link's line for the ROM this screen shows, asked
+; for in this visit to the menu. .as/.xl in.
+gira_match:
+  .as : .xl
+  lda @GI_CRC+9
+  cmp #$02                  ; the CRC is ready
+  bne grm_out
+  rep #$20 : .al
+  lda @GI_CRC+4
+  cmp @gira_asked
+  bne grm_out16
+  lda @GI_CRC+6
+  cmp @gira_asked+2
+grm_out16:
+  .al : .xl
+  sep #$20 : .as
+  bne grm_out
+  lda @WIFI_BLK+WQ_ANS_SEQ  ; the answer of the request made last: a new request leaves the
+  cmp @WIFI_BLK+WQ_SEQ      ;   old answer's status and text where they were
+  bne grm_out
+  lda @WIFI_BLK+WQ_ANS_STATUS
+  cmp #WIFI_ST_OK
+  bne grm_out
+  lda @WIFI_BLK+WQ_ANS+WQ_A_RG_MAGIC
+  cmp #$47                  ; 'G'
+  bne grm_out
+  lda @WIFI_BLK+WQ_ANS+WQ_A_RG_STATUS
+  cmp #WQ_RG_OK
+  bne grm_out
+  ldx #$0007
+grm_l:
+  .as : .xl
+  lda @GI_CRC, x
+  cmp @WIFI_BLK+WQ_ANS+WQ_A_RG_CRC, x
+  bne grm_out
+  dex
+  bpl grm_l
+  lda #$00                  ; Z set
+grm_out:
+  .as : .xl
+  rts
+
+; gira_line: the Link's line into the tile buffers. .as/.xl in.
+gira_line:
+  .as : .xl
+  lda #GIRA_ROW
+  sta @print_y
+  lda #GIRA_X
+  sta @print_x
+  lda #$02                  ; the value colour, like the CRC
+  sta @print_pal
+  lda #24
+  sta @print_count
+  rep #$20 : .al
+  lda #!WQ_RG_LINE
+  sta @print_src
+  sep #$20 : .as
+  lda #^WQ_RG_LINE
+  sta @print_bank
+  jsl @gi_call_hiprint
+  rts
+
+; gira_hint: "Start: RA" at the end of the row, with a Link that opens the list. .as/.xl in,
+; any DB and DP, kept.
+gira_hint:
+  .as : .xl
+  jsr rlm_link
+  bcc ghn_out
+  phb
+  phd
+  jsl @fmf_env              ; DB $7E, DP 0: c4_str's
+  .as : .xl
+  ldx #!text_ra_start
+  jsr c4_str
+  ldy #$0000
+ghn_len:
+  .as : .xl
+  lda [print_src], y
+  beq ghn_put
+  iny
+  cpy #24
+  bcc ghn_len
+ghn_put:
+  .as : .xl
+  sty print_count
+  rep #$20 : .al
+  tya
+  eor #$ffff
+  sec
+  adc #GIRA_X+24            ; the row's end - the length
+  sta print_x
+  lda #GIRA_ROW
+  sta print_y
+  lda #$0002
+  sta print_pal
+  sep #$20 : .as
+  jsl @gi_call_hiprint
+  pld
+  plb
+ghn_out:
+  .as : .xl
+  rts
+
+; gira_draw_c4: the row into the tile buffers (the caller sends them): the Link's line, or
+; the hint. Any widths in, kept.
+gira_draw_c4:
+  php
+  sep #$20 : .as
+  rep #$10 : .xl
+  jsr gira_match
+  bne gdc_hint
+  jsr gira_line
+  plp
+  rtl
+gdc_hint:
+  .as : .xl
+  jsr gira_hint
+  plp
+  rtl
+
+; gira_send: the request for the screen's ROM (its CRC is there, the firmware is ready: the
+; caller looked). .as/.xl in and out, any DB.
+gira_send:
+  .as : .xl
+  rep #$20 : .al
+  lda @GI_CRC+4
+  sta @gira_asked
+  lda @GI_CRC+6
+  sta @gira_asked+2
+  lda #$0000                ; its line is not on the screen
+  sta @gira_shown
+  sep #$20 : .as
+  ldx #$0007
+grt_cp:
+  .as : .xl
+  lda @GI_CRC, x
+  sta @WIFI_BLK+WQ_REQ, x
+  dex
+  bpl grt_cp
+  lda #WQ_RG_LIST_MARK      ; this menu opens the game's list: the Link publishes it
+  sta @WIFI_BLK+WQ_REQ_RG_LIST
+  lda #WIFI_OP_RA_GAME
+  sta @WIFI_BLK+WQ_OP
+  lda #$00
+  sta @SNES_CMD
+  lda #CMD_WIFI_GET
+  sta @MCU_CMD
+  ldx #$0000                ; the firmware's ready again (it numbered the request): a quarter of
+grt_w:                      ;   a second at the very most
+  .as : .xl
+  lda @SNES_CMD
+  cmp #CMD_MCU_RDY
+  beq grt_ack
+  dex
+  bne grt_w
+grt_ack:
+  .as : .xl
+  lda #$00                  ; #$00, never #$55: the firmware would run a $55 as a command
+  sta @MCU_CMD
+  rts
+
+; gira_tick_c4: once per frame on the screen. Shows the line when its answer comes; asks the
+; Link once the CRC is there. Never in the full-description view, which owns the rows.
+gira_tick_c4:
+  php
+  sep #$20 : .as
+  rep #$10 : .xl
+  lda @gi_desc_full
+  bne grt_out
+  jsr gira_match
+  bne grt_ask
+  rep #$20 : .al
+  lda @GI_CRC+6
+  cmp @gira_shown
+  beq grt_out16             ; on the screen already
+  sta @gira_shown
+  sep #$20 : .as
+  jsr gira_line
+  jsl @gi_call_sel_flush
+grt_out:
+  .as : .xl
+  plp
+  rtl
+grt_out16:
+  .al : .xl
+  plp
+  rtl
+grt_ask:
+  .as : .xl
+  lda @GI_CRC+9
+  cmp #$02
+  bne grt_out               ; the CRC is not there yet
+  lda @SNES_CMD
+  cmp #CMD_MCU_RDY
+  bne grt_out               ; the firmware is busy (the clip's next frame): the next tick
+  lda @MCU_CMD
+  bne grt_out
+  rep #$20 : .al
+  lda @NETBLK+NB_HOST_MAGIC
+  cmp #$5348                ; 'H','S': a Link is on the port
+  bne grt_out16
+  lda @GI_CRC+4
+  cmp @gira_asked
+  bne grt_send
+  lda @GI_CRC+6
+  cmp @gira_asked+2
+  beq grt_out16             ; asked about this ROM already
+grt_send:
+  .al : .xl
+  sep #$20 : .as
+  jsr gira_send
+  plp
+  rtl
+
+#include "ralist_core.i65"

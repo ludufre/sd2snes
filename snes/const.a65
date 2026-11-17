@@ -865,6 +865,15 @@ text_igm_master_off   .byt "CHEATS: OFF", 0
 text_igm_ft_ce_edit   .byt "A:EDIT SEL:ADD CODE Y:REMOVE B:BACK", 0
 text_igm_ft_ce_kbd    .byt "A:TYPE Y:DELETE SEL:SPACE X:OK B:CANCEL", 0
 text_igm_ft_help      .byt "B:BACK START:CLOSE", 0
+; ---- In-game ACHIEVEMENTS screen (X at the tab bar, igra.i65): the RetroAchievements list the Link
+;      publishes for the game running. Lockstep with RA_LABELS / SHELL_LABELS / TAB_LABELS.
+text_igm_ft_ra        .byt 241, 242, ":MOVE <>:PAGE L/R:TOP/END B:BACK START:CLOSE", 0
+text_igm_ft_tab_ra    .byt "<>:TAB A:OPEN Y:OPTIONS X:RA SEL:HELP B:CLOSE", 0
+text_igm_tab_ra       .byt "RA", 0
+text_igm_ra_title     .byt "ACHIEVEMENTS", 0
+text_igm_ra_none      .byt "No achievements for this game", 0
+text_igm_ra_nonet     .byt "No connection to RetroAchievements", 0
+text_igm_ra_error     .byt "The achievements could not be loaded", 0
 text_igm_ft_gopt      .byt "A:CHANGE B:BACK START:CLOSE", 0
 text_igm_ft_gopt_ed   .byt 241, 242, ":VALUE A:OK B:CANCEL", 0
 text_igm_lock_enter   .byt "Code (hold B for 3 s to cancel):", 0
@@ -1165,9 +1174,11 @@ mdesc_link_row          .byt "The sd2snes+ Link: Wi-Fi and RetroAchievements", 0
 mtext_ra_row            .byt "RetroAchievements", 0
 mdesc_ra_row            .byt "RetroAchievements through the sd2snes+ Link: turn it on, pick the mode, sign in to the account", 0
 mtext_ra_enable         .byt "Enabled", 0
-mdesc_ra_enable         .byt "RetroAchievements through the sd2snes+ Link. With the Link connected, it turns the in-game hook on while it is enabled.", 0
+mdesc_ra_enable         .byt "RetroAchievements through the sd2snes+ Link. On the Mk.II it also turns the in-game hook on.", 0
 mtext_ra_mode           .byt "Mode", 0
 mdesc_ra_mode           .byt "Hardcore: no cheats, savestates or in-game menu. It needs an account on the Link. A patched ROM stays softcore.", 0
+mtext_rasound           .byt "Unlock sound", 0
+mdesc_rasound           .byt "A chime at each unlock. Not in MSU-1 games.", 0
 text_ra_softcore        .byt "Softcore", 0
 text_ra_hardcore        .byt "Hardcore", 0
 mtext_ra_account        .byt "Account", 0
@@ -1188,6 +1199,12 @@ text_ra_off             .byt "RetroAchievements is off on the Link", 0
 text_ra_net             .byt "The Link cannot reach RetroAchievements", 0
 text_ra_old             .byt "Update the Link to 0.6 or newer", 0
 text_ra_out             .byt "Signed out", 0
+; the game info screen's list (ralistm.a65): its hint on that screen, the wait, and the lines
+; shown instead of a list (text_ra_net and text_link_radio_lost are the other two)
+text_ra_start           .byt "Start: RA", 0
+text_ra_loading         .byt "Loading", 127, 128, 0
+text_ra_noset           .byt "No achievements for this game", 0
+text_ra_noload          .byt "The achievements could not be loaded", 0
 ; the saves screen's cloud column (saves.a65 through link.a65's svc_*): the column's header
 ; and its cells, at most 8 columns each, and the slot's "Delete from the cloud" action
 text_svc_head           .byt "Cloud", 0

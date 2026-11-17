@@ -140,7 +140,13 @@
                                                     longer silent; sharing lets one effect run to ~1.49 s (~2.97 s kept mono, L == R) as
                                                     long as the other three are short.  Anything that overwrites
                                                     this window must call menu_sfx_forget(), which rewinds the
-                                                    allocator as well as dropping the cache (memtest.c). */
+                                                    allocator as well as dropping the cache (memtest.c).
+                                                    In a game the window is idle (every game load drops the
+                                                    cache, menu_sfx_shutdown) and holds the RetroAchievements
+                                                    unlock sound (netblk.h RA_SFX, msu1.c game_sfx_play): no
+                                                    core maps a ROM or a save there (the largest ROM is 8 MB,
+                                                    the in-game menu and guides stay in $C3-$C8, the cheats
+                                                    in $D0-$D8, the save RAM from $E00000). */
 
 /* 0xFF0C00-0xFF0C07: savestate diagnostics (reject counter + watchdog breadcrumb +
    partial-sample gate breadcrumbs + the fill-wait throttle counter), owned and zeroed
@@ -343,6 +349,11 @@
    +0..+127, the host on the USB port +128..+319, the menu only reads), in the free gap above
    NETBLK.  Lockstep with RADIO_BLK in snes/memmap.i65. */
 /* SRAM_RADIO_ADDR: link_abi.h */
+/* The RetroAchievements unlock sound's mailbox (RA_SFX, netblk.h: RS_* / RA_SFX_SIZE), 8 B: the host on
+   the USB port asks, the firmware answers; the menu never touches it.  The last 8 B of the free
+   0xFF43C0..0xFF43FF gap between NETBLK and RADIO_BLK, so NETBLK can still grow into the rest.  Lockstep
+   with RA_SFX in snes/memmap.i65 (a reservation). */
+/* SRAM_RA_SFX_ADDR: link_abi.h */
 /* The radio's diagnostics (radio.h, RADIO_DIAG), 64 B right after RADIO_BLK: firmware-written, read by
    the host; the menu never touches it.  Lockstep with RADIO_DIAG in snes/memmap.i65 (a reservation). */
 /* SRAM_RADIO_DIAG_ADDR: link_abi.h */
@@ -354,7 +365,6 @@
    the old 0xFF4000 slot (which only fit 10 entries before LAST_GAME_FILE) into the
    free gap past IPS_LIST so growing to 20 needed only this one address (kept in
    lockstep with FAVORITE_GAMES in snes/memmap.i65).  The old 0xFF4000 slot now hosts
-   SRAM_WIFI_ADDR (437 B), at 0xFF41C0 SRAM_NETBLK_ADDR (512 B) and, at 0xFF4900, SRAM_GAMEOPT_ADDR; 0xFF43C0..0xFF43FF and 0xFF4580..0xFF48FF stay free (RADIO_BLK takes 0xFF4400..0xFF453F, RADIO_DIAG 0xFF4540..0xFF457F).  MAX_FAVORITE_GAMES
    SRAM_WIFI_ADDR (437 B), at 0xFF41C0 SRAM_NETBLK_ADDR (512 B) and, at 0xFF4900, SRAM_GAMEOPT_ADDR; 0xFF43C0..0xFF43F7 and 0xFF4640..0xFF48FF stay free (RA_SFX takes 0xFF43F8..0xFF43FF) (RADIO_BLK takes 0xFF4400..0xFF453F, RADIO_DIAG 0xFF4540..0xFF457F, LINKTXT 0xFF4580..0xFF463F).  MAX_FAVORITE_GAMES
    (cfg.h) sizes this; nothing else lives up to SCRATCHPAD. */
 #define SRAM_FAVORITEGAMES_ADDR      (0xFF6000L)
@@ -390,6 +400,11 @@
    SRAM_CHEAT_FLAGS_ADDR 0xFF0500 exists instead of the SNES poking 0xD00000 directly.
    Lockstep with IPS_LIST in snes/memmap.i65 and the layout comment in src/patch.h. */
 #define SRAM_IPS_LIST_ADDR           (0xFF5000L)
+/* GIFILE (netblk.h): the file whose CRC32 the info screen's title row shows, for the USB host --
+   GI_CRC's 12 bytes, then the file's whole path, written once the CRC is ready (gameinfo.c).
+   272 B in the free part of the IPS list's page, past its flags (0xFF510D).  MCU and host only:
+   the menu never reads it. */
+/* SRAM_GIFILE_ADDR: link_abi.h */
 /* The read-only half of the same list: +IPS_NAME_BASE(0) display slots
    (254*IPS_NAME_LEN=12192; each slot is a 42-byte name plus an "IPS"/"BPS" badge at
    +IPS_NAME_BADGE), +IPS_PATH_BASE(0x3000) full SD paths (254*IPS_PATH_LEN=48768 -> ends
@@ -504,6 +519,19 @@
    every game load, before the save RAM goes in, and the host writes it only in menu mode.  Above
    the file manager's PSRAM, which is the only menu-mode tenant of these banks. */
 /* SRAM_CLOUDIDX_ADDR: link_abi.h */
+/* RALOOK (netblk.h): the RALIST block of a game LOOKED UP for the menu's game info screen, published by
+   the host on the USB port in MENU mode only, one bank.  In a game the bank is save RAM, as CLOUDIDX's:
+   the firmware zeroes the magic at boot and at every game start and never reads the block.  Above
+   CLOUDIDX, below the theme.  Lockstep with RALOOK in snes/memmap.i65. */
+/* SRAM_RALOOK_ADDR: link_abi.h */
+/* RALIST (netblk.h): the RetroAchievements list of the game running, published by the host on the
+   USB port for the in-game menu, one bank, GAME mode only.  The firmware never reads it: it zeroes
+   the magic once per boot and at every game start, and the in-game menu (bank $C8, which sees
+   $C0-$FF one to one while it runs) reads the block straight from here.  Bank $DE is the tail of
+   the browser's string table in menu mode (SRAM_DIR_ADDR: a directory needs over 128 KB of names
+   to reach it) and idle in a game; like the host's capture area in $DF, what a game leaves here is
+   rebuilt by the READDIR of the next menu load.  Lockstep with RALIST in snes/memmap.i65. */
+/* SRAM_RALIST_ADDR: link_abi.h */
 
 /* Non-overlap guards: a region grown onto its neighbour becomes a build error.
    Only regions with a size stated in the comments above are covered. */
@@ -583,6 +611,8 @@ _Static_assert(SRAM_NETBLK_ADDR + 512 <= SRAM_GAMEOPT_ADDR,
                "NETBLK (512 B) must stay below GAMEOPT");
 _Static_assert(SRAM_NETBLK_ADDR + 512 <= SRAM_RADIO_ADDR && SRAM_RADIO_ADDR + 320 <= SRAM_GAMEOPT_ADDR,
                "RADIO_BLK (320 B) must sit between NETBLK and GAMEOPT");
+_Static_assert(SRAM_NETBLK_ADDR + 512 <= SRAM_RA_SFX_ADDR && SRAM_RA_SFX_ADDR + 8 <= SRAM_RADIO_ADDR,
+               "RA_SFX (8 B) must sit between NETBLK and RADIO_BLK");
 _Static_assert(SRAM_RADIO_ADDR + 320 <= SRAM_RADIO_DIAG_ADDR && SRAM_RADIO_DIAG_ADDR + 64 <= SRAM_GAMEOPT_ADDR,
                "RADIO_DIAG (64 B) must sit between RADIO_BLK and GAMEOPT");
 _Static_assert(SRAM_RADIO_DIAG_ADDR + 64 <= SRAM_LINKTXT_ADDR && SRAM_LINKTXT_ADDR + 192 <= SRAM_GAMEOPT_ADDR,
@@ -591,6 +621,8 @@ _Static_assert(SRAM_GAMEOPT_ADDR + 168 <= SRAM_LASTGAME_FILE_ADDR,
                "GAMEOPT (168 B) must stay below LAST_GAME_FILE");
 _Static_assert(SRAM_NSF_BK_SIZE >= 0x2800L + 256L * 4096,
                "the NSF backing store holds RAM + 256 banks (nsf.h)");
+_Static_assert(SRAM_GIFILE_ADDR >= SRAM_IPS_LIST_ADDR + 16 + 254 && SRAM_GIFILE_ADDR + 272 <= SRAM_FAVORITEGAMES_ADDR,
+               "GIFILE (272 B) must sit past the IPS list's flags and below the favorites mirror");
 _Static_assert(SRAM_GAMEINFO_CRC_ADDR + 12 <= SRAM_GAMEINFO_DESCEXT_ADDR
                && SRAM_GAMEINFO_DESCEXT_ADDR + 2048 <= SRAM_GAMEINFO_TITLEX_ADDR
                && SRAM_GAMEINFO_TITLEX_ADDR + 128 <= SRAM_GAMEINFO_CRCCACHE_ADDR
@@ -630,9 +662,14 @@ _Static_assert(SRAM_FM_CLIP_ADDR >= SRAM_DIR_STRINGS_END && SRAM_FM_CLIP_END <= 
                && SRAM_FM_VIEW_ADDR + 2048L * 64 <= SRAM_FM_WORK_ADDR
                && SRAM_FM_WORK_END <= SUFAMI_SLOTB_SAVE_ADDR,
                "the file manager's PSRAM regions must stay above the directory strings and below $E80000");
+_Static_assert(SRAM_RALOOK_ADDR >= SRAM_CLOUDIDX_ADDR + 0x8000L && SRAM_RALOOK_ADDR + 0x10000L <= SRAM_SKIN_ADDR,
+               "RALOOK (one bank) must sit above CLOUDIDX and below the theme");
 _Static_assert(SRAM_CLOUDIDX_ADDR >= SRAM_FM_WORK_END && SRAM_CLOUDIDX_ADDR >= SUFAMI_SLOTB_SAVE_ADDR
                && SRAM_CLOUDIDX_ADDR + 0x8000L <= SRAM_SKIN_ADDR,
                "CLOUDIDX (32 KB) must stay above the file manager's PSRAM and below the theme");
+_Static_assert(SRAM_RALIST_ADDR >= SRAM_DIR_ADDR + 0x10000L && SRAM_RALIST_ADDR >= SRAM_PATCH_TOP
+               && SRAM_RALIST_ADDR + 0x10000L <= 0xDF0000L,
+               "RALIST (one bank) must stay above the directory table and below the host's capture area in $DF");
 
 _Static_assert(SRAM_BSX_BASE_PACK_ADDR + SRAM_BSX_BASE_PACK_SIZE <= SRAM_BSX_PSRAM_ADDR
                && SRAM_BSX_PSRAM_ADDR + SRAM_BSX_PSRAM_SIZE <= SRAM_BSX_RADIO_ADDR

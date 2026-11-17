@@ -451,6 +451,7 @@ static void cfg_make_allchanged(void) {
   CFG.ra_enable = 1;                                 /* RetroAchievements on, in hardcore */
   CFG.ra_hardcore = 1;
   CFG.link_clock = 0;                                /* the Link leaves the clock alone */
+  CFG.ra_sound = 3;                                  /* another unlock sound */
 }
 
 /* ---- the alternating-booleans config ------------------------------------

@@ -738,6 +738,8 @@ gic_wait        .byt 0     ; frames to the next marquee step
 gic_over        .byt 0     ; the title did not fit at gic_off (hiprint's print_over)
 gic_end         .byt 0     ; 1 = shown to its end, waiting to restart
 gic_seen        .byt 0     ; GI_CRC state the row was drawn with
+gira_asked      .byt 0,0,0,0 ; the CRC digits (4..7) the Link was last asked about (gicrcres.a65)
+gira_shown      .byt 0,0   ; the CRC digits (6..7) of the line on the screen
 
 ;----------Name keyboard's text cursor (cheatedit.a65).  Set by ce_kbd_open on every entry ----
 ce_kpos         .byt 0     ; cursor: the byte the next key goes in front of (0..ce_klen)

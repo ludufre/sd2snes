@@ -444,6 +444,7 @@ static int cmd_keeps_fmv(uint8_t cmd) {
       || cmd == SNES_CMD_GAME_INFO_RECENT
       || cmd == SNES_CMD_GAME_INFO_FAVORITE
       || cmd == SNES_CMD_GI_DESC_FULL
+      || cmd == SNES_CMD_WIFI_GET          /* the sheet's RetroAchievements line (netblk.h, WIFI_OP_RA_GAME) */
       || cmd == SNES_CMD_MANUAL_S1PAGE
       || cmd == SNES_CMD_MANUAL_ZPAGE;
 }

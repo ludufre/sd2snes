@@ -451,8 +451,9 @@ def main():
                    "text_lock_", "mtext_lock_", "mdesc_lock_", "text_ovl_", "text_thm_",
                    "text_wifi_", "mtext_wifi_", "mdesc_wifi_",
                    "text_lk3_", "mtext_lk3_", "mdesc_lk3_",
+                   "mtext_rasound", "mdesc_rasound",
                    "mdesc_link_cl")
-    # text_lk3_* / mtext_lk3_* / mdesc_lk3_* and the cloud row's
+    # text_lk3_* / mtext_lk3_* / mdesc_lk3_*, mtext_rasound / mdesc_rasound and the cloud row's
     # description: strings of bank $C4's screens (Settings > Link, its RetroAchievements
     # submenu) kept in this pool because $C4 is full below $C47000: link.a65 resolves them
     # through fmf_str (lk_fix, a row's text or description) or shows them with fmf_popx.  Only a

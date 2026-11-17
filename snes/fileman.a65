@@ -3300,6 +3300,15 @@ c4b_no:
   clc
   rts
 
+; ralist_gi_c3: START on the game info screen (fmres.a65 ralist_from_gi): into bank $C4 when
+; it is there (ralistm.a65), else straight back.
+ralist_gi_c3:
+  jsr c4_bank_ok
+  bcc rgc_out
+  jmp @ralist_gi
+rgc_out:
+  rtl
+
 ; c4_bank_okf: c4_bank_ok for a caller outside this bank that just passed fm_bank_ok
 ; (onboarding_res.a65).  Carry as c4_bank_ok's.
 c4_bank_okf:

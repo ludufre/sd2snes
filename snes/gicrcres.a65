@@ -11,6 +11,10 @@
 ; carry CLEAR = the row is drawn (gicrc_title rtl's straight back to the caller)
 gicrc_title_c2:
   .as
+  php
+  rep #$10 : .xl
+  jsr gira_draw             ; the RetroAchievements line, when the Link answered for this ROM
+  plp
   jsr fmr_magic             ; carry set = bank $C3 is ours
   bcc gtc_no
   jmp @gicrc_title
@@ -20,11 +24,63 @@ gtc_no:
 
 gicrc_tick_c2:
   .as
+  jsr gira_tick
   jsr fmr_magic
   bcc gtk_no
   jmp @gicrc_tick
 gtk_no:
   rtl
+
+; ---- The game info screen's RetroAchievements line: ralistm.a65 (bank $C4), which is entered
+; only with the three borrowed banks in place ($C3 for what it calls, $C4, and $C5 for its
+; strings).  A look at the magics and nothing else: this runs every frame, and must not ask
+; the firmware for the banks (c4_bank_ok would, with a command that ends the CRC job).
+; Carry SET = they are the menu's.  .as in and out.
+gira_gate:
+  .as
+  jsr fmr_magic
+  bcc ggt_no
+  rep #$20 : .al
+  lda @C4_BANK_MAGIC
+  cmp #$4e4c                ; "LN"
+  bne ggt_no16
+  lda @C4_BANK_MAGIC+2
+  cmp #$314b                ; "K1"
+  bne ggt_no16
+  lda @C5_BANK_MAGIC
+  cmp #$4e4c                ; "LN"
+  bne ggt_no16
+  lda @C5_BANK_MAGIC+2
+  cmp #$354b                ; "K5"
+  bne ggt_no16
+  sep #$20 : .as
+  sec
+  rts
+ggt_no16:
+  .al
+  sep #$20 : .as
+ggt_no:
+  .as
+  clc
+  rts
+
+gira_draw:
+  .as
+  jsr gira_gate
+  bcc gdr_out
+  jsl @gira_draw_c4
+gdr_out:
+  .as
+  rts
+
+gira_tick:
+  .as
+  jsr gira_gate
+  bcc gtk2_out
+  jsl @gira_tick_c4
+gtk2_out:
+  .as
+  rts
 
 ; ======================================================================
 ;  The Satellaview submenu's download speed row (link.a65, bank $C4, which has no room for

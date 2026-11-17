@@ -19,6 +19,7 @@
 #include "cjkglyph.h" /* a Japanese/Chinese title or description: the glyphs it needs */
 #include "crc32.h"    /* the ROM's CRC32 on the title row (gameinfo_crc_*) */
 #include "gameinfo_int.h"   /* what the loader on the card (giload.c) shares with this half */
+#include "netblk.h"   /* GIFILE: the file of the CRC, for the USB host */
 
 extern cfg_t CFG;   /* game info "Show video" / "Play video music" toggles (game_info_video/_music) */
 
@@ -384,16 +385,25 @@ static uint8_t gi_crc_slot;
 uint8_t gameinfo_crc_on;        /* 1 = a job owns the FRAME */
 
 /* The 12-byte GI_CRC block: 8 hex digits (or dashes) + NUL, state, 'C','R' (state and magic
-   last). */
-static void gi_crc_publish(uint8_t state, uint32_t crc) {
+   last). A ready CRC with its file (path) also goes to GIFILE, the same 12 bytes in front of the
+   path (netblk.h): the host hashes that file for a ROM the GameDB does not know by its CRC32. */
+static void gi_crc_publish(uint8_t state, uint32_t crc, const char *path) {
   uint8_t b[12];
+  _Static_assert(GF_STATE == 9 && GF_MAGIC == 10 && GF_READY == GI_CRC_READY, "GIFILE starts with GI_CRC's block");
   for(int i = 0; i < 8; i++, crc <<= 4)
     b[i] = state == GI_CRC_READY ? "0123456789ABCDEF"[crc >> 28] : '-';
   b[8]  = 0;
   b[9]  = state;
   b[10] = 'C';
   b[11] = 'R';
-  sram_writeblock(b, SRAM_GAMEINFO_CRC_ADDR, sizeof(b));
+  sram_writeblock(b, SRAM_GAMEINFO_CRC_ADDR, 12);
+  if(path) {
+    size_t n = strlen(path);
+    if(n < GF_PATH_LEN) {
+      sram_writeblock(b, SRAM_GIFILE_ADDR, 12);
+      sram_writeblock((void *)path, SRAM_GIFILE_ADDR + GF_PATH, n + 1);
+    }
+  }
 }
 
 /* noinline: its cache copy stays out of gameinfo_load's frame */
@@ -404,9 +414,9 @@ __attribute__((noinline)) void gi_crc_start(const uint8_t *rom_path) {
   for(const uint8_t *p = rom_path; *p; p++) key = crc32_update(key, *p);
   sram_readblock(c, SRAM_GAMEINFO_CRCCACHE_ADDR, sizeof(c));
   for(int i = 0; i < 2 * GI_CRC_CACHE_N; i += 2) {
-    if(c[i] == key) { gi_crc_publish(GI_CRC_READY, c[i + 1]); return; }
+    if(c[i] == key) { gi_crc_publish(GI_CRC_READY, c[i + 1], (const char *)rom_path); return; }
   }
-  gi_crc_publish(GI_CRC_PENDING, 0);
+  gi_crc_publish(GI_CRC_PENDING, 0, NULL);
   j->key  = key;
   j->left = 0;
   j->gen  = ff_wgen;
@@ -450,10 +460,10 @@ __attribute__((noinline)) void gameinfo_crc_step(void) {
   if((j->left -= got)) return;
   j->crc = crc32_finalize(j->crc);           /* {key, crc}: one cache entry */
   sram_writeblock(&j->key, SRAM_GAMEINFO_CRCCACHE_ADDR + (gi_crc_slot++ % GI_CRC_CACHE_N) * 8u, 8);
-  gi_crc_publish(GI_CRC_READY, j->crc);
+  gi_crc_publish(GI_CRC_READY, j->crc, j->path);
   gameinfo_crc_on = 0;
   return;
 fail:
-  gi_crc_publish(GI_CRC_FAILED, 0);
+  gi_crc_publish(GI_CRC_FAILED, 0, NULL);
   gameinfo_crc_on = 0;
 }

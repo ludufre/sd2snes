@@ -604,6 +604,8 @@ int main(void) {
       if (usb_cmd == SNES_CMD_GAMELOOP) usb_cmd = 0;
       /* internet radio in the BS-X Town (radio.h): the DAC's pump, every turn (no-op without a session) */
       radio_game_service();
+      /* the RetroAchievements unlock sound the host asks for (netblk.h RA_SFX; ~100 ms gate inside) */
+      netblk_ra_sfx_poll();
       /* Xeno Crisis on the Mk.III without an MSU-1 pack: answer the mixer's music packets */
       if(romprops.has_xc) xc_poll();
 
@@ -624,6 +626,7 @@ int main(void) {
 // TODO have FPGA automatically reset SRTC on detected reset
         fpga_reset_srtc_state();
         radio_game_reset();        /* the console reset took the DAC's fetcher with it */
+        netblk_ra_sfx_reset();     /* ... and an unlock sound it cut in the middle */
       }
       uint8_t resetState = get_snes_reset_state();
       if(resetState == SNES_RESET_LONG) {

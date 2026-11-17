@@ -112,7 +112,7 @@ void cheat_wram_present(int enable);
 /* RetroAchievements client on the USB port (see cheat.c) */
 extern uint8_t ra_hardcore;
 extern uint8_t ra_off;           /* RetroAchievements off for this game: no capture */
-extern uint8_t ra_hook_forced;   /* the hook armed for the capture with EnableIngameHook off */
+extern uint8_t ra_hook_forced;   /* Mk.II: the hook armed for the capture with EnableIngameHook off */
 void ra_snap_reset(void);
 #endif
 

@@ -1,0 +1,418 @@
+// igra.i65 -- ACHIEVEMENTS screen of the in-game menu: the RetroAchievements list of the
+// game running, as the sd2snes+ Link publishes it.
+//
+// The Link holds the game's set and evaluates it; it writes the list into RALIST (bank $DE,
+// src/netblk.h: a header, one 8-byte row per achievement, then the text, already in the menu
+// font's code page). Nothing here talks to the firmware: the block is read straight from
+// PSRAM, and the one byte this side writes is RL_REQ, which asks the Link for the list as it
+// is now (the measured progress moves while the game runs).
+//
+// X at the tab-bar level opens it (ra_open) when the block is there -- without a Link, or
+// with a firmware that does not keep the bank, X does nothing and the footer does not offer
+// it. It is tab index 7 of the dispatch tables and, like HELP (5) and GAME OPTIONS (6), it
+// is NOT on the bar: it runs with the content-focus bit set, B or X goes back to the tab it
+// was opened over (help_close) and the index is never persisted (help_close_fixup).
+//
+// THE BLOCK CAN CHANGE UNDER THE SCREEN. The Link rewrites it at an unlock and when RL_REQ
+// moved: magic zeroed first, then the block with a new gen, the magic last. ra_tick looks at
+// magic and gen every frame: a gen that moved redraws the screen; a magic that is gone holds
+// the screen (and the cursor) until it comes back.
+//
+// Screen (the frame is ig_frame_geom record 7: interior rows 4..23, columns 2..61):
+//   row 4       ACHIEVEMENTS  5/89   11/713 pts
+//   rows 6..18  [x] title                                   12/50   10     (13 per page)
+//               and, with more than a page, the scroll bar in column 61 (the cheat list's)
+//   rows 20..22 the description of the row under the bar
+// A page is drawn a row per vblank once the display is live (ra_live): a row's flush is all
+// a vblank can take. Moving inside the page only moves the bar and redraws the description.
+// Up/Down move the bar, Left/Right a page, L goes to the first row and R to the last.
+//
+// snescom preprocessing: // comments only, never `;` inside an included file.
+
+// RA i18n string indices -- lockstep with RA_LABELS in gen_igmenu_lang.py.
+#define IGM_RA_TITLE     0
+#define IGM_RA_NONE      1
+#define IGM_RA_NONET     2
+#define IGM_RA_ERROR     3
+
+#define RA_HDR_ROW       4
+#define RA_ROW0          6
+#define RA_ROWS          13
+#define RA_MSG_ROW       12
+#define RA_DESC_ROW      20
+#define RA_DESC_LINES    3
+#define RA_DESC_COL      4
+#define RA_DESC_W        56
+#define RA_MARK_COL      3
+#define RA_TITLE_COL     7
+#define RA_TITLE_END     47
+#define RA_MEAS_COL      48
+#define RA_MEAS_END      56
+#define RA_PTS_COL       59
+#define RA_SB_ENT        30       // the scroll bar's column, 61: odd, so BG1's entry 30 of the row
+#define RA_HOLD_FRAMES   90
+
+// Scratch: PSRAM $F4, the gap between the GAME OPTIONS screen's ($F48682) and the lock's
+// ($F48700). Words.
+#define ra_n             $F486A0    // rows of the list drawn
+#define ra_sel           $F486A2    // the row under the bar
+#define ra_top           $F486A4    // the first row of the page shown
+#define ra_gen           $F486A6    // the block's gen when it was drawn ($ffff = it was not there)
+#define ra_ok            $F486A8    // 1 = a list is on the screen
+#define ra_row           $F486AA    // the page row / description line being drawn
+#define ra_t             $F486AC    // an offset into the block's text
+#define ra_tmp           $F486AE
+#define ra_e             $F486B0
+#define ra_len           $F486B2
+#define ra_live          $F486B4    // 1 = the display is on: a row waits for its vblank
+#define ra_cap           $F486B6    // ra_text: the column to stop at
+#define ra_dl            $F486B8    // description characters still to draw
+#define ra_frow          $F486BA
+#define ra_in            $F486BC    // the buttons acted on this frame
+#define ra_rep           $F486BE    // frames Up or Down has been held
+#define ra_wait          $F486C0    // frames the block has been without its magic
+#define ra_new           $F486C2
+
+
+// ---- the host's side of ralist_core.i65: this screen's names for what the list is drawn with ----
+#define RA_BLK           RALIST
+#define RA_RB            OVL_RB
+#define RA_PAL           ovl_pal
+#define RA_HDR_COL       4
+#define RAH_CLEAR        ovl_row_clear
+#define RAH_FLUSH        ra_flush
+#define RAH_DEC          ra_dec
+#define RAH_PUTS         ra_puts
+#define RAH_STR          igc_puts
+#define RAH_SP3          igc_s_sp3
+#define RAH_PAGE         ra_sb_calc
+#define RAH_ROW          ra_h_row
+#define RAH_NONE         ra_h_none
+
+// ---- A(16) in decimal at column Y, Y advances. .al/.xl, DBR = $F4. ----
+ra_dec:
+	.al : .xl
+	sta @tr_dec_lo
+	lda #$0000
+	sta @tr_dec_hi
+	lda #$ffff
+	sta @tr_padx
+	jsr tr_put_dec
+	rts
+
+// ---- RA string A(16) at column Y, Y advances. DBR = $F4. ----
+ra_puts:
+	php
+	rep #$30 : .al : .xl
+	jsr igc_idx
+	tax
+	lda @igm_ra_tbl, x
+	tax
+	jsr igc_puts
+	plp
+	rts
+
+// ---- flush OVL_RB to tile row X(16). With the display on: in the next vblank, and the
+//      frame's two side cells the full-row flush erased go back. .al/.xl, DBR = $F4. ----
+ra_flush:
+	.al : .xl
+	txa
+	sta @ra_frow
+	lda @ra_live
+	beq rfl_go
+	jsr igo_vblank
+rfl_go:
+	.al : .xl
+	lda @ra_frow
+	tax
+	jsr ovl_flush_abs
+	lda @ra_live
+	beq rfl_out
+	lda @ra_frow
+	tax
+	jsr tr_side_repair
+rfl_out:
+	.al : .xl
+	rts
+
+// ---- the scroll bar's span for the page shown: the cheat list's arithmetic (ovl_sb_calc,
+//      cheatlist.i65) on this list's numbers, the cheat list's own put back after it (it
+//      works its span out again at every rebuild). A last page that is not full counts as
+//      the end of the list. .al/.xl ----
+ra_sb_calc:
+	.al : .xl
+	lda @ovl_count : pha
+	lda @ovl_visible : pha
+	lda @ovl_top : pha
+	lda @ra_n : sta @ovl_count
+	lda #RA_ROWS : sta @ovl_visible
+	lda @ra_n
+	sec : sbc #RA_ROWS
+	bcc rsc_top                                // a list that fits: no bar, any top will do
+	cmp @ra_top
+	bcc rsc_set
+rsc_top:
+	.al : .xl
+	lda @ra_top
+rsc_set:
+	.al : .xl
+	sta @ovl_top
+	jsr ovl_sb_calc
+	rep #$30 : .al : .xl
+	pla : sta @ovl_top
+	pla : sta @ovl_visible
+	pla : sta @ovl_count
+	rts
+
+// ---- after a row's flush: the scroll bar's cell of that row (ra_row). .al/.xl ----
+ra_h_row:
+	.al : .xl
+	// the scroll bar's cell of this row, in the frame's palette (3), written after the flush
+	// as the frame's side cells are: glyph 17 inside the thumb's span, 16 (the track) outside
+	lda @ovl_sb_on : and #$00ff
+	beq rhr_out
+	ldy #$2c20
+	lda @ra_row
+	cmp @ovl_sb_pos
+	bcc rdr_sb
+	cmp @ovl_sb_end
+	bcs rdr_sb
+	ldy #$2c22
+rdr_sb:
+	.al : .xl
+	lda @ra_row
+	clc : adc #RA_ROW0
+	asl : asl : asl : asl : asl                // row * 32 tilemap entries
+	clc : adc #(OVL_BG1_MAP+RA_SB_ENT)
+	sta @$002116
+	tya
+	sta @$002118
+rhr_out:
+	.al : .xl
+	rts
+
+// ---- no list: the message instead of the rows. .al/.xl ----
+ra_h_none:
+	.al : .xl
+	// centered on the 64-column row: "no achievements for this game", or why there is no
+	// list when the Link says so in the block's status: it has no connection (RL_ST_NONET),
+	// or the set did not load after its tries (RL_ST_ERROR)
+	lda #IGM_RA_NONE
+	sta @ra_new
+	jsr ra_present
+	beq rhn_msg
+	lda @RALIST+RL_STATUS
+	and #$00ff
+	cmp #RL_ST_NONET
+	bne rhn_err
+	lda #IGM_RA_NONET
+	bra rhn_set
+rhn_err:
+	.al : .xl
+	cmp #RL_ST_ERROR
+	bne rhn_msg
+	lda #IGM_RA_ERROR
+rhn_set:
+	.al : .xl
+	sta @ra_new
+rhn_msg:
+	.al : .xl
+	lda @ra_new
+	jsr igc_idx
+	tax
+	lda @igm_ra_tbl, x
+	tax
+	jsr igc_len
+	sta @ra_tmp
+	lda #$0040
+	sec : sbc @ra_tmp
+	lsr
+	tay
+	jsr ovl_row_clear
+	lda @ra_new
+	jsr ra_puts
+	ldx #RA_MSG_ROW
+	jsr ra_flush
+	rts
+
+#include "ralist_core.i65"
+
+// ========================================================================================
+//  Tab 7 handlers
+// ========================================================================================
+
+// ---- enter: forced blank (ig_switch_to, or ra_refresh). ----
+ra_enter:
+	php
+	phb
+	sep #$20 : .as
+	lda #$f4 : pha : plb
+	lda @CFG_LANGUAGE
+	cmp #IGM_LANG_COUNT
+	bcc ren_lang_ok
+	lda #$00
+ren_lang_ok:
+	.as
+	rep #$30 : .al : .xl
+	and #$00ff
+	sta @sst_lang
+	lda #$0000
+	sta @ra_live
+	sta @ra_rep
+	jsr ra_load
+	jsr ra_draw_all
+	plb
+	plp
+	rts
+
+// ---- the block changed while the screen was up: draw it again, behind the blank. ----
+ra_refresh:
+	php
+	sep #$20 : .as
+	lda #$80 : sta @$002100
+	rep #$30 : .al : .xl
+	jsr ra_enter
+	jsr ig_frame_if_static                     // the full-row flushes ate the frame's sides
+	jsr ig_bar_sync
+	sep #$20 : .as
+	lda #$0f : sta @$002100
+	plp
+	rts
+
+// ---- tick: follow the block. A magic that is gone is a rewrite in flight: the screen
+//      stays as it is for RA_HOLD_FRAMES before it gives the list up. ----
+ra_tick:
+	php
+	rep #$30 : .al : .xl
+	jsr ra_sig
+	cmp @ra_gen
+	beq rtk_same
+	cmp #$ffff
+	bne rtk_draw
+	lda @ra_wait
+	inc
+	sta @ra_wait
+	cmp #RA_HOLD_FRAMES
+	bcc rtk_out
+rtk_draw:
+	.al : .xl
+	jsr ra_refresh
+	plp
+	rts
+rtk_same:
+	.al : .xl
+	lda #$0000
+	sta @ra_wait
+rtk_out:
+	.al : .xl
+	plp
+	rts
+
+// ---- input: X shuts the screen (B is the shell's own back key, through ig_focus_leave);
+//      Up/Down move the bar, with repeat while held; Left/Right move a page; L goes to the
+//      first row, R to the last. ----
+ra_input:
+	php
+	rep #$30 : .al : .xl
+	lda @ovl_edge
+	bit #$0040
+	beq rin_nox
+	jsr help_close
+	plp
+	rts
+rin_nox:
+	.al : .xl
+	lda @ra_ok
+	bne rin_list
+rin_ret:
+	.al : .xl
+	plp
+	rts
+rin_list:
+	.al : .xl
+	jsr ra_sig
+	cmp @ra_gen
+	bne rin_ret                                // the block is being rewritten: ra_tick's turn
+	lda @ovl_edge
+	and #$0f30
+	sta @ra_in
+	lda @ovl_cur
+	and #$0c00
+	beq rin_norep
+	lda @ra_rep
+	inc
+	sta @ra_rep
+	cmp #$0014
+	bcc rin_keys
+	lda #$0010
+	sta @ra_rep
+	lda @ovl_cur
+	and #$0c00
+	ora @ra_in
+	sta @ra_in
+	bra rin_keys
+rin_norep:
+	.al : .xl
+	lda #$0000
+	sta @ra_rep
+rin_keys:
+	.al : .xl
+	phb
+	sep #$20 : .as
+	lda #$f4 : pha : plb
+	rep #$30 : .al : .xl
+	jsr ra_nav
+	plb
+	plp
+	rts
+
+// ---- X at the tab bar: open the screen over the active tab, when there is a list to show.
+//      RL_REQ moves first, so the Link's fresh copy is on its way while this one is drawn. ----
+ra_open:
+	php
+	rep #$30 : .al : .xl
+	jsr ra_present
+	beq rao_out
+	sep #$20 : .as
+	lda @RALIST+RL_REQ
+	inc
+	sta @RALIST+RL_REQ
+	rep #$30 : .al : .xl
+	lda #$0000
+	sta @ra_sel
+	sta @ra_top
+	lda @active_tab
+	and #$00ff
+	sta @help_prev_tab
+	lda @igmenu_flags
+	ora #$0002
+	sta @igmenu_flags
+	lda #$0007
+	jsr ig_switch_to
+rao_out:
+	.al : .xl
+	plp
+	rts
+
+// ---- ig_bar_sync target for tab 7 (jumped to from igb_help_target, inside ig_bar_sync's
+//      php): the bar across the row under the cursor; no list, no bar. ----
+igb_ra_target:
+	.al : .xl
+	lda @ra_ok
+	beq igbr_off
+	lda @ra_sel
+	sec : sbc @ra_top
+	clc : adc #RA_ROW0
+	sta @ig_bar_row
+	lda #$0002 : sta @ig_bar_xl
+	lda #$003c : sta @ig_bar_wl
+	jmp igb_place
+igbr_off:
+	.al : .xl
+	sep #$20 : .as
+	lda #$01 : sta @$002126
+	lda #$00 : sta @$002127
+	plp
+	rts
+
+// Neutral pieces of the header (no igm_*_tbl entry).

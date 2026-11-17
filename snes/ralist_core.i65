@@ -1,0 +1,513 @@
+// ralist_core.i65 -- a RetroAchievements list as the sd2snes+ Link publishes it (the RALIST
+// block of src/netblk.h): reading the block, the page, the keys, and each row, the header
+// and the description composed into a row buffer. ONE source for the two screens that show
+// such a list: the in-game menu's ACHIEVEMENTS screen (igra.i65, the game running) and the
+// menu's own, opened from the game info screen (ralistm.a65, a game looked up). Each host
+// includes this file after it has defined:
+//   RA_BLK        the block (a long address: every read is RA_BLK + offset, x)
+//   RA_RB         the row buffer, 64 columns, an absolute address in the host's data bank
+//   RA_PAL        (long) the row's palette as the host's flush takes it: $2000 the text,
+//                 $2800 an unlocked row (green), $2c00 the header (the frame's)
+//   ra_n .. ra_new   the state words (long addresses in the host's data bank)
+//   RA_HDR_ROW, RA_ROW0, RA_ROWS, RA_DESC_ROW, RA_DESC_LINES, RA_DESC_COL, RA_DESC_W,
+//   RA_HDR_COL, RA_MARK_COL, RA_TITLE_COL, RA_TITLE_END, RA_MEAS_COL, RA_MEAS_END, RA_PTS_COL
+//                 the screen's rows and columns
+//   RAH_CLEAR     the routine that blanks the row buffer
+//   RAH_FLUSH     ... that shows the row buffer on tile row X(16), in RA_PAL
+//   RAH_DEC       ... that writes A(16) in decimal at column Y, Y advancing
+//   RAH_PUTS      ... that writes the host's string A(16) (0 = the title) at column Y
+//   RAH_STR       ... that writes the NUL-terminated string X(16) of this code's bank at column Y
+//   RAH_SP3       three spaces, NUL-terminated
+//   RAH_PAGE      called before a page's rows are drawn; RAH_ROW after each row's flush (the
+//                 host's scroll bar); RAH_NONE instead of the rows when there is no list;
+//   RAH_ROWS_DONE (optional) after the last row of a page
+// All of it runs .al/.xl with the data bank the host's (RA_RB and the state are there).
+//
+// snescom preprocessing: // comments only, never `;` inside an included file.
+
+// ---- is the block there? A(16) = 1 and Z clear when it is. .al/.xl in and out. ----
+ra_present:
+	.al : .xl
+	lda @RA_BLK+RL_MAGIC
+	cmp #$4c52                                 // 'R','L'
+	bne rap_no
+	lda @RA_BLK+RL_VERSION
+	and #$00ff
+	cmp #$0001
+	bne rap_no
+	lda #$0001
+	rts
+rap_no:
+	.al : .xl
+	lda #$0000
+	rts
+
+// ---- A(16) = the block's gen, $ffff while it is not there. .al/.xl in and out. ----
+ra_sig:
+	.al : .xl
+	jsr ra_present
+	beq rsg_no
+	lda @RA_BLK+RL_GEN
+	rts
+rsg_no:
+	.al : .xl
+	lda #$ffff
+	rts
+
+// ---- one character A into RA_RB at column Y, Y advances. .al/.xl, DBR = $F4. ----
+ra_putc:
+	.al : .xl
+	sep #$20 : .as
+	sta RA_RB, y
+	rep #$20 : .al
+	iny
+	rts
+
+// ---- text of the block: from offset X(16) of bank $DE into RA_RB at column Y, up to its
+//      NUL or to column ra_cap. Y advances. DBR = $F4. ----
+ra_text:
+	php
+	sep #$20 : .as
+	rep #$10 : .xl
+rtx_l:
+	.as : .xl
+	cpy !ra_cap
+	bcs rtx_d
+	lda @RA_BLK, x
+	beq rtx_d
+	sta RA_RB, y
+	inx
+	iny
+	bra rtx_l
+rtx_d:
+	.as : .xl
+	plp
+	rts
+
+// ---- read the header: ra_ok, ra_n, ra_gen, and the cursor back inside the list. ----
+ra_load:
+	php
+	rep #$30 : .al : .xl
+	lda #$0000
+	sta @ra_ok
+	sta @ra_n
+	sta @ra_wait
+	jsr ra_sig
+	sta @ra_gen
+	jsr ra_present
+	beq rld_none
+	lda @RA_BLK+RL_STATUS
+	and #$00ff
+	cmp #RL_ST_OK
+	bne rld_none
+	lda @RA_BLK+RL_N
+	beq rld_none
+	cmp #$0800
+	bcc rld_n_ok
+	lda #$07ff
+rld_n_ok:
+	.al : .xl
+	sta @ra_n
+	lda #$0001
+	sta @ra_ok
+	lda @ra_sel
+	cmp @ra_n
+	bcc rld_sel_ok
+	lda @ra_n
+	dec
+	sta @ra_sel
+rld_sel_ok:
+	.al : .xl
+	jsr ra_page
+	plp
+	rts
+rld_none:
+	.al : .xl
+	lda #$0000
+	sta @ra_sel
+	sta @ra_top
+	plp
+	rts
+
+// ---- ra_top = the page ra_sel is on. Carry set when it moved. .al/.xl in and out (no
+//      php/plp: the caller branches on the carry). ----
+ra_page:
+	.al : .xl
+	lda #$0000
+rpg_l:
+	.al : .xl
+	sta @ra_tmp
+	clc : adc #RA_ROWS
+	cmp @ra_sel
+	beq rpg_l
+	bcc rpg_l
+	lda @ra_tmp
+	cmp @ra_top
+	beq rpg_same
+	sta @ra_top
+	sec
+	rts
+rpg_same:
+	.al : .xl
+	clc
+	rts
+
+// ---- the header row: the title and, with a list, "unlocked/total   points/total pts". ----
+ra_draw_hdr:
+	php
+	rep #$30 : .al : .xl
+	jsr RAH_CLEAR
+	lda #$2c00 : sta @RA_PAL
+	lda #$0000                                 // the host's title
+	ldy #RA_HDR_COL
+	jsr RAH_PUTS
+	lda @ra_ok
+	beq rdh_flush
+	iny : iny
+	lda @RA_BLK+RL_UNLOCKED
+	jsr RAH_DEC
+	lda #$002f
+	jsr ra_putc
+	lda @RA_BLK+RL_N
+	jsr RAH_DEC
+	ldx #!RAH_SP3
+	jsr RAH_STR
+	lda @RA_BLK+RL_POINTS
+	jsr RAH_DEC
+	lda #$002f
+	jsr ra_putc
+	lda @RA_BLK+RL_POINTS_TOTAL
+	jsr RAH_DEC
+	ldx #!ra_s_pts
+	jsr RAH_STR
+	lda @RA_BLK+RL_FLAGS
+	and #RL_F_HARDCORE
+	beq rdh_flush
+	ldx #!ra_s_hc
+	jsr RAH_STR
+rdh_flush:
+	.al : .xl
+	ldx #RA_HDR_ROW
+	jsr RAH_FLUSH
+	lda #$2000 : sta @RA_PAL
+	plp
+	rts
+
+// ---- one row of the page: ra_row (0..RA_ROWS-1). An unlocked achievement is green and
+//      marked; a row past the end of the list is blank. ----
+ra_draw_row:
+	php
+	rep #$30 : .al : .xl
+	jsr RAH_CLEAR
+	lda #$2000 : sta @RA_PAL
+	lda @ra_top
+	clc : adc @ra_row
+	cmp @ra_n
+	bcc rdr_have
+	jmp rdr_flush
+rdr_have:
+	.al : .xl
+	asl : asl : asl
+	clc : adc #RL_ROWS
+	tax
+	lda @RA_BLK, x
+	sta @ra_t                                  // the row's text
+	lda @RA_BLK+2, x
+	sta @ra_tmp                                // low = state | type << 4, high = points
+	lda @RA_BLK+4, x
+	sta @ra_e                                  // high = the title's length
+	lda @RA_BLK+6, x
+	sta @ra_len                                // low = the description's, high = the measured text's
+	ldy #RA_MARK_COL
+	lda #$005b
+	jsr ra_putc
+	lda @ra_tmp
+	and #$000f
+	beq rdr_mark
+	lda #$2800 : sta @RA_PAL
+	lda #$0078
+	jsr ra_putc
+	dey
+rdr_mark:
+	.al : .xl
+	iny
+	lda #$005d
+	jsr ra_putc
+	lda #RA_TITLE_END : sta @ra_cap
+	lda @ra_t
+	tax
+	ldy #RA_TITLE_COL
+	jsr ra_text
+	// the measured progress ("12/50"), when the row has one
+	lda @ra_len
+	xba
+	and #$00ff
+	beq rdr_pts
+	lda @ra_e
+	xba
+	and #$00ff
+	sta @ra_new
+	lda @ra_len
+	and #$00ff
+	clc : adc @ra_new
+	inc : inc                                  // past the title's and the description's NUL
+	clc : adc @ra_t
+	tax
+	lda #RA_MEAS_END : sta @ra_cap
+	ldy #RA_MEAS_COL
+	jsr ra_text
+rdr_pts:
+	.al : .xl
+	lda @ra_tmp
+	xba
+	and #$00ff
+	sta @ra_new
+	ldy #RA_PTS_COL
+	cmp #$000a
+	bcc rdr_pts_go
+	dey
+	cmp #$0064
+	bcc rdr_pts_go
+	dey
+rdr_pts_go:
+	.al : .xl
+	lda @ra_new
+	jsr RAH_DEC
+rdr_flush:
+	.al : .xl
+	lda @ra_row
+	clc : adc #RA_ROW0
+	tax
+	jsr RAH_FLUSH
+	lda #$2000 : sta @RA_PAL
+	jsr RAH_ROW
+	plp
+	rts
+
+// ---- the whole page ----
+ra_draw_rows:
+	php
+	rep #$30 : .al : .xl
+	jsr RAH_PAGE
+	lda #$0000
+rdw_l:
+	.al : .xl
+	sta @ra_row
+	jsr ra_draw_row
+	lda @ra_row
+	inc
+	cmp #RA_ROWS
+	bcc rdw_l
+#ifdef RAH_ROWS_DONE
+	jsr RAH_ROWS_DONE
+#endif
+	plp
+	rts
+
+// ---- the description of the row under the bar, wrapped at a space into RA_DESC_LINES
+//      rows (blank rows without a list). ----
+ra_draw_desc:
+	php
+	rep #$30 : .al : .xl
+	lda #$0000
+	sta @ra_dl
+	sta @ra_row
+	lda @ra_ok
+	beq rdd_line
+	lda @ra_sel
+	asl : asl : asl
+	clc : adc #RL_ROWS
+	tax
+	lda @RA_BLK+5, x
+	and #$00ff
+	inc
+	sta @ra_tmp
+	lda @RA_BLK, x
+	clc : adc @ra_tmp
+	sta @ra_t                                  // the description: after the title and its NUL
+	lda @RA_BLK+6, x
+	and #$00ff
+	sta @ra_dl
+rdd_line:
+	.al : .xl
+	jsr RAH_CLEAR
+	lda @ra_dl
+	bne rdd_some
+	jmp rdd_flush
+rdd_some:
+	.al : .xl
+	cmp #RA_DESC_W+1
+	bcc rdd_take                               // what is left fits the row
+	lda #RA_DESC_W
+	sta @ra_tmp
+rdd_scan:
+	.al : .xl
+	lda @ra_t
+	clc : adc @ra_tmp
+	tax
+	lda @RA_BLK, x
+	and #$00ff
+	cmp #$0020
+	beq rdd_brk                                // a space ends the row (and is not drawn)
+	lda @ra_tmp
+	dec
+	sta @ra_tmp
+	cmp #RA_DESC_W-20
+	bcs rdd_scan
+	lda #RA_DESC_W                             // a word longer than that: cut it
+	sta @ra_tmp
+	lda #$0000
+	sta @ra_e
+	bra rdd_cpy
+rdd_brk:
+	.al : .xl
+	lda #$0001
+	sta @ra_e
+	bra rdd_cpy
+rdd_take:
+	.al : .xl
+	sta @ra_tmp
+	lda #$0000
+	sta @ra_e
+rdd_cpy:
+	.al : .xl
+	lda @ra_tmp
+	clc : adc #RA_DESC_COL
+	sta @ra_cap
+	lda @ra_t
+	tax
+	ldy #RA_DESC_COL
+	jsr ra_text
+	lda @ra_tmp
+	clc : adc @ra_e
+	sta @ra_len
+	clc : adc @ra_t
+	sta @ra_t
+	lda @ra_dl
+	sec : sbc @ra_len
+	bcs rdd_left
+	lda #$0000
+rdd_left:
+	.al : .xl
+	sta @ra_dl
+rdd_flush:
+	.al : .xl
+	lda @ra_row
+	clc : adc #RA_DESC_ROW
+	tax
+	jsr RAH_FLUSH
+	lda @ra_row
+	inc
+	sta @ra_row
+	cmp #RA_DESC_LINES
+	bcs rdd_out
+	jmp rdd_line
+rdd_out:
+	.al : .xl
+	plp
+	rts
+
+// ---- everything: header, page, description; without a list, the message instead. ----
+ra_draw_all:
+	php
+	rep #$30 : .al : .xl
+	jsr ra_draw_hdr
+	jsr ra_draw_rows
+	jsr ra_draw_desc
+	lda @ra_ok
+	bne rda_out
+	jsr RAH_NONE
+rda_out:
+	.al : .xl
+	plp
+	rts
+
+// ---- the list's keys: ra_in = the buttons acted on (the joypad's bits: Up $0800, Down
+//      $0400, Left $0200, Right $0100, L $0020, R $0010). Up/Down move the bar, Left/Right a
+//      page, L goes to the first row, R to the last; a move redraws what changed. .al/.xl,
+//      the host's data bank. ----
+ra_nav:
+	.al : .xl
+	lda @ra_sel
+	sta @ra_new
+	lda @ra_in
+	bit #$0800                                 // Up
+	beq rin_nup
+	lda @ra_new
+	beq rin_nup
+	dec
+	sta @ra_new
+rin_nup:
+	.al : .xl
+	lda @ra_in
+	bit #$0400                                 // Down
+	beq rin_ndn
+	lda @ra_new
+	inc
+	cmp @ra_n
+	bcs rin_ndn
+	sta @ra_new
+rin_ndn:
+	.al : .xl
+	lda @ra_in
+	bit #$0200                                 // Left: a page up
+	beq rin_nl
+	lda @ra_new
+	sec : sbc #RA_ROWS
+	bcs rin_l_ok
+	lda #$0000
+rin_l_ok:
+	.al : .xl
+	sta @ra_new
+rin_nl:
+	.al : .xl
+	lda @ra_in
+	bit #$0100                                 // Right: a page down
+	beq rin_nr
+	lda @ra_new
+	clc : adc #RA_ROWS
+	cmp @ra_n
+	bcc rin_r_ok
+	lda @ra_n
+	dec
+rin_r_ok:
+	.al : .xl
+	sta @ra_new
+rin_nr:
+	.al : .xl
+	lda @ra_in
+	bit #$0020                                 // L: the first row
+	beq rin_nfirst
+	lda #$0000
+	sta @ra_new
+rin_nfirst:
+	.al : .xl
+	lda @ra_in
+	bit #$0010                                 // R: the last row
+	beq rin_nlast
+	lda @ra_n
+	dec
+	sta @ra_new
+rin_nlast:
+	.al : .xl
+	lda @ra_new
+	cmp @ra_sel
+	beq rin_out
+	sta @ra_sel
+	lda #$0001
+	sta @ra_live
+	jsr ra_page
+	bcc rin_desc
+	jsr ra_draw_rows
+rin_desc:
+	.al : .xl
+	jsr ra_draw_desc
+rin_out:
+	.al : .xl
+	rts
+
+ra_s_pts:
+	.byt " pts", 0
+ra_s_hc:
+	.byt "  HARDCORE", 0
+

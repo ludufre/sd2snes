@@ -213,8 +213,7 @@
    apart from FM_TAB / FM_TAB_CFG / FMX_TAB2 because they stay open under screens that use those
    (a submenu under a screen of $C3's), and apart from each other: Settings > Link >
    RetroAchievements > Account are four show_menu levels open at once. */
-/* $7ED200-$7ED24F: free (LINK_TAB lived here until it outgrew 80 B, see below) */
-#define RA_TAB                      $7ED250    /* 80 B: the RetroAchievements submenu (4 + 3 x 23 + 1 B) */
+#define RA_TAB                      $7ED200    /* 160 B: the RetroAchievements submenu (4 + 4 x 23 + 1 = 97 B: Enabled, Mode, Unlock sound, Account); $7ED200-$7ED24F was free (LINK_TAB lived there until it outgrew 80 B) and RA_TAB sat at $7ED250 with 80 B until its 4th row */
 #define RA_KV                       $7ED2A0    /* 17 B: the Mode row's value table (2 x 5 + 2 B) */
 #define RA_GOPT                     $7ED2C0    /* 64 B: the game options group's source table (4 + 2 x 23 + 1 B) */
 #define RA_ACC                      $7ED300    /* 128 B: the account screen's table */
@@ -267,7 +266,12 @@
 #define LGC_TAB                     $7EE400    /* 160 B: the live table (count, address, address, color) */
 #define LGC_BUF                     $7EE4A0    /* 160 B: the next one */
 #define LGC_LEN                     160
-/* $7EE394-$7EE39F, $7EE3C0-$7EE3FF, $7EE540-$7EE7FF: free */
+/* The RetroAchievements list opened from the game info screen (ralistm.a65, the menu's host of
+   ralist_core.i65): the list's state and scratch, the row buffer, the row's palette */
+#define RLM_VARS                    $7EE540    /* 64 B (ralistm.a65: the core's ra_* words, then RLM_*) */
+#define RLM_RB                      $7EE580    /* 64 B: a row, one byte a column */
+#define RLM_PAL                     $7EE5C0    /* word: the row's palette, as the core names it */
+/* $7EE394-$7EE39F, $7EE3C0-$7EE3FF, $7EE5C2-$7EE7FF: free */
 
 /* Scrolling background (menubg.a65). The text of rows 8..29 is composed into ONE layer, BG2:
    each cell (two columns) shows a PAIR of glyphs, a tile pair that a cache of pairs keeps in
@@ -1179,6 +1183,13 @@
 #define WIFI_OP_FW_STATUS           20   /* the firmware updates: what the Link knows (WQ_REQ_FW_CHECK = 1: look first) */
 #define WIFI_OP_FW_INSTALL          21   /* install one (WQ_REQ_FW_WHAT: WQ_FW_CART / WQ_FW_HOST): BUSY with the progress, then OK / FAIL */
 #define WIFI_OP_LED_LEGEND          22   /* a page of the legend of the Link's LED: lines of text, asked and answered as WIFI_OP_BSX_SCHED */
+#define WIFI_OP_RA_GAME             23   /* the game sheet's RetroAchievements line: WQ_REQ = the ROM's CRC32, 8 hex digits (BUSY, then the answer) */
+#define WQ_A_RG_MAGIC               52   /* 'G' */
+#define WQ_A_RG_STATUS              53   /* WQ_RG_OK = the line is there */
+#define WQ_A_RG_CRC                 54   /* the request's 8 digits again */
+#define WQ_A_RG_TICK                62   /* moves at every BUSY answer of a lookup still going on (the Link hashes the ROM): the wait's limit counts from the last move */
+#define WQ_RG_OK                    1
+#define WQ_RG_LINE                  $FF40E4   /* = WIFI_BLK + WQ_ANS + 63 (WQ_A_RG_TEXT): the line, 24 columns + NUL, made by the Link */
 #define WQ_LANG_MARK                $A0  /* a STATUS request's first payload byte (WQ_REQ): this | the menu's language */
 #define WQ_A_LG_DESC                53   /* a STATUS answer: char[35] NUL, the legend row's description (the menu font's codes) */
 #define WQ_A_LG_DESC_LEN            35
@@ -1351,6 +1362,40 @@
 #define LINKTXT                     $FF4580
 #define LT_BSXSPD_ROW               0    /* 48 B: the Satellaview submenu's download speed row, value padded */
 #define LT_BSXSPD_DESC              48   /* 144 B: its description */
+/* $FF43F8..$FF43FF: RA_SFX (src/netblk.h), the RetroAchievements unlock sound's mailbox between the Link and
+   the firmware; the menu never touches it.  Lockstep with SRAM_RA_SFX_ADDR in src/memmap.h (a reservation). */
+#define RA_SFX                      $FF43F8
+/* $DE0000-$DEFFFF, PSRAM: RALIST (src/netblk.h), the RetroAchievements list of the game running, written by the
+   Link while a game runs and read by the in-game menu alone (the menu itself never sees it: in menu mode the
+   bank is the tail of the directory's string table).  Lockstep with SRAM_RALIST_ADDR in src/memmap.h and with
+   the RL_* of src/netblk.h. */
+#define RALIST                      $DE0000
+/* $EE0000-$EEFFFF, PSRAM: RALOOK, the same block for a game LOOKED UP (RL_SOURCE 2, RL_KEY the ROM's CRC32),
+   written by the Link in MENU mode when the game info screen asks with WQ_RG_LIST_MARK; in a game the bank is
+   save RAM.  Read by ralistm.a65.  Lockstep with SRAM_RALOOK_ADDR in src/memmap.h. */
+#define RALOOK                      $EE0000
+#define WQ_REQ_RG_LIST              10   /* RA_GAME: WIFI_BLK + this (after the CRC's 8 digits) = WQ_RG_LIST_MARK: the menu shows the list */
+#define WQ_RG_LIST_MARK             $A5
+#define RL_MAGIC                    0    /* 'R','L', written last by the Link */
+#define RL_VERSION                  2    /* u8, 1 = this layout */
+#define RL_SOURCE                   3    /* u8, 1 = the game running */
+#define RL_STATUS                   4    /* u8, RL_ST_OK = a list follows */
+#define RL_FLAGS                    5    /* u8: $01 a hardcore session, $02 rows were left out */
+#define RL_N                        6    /* u16 rows */
+#define RL_UNLOCKED                 8    /* u16 */
+#define RL_POINTS                   12   /* u16 points unlocked */
+#define RL_POINTS_TOTAL             14   /* u16 points of the set */
+#define RL_GEN                      20   /* u16, moves at every rewrite */
+#define RL_KEY                      24   /* u32: what a lookup was asked with (the ROM's CRC32); 0 for the game running */
+#define RL_REQ                      28   /* u8, the in-game menu adds one when its screen opens: the Link then writes the list as it is now */
+#define RL_TITLE                    32   /* char[48] NUL: the game's title, in the menu font's code page */
+#define RL_ROWS                     80   /* RL_N rows of RL_ROW B */
+#define RL_ROW                      8    /* +0 u16 offset of the row's text, +2 state | type << 4, +3 points, +4 percent ($FF none), +5/+6/+7 the lengths of title, description and measured text (each NUL-terminated, in that order) */
+#define RL_ST_OK                    1
+#define RL_ST_NOSET                 3    /* no list: the game has no set */
+#define RL_ST_NONET                 5    /* no list: the Link has no connection (network, the GameDB or RetroAchievements down) */
+#define RL_ST_ERROR                 7    /* no list: the set did not load after the Link's tries */
+#define RL_F_HARDCORE               $01
 #define RD_MAGIC0                   0    /* 'R','D' */
 #define RD_VERSION                  2
 #define RD_STATE                    3    /* RADIO_ST_* */
@@ -1427,6 +1472,7 @@
 #define IPS_DLGMODE_SLOTB           $01
 
 #define IPS_LIST                    $FF5000  /* count + flags, SNES-writable */
+/* $FF5E00-$FF5F0F: GIFILE, the firmware's and the Link's (SRAM_GIFILE_ADDR, src/memmap.h): the menu never touches it */
 #define IPS_TEXT                    $D90000  /* names + paths, SNES read-only */
 #define IPS_FLAGS_BASE              16       /* offset of the per-patch flag bytes in IPS_LIST */
 #define IPS_NAME_BASE               0        /* offset of the first display slot in IPS_TEXT */
@@ -1546,6 +1592,7 @@
 #define CFG_RA_ENABLE                   CFG_ADDR+$0264 /* 0/1: RetroAchievements through the sd2snes+ Link (Settings > Link > RetroAchievements > Enabled; also per game, the game options' RetroAchievements group). Read by the MCU at every game load (ra_snap_reset, src/cheat.c). YAML RetroAchievements. Lockstep with cfg_t.ra_enable */
 #define CFG_RA_HARDCORE                 CFG_ADDR+$0265 /* 0/1: with CFG_RA_ENABLE, hardcore instead of softcore (the Mode row). YAML RetroAchievementsHardcore. Lockstep with cfg_t.ra_hardcore */
 #define CFG_LINK_CLOCK                  CFG_ADDR+$0266 /* 0/1: the sd2snes+ Link sets the cart's clock from the network's time (Settings > Link, a Link 0.19.0 or later). Only the MCU and the Link act on it (NB_CAP_CLOCK_MANUAL in NETBLK's caps). YAML LinkClock. Lockstep with cfg_t.link_clock */
+#define CFG_RA_SOUND                    CFG_ADDR+$0267 /* 0..4: a short sound through the MSU-1 DAC when the Link sees a RetroAchievements unlock: 0 none, 1..4 which of the card's sounds (Settings > Link > RetroAchievements > Unlock sound, kv_rasound; global, default 1). Read by the MCU in the game loops (netblk_ra_sfx_poll, src/netblk.c). YAML RetroAchievementsSound. Lockstep with cfg_t.ra_sound */
 #define ONB_VERSION                     3              /* the first-boot tour's version: bump it when a release adds cards to the tour (tag them with it, +ONB_FD_SINCE), and the tour comes back once showing only them. Lockstep with snes/onboarding/onb_memmap.i65. */
 
 #define MENU_ENTRY_SIZE             23

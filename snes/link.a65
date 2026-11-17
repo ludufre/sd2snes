@@ -79,15 +79,15 @@ c4s_plain:
 
 ; ======================================================================
 ;  The Link's Settings rows: "Link" (Settings' row, in front of the tour's), a submenu with
-;  "Wi-Fi" (wifi.a65's screen) and "RetroAchievements", a submenu with "Enabled", "Mode" and
-;  "Account" (then, from the Link's answer, the LED row, the cloud account row, Radio, Satellaview and the clock).  Built in WRAM (LINK_TAB, RA_TAB, RA_KV, memmap.i65) from the templates below:
+;  "Wi-Fi" (wifi.a65's screen) and "RetroAchievements", a submenu with "Enabled", "Mode",
+;  "Unlock sound" and "Account" (then, from the Link's answer, the LED row, the cloud account row, Radio, Satellaview and the clock).  Built in WRAM (LINK_TAB, RA_TAB, RA_KV, memmap.i65) from the templates below:
 ;  each row's text and description are labels of this bank's pool, resolved here (lk_fix) in
 ;  the menu language, so show_menu's own resolve_str leaves them alone.  The values are
 ;  CFG bytes: show_menu edits them and sends SAVE_CFG, the firmware writes config.yml.
 ;  The parental lock asks for Settings as a whole (lock_targets), so nothing here asks again.
 ; ======================================================================
 #define LK_TAB_LEN  4+2*MENU_ENTRY_SIZE+1   /* LINK_TAB: the title, Wi-Fi, RetroAchievements, the end */
-#define LK_RA_LEN   4+3*MENU_ENTRY_SIZE+1   /* RA_TAB: the title, three rows, the end */
+#define LK_RA_LEN   4+4*MENU_ENTRY_SIZE+1   /* RA_TAB: the title, four rows, the end */
 #define LK_KV_LEN   12                      /* RA_KV: two entries and $ffff */
 #define LK_ACC_LEN  4+2*MENU_ENTRY_SIZE+1   /* RA_ACC: the title, Sign in, Sign out, the end */
 /* wifi.a65's answer copy and status (lockstep with WF_ANS / WF_ST / WF_RES there) */
@@ -148,6 +148,7 @@ c4s_plain:
 #define LK_CJ       C4_SCR+287
 #define LK_T2       C4_SCR+288  /* word scratch */
 #define LK_QRC      C4_SCR+290  /* 8 B: the code the QR's sprites show */
+#define RA_SNDSEEN  C4_SCR+298  /* $80 | the CFG_RA_SOUND the RetroAchievements submenu showed last; 0 = none yet */
 #define WA_LEDROW   LINK_TAB+4+2*MENU_ENTRY_SIZE   /* the LED row's place, after Wi-Fi and RetroAchievements */
 #define WA_RADIOROW LINK_TAB+4+4*MENU_ENTRY_SIZE   /* the Radio row's place, after the LED and the cloud account rows */
 #define WA_VERLEN   10          /* the Link's version text (WQ_A_VER) */
@@ -363,6 +364,31 @@ lkf_out:
   .as : .xl
   rts
 
+; Unlock sound's greying predicate: Mode's (below, which it falls into), and on its way the
+; PREVIEW of the sound: show_menu prints the rows again after a value was picked, so a
+; CFG_RA_SOUND that is not the one seen last (RA_SNDSEEN, $80 | value) is a new pick, and the
+; firmware plays that sound once (SFX_MAILBOX 5..8 = sound 1..4, src/snes.c).  Off plays
+; nothing, and the first print after the scratch was cleared only takes the value in.
+ra_grey_snd:
+  .as
+  lda @CFG_RA_SOUND
+  ora #$80
+  cmp @RA_SNDSEEN
+  beq ra_grey_off
+  pha
+  lda @RA_SNDSEEN
+  beq rgs_seen
+  pla
+  pha
+  and #$7f
+  beq rgs_seen
+  clc
+  adc #$04
+  sta @SFX_MAILBOX
+rgs_seen:
+  .as
+  pla
+  sta @RA_SNDSEEN
 ; Mode's greying predicate (show_menu, menu_check_disabled_func, which rtl's to the address
 ; the row holds + 1: the row holds ra_grey_off - 1): grey while
 ; RetroAchievements is off.  Cosmetic, like every predicate: the row stays editable (the
@@ -5139,6 +5165,20 @@ lk_ra:
  .byt  0,0,0
  .word !(ra_grey_off-1)
  .byt  ^(ra_grey_off-1)
+ .byt  MTYPE_VALUE
+ .word !mtext_rasound
+ .byt  ^mtext_rasound
+ .word !kv_rasound
+ .byt  ^kv_rasound
+ .byt  OPTTYPE_KVBYTE
+ .word !CFG_RA_SOUND
+ .byt  ^CFG_RA_SOUND
+ .word !mdesc_rasound
+ .byt  ^mdesc_rasound
+ .byt  0,0,0
+ .byt  0,0,0
+ .word !(ra_grey_snd-1)
+ .byt  ^(ra_grey_snd-1)
  .byt  MTYPE_FUNC
  .word !mtext_ra_account
  .byt  ^mtext_ra_account
@@ -5268,8 +5308,6 @@ lk_clkrow:
  .byt  MTYPE_VALUE
  .word !mtext_lk3_clock
  .byt  ^mtext_lk3_clock
- .word !kv_onoff
- .byt  ^kv_onoff
  .word !kv_onoff
  .byt  ^kv_onoff
  .byt  OPTTYPE_KVBYTE

@@ -579,6 +579,13 @@ hcf_done:
 //      (left > right = empty), the state ig_theme_init starts it in. ----
 igb_help_target:
 	.al : .xl
+	lda @active_tab
+	and #$00ff
+	cmp #$0007
+	bne igbh_hide
+	jmp igb_ra_target                    // tab 7 (ACHIEVEMENTS, igra.i65): the row under its cursor
+igbh_hide:
+	.al : .xl
 	sep #$20 : .as
 	lda #$01 : sta @$002126
 	lda #$00 : sta @$002127

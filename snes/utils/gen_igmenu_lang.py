@@ -160,6 +160,8 @@ TAB_LABELS = [
     "text_igm_tab_manual",   # 3 GUIDES
     "text_igm_tab_trainer",  # 4 TRAINER
     "text_igm_tab_help",     # 5 HELP -- off the bar (IGMENU_TABS = 5): SELECT opens it
+    "text_igm_tab_help",     # 6 GAME OPTIONS draws its own windows: never read, keeps the index
+    "text_igm_tab_ra",       # 7 ACHIEVEMENTS (igra.i65) -- off the bar: the window's title
 ]
 
 # The MANUAL tab (Phase 5) strings, IN INDEX ORDER. Lockstep with the IGM_MN_* indices in
@@ -218,7 +220,20 @@ SHELL_LABELS = [
     "text_igm_ft_gopt_ed",    # 9 footer, GAME OPTIONS while a value is edited
     "text_igm_lock_enter",    # 10 the parental lock's keypad row (lock.i65), the stars after it
     "text_igm_lock_wrong",    # 11 the same after a wrong code
+    "text_igm_ft_ra",         # 12 footer, ACHIEVEMENTS screen (igra.i65)
+    "text_igm_ft_tab_ra",     # 13 footer, tab-bar focus when the Link's list is there: text_igm_ft_tab + X
 ]
+
+# The ACHIEVEMENTS screen (X at the tab bar, snes/igra.i65), IN INDEX ORDER. Lockstep with the
+# IGM_RA_* indices there. The achievements themselves come from the Link, already in the font's
+# code page; only the chrome is here. The title shares its row with "999/999   9999/9999 pts".
+RA_LABELS = [
+    "text_igm_ra_title",      # 0 the header row's title
+    "text_igm_ra_none",       # 1 centered: the game has no list
+    "text_igm_ra_nonet",      # 2 centered: the Link has no connection
+    "text_igm_ra_error",      # 3 centered: the set did not load
+]
+RA_LABEL_MAX = {"text_igm_ra_title": 20, "text_igm_ra_none": 52, "text_igm_ra_nonet": 52, "text_igm_ra_error": 52}
 
 # The cheat EDITOR (CHEATS tab: add / edit / delete a cheat), IN INDEX ORDER. Lockstep with
 # the IGM_CE_* indices in snes/cheatedit_defs.i65 (SAME count + order) and with the EN base
@@ -246,6 +261,8 @@ CHEATEDIT_LABEL_MAX["text_igm_ce_name"] = 7
 SHELL_LABEL_MAX = {lbl: 56 for lbl in SHELL_LABELS}
 # the keypad row puts two blanks and 19 columns of slots ("* * * _ ...", up to 10) after its prompt
 SHELL_LABEL_MAX["text_igm_lock_enter"] = SHELL_LABEL_MAX["text_igm_lock_wrong"] = 42
+# the tab bar's footer plus " X:RA": the row is 64 columns and the edge mask takes one at each end
+SHELL_LABEL_MAX["text_igm_ft_tab_ra"] = 60
 
 # The TRAINER tab strings, IN INDEX ORDER. Lockstep with the IGM_TR_* indices in
 # snes/trainer.i65 (SAME count + order) and with the EN base labels in const.a65.
@@ -336,6 +353,8 @@ def cap_for(label):
         return TRAINER_LABEL_MAX[label]
     if label in GOPT_LABEL_MAX:
         return GOPT_LABEL_MAX[label]
+    if label in RA_LABEL_MAX:
+        return RA_LABEL_MAX[label]
     if label in TRAINER_LABELS:
         return TRAINER_MSG_MAX
     return STATES_LABEL_MAX.get(label, IGM_WIDTH_MAX)
@@ -379,7 +398,7 @@ def main():
             problems.append(f"{lbl}: in lang_{name}.py but not in {base.name}")
     all_labels = (HELP_LABELS + KEYS_LABELS + STATES_LABELS + SAVES_LABELS + TAB_LABELS
                   + MANUAL_LABELS + CHEATS_LABELS + SHELL_LABELS + TRAINER_LABELS
-                  + CHEATEDIT_LABELS + GOPT_LABELS)
+                  + CHEATEDIT_LABELS + GOPT_LABELS + RA_LABELS)
     for lbl in all_labels:
         if lbl not in en_args:
             problems.append(f"{lbl}: listed in a *_LABELS table but not in {base.name}")
@@ -467,6 +486,7 @@ def main():
         f"#define IGM_TRAINER_NLINES {len(TRAINER_LABELS)}",
         f"#define IGM_CHEATEDIT_NLINES {len(CHEATEDIT_LABELS)}",
         f"#define IGM_GOPT_NLINES {len(GOPT_LABELS)}",
+        f"#define IGM_RA_NLINES {len(RA_LABELS)}",
         f"#define IGM_LANG_COUNT {nlang}",
         f"#define IGM_LANG_STRIDE {IGM_LANG_STRIDE}",
         f"#define IGM_LANG_SHIFT {IGM_LANG_SHIFT}",
@@ -483,6 +503,7 @@ def main():
     out += emit_table("igm_trainer_tbl", "igm_tr", TRAINER_LABELS)
     out += emit_table("igm_cheatedit_tbl", "igm_ce", CHEATEDIT_LABELS)
     out += emit_table("igm_gopt_tbl", "igm_go", GOPT_LABELS)
+    out += emit_table("igm_ra_tbl", "igm_ra", RA_LABELS)
 
     out_path.write_text("\n".join(out) + "\n")
     print(f"generated {out_path}: HELP {len(HELP_LABELS)} + KEYS {len(KEYS_LABELS)} "

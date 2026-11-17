@@ -48,12 +48,15 @@ void msu_dac_release(void);   /* resume it (no-op if idle) */
 
 /* Menu navigation sound effects via the MSU-1 DAC, one-shot (see msu1.c). */
 void menu_sfx_play(const char *filename); /* play one MSU-1 PCM once; silent if absent/bad */
+int  ra_sfx_preview(uint8_t n);            /* netblk.c: Settings' preview of RetroAchievements unlock sound n (1..4), once, as a clip's sound is played; 1 = it plays */
+void ra_sfx_preview_end(void);             /* ... stopped (or played out): the DAC back to the menu's effects */
 void menu_sfx_pump(void);                 /* top up the DAC; call from menu-owning loops */
 void menu_sfx_stop(void);                 /* pause + close (keeps FEAT_MSU1 for instant retrigger) */
 void menu_sfx_shutdown(void);             /* stop + drop FEAT_MSU1 (game load / console reset) */
 int  menu_sfx_active(void);               /* nonzero while an effect is playing */
 void menu_sfx_silence(void);              /* drain the DAC ring after a SNES reset (see msu1.c) */
 void menu_sfx_forget(void);               /* drop the PSRAM preload cache + rewind its allocator */
+int  game_sfx_play(const char *filename, int first); /* the same one-shot in a game (feature bits untouched); 0 = no such effect */
 
 /* Looping background music via the same DAC (FMV info-screen audio): like menu_sfx but
    no one-shot deadline -- loops the whole clip from sample 0 until menu_music_stop. Shares

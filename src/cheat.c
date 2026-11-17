@@ -116,8 +116,8 @@ static void cheat_init(void) {
      effective one, the game's options already over the globals):
        off       = !CFG.ra_enable
        hardcore  = CFG.ra_enable && CFG.ra_hardcore && ready && no patch applied
-       hook      = forced on for this game when !off && ready, even with
-                   EnableIngameHook off (see below)
+       hook      = Mk.II: forced on for this game when !off && ready, even with
+                   EnableIngameHook off (see below); Mk.III: as EnableIngameHook says
      NB_CAP_RA_CFG clear (an older menu, which has no such settings): as before the
      menu had them, the host decides:
        off       = 0 (the capture always runs)
@@ -131,11 +131,18 @@ static void cheat_init(void) {
    (cheat list, trainer, cheat editor) and the hook gestures (cheats on/off, hooks off)
    -- from its first frame, and the GAME_START says NB_GF_HARDCORE. A patched game
    stays softcore; the host tells why from NB_GF_PATCHED.
-   THE FORCED HOOK: the capture runs from the NMI hook, so RetroAchievements on with
-   EnableIngameHook off would be RetroAchievements dead without a word. So with the
-   mode on and a ready host the hook is armed for this game anyway (ra_hook_forced),
-   on cores that have the WRAM mirror the capture reads (base and DSP; on the others it
-   could not work, and NB_GF_NOWRAM tells the host). CFG and config.yml are left alone:
+   THE FORCED HOOK (Mk.II only): the host reads the WRAM from the FPGA's mirror, with or
+   without the hook, but it evaluates a frame only when it sees a new one. On the Mk.III
+   the base and DSP cores count the frames themselves (ctx.v: every fetch of the NMI
+   vector bumps $F90440) and the host follows that count, so the hook stays the user's
+   setting there. The Mk.II's cores have no such counter (the Spartan-3 does not meet
+   timing with it): the only frame mark is the one the host's routine makes from the NMI
+   hook, and RetroAchievements on with EnableIngameHook off would be RetroAchievements
+   dead without a word. So on the Mk.II, with the mode on and a ready host, the hook is
+   armed for this game anyway (ra_hook_forced), on cores that have the WRAM mirror the
+   capture reads (base and DSP; on the others it could not work, and NB_GF_NOWRAM tells
+   the host). Anything that times the CPU's interrupts (the Burn-in cartridge's HV TIMER
+   test) then sees the hook. CFG and config.yml are left alone:
    the next game without RetroAchievements has the hook off again. NB_GF_HOOK reports
    the hook as armed. The hook is then on as if the user had turned it on, so what
    rides on it follows its own settings (savestates, in-game menu, gestures, WRAM
@@ -182,10 +189,14 @@ void ra_snap_reset(void) {
     uint8_t ready = (flags & (NB_HS_F_RA | NB_HS_F_HC)) != 0;
     ra_off = !CFG.ra_enable;
     ra_hardcore = !ra_off && CFG.ra_hardcore && ready && !patched;
+#ifdef CONFIG_MK2
     /* only where the hook is off, and the core mirrors WRAM (NB_GF_NOWRAM, netblk.c) */
     ra_hook_forced = !ra_off && ready && !CFG.enable_ingame_hook
                      && (!romprops.fpga_conf || romprops.fpga_conf == FPGA_BASE
                          || romprops.fpga_conf == FPGA_DSP);
+#else
+    ra_hook_forced = 0;   /* the core counts the frames (above): the hook is the user's */
+#endif
   } else {
     ra_off = ra_hook_forced = 0;
     ra_hardcore = (flags & NB_HS_F_HC) && !patched;

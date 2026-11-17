@@ -285,6 +285,7 @@ fmh_out:
 gopt_from_gi:
   jsl @fm_bank_ok
   bcs gfg_go
+gfg_fail:
   php
   sep #$20 : .as
   lda #$04                  ; error blip
@@ -293,6 +294,13 @@ gopt_from_gi:
   rtl
 gfg_go:
   jmp @gopt_gi
+
+; START on the game info screen: the game's RetroAchievements list, when the Link published
+; one (ralistm.a65, bank $C4, through fileman.a65's check of that bank).
+ralist_from_gi:
+  jsl @fm_bank_ok
+  bcc gfg_fail
+  jmp @ralist_gi_c3
 
 ; ======================================================================
 ;  fm_ctx_only: Y on an entry with no context menu of its own (a folder, "..", a card

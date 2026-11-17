@@ -42,6 +42,16 @@ kv_onoff:
 .word $0001, !text_on : .byt ^text_on
 .word $ffff
 
+; The RetroAchievements unlock sound (CFG_RA_SOUND; link.a65's row): none, or which of the
+; card's four (src/netblk.c)
+kv_rasound:
+.word $0000, !text_off : .byt ^text_off
+.word $0001, !text_1 : .byt ^text_1
+.word $0002, !text_2 : .byt ^text_2
+.word $0003, !text_3 : .byt ^text_3
+.word $0004, !text_4 : .byt ^text_4
+.word $ffff
+
 ; Tri-state for the two font-edge options (TEXT_EDGE_* in src/theme.h).  Not a bool
 ; because the font remap can only REMOVE an edge: with a plain on/off the .thm always
 ; had the last word, so "On" did nothing visible on a theme that asks for outline-off.

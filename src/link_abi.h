@@ -41,8 +41,12 @@
 #define LINK_ABI_H
 
 #define SRAM_WIFI_ADDR         (0xFF4000L) /* WIFI_BLK, the menu's requests to the host and its answers (WQ_* in netblk.h) */
+#define SRAM_RA_SFX_ADDR       (0xFF43F8L) /* RA_SFX, the RetroAchievements unlock sound's mailbox (netblk.h) */
 #define SRAM_RADIO_ADDR        (0xFF4400L) /* RADIO_BLK, the internet radio (radio.h) */
 #define SRAM_RADIO_DIAG_ADDR   (0xFF4540L) /* RADIO_DIAG, the radio's diagnostics (radio.h) */
+#define SRAM_GIFILE_ADDR       (0xFF5E00L) /* GIFILE, the file whose CRC32 the info screen shows (netblk.h) */
+#define SRAM_RALIST_ADDR       (0xDE0000L) /* RALIST, the RetroAchievements list, one bank (netblk.h) */
 #define SRAM_CLOUDIDX_ADDR     (0xEC0000L) /* CLOUDIDX, the cloud's save index, 32 KB (netblk.h) */
+#define SRAM_RALOOK_ADDR       (0xEE0000L) /* RALOOK, the RetroAchievements lookup, one bank (netblk.h) */
 
 #endif

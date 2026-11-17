@@ -25,6 +25,7 @@
 #include "qoa.h"
 #include "cheat.h"
 #include "radio.h"
+#include "netblk.h"
 
 FIL msudata;
 FIL msuaudio;
@@ -506,6 +507,9 @@ int msu1_loop() {
        before get_snes_reset_state(), which would otherwise read the line the server is
        driving as a user reset and tear the game down mid-transfer. */
     if(usbint_server_reset()) continue;
+    /* the RetroAchievements unlock sound (netblk.h RA_SFX): this loop only answers, the game owns
+       the DAC -- the one call of the normal loop, so the two cannot drift */
+    netblk_ra_sfx_poll();
     /* Console reset sensed mid-game: re-arm the SRTC.  This loop only did it on the way
        out, so an SRTC game that was reset during play kept running on the stale state. */
     if(reset_changed) {
@@ -964,6 +968,19 @@ void menu_sfx_shutdown(void) {
     fpga_set_features(current_features & ~FEAT_MSU1);
 }
 
+/* Hand a preloaded effect to the FPGA: reset the DAC read pointer, arm sfxdma with the PSRAM
+   base+length and kick it (newest wins), then release play.  sfxdma holds play off (prime_hold)
+   until it has primed the whole 2 KB, so no garbage frames.  From here the FPGA streams the
+   whole one-shot into the DAC on its own -- it never depends on the MCU again, so a long
+   blocking SD op can't freeze it. */
+static void __attribute__((noinline)) menusfx_fire(const menusfx_slot_t *s) {
+  dac_reset(0);
+  fpga_sfx_play(s->base, s->bytelen);
+  dac_play();
+  DBG_MSU1 printf("sfx: %s @%06lx len %lu\n", s->name,
+                  (unsigned long)s->base, (unsigned long)s->bytelen);
+}
+
 void menu_sfx_play(const char *filename) {
   /* Resolve the effect's PSRAM slot (lazily preloading its PCM body on first use).
      Absent / bad / no free slot -> stay silent, menu unaffected. */
@@ -975,17 +992,23 @@ void menu_sfx_play(const char *filename) {
      moves from the MCU SD stream to the FPGA fetcher). */
   if(!(current_features & FEAT_MSU1))
     fpga_set_features(current_features | FEAT_MSU1);
+  menusfx_fire(s);
+}
 
-  /* Hand the effect to the FPGA: reset the DAC read pointer, arm sfxdma with the
-     PSRAM base+length and kick it (newest wins), then release play.  sfxdma holds
-     play off (prime_hold) until it has primed the whole 2 KB, so no garbage frames.
-     From here the FPGA streams the whole one-shot into the DAC on its own -- it
-     never depends on the MCU again, so a long blocking SD op can't freeze it. */
-  dac_reset(0);
-  fpga_sfx_play(s->base, s->bytelen);
-  dac_play();
-  DBG_MSU1 printf("sfx: %s @%06lx len %lu\n", filename,
-                  (unsigned long)s->base, (unsigned long)s->bytelen);
+/* The same one-shot with a game running (the RetroAchievements unlock sound, netblk.c): the
+   game owns the feature bits, so FEAT_MSU1 is left alone (a game that probes for an MSU-1 would
+   find one); the DAC plays at the volume register as it is.  The effect lands in the menu's
+   window, which a game leaves idle (memmap.h).  first: the first effect of this game, which
+   drops the menu's cache before it -- a load that does not pass menu_sfx_shutdown (a USB boot)
+   keeps it, and a "ready" slot over these bytes would play them in the menu later.  0 = the
+   effect is absent or bad, nothing touched. */
+int game_sfx_play(const char *filename, int first) {
+  menusfx_slot_t *s;
+  if(first) menu_sfx_forget();
+  s = menusfx_slot_for(filename);
+  if(!s || s->ready != 1) return 0;
+  menusfx_fire(s);
+  return 1;
 }
 
 /* ---- QOA clip soundtrack (see MENUQOA_ADDR) ---- */

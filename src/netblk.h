@@ -122,9 +122,11 @@
    RetroAchievements, with CONFIG_RA_SNAP (the rule lives in ra_snap_reset, cheat.c):
      NB_CAP_RA_CFG set     off (no capture, NB_GF_RA_OFF) unless the game's CFG.ra_enable;
                            hardcore (NB_GF_HARDCORE) with CFG.ra_hardcore, a host with
-                           NB_HS_F_RA (or NB_HS_F_HC) and no patch; softcore otherwise.  With
-                           the mode on and such a host, the in-game hook is on for that game
-                           even when EnableIngameHook is off (NB_GF_HOOK says so).
+                           NB_HS_F_RA (or NB_HS_F_HC) and no patch; softcore otherwise.  On
+                           the Mk.II, with the mode on and such a host, the in-game hook is on
+                           for that game even when EnableIngameHook is off (NB_GF_HOOK says
+                           so): its cores have no frame counter at $F90440.  On the Mk.III the
+                           hook is EnableIngameHook's, and the frames come from that counter.
      NB_CAP_RA_CFG clear   capture always on; hardcore with NB_HS_F_HC and no patch.
 
    BS-X.  A host that plays the Satellaview broadcast (the St.GIGA satellite) sets NB_HS_F_BSX in
@@ -244,6 +246,37 @@
                          request +0 (WQ_REQ_BSX_PAGE) the page, +1 (WQ_REQ_BSX_FETCH) = 1: fetch it
                          from the GameDB first (BUSY, then the answer with the same seq); without
                          it the page comes from the copy the host fetched last (OK at once).
+     WIFI_OP_RA_GAME     the game sheet's RetroAchievements line (a host that knows the op; an
+                         older one answers FAIL without the 'G'): the request payload (+2) is the
+                         ROM's CRC32 as the sheet shows it, 8 hex digits (GI_CRC's text).  BUSY at
+                         once, then OK with the same seq once the host has looked the game up (it
+                         asks the GameDB; 20 s at most): +51 0, +52 'G' (WQ_A_RG_MAGIC), +53
+                         WQ_A_RG_STATUS (WQ_RG_OK: a line follows; anything else: no line -- no set
+                         for the game, no network, no account), +54 the CRC's 8 digits again
+                         (WQ_A_RG_CRC: the menu prints the line only on the sheet of that ROM), +63
+                         WQ_A_RG_TEXT, char[25]: the line as the host made it ("RA 5/89  11/713"),
+                         ASCII, right-aligned in 24 columns, NUL-terminated.  The menu prints the
+                         field as it is; it has no string of its own for it.  A menu that can
+                         show the game's whole list puts WQ_RG_LIST_MARK right after the CRC's
+                         digits (request +8, WQ_REQ_RG_LIST): the host then writes what it
+                         looked up as a RALIST block at RALOOK (below) before this answer, at
+                         EVERY such request (the firmware zeroes the block's magic on its own):
+                         the rows, or the header alone with the status that says why there are
+                         none; and its line begins with "Start:" when a block with rows is in
+                         place.  The menu's list window (START on the game info screen) sends
+                         the request itself and reads RALOOK once the final answer of its seq
+                         is there: it does not wait for the line.  The firmware zeroes +52 of
+                         the answer at every game load: an answer of before a game is old.
+                         A ROM the GameDB does not know by its CRC32 (a hack, a translation: a
+                         404 ra_unknown_rom) is looked up by its RetroAchievements hash when
+                         GIFILE (below) names the file of that CRC: the host reads the file over
+                         the USB (seconds for a big ROM), keeps the hash for the next time and
+                         asks again with it.  While it does, it writes the BUSY answer again with
+                         +62 (WQ_A_RG_TICK) moved: a menu that waits counts its time limit from
+                         the last tick it saw (an older host leaves +62 at 0).
+                         FAIL at once for a
+                         payload that is not a CRC or while a game runs.  The LED and cloud fields
+                         (+88 on) are there as in any answer.
    The answers to the BSX ops (like a scan's) do not carry the LED and cloud fields.  From +51 on,
    for BSX_STATUS and BSX_SET:
      +51    1  0
@@ -358,6 +391,95 @@
    boot one), DONE (installed), RESTART (the host restarts now), ERROR (the last look or install
    failed).
 
+   RA_SFX.  SRAM_RA_SFX_ADDR ($FF43F8), RA_SFX_SIZE (8) B, BSRAM: the sound the console plays
+   when the host saw a RetroAchievements unlock.  The host notices the unlock (it evaluates the
+   game's frames); the cartridge plays a short sound through the DAC of the MSU-1 (the menu's
+   sound-effect fetcher, msu1.c game_sfx_play), with the game running and its own audio going on:
+   the DAC adds to the console's sound, nothing of the game's is cut.  A firmware that does it
+   says so with NB_CAP_RA_SFX in NETBLK +24.  Two writers, by byte:
+     +0    1  RS_REQ    host: +1 for every unlock (or burst of unlocks) to announce; the host
+                        reads it back and writes it plus one (it is the only writer), wraps
+     +1    1  RS_KIND   host: 0 (reserved for the kind of event; the firmware plays one sound)
+     +2    1  RS_DONE   firmware: the RS_REQ it handled last
+     +3    1  RS_RES    firmware: what it did with it, RS_R_*
+     +4    4  reserved, 0
+   The firmware zeroes the block once per boot (netblk_init) and, at every game start, makes
+   RS_DONE = RS_REQ with RS_RES 0 (a request from before the game is not played).  In a game it
+   looks at RS_REQ about every 100 ms, in both game loops (the MSU-1 one only answers): RS_REQ
+   != RS_DONE = a request; RS_DONE is written with RS_RES, so a host that reads RS_DONE == what
+   it wrote has its answer.  Requests closer than that make one sound.  The rules, in order:
+     RS_R_OFF     the setting is off (CFG.ra_sound, YAML RetroAchievementsSound, Settings >
+                  Link > RetroAchievements > Unlock sound; default on)
+     RS_R_MSU1    an MSU-1 game: it owns the DAC, its music is never cut
+     RS_R_RADIO   an internet radio session holds the DAC (the SoundLink in the BS-X Town)
+     RS_R_CORE    the game runs on a core without the fetcher (every chip core: DSP, SA-1, GSU,
+                  CX4, S-DD1, ...; the other consoles)
+     RS_R_MUTE    the MSU-1 volume register is 0 (only the SNES writes it, and a configuration of
+                  the FPGA zeroes it: the menu's NMI sets it while FEAT_MSU1 is on, which
+                  netblk_menu turns on with the setting; a game on a core loaded since then has 0)
+     RS_R_NOFILE  /sd2snes/sfx_achievement.pcm is missing or is not an MSU-1 PCM that fits
+     RS_R_PLAYED  played
+   The sound is an MSU-1 PCM file (44.1 kHz, 16-bit stereo, L == R keeps half the PSRAM on a core
+   that plays mono bodies), loaded at the first request of a game into the menu's sound-effect
+   window (SRAM_MENU_SFX_ADDR, idle in a game: memmap.h) and played from there by the FPGA.
+
+   RALOOK.  SRAM_RALOOK_ADDR ($EE0000), one bank, PSRAM: the list of a game LOOKED UP for the menu's
+   game info screen (WIFI_OP_RA_GAME with WQ_RG_LIST_MARK), in RALIST's layout below, with source
+   RL_SRC_LOOKUP (2) and, at +24, the key the lookup was asked with: the ROM's CRC32, which the menu
+   checks against the game on screen.  Valid in MENU mode only (in a game the bank is save RAM): the
+   host writes it only for such a request, at every one, magic first zeroed and written last, and the
+   firmware zeroes the magic at boot and at every game load.  A lookup without rows is the header
+   alone with its status (RL_ST_*: no set, no connection, ...); a host from before that (0.20.0) writes
+   no block then, which the menu reads as "no achievements".  The firmware never reads it.
+   GIFILE.  SRAM_GIFILE_ADDR ($FF5E00), GIFILE_SIZE (272) B, BSRAM: the file of the CRC32 the game
+   info screen shows (and that SNES_CMD_LINK_GAME computes), for the host's WIFI_OP_RA_GAME.  The
+   firmware writes it in MENU mode, in one write, whenever GI_CRC goes ready (a sum just made, or one
+   taken from its cache): +0 GI_CRC's 12 bytes as they are (the 8 hex digits, NUL, the state
+   GF_READY (2), 'C','R'), +16 (GF_PATH) the file's whole path on the card, NUL-terminated (the ROM
+   itself: a list entry's patch tag cut, an MSU-1 folder's ROM).  It is the file of the last CRC
+   made, not of the screen shown: a host takes the path only when +0..+7 are the digits it was asked
+   about, +9 is GF_READY and +10 'C','R'.  An older firmware leaves the bytes as they were (zeros, or
+   anything): no such match, and the host looks the game up by its CRC32 alone.  The menu never
+   reads it.
+   RALIST.  SRAM_RALIST_ADDR ($DE0000), RALIST_SIZE (one bank), PSRAM: the RetroAchievements list of
+   the game running, published by the HOST (which holds the set and evaluates it) for the in-game
+   menu's achievements screen.  Valid in GAME mode only.  A firmware that reserves the bank says so
+   with NB_CAP_RA_LIST in NETBLK +24; the firmware never reads the block: it zeroes the magic once
+   per boot (netblk_init) and at every game start (netblk_game, before the GAME_START goes out), and
+   the in-game menu reads it straight from PSRAM.  The host writes it while NETBLK's mode is game:
+   when the game's set is loaded (or a header alone, with its status, when the game has none), at
+   every unlock, and when RL_REQ moved (the screen was opened: the measured progress as it is now).
+   Every rewrite zeroes the magic first, then writes the block with a new gen, then the magic LAST;
+   a reader that finds the magic gone or the gen moved after it drew starts over.  All
+   little-endian; text in the menu font's code page, NUL-terminated.
+     +0    2  'R','L'        magic, written last
+     +2    1  RL_VERSION (1)
+     +3    1  source         RL_SRC_GAME (1): the game running
+     +4    1  status         RL_ST_OK (1): rows follow; any other value: no list for this game
+     +5    1  flags          RL_F_HARDCORE the session is a hardcore one; RL_F_PARTIAL rows were
+                             left out (the counts below are still the whole set's)
+     +6    2  n              rows
+     +8    2  unlocked       achievements unlocked (softcore or hardcore)
+     +10   2  unlocked in hardcore
+     +12   2  points unlocked
+     +14   2  points of the set
+     +16   4  the RetroAchievements game id
+     +20   2  gen            moves at every rewrite
+     +22   2  size           the block's bytes, header included (below 64 KB)
+     +24   4  0
+     +28   1  RL_REQ         the IN-GAME MENU adds one when its screen opens (the only byte of the
+                             block the host does not own; a rewrite puts back the value it read)
+     +29   3  0
+     +32  48  the game's title
+     +80      n rows of RL_ROW (8) B:
+              +0  u16  offset of the row's text from the block's start
+              +2  u8   state (0 locked, 1 unlocked in softcore, 2 in hardcore) | type << 4
+              +3  u8   points (255 = 255 or more)
+              +4  u8   measured progress in percent, 255 = not a measured achievement
+              +5  u8   the title's length, +6 the description's, +7 the measured text's
+              then the text: per row the title, the description and the measured text ("12/50",
+              empty = none), each NUL-terminated
+
    CLOUDIDX.  SRAM_CLOUDIDX_ADDR ($EC0000), CLOUDIDX_SIZE (32 KB), PSRAM: what the cloud holds of
    /sd2snes/saves/ and /sd2snes/states/, published by the HOST so the menu's saves screen can say,
    slot by slot, whether a save has its copy in the cloud.  Valid in menu mode only: in a game the
@@ -471,6 +593,8 @@
 #define NB_CAP_RA_CFG       0x01      /* the RetroAchievements mode comes from the cartridge's CFG */
 #define NB_CAP_RADIO        0x02      /* this firmware serves internet radio (radio.h, SNES_CMD_RADIO) */
 #define NB_CAP_RADIO_TOWN   0x04      /* ... and opens a session in the BS-X Town on the host's RH_REQ (radio.h) */
+#define NB_CAP_RA_SFX       0x08      /* this firmware plays the unlock sound the host asks for in RA_SFX */
+#define NB_CAP_RA_LIST      0x10      /* this firmware keeps RALIST's bank for the host's achievement list */
 #define NB_CAP_CLOCK_MANUAL 0x80      /* the user turned "Set clock via Link" off: do not set the cart's clock */
 
 #define NB_EV_MENU_READY    1
@@ -517,6 +641,25 @@
 #define WQ_A_RA_USER        54
 #define WQ_A_RA_USER_LEN    33
 #define WQ_A_RA_LMODE       87
+#define WQ_A_RG_MAGIC       52        /* RA_GAME: 'G' */
+#define WQ_A_RG_STATUS      53        /* WQ_RG_* */
+#define WQ_A_RG_CRC         54        /* the request's 8 hex digits */
+#define WQ_A_RG_TEXT        63        /* char[WQ_A_RG_TEXT_LEN], the line, right-aligned */
+#define WQ_A_RG_TICK        62        /* RA_GAME's BUSY answers: moves while the host is still at it (a ROM hashed) */
+#define WQ_A_RG_TEXT_LEN    25
+#define WQ_RG_NONE          0         /* no line for this game */
+#define WQ_RG_OK            1
+#define WQ_REQ_RG_LIST      10        /* RA_GAME: WQ_RG_LIST_MARK here (after the 8 digits at WQ_REQ) = the menu shows the list */
+#define WQ_RG_LIST_MARK     0xA5
+_Static_assert(WQ_A_RG_CRC + 8 == WQ_A_RG_TICK && WQ_A_RG_TICK < WQ_A_RG_TEXT, "RA_GAME's tick sits between the digits and the line");
+/* GIFILE (SRAM_GIFILE_ADDR): the file of the info screen's CRC32 */
+#define GF_DIGITS           0         /* GI_CRC's 12 bytes: the 8 hex digits, NUL, ... */
+#define GF_STATE            9         /* ... GF_READY ... */
+#define GF_MAGIC            10        /* ... 'C','R' */
+#define GF_READY            2
+#define GF_PATH             16        /* the file's path, NUL-terminated */
+#define GF_PATH_LEN         256       /* with its NUL */
+#define GIFILE_SIZE         (GF_PATH + GF_PATH_LEN)
 #define WQ_A_LED            88        /* hosts >= 0.7.0, every answer but a scan's: 0 off, 1 on, $FF no driver */
 #define WQ_A_CLOUD          89        /* hosts >= 0.8.0, every answer but a scan's: WQ_CLOUD_* */
 #define WQ_A_CLOUD_CODE     90        /* char[8] NUL: the pairing code (state WQ_CLOUD_PAIRING) */
@@ -685,6 +828,7 @@ _Static_assert(WQ_A_QR_BITS + WQ_A_QR_BITS_LEN <= WQ_A_LG_LABEL && WQ_A_LG_LABEL
 #define WIFI_OP_FW_STATUS   20        /* the firmware updates: what the host knows (WQ_REQ_FW_CHECK = 1: look first) */
 #define WIFI_OP_FW_INSTALL  21        /* install one (WQ_REQ_FW_WHAT) */
 #define WIFI_OP_LED_LEGEND  22        /* a page of the LED's legend, as WIFI_OP_BSX_SCHED answers */
+#define WIFI_OP_RA_GAME     23        /* the game sheet's RetroAchievements line for the ROM whose CRC32 is at WQ_REQ */
 
 #define WIFI_ST_NONE        0         /* nothing answered yet */
 #define WIFI_ST_BUSY        1
@@ -708,7 +852,28 @@ _Static_assert(WQ_A_QR_BITS + WQ_A_QR_BITS_LEN <= WQ_A_LG_LABEL && WQ_A_LG_LABEL
 #define WQ_CLOUD_PAIRED     1
 #define WQ_CLOUD_PAIRING    2
 
+/* RA_SFX (SRAM_RA_SFX_ADDR) */
+#define RA_SFX_SIZE         8
+#define RS_REQ              0
+#define RS_KIND             1
+#define RS_DONE             2
+#define RS_RES              3
+#define RS_R_NONE           0         /* nothing handled yet in this game */
+#define RS_R_PLAYED         1
+#define RS_R_OFF            2
+#define RS_R_MSU1           3
+#define RS_R_RADIO          4
+#define RS_R_CORE           5
+#define RS_R_MUTE           6
+#define RS_R_NOFILE         7
+
 /* CLOUDIDX (SRAM_CLOUDIDX_ADDR) */
+/* RALIST (SRAM_RALIST_ADDR) */
+#define RALIST_SIZE         0x10000
+#define RL_H_MAGIC          0
+#define RL_H_GEN            20
+#define RL_H_REQ            28
+
 #define CLOUDIDX_SIZE       0x8000
 #define CI_H_MAGIC          0
 #define CI_H_VERSION        2
@@ -739,6 +904,9 @@ void netblk_menu(void);
 void netblk_bsx_wait(void);                                   /* BS-X: the host's page window, bounded */
 void netblk_host_watch(void);                                 /* menu loop: clears the area of a host gone quiet */
 void netblk_cfg(void);                                        /* SNES_CMD_SAVE_CFG: the caps again, NB_EV_CFG_CHANGED */
+void netblk_ra_sfx_game(void);                                /* RA_SFX: a game starts, older requests done */
+void netblk_ra_sfx_poll(void);                                /* RA_SFX: both game loops, every turn (~100 ms gate) */
+void netblk_ra_sfx_reset(void);                               /* RA_SFX: the console's reset line moved */
 
 #define netblk_exit()  netblk_mode(NB_MODE_BOOT, NB_EV_GAME_EXIT, 0)
 

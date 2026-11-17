@@ -671,7 +671,9 @@ uint8_t __attribute__((noinline)) game_cmd_serve(uint8_t cmd) {
  * SD2SNES menu loop.
  * monitors menu selection. return when selection was made.
  */
+#define PV_IDLE 5   /* turns of the idle loop (~20 ms each) before a preview starts */
 uint8_t menu_main_loop() {
+  static uint8_t pv_want, pv_idle, pv_on;   /* the unlock sound's preview: asked, idle turns, playing */
   uint8_t cmd = 0;
   /* MCU_CMD is cleared by the caller, BEFORE it raises MCU_CMD_RDY (main.c) */
   while(!cmd) {
@@ -704,6 +706,14 @@ uint8_t menu_main_loop() {
              && !menu_music_active()) {
             printf("sfx %u\n", fx);
             menu_sfx_play(menu_sfx_files[fx - 1]);
+          } else if(fx >= 5 && fx <= 8) {
+            /* 5..8: Settings previews RetroAchievements unlock sound 1..4 (link.a65 ra_grey_snd),
+               whatever "Menu sounds" says: the user asked to hear it.  Not at once: the pick's
+               SAVE_CFG comes with it and writes the card for a while, with nobody at the DAC's
+               pump; the sound starts once the loop has been idle for a few turns (below). */
+            if(pv_on) { ra_sfx_preview_end(); pv_on = 0; }
+            pv_want = fx - 4;
+            pv_idle = 0;
           }
         }
       }
@@ -714,6 +724,21 @@ uint8_t menu_main_loop() {
          re-init (reset-safety; see menu_sfx_shutdown in msu1.c). */
       menu_sfx_shutdown();
       cmd = 0;
+    }
+    /* The unlock sound's preview: started after PV_IDLE turns without a command, with the DAC
+       free (no clip's sound, no player); ended when it played out, and by any command -- a
+       command may write the card or leave the menu, and a new pick starts over. */
+    if(cmd) {
+      if(pv_on) { ra_sfx_preview_end(); pv_on = 0; }
+      pv_idle = 0;
+    } else if(pv_on) {
+      if(menu_music_ended() || !menu_music_active()) { ra_sfx_preview_end(); pv_on = 0; }
+    } else if(pv_want && ++pv_idle >= PV_IDLE) {
+      if(!menu_music_active() && !menu_music_locked()) {
+        pv_on = ra_sfx_preview(pv_want);
+        printf("sfx preview %u%s\n", pv_want, pv_on ? "" : " failed");
+      }
+      pv_want = 0;
     }
     gameinfo_fmv_idle_check();   /* stop a lingering FMV if its info screen closed quietly */
     int mod_busy = module_idle(); /* the open card module: the PCM / NSF player's status block, a

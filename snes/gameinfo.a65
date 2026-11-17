@@ -292,6 +292,8 @@ gin_loop:
   bne gin_saves
   lda pad_l                  ; L -> the game's options (normal screen only too)
   bne gin_gopt
+  lda pad_start              ; START -> the game's RetroAchievements list, with a Link that
+  bne gin_ra                 ;   publishes one (the row under the title says "Start:")
   lda gi_query_fill          ; Up/Down jump games -- FILE BROWSER only (Recents/Favorites
   beq gin_loop               ; carry a list index in MCU_PARAM, not filesel_sel)
   lda pad_up
@@ -323,6 +325,11 @@ gin_saves:
 gin_gopt:
   ; gopt_from_gi (fmres.a65 -> gameopt.a65, $C3): the same shape as saves_from_gi
   jsl @gopt_from_gi
+  jmp gin_drain
+gin_ra:
+  ; ralist_from_gi (fmres.a65 -> ralistm.a65, $C4): the same shape again; it comes straight
+  ; back, the screen untouched, when no Link is there to ask
+  jsl @ralist_from_gi
   jmp gin_drain
 gin_full:
   ; --- full-description (Y) mode ---
