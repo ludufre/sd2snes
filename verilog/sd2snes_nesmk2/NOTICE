@@ -1,0 +1,50 @@
+NES on the sd2snes Mk.II: the STormNes core and player
+
+Copyright (C) 2026 AndinhoNFS - STormNes
+https://github.com/AndinhoNFS
+
+Licensed under the GNU General Public License, version 2 only
+(SPDX-License-Identifier: GPL-2.0-only); see COPYING in this directory (the same
+text as LICENSE at the top of this repository).  Every source file keeps its
+SPDX header and its "Projeto: AndinhoNFS - STormNes" credit line.
+
+Experimental core (beta 1, "pv6c"): the menu warns before it starts a game.
+
+What comes from STormNes, written for that project from the public NESdev and
+SNESdev documentation (each rule carries a "FONTE:" comment naming its page):
+  - verilog/sd2snes_nesmk2/      the core: c6502.v (6502 of the 2A03) and its
+                                 decode table c6502_dec.hex, m6502n.v, nes_*.v
+                                 (system, mappers, APU, PPU mirror, the NES ->
+                                 SNES translator), clk_test_nes.v, and the tables
+                                 apu_pulse.hex, apu_tnd.hex, nes_pal.hex,
+                                 nes_aux.hex
+  - verilog/sd2snes_nesmk2/tools/ the generators of those tables (gen_dec.py,
+                                 gen_apu_tables.py, gen_nes_palette.py,
+                                 mk_aux_hex.py); each one rebuilds its table
+                                 byte for byte
+  - verilog/sd2snes_nesmk2_*/    per mapper family: the timing constraints
+                                 (ucf.extra) and the ISE project with the placer
+                                 cost table of the validated fit
+  - snes/nesmk2/                 the SNES-side player (nes_player_r6.asm,
+                                 cache.asm, asar) and its generated tables
+                                 (font.inc, pal_emph.inc) with their generators
+  - src/nesmk2.c, src/nesmk2.h   the iNES header check, the mapper -> core table
+                                 and the PRG/CHR staging in the MCU firmware
+
+From STorm2600, by the same author (GPL-2.0-or-later, relicensed by the author
+for this core): the frame buffer + lock + HDMA principle, the interface of
+nes_top (that of a26_top), the base of m6502n.v, a26_i2s.v and the stubs, which
+this core takes from verilog/sd2snes_atari.
+
+The shell is sd2snes_base/main.v (sd2snes, GPL-2.0) built with the NESMK2 and
+BOOTLEG macros: nes_top where the FPGA copier was, a26_i2s where the DAC was, and
+the LoROM-only address decoder.  Built this way, the 13 cores come out with the
+same configuration data as the bitstreams the author validated.
+
+Some comments name an emulator used as a behavioural reference (traces compared
+against it); no code of another project was copied.
+
+Changes made in this repository (sd2snes+, by ludufre and contributors: the build
+as variants of sd2snes_base, the firmware hook on the current load path, the
+asar 1.x compatibility line of the player) are recorded in its git history and
+are distributed under the same license.
