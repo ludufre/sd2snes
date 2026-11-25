@@ -69,6 +69,8 @@
 #define MENU_CAP_FEAT_RA             (0x08) /* the menu has the RetroAchievements settings: the mode comes from CFG.ra_enable /
                                                     CFG.ra_hardcore, not the host (netblk_menu publishes it as NB_CAP_RA_CFG,
                                                     ra_snap_reset obeys it). Lockstep with memmap.i65 */
+#define MENU_CAP_FEAT_FWCHAN         (0x10) /* the menu has the update channel's row (Settings > Link > Firmware updates):
+                                                    netblk_menu publishes it as NB_CAP2_FWCHAN. Lockstep with memmap.i65 */
 #define MENU_ADDR_HXPAD              (0xFF06)
 #define MENU_HXPAD_BANK              (0xC1) /* bank byte the menu stamps at MENU_ADDR_HXPAD+2; a literal on that side too (IPS output cannot carry a segment-type extern). Only read here to sanity-check the pointer. Lockstep with MENU_HXPAD_BANK in snes/memmap.i65. */
 

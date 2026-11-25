@@ -725,7 +725,7 @@ lmb_entry:
   cmp #^mtext_cfg_tour
   bne lmb_copy
   jsr lock_row
-  jsr link_row_c3           ; wifi.a65: Link (or Wi-Fi), only with a firmware that has NETBLK
+  jsr link_row_c3           ; wifi.a65: Wi-Fi, only with NETBLK and without bank $C4 (else the Link is the main menu's)
 lmb_copy:
   .as : .xl
   ply

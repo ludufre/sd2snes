@@ -1,48 +1,27 @@
 ; ======================================================================
-;  Settings > Link > Link cable, the Game Boy's (a Link that answers WIFI_OP_GBL_STATUS with the 'L';
-;  the ops WIFI_OP_GBL_STATUS / WIFI_OP_GBL_SET, src/netblk.h).  Bank $C4, linked after room.a65 and before c4end.a65.
+;  The Game Boy link cable from a Game Boy game's context menu (bank $C4, linked after room.a65
+;  and before lpgames.a65): "Link cable..." on a .gb / .gbc (room.a65 rm_ctx_row, rm_h_gbb /
+;  _gbr / _gbf).  The Link plays the link cable of the game (the cartridge's SGB / GBC core) over
+;  the network; the ops WIFI_OP_GBL_STATUS / WIFI_OP_GBL_SET (= the rooms' 24 / 25, kind 0,
+;  src/netblk.h).  The row asks the Link what its cable is set to first (gbl_status), then:
+;    a room of the cable there (waiting or linked, LROOM): its lobby at once (the engine's,
+;      rm_k_gbl: B shuts it and the room goes on, Y leaves it);
+;    otherwise the submenu (GBX_TAB):
+;      Create a room / Join with a code...   the rooms' steps for that file (rm_k_gbg, rm_start:
+;                  the CRC32, the request with "LR_PATH names the file", Link Play's lobby): the
+;                  Link starts the game once the other player is in;
+;      Connection  the rooms' own value row (LR_POLICY, room.a65 rm_t_polrow);
+;      Local: host     the Link waits on the network (an emulator such as BGB, or another Link):
+;                  the address to type on the other side in a popup, then the game boots;
+;      Local: connect  the other side's address on the name keyboard, then the game boots;
+;      Turn the link cable off   only with a local mode in force (the Link keeps it for every
+;                  Game Boy game until then).
+;  The game of a local mode boots from the browser's own path: the context menu's row is a
+;  FUNC_CLOSE, and gi_ctx_pending = 2 makes the path that would show the game info screen boot
+;  instead (gameinfo.a65 gms_common): the Link never starts a file in a local mode.
 ;
-;  The Link plays the link cable of a Game Boy game (the cartridge's SGB / GBC core) over the
-;  network.  This is where its mode is chosen; the link itself starts with the game.  The two
-;  room modes are a kind of the online rooms (room.a65, the descriptor rm_k_gbl): the requests,
-;  the code's keyboard, the reasons' texts and the room's window are the engine's.  Rows:
-;    Mode        Off / Local: host / Local: connect / Room: create / Room: join.  A opens the
-;                list (GL_PICK), which opens on the mode in force; the two room modes are grey
-;                while the Link is not paired (cosmetic) and taking one then says to pair first.
-;                A pick goes to the Link (rm_try: BUSY, then OK or FAIL with a reason).  A room
-;                mode that was taken opens the room's window (rm_lobby); anything else, the
-;                submenu again with what the Link answered.
-;    Address     only in the local modes.  Local: connect: the other side's, A types it on the
-;                name keyboard (it goes out as a request of that mode).  Local: host: this
-;                Link's own, what the other side types; only shown.
-;    Code        only in the room modes: the room's code.  With the room there, A opens its
-;                window.  Without one: only shown in Room: create; in Room: join A types
-;                another code.
-;    Connection  only in the room modes of a Link that publishes LROOM: how the two sides may
-;                reach each other, the rooms' own row and value list (room.a65 rm_t_polrow:
-;                LR_POLICY; it goes in the next request).  The other rows are "<label> <value>"
-;                texts and this one a label and a value's column, so with it the window starts
-;                at the left of the screen and the texts are cut shorter (GL_POL).
-;    State       the reason when the Link gives one, the state otherwise ("Connected to <name>"
-;                with a name).  In a room it is read from LROOM, which the Link keeps up to date
-;                (gbl_sync, at every build of the submenu), and A opens the room's window; in
-;                the other modes it is the last answer's, and A asks again.
-;  The room's window (the engine's lobby): the code, what the room is at, that no Game Boy game
-;  runs yet, the path and the delay, a warning for a delay games may not stand.  B shuts the
-;  window and the room goes on (it lasts across the game's load); Y leaves the room.
-;  Local: connect picked with no address on the Link (FAIL, WQ_GBL_R_NOHOST) opens the keyboard.
-;
-;  The screen is the Satellaview submenu's machinery (link.a65): a table built in WRAM from
-;  templates (bx_addrow), every row a function that closes the submenu and says what was taken
-;  (GL_ACT), and the handler's loop acting on it and opening the submenu again, the bar on the
-;  row it was on (menu_presel).  The window is drawn anew each time, so a row never prints over
-;  a longer text of before.  Requests go through ra_ask (wifi.a65's wait box, B gives up, a BUSY
-;  answer keeps waiting); the popups are ra_pop / ra_noans / ra_fail and rm_reason_pop.
-;
-;  Runs like link.a65: DP 0, DB $7E, .as/.xl.  WRAM: GL_* in memmap.i65; SV_SAVE and SV_LIM are
-;  the Satellaview submenu's (the two are never open together: both hang off the Link submenu),
-;  and the rooms' RM_* are free here for the same reason (their other user is a game's context
-;  menu).
+;  Runs like link.a65: DP 0, DB $7E, .as/.xl.  WRAM: GL_* and GBX_TAB in memmap.i65; the rooms'
+;  RM_* (RM_SAVE, RM_PBAK, RM_P2), whose other user is Link Play's row of a Super NES game.
 ; ======================================================================
 .link page $c4
 #include "memmap.i65"
@@ -55,275 +34,231 @@
 #define WFR_FAIL    1
 #define WFR_NOANS   2
 #define WFR_CANCEL  3
-/* link.a65's (lockstep) */
-#define MTYPE_INFO  $05         /* a row show_menu prints and does nothing with */
-#define SV_T2       SV_VARS+18  /* word scratch */
-#define SV_LIM      SV_VARS+20  /* word: where bx_cat stops */
-#define SV_SAVE     SV_VARS+32  /* 14 B: lk_keep / lk_back of the row's handler (the Link submenu's state) */
 /* room.a65's (lockstep) */
 #define RM_ST       RM_VARS+6   /* the room's state as the lobby took it last */
-#define RMK_BIT     1           /* the kind's bit in LR_KINDS, in its descriptor (RM_KD) */
-
-#define GL_TXW      40          /* a row's text, in columns */
-#define GL_POLRM    53          /* ... in a submenu with the Connection row: show_menu makes the window the
-                                   widest text + the widest value + 7, so a text is cut at this less the
-                                   widest value (GL_TXW at the most): from column 3, the right border on
-                                   column 62 (3 + 53 + 7 = 63; gbl_menu puts it as far right as it can) */
-#define GL_PADMAX   44          /* the rows are padded with blanks to the Link submenu's width (gbl_texts),
-                                   this much at the most (GL_MDTXT / GL_VLTXT hold 48 bytes) */
-#define GL_RIGHT    63          /* a window's right border stays on column 62 at the most: x + w <= this */
-#define RM_T_KV     4+3*MENU_ENTRY_SIZE+1   /* room.a65's (lockstep): where RM_TAB's value table starts */
+#define RM_PICK     RM_VARS+1   /* rm_start's choice: 1 create, 2 join */
+#define RM_P2       RM_VARS+22  /* 3 B: rm_pop2's second line (word, bank) */
+#define RM_SAVE     RM_VARS+25  /* 14 B: lk_keep / lk_back of the caller's window, list and bar */
+#define RM_PBAK     RM_VARS+39  /* 8 B: MCU_PARAM[0..7] as the context menu left it (the game) */
+#define RM_T_KV     4+3*MENU_ENTRY_SIZE+1   /* where RM_TAB's value table starts */
 #define GL_MODE     GL_VARS+0   /* WQ_A_GBL_MODE */
 #define GL_STATE    GL_VARS+1   /* WQ_A_GBL_STATE / LR_STATE */
 #define GL_REASON   GL_VARS+2   /* WQ_A_GBL_REASON / LR_REASON */
 #define GL_FLAGS    GL_VARS+3   /* WQ_A_GBL_FLAGS / LR_FLAGS */
-#define GL_ACT      GL_VARS+4   /* the row taken: 1 Mode, 2 Address / Code, 3 State; 0 = B */
-#define GL_ROW      GL_VARS+5   /* its place in the submenu: where the bar goes back to */
-#define GL_PICKED   GL_VARS+6   /* the mode list's row taken + 1, 0 = B */
-#define GL_NEW      GL_VARS+7   /* the mode asked for */
+#define GL_ACT      GL_VARS+4   /* the row of the submenu taken, GBX_CREATE .. GBX_OFF, 0 = B */
 #define GL_CODE     GL_VARS+8   /* 7 B: the room's code */
-#define GL_HAVE     GL_VARS+15  /* 1 = the Link answered the probe with the 'L' (gbl_probe): the row is there */
 #define GL_LIVE     GL_VARS+16  /* 1 = LROOM says the room of the mode in force is there (gbl_sync) */
-#define GL_POL      GL_VARS+17  /* 1 = the submenu has the Connection row (gbl_texts) */
-#define GL_PEND     GL_VARS+18  /* word: where gbl_pad stops (the row's start + GL_PADW) */
-#define GL_PADW     GL_VARS+20  /* the rows' width with their blanks (gbl_texts) */
-#define GL_VW       GL_VARS+21  /* gbl_valw: the widest value of the Connection row */
-#define GL_TXWD     GL_VARS+22  /* a row's text, in columns, in this submenu (GL_TXW, or less with the Connection row) */
-#define GL_WW       GL_VARS+23  /* gbl_menu: the window's width */
+#define GBX_CREATE  1           /* GL_ACT (1 and 2 are rm_start's RM_PICK) */
+#define GBX_JOIN    2
+#define GBX_LHOST   3
+#define GBX_LCONN   4
+#define GBX_OFF     5
 
-; gbl_probe: is the Link one that has the link cable?  Asked before the Link submenu opens
-; (link.a65 link_h_open, ahead of its status request): WIFI_OP_GBL_STATUS, and GL_HAVE = 1 when
-; the answer is OK with the 'L'.  A Link that does not know the op answers FAIL at once, with an
-; ordinary status payload: no row.  Carry CLEAR = the submenu stays shut: B on the wait box, or
-; no answer at all (the popup that says so).  .as/.xl.
-gbl_probe:
+; ======================================================================
+;  gbx_play: the row's handler's body (room.a65 rm_h_gbgo: fm_env, RM_WHERE = where the game
+;  is).  MCU_PARAM is the context menu's again on the way out (the browser boots by it).
+; ======================================================================
+gbx_play:
   .as : .xl
-  stz !GL_HAVE
-  jsr ra_wipe
-  ldx #!text_ra_asking
-  lda #WIFI_OP_GBL_STATUS
-  ldy #480                  ; 8 s, the Wi-Fi status's own
-  jsr ra_ask
-  cmp #WFR_CANCEL
-  beq gbl_probe_no
-  cmp #WFR_NOANS
-  bne gbl_probe_ans
-  jsr ra_noans
-gbl_probe_no:
-  .as : .xl
-  clc
-  rts
-gbl_probe_ans:
-  .as : .xl
-  cmp #WFR_OK
-  bne gbl_probe_out
-  lda !WF_ANS+WQ_A_GBL_MAGIC
-  cmp #$4c                  ; 'L'
-  bne gbl_probe_out
-  inc !GL_HAVE
-gbl_probe_out:
-  .as : .xl
-  sec
-  rts
-
-; gbl_row: the row at the end of LINK_TAB (link.a65 link_h_open, after the Satellaview row),
-; for a Link that answered the probe (GL_HAVE).  Its text, GL_ROWTXT, is the label and a
-; submenu's ellipsis (the row is a function).  .as/.xl.
-gbl_row:
-  .as : .xl
-  lda !GL_HAVE
-  beq gbl_row_out
-  rep #$20 : .al
-  lda #!GL_ROWTXT+29
-  sta !SV_LIM
-  sep #$20 : .as
-  ldx #!GL_ROWTXT
-  ldy #!mtext_link_gbl
-  jsr bx_lcat
-  lda #$7f
-  sta !$0000, x
-  lda #$80
-  sta !$0001, x
-  stz !$0002, x
-  ldx #!gbl_t_row
-  jsr lk_append
-gbl_row_out:
-  .as : .xl
-  rts
-
-; The row's handler (show_menu MTYPE_FUNC, any DBR/DP in, rtl out).
-link_h_gbl:
-  php
-  phb
-  phd
-  jsl @fmf_env
-  .as : .xl
-  ldx #!SV_SAVE
+  ldx #!RM_SAVE
   jsr lk_keep
-  ldx #!rm_k_gbl            ; the rooms' engine works for the link cable's kind from here on
+  ldx #$0007
+gbx_pb:
+  .as : .xl
+  lda @MCU_PARAM, x
+  sta !RM_PBAK, x
+  dex
+  bpl gbx_pb
+  ldx #!rm_k_gbl            ; the cable's own kind: its status, and the lobby of its room
   jsr rm_kind
-  stz !GL_ROW
   jsr gbl_status
-  bcc gbl_h_back
-gbl_h_menu:
-  .as : .xl
+  bcc gbx_out
   jsr gbl_sync
-  jsr gbl_texts
-  jsr gbl_tabbuild
+  lda !GL_LIVE
+  beq gbx_menu
+  jsr rm_reopen             ; a room of the cable is there: its lobby (B shuts it, Y leaves)
+  bra gbx_out
+gbx_menu:
+  .as : .xl
+  ldx #!rm_k_gbl
+  jsr rm_kind
+  jsr gbx_tabbuild
   stz !GL_ACT
-  lda !GL_ROW
-  sta menu_presel
-  ldx #!GL_TAB
-  jsr gbl_menu
+  ldx #!RM_SAVE
+  jsr lk_back
+  ldx #!GBX_TAB
+  jsr lk_menu
   lda !GL_ACT
-  beq gbl_h_back
-  jsr gbl_act
-  bra gbl_h_menu
-gbl_h_back:
+  beq gbx_out
+  cmp #GBX_LHOST
+  beq gbx_lhost
+  cmp #GBX_LCONN
+  beq gbx_lconn
+  cmp #GBX_OFF
+  beq gbx_off
+  sta !RM_PICK              ; a room for this file: the rooms' steps (Link Play's lobby)
+  ldx #!rm_k_gbg
+  jsr rm_kind
+  jsr rm_start
+  bcs gbx_menu              ; refused, failed or cancelled: the submenu again
+  bra gbx_out
+gbx_lhost:
   .as : .xl
-  ldx #!SV_SAVE
-  jsr lk_back
-  pld
-  plb
-  plp
-  rtl
-
-; gbl_menu: show_menu on the table at $7E:X, one step in from the Link submenu, like any
-; submenu.  The submenu (GL_TAB) is as wide as its padded rows (gbl_texts): its right border
-; where the Link submenu's is, so nothing of the rows behind shows around it, and never past
-; column 62; with the Connection row the window is the widest row, the widest value and 7, and
-; it moves left as far as that needs.  The mode list keeps the step and the old bound.
-gbl_menu:
-  .as : .xl
-  phx
-  ldx #!SV_SAVE
-  jsr lk_back
-  lda window_x
-  inc
-  inc
-  sta window_x
-  inc window_y
-  plx
-  cpx #!GL_TAB
-  bne gbl_menu_pk
-  phx                       ; the window's width as show_menu will make it: the widest row's text and
-  jsr gbl_lblw              ;   4 columns of border and margin, or with the Connection row the widest
-  plx                       ;   value and 7
-  sta !GL_WW
-  lda !GL_POL
-  beq gbl_menu_w
-  lda !GL_WW
-  clc
-  adc !GL_VW
-  adc #$03
-  sta !GL_WW
-gbl_menu_w:
-  .as : .xl
-  lda !GL_WW
-  clc
-  adc #$04
-  sta !GL_WW
-  lda #GL_RIGHT
-  sec
-  sbc !GL_WW                ; the column the window may start at the most
-  bra gbl_menu_xm
-gbl_menu_pk:
-  .as : .xl
-  lda #$10
-gbl_menu_xm:
-  .as : .xl
-  cmp window_x
-  bcs gbl_menu_go
-  sta window_x
-gbl_menu_go:
-  .as : .xl
+  lda #WQ_GBL_MODE_LHOST
+  jsr rm_set
+  bcc gbx_menu
+  jsr gbl_take              ; the answer's address: this Link's own, what the other side types
+  rep #$20 : .al
+  lda #!GL_HOST
+  sta !RM_P2
+  sep #$20 : .as
   lda #$7e
-  pha
-  plb
-  jsl @ui_call_show_menu
-  jsl @fmf_env
+  sta !RM_P2+2
+  ldx #!mdesc_link_gbl_myaddr
+  jsr rm_pop2
+  bra gbx_go
+gbx_lconn:
   .as : .xl
+  jsr gbx_addr
+  bcc gbx_menu              ; B on the keyboard, or nothing typed
+  lda #WQ_GBL_MODE_LCONN
+  jsr rm_set
+  bcc gbx_menu
+gbx_go:
+  .as : .xl
+  lda #$02                  ; confirm blip
+  sta @SFX_MAILBOX
+  lda #$02                  ; the game boots once the context menu is shut (gameinfo.a65)
+  sta @gi_ctx_pending
+  bra gbx_out
+gbx_off:
+  .as : .xl
+  lda #WQ_GBL_MODE_OFF
+  jsr rm_set
+  bcc gbx_menu
+  lda #$02                  ; confirm blip
+  sta @SFX_MAILBOX
+gbx_out:
+  .as : .xl
+  ldx #$0007
+gbx_pr:
+  .as : .xl
+  lda !RM_PBAK, x
+  sta @MCU_PARAM, x
+  dex
+  bpl gbx_pr
+  ldx #!RM_SAVE
+  jmp lk_back
+
+; gbx_addr: the other side's address on the name keyboard (the one the Link has to start with),
+; into GL_HOST (room.a65 RM_HOST, where the request reads it).  Carry SET = one typed.
+gbx_addr:
+  .as : .xl
+  jsr ra_wipe
+  ldx #$0000
+gbx_addr_cp:
+  .as : .xl
+  lda !GL_HOST, x
+  sta @WIFI_BLK+WQ_REQ_GBL_HOST, x
+  beq gbx_addr_kbd
+  inx
+  cpx #WQ_GBL_HOST_LEN-1
+  bcc gbx_addr_cp
+gbx_addr_kbd:
+  .as : .xl
+  ldx #!text_link_gbl_kaddr
+  jsr ra_pre_str
+  lda #WQ_GBL_HOST_LEN-1    ; 62 bytes and the NUL
+  ldx #!WIFI_BLK+WQ_REQ_GBL_HOST
+  jsl @wf_kbd_far
+  .as : .xl
+  bcc gbx_addr_no
+  lda @WIFI_BLK+WQ_REQ_GBL_HOST
+  beq gbx_addr_no
+  ldx #WQ_GBL_HOST_LEN-1
+gbx_addr_keep:
+  .as : .xl
+  lda @WIFI_BLK+WQ_REQ_GBL_HOST, x
+  sta !GL_HOST, x
+  dex
+  bpl gbx_addr_keep
+  jsr ra_wipe
+  sec
+  rts
+gbx_addr_no:
+  .as : .xl
+  jsr ra_wipe
+  clc
   rts
 
-; the submenu's rows (MTYPE_FUNC_CLOSE: show_menu closes after them)
-gbl_pk_mode:
+; gbx_tabbuild: GBX_TAB: Create, Join, Connection (and its value table at RM_TAB + RM_T_KV),
+; Local: host, Local: connect, and with a local mode in force the row that turns it off
+gbx_tabbuild:
+  .as : .xl
+  rep #$20 : .al
+  lda #4-1
+  ldx #!gbx_t_hdr
+  ldy #!GBX_TAB
+  jsr lk_copy
+  .as : .xl
+  ldx #!GBX_TAB+1
+  jsr lk_fix
+  ldy #!GBX_TAB+4
+  ldx #!gbx_t_create
+  jsr bx_addrow
+  ldx #!gbx_t_join
+  jsr bx_addrow
+  ldx #!rm_t_polrow
+  jsr bx_addrow
+  phy
+  jsr rm_kv
+  ply
+  ldx #!gbx_t_lhost
+  jsr bx_addrow
+  ldx #!gbx_t_lconn
+  jsr bx_addrow
+  lda !GL_MODE
+  beq gbx_tb_end
+  cmp #WQ_GBL_MODE_RHOST
+  bcs gbx_tb_end
+  ldx #!gbx_t_off
+  jsr bx_addrow
+gbx_tb_end:
+  .as : .xl
+  lda #$00
+  sta !$0000, y
+  rts
+
+; the submenu's rows (MTYPE_FUNC_CLOSE: show_menu closes after them, GL_ACT says which)
+gbx_pk_create:
   php
   sep #$20 : .as
-  lda #$01
-  bra gbl_pk_set
-gbl_pk_val:
+  lda #GBX_CREATE
+  bra gbx_pk_set
+gbx_pk_join:
   php
   sep #$20 : .as
-  lda #$02
-  bra gbl_pk_set
-gbl_pk_st:
+  lda #GBX_JOIN
+  bra gbx_pk_set
+gbx_pk_lhost:
   php
   sep #$20 : .as
-  lda #$03
-gbl_pk_set:
+  lda #GBX_LHOST
+  bra gbx_pk_set
+gbx_pk_lconn:
+  php
+  sep #$20 : .as
+  lda #GBX_LCONN
+  bra gbx_pk_set
+gbx_pk_off:
+  php
+  sep #$20 : .as
+  lda #GBX_OFF
+gbx_pk_set:
   .as
   sta @GL_ACT
-  lda @listsel_sel
-  sta @GL_ROW
   plp
   rtl
-; a row of the mode list (MTYPE_FUNC_CLOSE)
-gbl_pk:
-  php
-  sep #$20 : .as
-  lda @listsel_sel
-  inc
-  sta @GL_PICKED
-  plp
-  rtl
-
-; gbl_act: what the row taken asks for (GL_ACT)
-gbl_act:
-  .as : .xl
-  lda !GL_ACT
-  cmp #$01
-  bne gbl_act_n1
-  jmp gbl_pick
-gbl_act_n1:
-  .as : .xl
-  cmp #$02
-  bne gbl_act_st
-  lda !GL_MODE
-  cmp #WQ_GBL_MODE_LCONN
-  bne gbl_act_n2
-  jmp gbl_addr
-gbl_act_n2:
-  .as : .xl
-  lda !GL_LIVE              ; the code of a room that is there: its window
-  bne gbl_room
-  lda !GL_MODE
-  cmp #WQ_GBL_MODE_RJOIN
-  bne gbl_act_out
-  jmp gbl_join              ; no room by the code typed: another one
-gbl_act_st:
-  .as : .xl
-  lda !GL_LIVE
-  beq gbl_status            ; State outside a room: asked again
-; gbl_room: the room's window (the engine's lobby), until it is shut.  gbl_room_new: the same
-; right after the request that entered the room.  Shut with the room going on (B), the submenu
-; is LROOM's again; the room left or over, the Link is asked what it is set to now.
-gbl_room:
-  .as : .xl
-  jsr rm_reopen
-  bra gbl_room_end
-gbl_room_new:
-  .as : .xl
-  jsr rm_lobby
-gbl_room_end:
-  .as : .xl
-  lda !RM_ST
-  cmp #WQ_GBL_ST_WAIT
-  beq gbl_act_out
-  cmp #WQ_GBL_ST_LINKED
-  bne gbl_status
-gbl_act_out:
-  .as : .xl
-  rts
 
 ; gbl_status: WIFI_OP_GBL_STATUS; carry SET with the state taken, otherwise the popup (none on
 ; B) and carry CLEAR
@@ -429,703 +364,47 @@ gbl_sync_o:
   .as : .xl
   rts
 
-; gbl_has: carry SET = the Link publishes LROOM and says it has this kind of room
-gbl_has:
-  .as : .xl
-  rep #$20 : .al
-  lda @LROOM+LR_MAGIC
-  cmp #$524c                ; 'L','R'
-  sep #$20 : .as
-  bne gbl_has_no
-  lda @LROOM+LR_KINDS
-  and !RM_KD+RMK_BIT
-  beq gbl_has_no
-  sec
-  rts
-gbl_has_no:
-  .as : .xl
-  clc
-  rts
-
-; gbl_pick: the mode list; a pick goes to the Link.  Room: join asks for the code first, and
-; Local: connect for the address when the Link has none.
-gbl_pick:
-  .as : .xl
-  jsr gbl_pickbuild
-  stz !GL_PICKED
-  lda !GL_MODE              ; the bar on the mode in force
-  cmp #WQ_GBL_MODE_RJOIN+1
-  bcc gbl_pick_sel
-  lda #$00
-gbl_pick_sel:
-  .as : .xl
-  sta menu_presel
-  ldx #!GL_PICK
-  jsr gbl_menu
-  lda !GL_PICKED
-  beq gbl_pick_out
-  dec
-  cmp #WQ_GBL_MODE_RHOST
-  bcc gbl_pick_send
-  pha
-  lda !GL_FLAGS             ; a room: only with the Link paired
-  and #WQ_GBLF_PAIRED
-  bne gbl_pick_room
-  pla
-  lda #WQ_GBL_R_NOTPAIRED
-  jmp rm_reason_pop
-gbl_pick_room:
-  .as : .xl
-  pla
-  cmp #WQ_GBL_MODE_RJOIN
-  bne gbl_send
-; gbl_join: the room's code typed (the engine's keyboard and its check), then the request
-gbl_join:
-  .as : .xl
-  jsr rm_code
-  bcc gbl_pick_out          ; B: nothing sent
-  lda #WQ_GBL_MODE_RJOIN
-  bra gbl_send
-gbl_pick_send:
-  .as : .xl
-  stz !GL_HOST              ; Local: connect from the list: the address the Link has stored
-; gbl_send: the request of mode A (rm_try).  Taken: the state the answer brings, the confirm
-; blip, and the room's window for a room mode of a Link that publishes LROOM.  Refused: the
-; state as the answer says it is now, without the refusal as its reason, and the popup; but
-; Local: connect with no address on the Link opens the keyboard.
-gbl_send:
-  .as : .xl
-  sta !GL_NEW
-  jsr rm_try
-  bcs gbl_sent
-  pha
-  lda !WF_ANS+WQ_A_GBL_MAGIC
-  cmp #$4c                  ; 'L'
-  bne gbl_send_pop
-  lda !WF_ANS+WQ_A_RM_KIND  ; (the link cable's kind is 0)
-  bne gbl_send_pop
-  jsr gbl_take
-  stz !GL_REASON
-gbl_send_pop:
-  .as : .xl
-  pla
-  cmp #WQ_GBL_R_NOHOST
-  bne gbl_send_why
-  lda !GL_NEW
-  cmp #WQ_GBL_MODE_LCONN
-  beq gbl_addr_new
-  lda #WQ_GBL_R_NOHOST
-gbl_send_why:
-  .as : .xl
-  jmp rm_reason_pop
-gbl_sent:
-  .as : .xl
-  jsr gbl_take
-  lda #$02                  ; confirm blip
-  sta @SFX_MAILBOX
-  lda !GL_NEW
-  cmp #WQ_GBL_MODE_RHOST
-  bcc gbl_pick_out
-  jsr gbl_has
-  bcs gbl_room_new
-gbl_pick_out:
-  .as : .xl
-  rts
-
-; gbl_addr: the other side's address typed on the name keyboard (the one in force to start
-; with), then the request of Local: connect with it (GL_HOST, where rm_req reads it).  Nothing
-; typed, or B: nothing sent.
-gbl_addr:
-  .as : .xl
-  jsr ra_wipe
-  ldx #$0000
-gbl_addr_cp:
-  .as : .xl
-  lda !GL_HOST, x
-  sta @WIFI_BLK+WQ_REQ_GBL_HOST, x
-  beq gbl_addr_kbd
-  inx
-  cpx #WQ_GBL_HOST_LEN-1
-  bcc gbl_addr_cp
-  bra gbl_addr_kbd
-gbl_addr_new:
-  .as : .xl
-  jsr ra_wipe
-gbl_addr_kbd:
-  .as : .xl
-  ldx #!text_link_gbl_kaddr
-  jsr ra_pre_str
-  lda #WQ_GBL_HOST_LEN-1    ; 62 bytes and the NUL
-  ldx #!WIFI_BLK+WQ_REQ_GBL_HOST
-  jsl @wf_kbd_far
-  .as : .xl
-  bcc gbl_addr_cancel
-  lda @WIFI_BLK+WQ_REQ_GBL_HOST
-  beq gbl_addr_cancel
-  ldx #WQ_GBL_HOST_LEN-1
-gbl_addr_keep:
-  .as : .xl
-  lda @WIFI_BLK+WQ_REQ_GBL_HOST, x
-  sta !GL_HOST, x
-  dex
-  bpl gbl_addr_keep
-  lda #WQ_GBL_MODE_LCONN
-  jmp gbl_send
-gbl_addr_cancel:
-  .as : .xl
-  jmp ra_wipe
-
-; gbl_lim: SV_LIM = X + GL_TXWD (where bx_cat stops) and GL_PEND = X + GL_PADW (where gbl_pad
-; stops).  Keeps X.
-gbl_lim:
-  .as : .xl
-  lda !GL_PADW
-  rep #$20 : .al
-  and #$00ff
-  stx !GL_PEND
-  clc
-  adc !GL_PEND
-  sta !GL_PEND
-  lda !GL_TXWD
-  and #$00ff
-  stx !SV_LIM
-  clc
-  adc !SV_LIM
-  sta !SV_LIM
-  sep #$20 : .as
-  rts
-
-; gbl_pad: blanks from $7E:X up to GL_PEND (none past it), then the NUL: a row as wide as the
-; others, so the window is the width gbl_menu counts on and a shorter text covers a longer one
-gbl_pad:
-  .as : .xl
-  cpx !GL_PEND
-  bcs gbl_pad_e
-  lda #$20
-  sta !$0000, x
-  inx
-  bra gbl_pad
-gbl_pad_e:
-  .as : .xl
-  stz !$0000, x
-  rts
-
-; gbl_lblw: A = the widest row text of GL_TAB (each row's long pointer +1, up to the end)
-gbl_lblw:
-  .as : .xl
-  stz !GL_WW
-  ldx #!GL_TAB+4
-gbl_lblw_l:
-  .as : .xl
-  lda !$0000, x
-  beq gbl_lblw_o
-  rep #$20 : .al
-  lda !$0001, x
-  sta print_ptr
-  sep #$20 : .as
-  lda !$0003, x
-  sta print_ptr+2
-  jsr gbl_slen
-  cmp !GL_WW
-  bcc gbl_lblw_n
-  sta !GL_WW
-gbl_lblw_n:
-  .as : .xl
-  rep #$20 : .al
-  txa
-  clc
-  adc #MENU_ENTRY_SIZE
-  tax
-  sep #$20 : .as
-  bra gbl_lblw_l
-gbl_lblw_o:
-  .as : .xl
-  lda !GL_WW
-  rts
-
-; gbl_slen: A = the length of the string [print_ptr] (0 and 1 end it).  Keeps X.
-gbl_slen:
-  .as : .xl
-  ldy #$0000
-gbl_slen_n:
-  .as : .xl
-  lda [print_ptr], y
-  cmp #$02
-  bcc gbl_slen_e
-  iny
-  bra gbl_slen_n
-gbl_slen_e:
-  .as : .xl
-  tya
-  rts
-
-; gbl_valw: A = the widest of the Connection row's values (RM_TAB's value table, resolved by
-; rm_kv): three entries of 5 bytes, a key and a long pointer
-gbl_valw:
-  .as : .xl
-  stz !GL_VW
-  ldx #!RM_TAB+RM_T_KV+2
-gbl_valw_l:
-  .as : .xl
-  rep #$20 : .al
-  lda !$0000, x
-  sta print_ptr
-  sep #$20 : .as
-  lda !$0002, x
-  sta print_ptr+2
-  jsr gbl_slen
-  cmp !GL_VW
-  bcc gbl_valw_s
-  sta !GL_VW
-gbl_valw_s:
-  .as : .xl
-  inx
-  inx
-  inx
-  inx
-  inx
-  cpx #!RM_TAB+RM_T_KV+2+15
-  bcc gbl_valw_l
-  lda !GL_VW
-  rts
-
-; gbl_tabw: Y = the word A of the table at $C4:X (a label of this bank)
-gbl_tabw:
-  .as : .xl
-  rep #$20 : .al
-  and #$00ff
-  asl
-  sta !SV_T2
-  txa
-  clc
-  adc !SV_T2
-  tax
-  lda @$c40000, x
-  tay
-  sep #$20 : .as
-  rts
-
-; gbl_st_label: Y = the label of the State row's text: the reason's when the Link gives one
-; (the rooms' texts: rm_reason_lbl; "not paired" in its own words as a state), the state's
-; otherwise; "not available" for a value this menu does not know
-gbl_st_label:
-  .as : .xl
-  lda !GL_REASON
-  beq gbl_st_state
-  ldy #!text_link_gbl_r1
-  cmp #WQ_GBL_R_NOTPAIRED
-  beq gbl_st_out
-  jsr rm_reason_lbl
-  txy
-  rts
-gbl_st_state:
-  .as : .xl
-  lda !GL_STATE
-  cmp #WQ_GBL_ST_ERROR
-  bcs gbl_st_na
-  ldx #!gbl_stab
-  bra gbl_tabw
-gbl_st_na:
-  .as : .xl
-  ldy #!text_link_gbl_na
-gbl_st_out:
-  .as : .xl
-  rts
-
-; gbl_texts: the rows' texts from the state: "Mode: <mode>", "Address: <address>" or "Code:
-; <code>", "State: <state>"
-; The rows are padded with blanks (gbl_pad) so the window ends where the Link submenu's does
-; (its window_w in SV_SAVE: 6 columns of border and margin, one step in), and nothing of the
-; rows behind shows around it: GL_PADMAX at the most.  With the Connection row the value column
-; takes its part of that, and the texts are cut shorter (GL_TXWD) so the window fits.
-gbl_texts:
-  .as : .xl
-  stz !GL_POL               ; the Connection row: a room mode, and a Link with the rooms' block
-  stz !GL_VW
-  lda #GL_TXW
-  sta !GL_TXWD
-  lda !GL_MODE
-  cmp #WQ_GBL_MODE_RHOST
-  bcc gbl_texts_p
-  jsr gbl_has
-  bcc gbl_texts_p
-  inc !GL_POL
-  jsr rm_kv                 ; the values, resolved, and the widest of them
-  jsr gbl_valw
-  lda #GL_POLRM
-  sec
-  sbc !GL_VW
-  cmp #GL_TXW+1
-  bcs gbl_texts_p
-  sta !GL_TXWD
-gbl_texts_p:
-  .as : .xl
-  lda !SV_SAVE+2
-  sec
-  sbc #$06
-  bcs gbl_texts_pm
-  lda #$00
-gbl_texts_pm:
-  .as : .xl
-  sta !GL_PADW
-  lda !GL_POL               ; (the value column's share: its width and 3 columns between)
-  beq gbl_texts_pv
-  lda !GL_PADW
-  sec
-  sbc !GL_VW
-  bcc gbl_texts_pz
-  sbc #$03
-  bcs gbl_texts_pn
-gbl_texts_pz:
-  .as : .xl
-  lda #$00
-  bra gbl_texts_pn
-gbl_texts_pv:
-  .as : .xl
-  lda !GL_PADW
-gbl_texts_pn:
-  .as : .xl
-  cmp #GL_PADMAX+1
-  bcc gbl_texts_ps
-  lda #GL_PADMAX
-gbl_texts_ps:
-  .as : .xl
-  sta !GL_PADW
-gbl_texts_w:
-  .as : .xl
-  ldx #!GL_MDTXT
-  jsr gbl_lim
-  ldy #!text_link_gbl_mode
-  jsr bx_lcat
-  jsr bx_sp
-  phx
-  ldy #!gbl_qmark           ; a mode this menu does not know
-  lda !GL_MODE
-  cmp #WQ_GBL_MODE_RJOIN+1
-  bcs gbl_texts_m
-  ldx #!gbl_mtab
-  jsr gbl_tabw
-gbl_texts_m:
-  .as : .xl
-  plx
-  jsr bx_lcat
-  jsr gbl_pad
-  ldx #!GL_VLTXT
-  jsr gbl_lim
-  lda !GL_MODE
-  beq gbl_texts_st          ; off: no such row
-  cmp #WQ_GBL_MODE_RHOST
-  bcs gbl_texts_code
-  ldy #!text_link_gbl_addr
-  jsr bx_lcat
-  jsr bx_sp
-  ldy #!GL_HOST
-  bra gbl_texts_val
-gbl_texts_code:
-  .as : .xl
-  ldy #!text_link_gbl_code
-  jsr bx_lcat
-  jsr bx_sp
-  ldy #!GL_CODE
-gbl_texts_val:
-  .as : .xl
-  jsr gbl_raw
-  jsr gbl_pad
-gbl_texts_st:
-  .as : .xl
-  ldx #!GL_STTXT
-  jsr gbl_lim
-  ldy #!text_link_gbl_st
-  jsr bx_lcat
-  jsr bx_sp
-  lda !GL_REASON
-  bne gbl_texts_lbl
-  lda !GL_STATE
-  cmp #WQ_GBL_ST_LINKED
-  bne gbl_texts_lbl
-  lda !RA_USER
-  beq gbl_texts_lbl
-  phx
-  ldx #!text_link_gbl_conn  ; "Connected to <name>", the name made printable
-  jsr ra_compose
-  plx
-  jsr bx_cat
-  jmp gbl_pad
-gbl_texts_lbl:
-  .as : .xl
-  phx
-  jsr gbl_st_label
-  plx
-  jsr bx_lcat
-  jmp gbl_pad
-
-; gbl_raw: the text at $7E:Y appended at $7E:X up to SV_LIM, '?' for what the font cannot show
-; as one cell; "-" for an empty one.  A NUL at X.
-gbl_raw:
-  .as : .xl
-  lda !$0000, y
-  bne gbl_raw_l
-  lda #$2d
-  sta !$0000, x
-  inx
-  bra gbl_raw_end
-gbl_raw_l:
-  .as : .xl
-  cpx !SV_LIM
-  bcs gbl_raw_end
-  lda !$0000, y
-  beq gbl_raw_end
-  cmp #$20
-  bcc gbl_raw_q
-  cmp #$7f
-  bcc gbl_raw_put
-gbl_raw_q:
-  .as : .xl
-  lda #$3f
-gbl_raw_put:
-  .as : .xl
-  sta !$0000, x
-  inx
-  iny
-  bra gbl_raw_l
-gbl_raw_end:
-  .as : .xl
-  stz !$0000, x
-  rts
-
-; gbl_hdr: the header of the two tables at $7E:Y: one line a row, titled with the row's label.
-; Y past it.
-gbl_hdr:
-  .as : .xl
-  phy
-  rep #$20 : .al
-  lda #4-1
-  ldx #!gbl_t_hdr
-  jsr lk_copy
-  .as : .xl
-  plx
-  phy
-  inx
-  jsr lk_fix
-  ply
-  rts
-
-; gbl_desc: the description of the row at $7E:X = label Y of this bank.  Keeps X.
-gbl_desc:
-  .as : .xl
-  phx
-  tyx
-  jsr c4_str
-  plx
-  rep #$20 : .al
-  lda print_src
-  sta !$000b, x
-  sep #$20 : .as
-  lda print_bank
-  sta !$000d, x
-  rts
-
-; gbl_tabbuild: GL_TAB from the templates: Mode; the Address (only shown in Local: host) or
-; the Code and, with the rooms' block, the Connection (none of them with the mode off); State.
-; With the room there (GL_LIVE) the Code and the State open its window, and say so; without
-; it the Code is only shown in Room: create.
-gbl_tabbuild:
-  .as : .xl
-  ldy #!GL_TAB
-  jsr gbl_hdr
-  ldx #!gbl_t_mode
-  jsr bx_addrow
-  lda !GL_MODE
-  beq gbl_tab_st
-  cmp #WQ_GBL_MODE_RHOST
-  bcs gbl_tab_code
-  ldx #!gbl_t_addr
-  jsr bx_addrow
-  lda !GL_MODE
-  cmp #WQ_GBL_MODE_LCONN
-  beq gbl_tab_st
-  phy
-  ldy #!mdesc_link_gbl_myaddr
-  bra gbl_tab_info
-gbl_tab_code:
-  .as : .xl
-  ldx #!gbl_t_code
-  jsr bx_addrow
-  phy
-  lda !GL_LIVE
-  bne gbl_tab_win
-  lda !GL_MODE
-  cmp #WQ_GBL_MODE_RHOST
-  bne gbl_tab_pol
-  ldy #!mdesc_link_gbl_mycode
-gbl_tab_info:
-  .as : .xl
-  jsr gbl_desc
-  lda #MTYPE_INFO
-  sta !$0000, x
-  bra gbl_tab_pol
-gbl_tab_win:
-  .as : .xl
-  ldy #!mdesc_link_gbl_room
-  jsr gbl_desc
-gbl_tab_pol:
-  .as : .xl
-  ply
-  lda !GL_POL
-  beq gbl_tab_st
-  phy
-  jsr rm_kv
-  ply
-  ldx #!rm_t_polrow
-  jsr bx_addrow
-gbl_tab_st:
-  .as : .xl
-  ldx #!gbl_t_st
-  jsr bx_addrow
-  lda !GL_LIVE
-  beq gbl_tab_end
-  phy
-  ldy #!mdesc_link_gbl_room
-  jsr gbl_desc
-  ply
-gbl_tab_end:
-  .as : .xl
-  lda #$00
-  sta !$0000, y
-  rts
-
-; gbl_pickbuild: GL_PICK = the five modes, the two rooms grey while the Link is not paired
-gbl_pickbuild:
-  .as : .xl
-  ldy #!GL_PICK
-  jsr gbl_hdr
-  ldx #!gbl_t_m0
-gbl_pickbuild_l:
-  .as : .xl
-  phx
-  jsr bx_addrow             ; X = the row, Y past it
-  lda !GL_FLAGS
-  and #WQ_GBLF_PAIRED
-  eor #WQ_GBLF_PAIRED
-  sta !17, x                ; the rooms' rows: bx_flagged greys on it
-  rep #$20 : .al
-  pla
-  clc
-  adc #MENU_ENTRY_SIZE
-  tax
-  sep #$20 : .as
-  cpx #!gbl_t_m0+5*MENU_ENTRY_SIZE
-  bcc gbl_pickbuild_l
-  lda #$00
-  sta !$0000, y
-  rts
-
 ; ======================================================================
-;  The tables and the templates (copied to WRAM, then resolved: lk_fix).
+;  The templates (copied to WRAM, then resolved: link.a65 lk_fix)
 ; ======================================================================
-gbl_qmark .byt "?", 0
-; the Mode row's values, WQ_GBL_MODE_* in order
-gbl_mtab:
- .word !text_link_gbl_m0, !text_link_gbl_m1, !text_link_gbl_m2, !text_link_gbl_m3, !text_link_gbl_m4
-; the State row's texts by state, WQ_GBL_ST_OFF .. WQ_GBL_ST_LINKED (by reason: room.a65 rm_t_reasons)
-gbl_stab:
- .word !text_link_gbl_m0, !text_link_gbl_s1, !text_link_gbl_s2, !text_link_gbl_s3
-
-; the Link submenu's row (gbl_row): its text is GL_ROWTXT
-gbl_t_row:
- .byt  MTYPE_FUNC
- .word !GL_ROWTXT
- .byt  $7e
- .word !link_h_gbl-1
- .byt  ^link_h_gbl
- .byt  0
- .byt  0,0,0
- .word !mdesc_link_gbl
- .byt  ^mdesc_link_gbl
- .byt  0,0,0
- .byt  0,0,0
- .byt  0,0,0
-
-; GL_TAB and GL_PICK's header: one line a row, titled "Game Boy link cable"
-gbl_t_hdr:
+gbx_t_hdr:
  .byt  1
  .word !mtext_link_gbl
  .byt  ^mtext_link_gbl
-
-; GL_TAB's rows (gbl_tabbuild)
-gbl_t_mode:
+gbx_t_create:
  .byt  MTYPE_FUNC_CLOSE
- .word !GL_MDTXT
- .byt  $7e
- .word !gbl_pk_mode-1
- .byt  ^gbl_pk_mode
+ .word !mtext_link_rm_create
+ .byt  ^mtext_link_rm_create
+ .word !gbx_pk_create-1
+ .byt  ^gbx_pk_create
  .byt  0
  .byt  0,0,0
- .word !mdesc_link_gbl_mode
- .byt  ^mdesc_link_gbl_mode
+ .word !mdesc_link_rm_create
+ .byt  ^mdesc_link_rm_create
  .byt  0,0,0
  .byt  0,0,0
- .byt  0,0,0
-gbl_t_addr:
+ .word !(rm_grey_pair-1)
+ .byt  ^(rm_grey_pair-1)
+gbx_t_join:
  .byt  MTYPE_FUNC_CLOSE
- .word !GL_VLTXT
- .byt  $7e
- .word !gbl_pk_val-1
- .byt  ^gbl_pk_val
+ .word !mtext_link_rm_join
+ .byt  ^mtext_link_rm_join
+ .word !gbx_pk_join-1
+ .byt  ^gbx_pk_join
  .byt  0
  .byt  0,0,0
- .word !mdesc_link_gbl_addr
- .byt  ^mdesc_link_gbl_addr
+ .word !mdesc_link_rm_join
+ .byt  ^mdesc_link_rm_join
  .byt  0,0,0
  .byt  0,0,0
- .byt  0,0,0
-gbl_t_code:
- .byt  MTYPE_FUNC_CLOSE
- .word !GL_VLTXT
- .byt  $7e
- .word !gbl_pk_val-1
- .byt  ^gbl_pk_val
- .byt  0
- .byt  0,0,0
- .word !mdesc_link_gbl_code
- .byt  ^mdesc_link_gbl_code
- .byt  0,0,0
- .byt  0,0,0
- .byt  0,0,0
-gbl_t_st:
- .byt  MTYPE_FUNC_CLOSE
- .word !GL_STTXT
- .byt  $7e
- .word !gbl_pk_st-1
- .byt  ^gbl_pk_st
- .byt  0
- .byt  0,0,0
- .word !mdesc_link_gbl_st
- .byt  ^mdesc_link_gbl_st
- .byt  0,0,0
- .byt  0,0,0
- .byt  0,0,0
-
-; GL_PICK's rows (gbl_pickbuild), five in a row.  Byte 17 is written per row from the Link's
-; pairing; only the rooms' rows have the predicate that reads it.
-gbl_t_m0:
- .byt  MTYPE_FUNC_CLOSE
- .word !text_link_gbl_m0
- .byt  ^text_link_gbl_m0
- .word !gbl_pk-1
- .byt  ^gbl_pk
- .byt  0
- .byt  0,0,0
- .word !mdesc_link_gbl_m0
- .byt  ^mdesc_link_gbl_m0
- .byt  0,0,0
- .byt  0,0,0
- .byt  0,0,0
+ .word !(rm_grey_pair-1)
+ .byt  ^(rm_grey_pair-1)
+gbx_t_lhost:
  .byt  MTYPE_FUNC_CLOSE
  .word !text_link_gbl_m1
  .byt  ^text_link_gbl_m1
- .word !gbl_pk-1
- .byt  ^gbl_pk
+ .word !gbx_pk_lhost-1
+ .byt  ^gbx_pk_lhost
  .byt  0
  .byt  0,0,0
  .word !mdesc_link_gbl_m1
@@ -1133,11 +412,12 @@ gbl_t_m0:
  .byt  0,0,0
  .byt  0,0,0
  .byt  0,0,0
+gbx_t_lconn:
  .byt  MTYPE_FUNC_CLOSE
  .word !text_link_gbl_m2
  .byt  ^text_link_gbl_m2
- .word !gbl_pk-1
- .byt  ^gbl_pk
+ .word !gbx_pk_lconn-1
+ .byt  ^gbx_pk_lconn
  .byt  0
  .byt  0,0,0
  .word !mdesc_link_gbl_m2
@@ -1145,29 +425,16 @@ gbl_t_m0:
  .byt  0,0,0
  .byt  0,0,0
  .byt  0,0,0
+gbx_t_off:
  .byt  MTYPE_FUNC_CLOSE
- .word !text_link_gbl_m3
- .byt  ^text_link_gbl_m3
- .word !gbl_pk-1
- .byt  ^gbl_pk
+ .word !text_link_gbl_off
+ .byt  ^text_link_gbl_off
+ .word !gbx_pk_off-1
+ .byt  ^gbx_pk_off
  .byt  0
  .byt  0,0,0
- .word !mdesc_link_gbl_m3
- .byt  ^mdesc_link_gbl_m3
+ .word !mdesc_link_gbl_m0
+ .byt  ^mdesc_link_gbl_m0
  .byt  0,0,0
  .byt  0,0,0
- .word !(bx_flagged-1)
- .byt  ^(bx_flagged-1)
- .byt  MTYPE_FUNC_CLOSE
- .word !text_link_gbl_m4
- .byt  ^text_link_gbl_m4
- .word !gbl_pk-1
- .byt  ^gbl_pk
- .byt  0
  .byt  0,0,0
- .word !mdesc_link_gbl_m4
- .byt  ^mdesc_link_gbl_m4
- .byt  0,0,0
- .byt  0,0,0
- .word !(bx_flagged-1)
- .byt  ^(bx_flagged-1)

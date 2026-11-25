@@ -206,7 +206,8 @@ static void nb_caps(void) {
                   | (menu_cap_feat() & MENU_CAP_FEAT_RA ? NB_CAP_RA_CFG : 0)
 #endif
                   | (CFG.link_clock ? 0 : NB_CAP_CLOCK_MANUAL)
-                  | NB_CAP2_LPSAVE << 8                    /* +25, CAPS2 */
+                  | (NB_CAP2_LPSAVE | NB_CAP2_FILECRC) << 8   /* +25, CAPS2 */
+                  | (menu_cap_feat() & MENU_CAP_FEAT_FWCHAN ? NB_CAP2_FWCHAN << 8 : 0)
                   , NB(NB_H_CAPS));
 }
 

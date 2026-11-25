@@ -1221,9 +1221,15 @@ text_cdel_nonet         .byt "The cloud did not answer", 0
 text_cdel_long          .byt "The name is too long for the cloud", 0
 ; Settings > Link > the LED row ("Enable LED: <on/off/none>", text_link_led), and the popup of a Link
 ; row pressed with no Link on the port
-text_link_led           .byt "Enable LED:", 0
+text_link_led           .byt "Enable LED", 0
 text_link_ledon         .byt "On", 0
 text_link_ledoff        .byt "Off", 0
+; Settings > Link > Firmware updates, with a Link that has the update's channels (fwchan.a65, bank
+; $C4): the betas row, "<label> <Yes / No>" (31 columns in all), and the sd2snes row's note when
+; the beta channel had to fall back on the releases
+mtext_link_fwbeta       .byt "Receive betas", 0
+mdesc_link_fwbeta       .byt "Also offer the sd2snes beta versions. Betas are test versions and may have bugs", 0
+text_link_fwnobeta      .byt "betas unavailable", 0
 text_link_lednone       .byt "no LED", 0
 text_link_nodev         .byt "sd2snes+ Link not found", 0
 ; Settings > Link > the clock row (a Link 0.19.0 or later): the Link sets the cart's clock
@@ -1231,6 +1237,22 @@ text_link_nodev         .byt "sd2snes+ Link not found", 0
 mtext_lk3_clock        .byt "Set clock via Link", 0
 mdesc_lk3_clock        .byt "Date and time from the internet at power-on", 0
 mdesc_link_led          .byt "The light on the sd2snes+ Link: A turns it on or off, and the Link keeps the choice", 0
+; Settings > Link > the Wi-Fi row's description, after its own text, with a Link 0.26.0 or later that
+; measured its NAT (link.a65 lk_nat_desc): "<mdesc_link_natwifi>. NAT: <type>", for an open one how
+; the Link opened its port, and CGNAT.  mdesc_link_natwifi is a short form of mdesc_wifi_row: with
+; the longest type, " (NAT-PMP)" and ", CGNAT" the whole text must fit TWO lines of 48 columns,
+; wrapped word by word (the box of a full Link submenu; the Ciclone test checks every language).
+; The methods are the same in every language.
+mdesc_link_natwifi      .byt "The Link's network: status, scan, connect, forget", 0
+text_link_nat           .byt ". NAT: ", 0
+text_link_nat_open      .byt "Open", 0
+text_link_nat_mod       .byt "Moderate", 0
+text_link_nat_strict    .byt "Strict", 0
+text_link_nat_blocked   .byt "Blocked", 0
+text_link_nat_pcp       .byt " (PCP)", 0
+text_link_nat_pmp       .byt " (NAT-PMP)", 0
+text_link_nat_upnp      .byt " (UPnP)", 0
+text_link_nat_cgnat     .byt ", CGNAT", 0
 ; Settings > Link > the cloud account row ("<text_link_cl> <not paired / name / code>", a Link
 ; 0.8.0 or later), the pairing screen (48 columns, centred: the page, its address, the code),
 ; and the unpair question.  text_link_cl_url is the same in every language.
@@ -1264,25 +1286,36 @@ text_link_radio_end     .byt "The Link stopped the radio", 0
 ; the grey line under Status (why nothing is on the air, or that the choice waits for the Town), the source list's card
 ; row (21 columns at most: the list's names are cut there), and the schedule screen (48 columns)
 mtext_link_bsx          .byt "Satellaview", 0
-text_link_bsx_src       .byt "Source:", 0
+mdesc_link_bsx          .byt "Satellaview broadcasts through the sd2snes+ Link", 0
+text_link_bsx_src       .byt "Source", 0
 text_link_bsx_card      .byt "Card (/sd2snes/bsx/)", 0
 mdesc_lk3_bsxcard       .byt "Saved on the card", 0
 mdesc_link_bsx_src      .byt "A GameDB transmission, or /sd2snes/bsx/ on the card (offline). It applies at the next start of the Town", 0
-text_link_bsx_st        .byt "Status:", 0
+text_link_bsx_st        .byt " ", 129, "Status", 0
+mdesc_link_bsxst        .byt "Whether the chosen transmission is on the air now", 0
 text_link_bsx_on        .byt "Online", 0
 text_link_bsx_off       .byt "Offline", 0
 text_link_bsx_m1        .byt "No transmission at the moment", 0
+mdesc_lk3_bsxmsg        .byt "Why nothing is on the air, or when the choice applies", 0
 text_link_bsx_m2        .byt "No transmission on the air now", 0
 text_link_bsx_m3        .byt "No broadcast in /sd2snes/bsx/", 0
 text_link_bsx_m4        .byt "This transmission is off the air", 0
 text_link_bsx_m5        .byt "Satellaview is off on the Link", 0
 text_link_bsx_pend      .byt "Applies at the next start of the Town", 0
-text_link_bsx_keep      .byt "Save the last transmission:", 0
+text_link_bsx_keep      .byt "Save the last transmission", 0
 mdesc_link_bsx_keep     .byt "Saves it to /sd2snes/bsx/ on the card, so the Card source plays it offline", 0
 mtext_link_bsx_sch      .byt "Schedule", 0
+mdesc_lk3_bsxsch        .byt "Today's programmes of the chosen transmission", 0
 text_link_sch_card      .byt "No schedule for the card", 0
 text_link_sch_none      .byt "No schedule for today", 0
 text_link_sch_keys      .byt 241, 242, ":Scroll <>:Page L/R:Top/End B:Back", 0
+text_link_clk           .byt "Clock", 0
+mdesc_link_tzclk          .byt "The date and time the Link sets on the cartridge, from the internet, in your time zone", 0
+text_link_tz            .byt "Time zone", 0
+mdesc_link_tz           .byt "The region of your time zone. The Link follows its daylight saving time", 0
+text_link_tzcity        .byt " ", 129, "City", 0
+mdesc_link_tzcity       .byt "The city whose time the clock keeps", 0
+text_link_tzoff         .byt " ", 129, "Now", 0
 ; The online rooms (room.a65, bank $C4): the game's context menu row, its submenu ("Create a room",
 ; "Join with a code", "Connection": <value>), the lobby (48 columns, centred: "<Room code:>  K 7 P 3 Q X",
 ; what the room is at, "<Player:> name  (console)" or "<The room expires in> 9:42", "<Path:> direct
@@ -1357,43 +1390,25 @@ text_link_rm_r33b       .byt "Nothing was changed. Try again.", 0
 mtext_link_lpg          .byt "Link Play", 127, 128, 0
 mdesc_link_lpg          .byt "The games two consoles can play together over the internet, as the server lists them", 0
 text_link_lpg_empty     .byt "No Link Play games on the server yet", 0
-; Settings > Link > Link cable, the Game Boy's (link.a65's row, gblink.a65: a Link 0.21.0 or later).  The
-; submenu's rows are "<label> <value>" in 40 columns: Mode (text_link_gbl_m0..m4, also the mode
-; list's rows), Address or Code, State (m0, s1..s3, "<conn> <name>", or the reason r1..r13 the Link
-; gives, WQ_GBL_R_* of src/netblk.h in that order; na for one the menu does not know).  The reasons
-; are also the popups of a mode the Link refused.  mdesc_link_gbl_room: the Code and State rows of a
-; room that is there, where A opens the room's window.  mtext_link_gblx: the same name as the row of a
-; Game Boy game's context menu (room.a65), with the ellipsis; its description is mdesc_link_rm_ctx.
+; The Game Boy link cable of a Game Boy game's context menu (room.a65's row, gblink.a65): its title,
+; the row with the ellipsis (mtext_link_gblx, described by mdesc_link_gbl), Local: host / Local:
+; connect and their descriptions, the address popup (mdesc_link_gbl_myaddr), the row that turns a
+; local mode off (its description mdesc_link_gbl_m0), and the lobby's state texts s2 / s3 / conn.
+; r2..r13 are the reasons the Link gives, WQ_GBL_R_* of src/netblk.h in that order (room.a65's table).
 mtext_link_gbl          .byt "Link cable", 0
 mtext_link_gblx         .byt "Link cable", 127, 128, 0
-mdesc_link_gbl          .byt "A Game Boy game's link cable over the network, through the sd2snes+ Link", 0
-text_link_gbl_mode      .byt "Mode:", 0
-mdesc_link_gbl_mode     .byt "How the Link finds the other player: on your network, or in a room on the internet", 0
-text_link_gbl_addr      .byt "Address:", 0
-mdesc_link_gbl_addr     .byt "The other side's name or address on your network (name:port for another port). A changes it", 0
+mdesc_link_gbl          .byt "This game's link cable over the network", 0
 mdesc_link_gbl_myaddr   .byt "Type this address on the other side", 0
-text_link_gbl_code      .byt "Code:", 0
-mdesc_link_gbl_code     .byt "The code the other player's room shows. A types another one", 0
-mdesc_link_gbl_mycode   .byt "Give this code to the other player", 0
-mdesc_link_gbl_room     .byt "A opens the room: its code, the other player and the connection", 0
-text_link_gbl_st        .byt "State:", 0
-mdesc_link_gbl_st       .byt "What the Link's link cable is doing. The link starts with a Game Boy game. A asks again", 0
-text_link_gbl_m0        .byt "Off", 0
 text_link_gbl_m1        .byt "Local: host", 0
 text_link_gbl_m2        .byt "Local: connect", 0
-text_link_gbl_m3        .byt "Room: create", 0
-text_link_gbl_m4        .byt "Room: join", 0
+text_link_gbl_off       .byt "Turn the link cable off", 0
 mdesc_link_gbl_m0       .byt "The link cable stays unplugged", 0
 mdesc_link_gbl_m1       .byt "The Link waits on your network for an emulator or another Link to connect", 0
 mdesc_link_gbl_m2       .byt "The Link connects to an emulator or another Link on your network", 0
-mdesc_link_gbl_m3       .byt "Opens a room on the internet and shows its code for the other player. Needs a paired Link", 0
-mdesc_link_gbl_m4       .byt "Enters the room of the code the other player gives you. Needs a paired Link", 0
-text_link_gbl_s1        .byt "Waiting for a Game Boy game", 0
 text_link_gbl_s2        .byt "Waiting for the other player", 0
 text_link_gbl_s3        .byt "Connected", 0
 text_link_gbl_conn      .byt "Connected to", 0
 text_link_gbl_na        .byt "Not available", 0
-text_link_gbl_r1        .byt "Link not paired", 0
 text_link_gbl_r2        .byt "No internet", 0
 text_link_gbl_r3        .byt "Rooms are switched off", 0
 text_link_gbl_r4        .byt "Invalid or expired code", 0

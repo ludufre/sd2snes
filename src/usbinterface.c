@@ -51,6 +51,7 @@
 #include "yaml.h"
 #include "wdiag.h"
 #include "netblk.h"
+#include "filecrc.h"
 
 static inline void __DMB2(void) { asm volatile ("dmb" ::: "memory"); }
 
@@ -126,7 +127,9 @@ enum usbint_server_stream_state_e { FOREACH_SERVER_STREAM_STATE(GENERATE_ENUM) }
   OP(USBINT_SERVER_OPCODE_STREAM)               \
   OP(USBINT_SERVER_OPCODE_TIME)                 \
                                                 \
-  OP(USBINT_SERVER_OPCODE_RESPONSE)             
+  OP(USBINT_SERVER_OPCODE_RESPONSE)             \
+  /* sd2snes+: after RESPONSE (0x0f, the protocol's), so the opcodes before keep their numbers */ \
+  OP(USBINT_SERVER_OPCODE_CRC)
 enum usbint_server_opcode_e { FOREACH_SERVER_OPCODE(GENERATE_ENUM) };
 #ifdef DEBUG_USB
 static const char *usbint_server_opcode_s[] = { FOREACH_SERVER_OPCODE(GENERATE_STRING) };
@@ -884,6 +887,15 @@ int usbint_handler_cmd(void) {
             server_info.offset |= cmd_buffer[258]; server_info.offset <<= 8;
             server_info.offset |= cmd_buffer[259]; server_info.offset <<= 0;
         }
+        break;
+    }
+    case USBINT_SERVER_OPCODE_CRC: {
+        /* sizes and CRC-32s of card files, read here (filecrc.h): no data phase. Only the menu
+           serves it: in a game the read would hold the game loop (an MSU-1 DAC, the hooks) */
+        server_info.total_size = 0;
+        if (netblk_current_mode() != NB_MODE_MENU) server_info.error = FILECRC_E_BUSY;
+        else filecrc_serve((const uint8_t *)cmd_buffer, (uint8_t *)send_buffer[send_buffer_index], &fh,
+                           file_buf, sizeof(file_buf));
         break;
     }
     default: // unrecognized

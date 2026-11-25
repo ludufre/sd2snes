@@ -539,6 +539,7 @@ menu_desc_redraw:
   sep #$20 : .as
   lda @menu_desc_on
   beq mdr_skip
+  jsl @msel_nosel            ; fork: past a row the bar does not stop on (fmres.a65)
   jsr menu_desc_erase
   jsr menu_desc_draw
 mdr_skip:
@@ -1327,7 +1328,13 @@ show_menu_editvalue:
     lda #$00
 +   sta cur_lang
     jsl @bgx_lang_gate         ; a CJK language: load its file (or fall back to English)
+    lda menu_close             ; fork: a Link row's value closes its menu (link.a65 lk_vclose)
+    cmp #$a5
+    beq smev_close
     jmp show_menu_cont
+smev_close:
+    stz menu_close
+    jmp show_menu_out
 #undef _locals
 
 ; params:
@@ -1647,10 +1654,8 @@ menu_print_opt_string:
   sta @print_src
   sep #$20 : .as
   jsr menu_check_disabled_func
-  lda #$01
-  bcc +
-  lda #$06
-+ sta @print_pal
+  jsl @mpo_pal               ; fork: 1, 6 when grey, or the row's own (fmres.a65)
+  sta @print_pal
   lda #$40
   sta @print_count
   lda #^stringbuf
@@ -1954,6 +1959,8 @@ menu_edit_value:
   jsr (menu_tab_edit_value_dialogs, x)
   bcc +
   jsr snd_fx_confirm   ; value set (covers EVERY dialog type; preserves carry/regs)
+  jsl @mev_post        ; fork: a Link row's value goes to the Link instead (fmres.a65)
+  bcs mev_font_done
   lda #CMD_SAVE_CFG
 - sta @MCU_CMD
   cmp @SNES_CMD

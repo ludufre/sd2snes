@@ -1,0 +1,169 @@
+; ======================================================================
+;  Main menu > Link > Firmware updates: the channel of the cartridge's update (bank $C4, linked
+;  after lpgames.a65 and before c4end.a65).  The screen is fwdl.a65's, in bank $C3, which has no
+;  room for this: it calls in here by jsl (Main menu > Link, the only way to that screen, runs from
+;  this bank, so it is there).
+;
+;  A Link whose answer says WQ_FWF_CHAN (src/netblk.h) has two channels: stable (the releases)
+;  and beta (the betas too).  fwc_row puts the third row of the submenu, the value row "Receive
+;  betas" Yes / No (FW_V_BETA, from the channel the answer says: FW_CHAN, WQ_A_FW_CHAN); the other
+;  value picked closes the submenu (link.a65 lkc_beta, lk_vclose) and fwdl.a65's link_h_fw asks for
+;  the other channel.  fwc_note: a beta channel that read no manifest
+;  (WQ_A_FW_SRC = WQ_FWSRC_GITHUB, the Link fell back on the releases) with nothing to install
+;  says " (betas unavailable)" on the sd2snes row instead of "up to date".
+;
+;  Runs like fwdl.a65: DP 0, DB $7E, .as/.xl, in and out.  WRAM: fwdl.a65's FW_VARS (lockstep:
+;  the defines below), FW_V_BETA for the row's value.  Strings: mtext_link_fwbeta, its mdesc_ and
+;  text_link_fwnobeta, this bank's pool (c4_str).  Every label here starts with fwc_.
+; ======================================================================
+.link page $c4
+#include "memmap.i65"
+; memmap.i65 re-asserts '.link page $c0' on include; re-declare $c4 AFTER it.
+.link page $c4
+
+/* fwdl.a65's (lockstep) */
+#define FW_CST      FW_VARS+0
+#define FW_FLAGS    FW_VARS+4
+#define FW_ACT      FW_VARS+6
+#define FW_LIM      FW_VARS+16  /* word: where fw_cat stops (fwc_note appends up to it) */
+#define FW_CHAN     FW_VARS+46  /* WQ_A_FW_CHAN, then WQ_A_FW_SRC */
+#define FW_MH1      FW_VARS+48  /* the submenu's window: rows and borders + 1, then + 2 */
+#define FW_MH       4           /* the submenu's window without the betas row */
+#define FW_ACT_BETA 3
+
+; ======================================================================
+;  fwc_row: at $7E:Y, the betas row when the answer says WQ_FWF_CHAN, Y past it; FW_MH1 for
+;  fw_menu either way (jsl from fwdl.a65 fw_tab).
+; ======================================================================
+fwc_row:
+  .as : .xl
+  lda #FW_MH+1
+  sta !FW_MH1
+  lda #FW_MH+2
+  sta !FW_MH1+1
+  lda !FW_FLAGS
+  and #WQ_FWF_CHAN
+  beq fwcr_out              ; an older Link: no channels, no row
+  inc !FW_MH1
+  inc !FW_MH1+1
+  stz !FW_V_BETA
+  lda !FW_CHAN
+  cmp #WQ_FWC_BETA
+  bne fwcr_v
+  inc !FW_V_BETA
+fwcr_v:
+  .as : .xl
+  phy
+  ldx #!fwc_tmpl
+  rep #$20 : .al
+  lda #MENU_ENTRY_SIZE-1
+  mvn $7e, $c4
+  sep #$20 : .as
+  plx                       ; the row: its text and description resolved (link.a65 lk_row_fix, c4_str)
+  phy
+  jsr lk_row_fix
+  ply
+fwcr_out:
+  .as : .xl
+  rtl
+
+; lkc_beta (link.a65 lk_commit): the other value of the betas row closes the submenu, and
+; link_h_fw asks for the other channel (FW_ACT_BETA, as the row's A did before it had a value)
+lkc_beta:
+  .as : .xl
+  lda !FW_CHAN
+  cmp #WQ_FWC_BETA
+  beq fwcb_on
+  lda #$00
+  bra fwcb_cmp
+fwcb_on:
+  .as : .xl
+  lda #$01
+fwcb_cmp:
+  .as : .xl
+  cmp !FW_V_BETA
+  beq fwcb_same
+  lda #FW_ACT_BETA
+  sta !FW_ACT
+  jmp lk_vclose
+fwcb_same:
+  .as : .xl
+  rts
+
+; ======================================================================
+;  fwc_note: at $7E:X (up to FW_LIM), " (<text_link_fwnobeta>)" with X past it and carry SET when
+;  the sd2snes row has nothing to install (not AVAILABLE, DONE or RESTART) on a beta channel that
+;  read no manifest; otherwise carry CLEAR and nothing changed (jsl from fwdl.a65 fw_texts).
+; ======================================================================
+fwc_note:
+  .as : .xl
+  lda !FW_FLAGS
+  and #WQ_FWF_CHAN
+  beq fwcn_no
+  lda !FW_CHAN
+  cmp #WQ_FWC_BETA
+  bne fwcn_no
+  lda !FW_CHAN+1
+  cmp #WQ_FWSRC_GITHUB
+  bne fwcn_no
+  lda !FW_CST
+  cmp #WQ_FWS_AVAILABLE
+  beq fwcn_no
+  cmp #WQ_FWS_DONE
+  beq fwcn_no
+  cmp #WQ_FWS_RESTART
+  beq fwcn_no
+  phx
+  ldx #!text_link_fwnobeta
+  jsr c4_str
+  plx
+  lda #$20
+  jsr fwc_at
+  lda #$28                  ; '('
+  jsr fwc_at
+  ldy #$0000
+fwcn_loop:
+  .as : .xl
+  lda [print_src], y
+  cmp #$02
+  bcc fwcn_close
+  jsr fwc_at
+  iny
+  bra fwcn_loop
+fwcn_close:
+  .as : .xl
+  lda #$29                  ; ')'
+  jsr fwc_at
+  sec
+  rtl
+fwcn_no:
+  .as : .xl
+  clc
+  rtl
+; fwc_at: the character A at $7E:X while X is below FW_LIM, X past it, a NUL after it
+fwc_at:
+  .as : .xl
+  cpx !FW_LIM
+  bcs fwca_out
+  sta !$0000, x
+  inx
+  stz !$0000, x
+fwca_out:
+  .as : .xl
+  rts
+
+; the betas row (fwc_row): a value row on FW_V_BETA, its text and description resolved by lk_row_fix
+fwc_tmpl:
+ .byt  MTYPE_VALUE
+ .word !mtext_link_fwbeta
+ .byt  ^mtext_link_fwbeta
+ .word !kv_yesno
+ .byt  ^kv_yesno
+ .byt  OPTTYPE_KVBYTE
+ .word !FW_V_BETA
+ .byt  $7e
+ .word !mdesc_link_fwbeta
+ .byt  ^mdesc_link_fwbeta
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0

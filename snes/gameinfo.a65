@@ -169,6 +169,9 @@ gameinfo_maybe_show_favorite:
   stz gi_query_fill
   lda #CMD_GAME_INFO_FAVORITE : sta gi_query_cmd
 gms_common:
+  lda @gi_ctx_pending       ; fork: 2 = the context menu's link cable asked for the game itself
+  cmp #$02                  ;   (gblink.a65, a local link): no info screen, PLAY
+  beq gms_play
   jsl @gims_enter           ; fork: "Stop music on game info" stops it here (gimusic.a65)
   jsr gameinfo_query
   lda @GI_STATUS
@@ -219,6 +222,11 @@ gms_noinfo:
   sec                       ; snd_fx_error is self-contained (php/plp) but set the carry
   rts                       ; after it regardless -- cancel, do NOT boot
 gms_noinfo_play:
+  clc
+  rts
+gms_play:
+  lda #$00
+  sta @gi_ctx_pending
   clc
   rts
 

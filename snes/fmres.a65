@@ -252,9 +252,19 @@ fmh_l6:
   bne fmh_l7
   lda #SVW_LOCK
   bra fmh_list
+; The main menu gets the Link row, in front of Settings (link.a65 link_mm_c4, through the banks'
+; gate): the table goes to WRAM (mm_tab), or stays as it is.
+fmh_l7:
+  .as : .xl
+  cmp #^menu_enttab_mm
+  bne fmh_l8
+  cpx #!menu_enttab_mm
+  bne fmh_l8
+  plp
+  jmp @link_mm_gate         ; rtl's back to show_menu with DBR:X = the table to show
 ; The chip options on a Mk.II: the table without the "Atari 2600 video width" row
 ; (contextdata.a65, the same bank: only X changes).
-fmh_l7:
+fmh_l8:
   .as : .xl
   cmp #^menu_enttab_chip
   bne fmh_out
@@ -287,6 +297,73 @@ fmh_room:
   jsl @rm_ctx_row
 fmh_out:
   plp
+  rtl
+
+; link_mm_gate: the main menu's Link row, both its table (fm_menu_hook, X = !menu_enttab_mm, DBR
+; its bank) and its handler (show_menu MTYPE_FUNC, any DBR/DP in, rtl out): banks $C3 and $C4
+; checked, and staged again when the guide viewer had them, then link.a65 link_mm_c4, which tells
+; the two apart by X.  Without the banks it goes back as it came (the main menu without the row).
+link_mm_gate:
+  jsl @fm_bank_ok
+  bcc lmg_out
+  jsl @c4_bank_okf
+  bcc lmg_out
+  jmp @link_mm_c4
+lmg_out:
+  rtl
+
+; ======================================================================
+;  show_menu's three hooks for the Link's value rows (link.a65: rows of bank $C4's tables, so the
+;  banks are only looked at, gira_gate, like every other caller in a menu's own loop).
+; ======================================================================
+; mpo_pal: menu_print_opt_string's value palette (menu.a65): 1, 6 for a grey row (carry SET
+; from its predicate), and the one in byte 17 of a row the bar does not stop on (MTYPE_NOSEL:
+; Satellaview's Status, green or red).  .as, X = the row and DB its bank; keeps X.
+mpo_pal:
+  .as
+  lda #$06
+  bcs mpp_out
+  lda !$0000, x
+  cmp #MTYPE_NOSEL
+  bne mpp_val
+  lda !17, x
+  rtl
+mpp_val:
+  .as
+  lda #$01
+mpp_out:
+  .as
+  rtl
+
+; msel_nosel: menu_desc_redraw (menu.a65), Up / Down just moved the bar: past the rows it does not
+; stop on (link.a65 msel_nosel_c4).  .as, any DB / DP; A X Y lost.
+msel_nosel:
+  .as
+  jsr gira_gate
+  bcc msn_out
+  jmp @msel_nosel_c4
+msn_out:
+  .as
+  rtl
+
+; mev_post: a value picked in show_menu (menu_edit_value, before its SAVE_CFG).  One in bank $7E is
+; a Link row's: link.a65 lk_commit sends it to the Link, carry SET = taken (no SAVE_CFG); any
+; other carry CLEAR.  DP = menu_edit_value's frame (w_value_bank at +5, lockstep), widths kept.
+#define MEV_VALUE_BANK  $05
+mev_post:
+  php
+  sep #$20 : .as
+  lda MEV_VALUE_BANK
+  cmp #$7e
+  bne mvp_no
+  jsr gira_gate
+  bcc mvp_no
+  plp
+  jmp @lk_commit
+mvp_no:
+  .as
+  plp
+  clc
   rtl
 
 ; L on the game info screen (gameinfo.a65): the game options screen (gameopt.a65, which
@@ -521,6 +598,7 @@ lke_no:
 ; FUNC / FUNC_CLOSE calls (the handler - 1).  0 ends it.
 lock_targets:
   .word !menu_enttab_cfg : .byt ^menu_enttab_cfg              ; Settings
+  .word !link_mm_gate-1 : .byt ^link_mm_gate                  ; the main menu's Link
   .word !kv_language : .byt ^kv_language                      ; the main menu's Language
   .word !kv_patch_hdrmode : .byt ^kv_patch_hdrmode            ; a patch's header mode
   .word !patch_create_rom-1 : .byt ^patch_create_rom        ; a patched ROM to the card

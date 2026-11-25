@@ -1,11 +1,11 @@
 ; ======================================================================
-;  Settings > Link > Firmware updates (the ops WIFI_OP_FW_*, src/netblk.h).  The sd2snes+ Link
+;  Main menu > Link > Firmware updates (the ops WIFI_OP_FW_*, src/netblk.h).  The sd2snes+ Link
 ;  looks for, downloads and installs both: the cartridge's firmware (the latest sd2snes+ release,
 ;  written to /sd2snes on the card through the USB port) and its own.
 ;
 ;  WHERE.  Bank $C3, like the Wi-Fi screen (wifi.a65), whose helpers it uses (the request queue's
 ;  wfk_time, the line composers wf_lbl / wf_raw / wf_fin / wf_put): bank $C4 has no room left.  It
-;  is reached from Settings > Link only (link.a65 link_h_open calls fw_row_far), and Settings is
+;  is reached from Main menu > Link only (link.a65 link_h_open calls fw_row_far), and Settings is
 ;  open only behind fm_bank_ok, so the bank is there.  Strings: text_wifi_fw_* and their mtext_ /
 ;  mdesc_, this bank's pool (fm_str).
 ;
@@ -14,6 +14,15 @@
 ;  first (the wait box; B gives up), then a submenu of two rows, each "<name> <installed> >
 ;  <latest>" when there is something to install, or "<name> <installed> (<why not>)".  A Link
 ;  that does not know the ops answers without the 'F' (a popup says to update it from its page).
+;
+;  THE CHANNEL.  A Link whose answer says WQ_FWF_CHAN has two channels for the cartridge's update
+;  (stable: the releases; beta: the betas too): the submenu gets a third row, "Receive betas: <Yes
+;  / No>", and a beta channel that read no manifest (WQ_A_FW_SRC = WQ_FWSRC_GITHUB) says so on the
+;  sd2snes row.  Both live in bank $C4 (fwchan.a65: this bank has no room), reached from here by
+;  jsl: Main menu > Link, the only way here, runs from bank $C4.  A on the row: WIFI_OP_FW_CHAN with
+;  the other channel (fw_ask_chan: the Link stores it and looks again, the same wait box), then
+;  the submenu again from that answer, the bar on the row: what it shows is the channel the Link
+;  says, never the one asked for.  An older Link: no flag, no row.
 ;
 ;  INSTALL.  A on a row with something to install: the yes/no box ("No" first), then the window
 ;  below, which follows the install in WIFI_BLK alone: the request goes out once, and nothing more
@@ -85,6 +94,9 @@
 #define FW_LIM      FW_VARS+16  /* word: where fw_cat stops */
 #define FW_OLDV     FW_VARS+18  /* 10 B: the Link's version before its update (WQ_A_VER) */
 #define FW_SAVE     FW_VARS+32  /* 14 B: the Link submenu's window, list and bar (link_h_fw) */
+#define FW_CHAN     FW_VARS+46  /* the answer's WQ_A_FW_CHAN and WQ_A_FW_SRC (FW_CHAN+1; fwchan.a65 reads both) */
+#define FW_MH1      FW_VARS+48  /* the submenu's window, its rows and borders + 1, and + 2 (FW_MH1+1): fwc_row's */
+#define FW_ACT_BETA 3           /* FW_ACT: the betas row (fwchan.a65 fwc_pick) */
 
 ; ======================================================================
 ;  fw_row_far: the Firmware updates row at the end of LINK_TAB (link.a65 link_h_open, after the
@@ -289,6 +301,17 @@ lhf_menu:
   jsr fw_menu
   lda !FW_ACT
   beq lhf_back
+  cmp #FW_ACT_BETA
+  bne lhf_inst
+  lda !FW_CHAN              ; the betas row: the other channel (WQ_FWC_STABLE 1 <-> WQ_FWC_BETA 2)
+  eor #$03
+  jsr fw_ask_chan
+  bcc lhf_back              ; no answer, or B: the Link submenu
+  lda #$02                  ; the submenu again, the bar on the betas row
+  sta menu_presel
+  bra lhf_menu
+lhf_inst:
+  .as : .xl
   jsr fw_act                ; carry SET: an install ran, back to the Link submenu
   bcs lhf_back
   lda !FW_ACT               ; the submenu again, the bar on the row taken (the Link's is the
@@ -351,12 +374,21 @@ fw_back:
   rts
 
 ; fw_ask: WIFI_OP_FW_STATUS with the look (wf_ask's wait box, B gives up).  Carry SET with the
-; answer taken; otherwise its popup (none on B) and carry CLEAR.
+; answer taken; otherwise its popup (none on B) and carry CLEAR.  fw_ask_chan: WIFI_OP_FW_CHAN with
+; the channel A (the Link stores it, then looks), the same box and answer (a refusal, FAIL, is
+; taken too: it says the channel in force).
+fw_ask_chan:
+  .as : .xl
+  sta @WIFI_BLK+WQ_REQ_FW_CHAN
+  lda #WIFI_OP_FW_CHAN
+  bra fwk_go
 fw_ask:
   .as : .xl
   lda #$01
   sta @WIFI_BLK+WQ_REQ_FW_CHECK
   lda #WIFI_OP_FW_STATUS
+fwk_go:
+  .as : .xl
   sta !WF_OP
   sta @WIFI_BLK+WQ_OP
   ldx #!text_wifi_fw_look
@@ -389,6 +421,10 @@ fwk_cp:
   sta !FW_CST, x
   dex
   bpl fwk_cp
+  rep #$20 : .al
+  lda !WF_ANS+WQ_A_FW_CHAN  ; and WQ_A_FW_SRC (0 from a Link without WQ_FWF_CHAN)
+  sta !FW_CHAN
+  sep #$20 : .as
   sec
   rts
 
@@ -413,7 +449,7 @@ fw_menu:
   inc
   sta window_x
   lda window_h              ; the Link window: window_y .. window_y + window_h - 1, its last
-  cmp #FW_MH+2              ; row window_y + window_h - 2
+  cmp !FW_MH1+1             ; row window_y + window_h - 2 (FW_MH and the betas row: fwc_row)
   bcs fwm_low
   inc window_y
   bra fwm_go
@@ -422,7 +458,7 @@ fwm_low:
   clc
   adc window_y
   sec
-  sbc #FW_MH+1
+  sbc !FW_MH1
   sta window_y
 fwm_go:
   .as : .xl
@@ -458,8 +494,9 @@ fw_flagged:
   rtl
 
 ; ======================================================================
-;  The submenu's table, FW_TAB: the title, the sd2snes row (FW_CTXT), the Link row (FW_HTXT).
-;  A row with nothing to install is grey (cosmetic: its handler says why).
+;  The submenu's table, FW_TAB: the title, the sd2snes row (FW_CTXT), the Link row (FW_HTXT),
+;  the betas row with a Link that has the channels (fwchan.a65 fwc_row).  A row with nothing to
+;  install is grey (cosmetic: its handler says why).
 ; ======================================================================
 fw_tab:
   .as : .xl
@@ -485,6 +522,7 @@ fw_tab:
   lda !FW_HST
   jsr fw_grey
   sta !FW_TAB+4+MENU_ENTRY_SIZE+17
+  jsl @fwc_row              ; the betas row, Y past it (and FW_MH1)
   lda #$00
   sta !$0000, y
   rts
@@ -516,9 +554,13 @@ fw_texts:
   ldy #!WF_ANS+WQ_A_FW_CINST
   lda #WQ_A_FW_VERLEN-1
   jsr fw_vcat
+  jsl @fwc_note             ; carry SET: " (betas unavailable)" put there instead
+  bcs fwx_link
   lda !FW_CST
   ldy #!WF_ANS+WQ_A_FW_CLAT
   jsr fw_what
+fwx_link:
+  .as : .xl
   rep #$20 : .al
   lda #!FW_HTXT+FW_TXTLIM
   sta !FW_LIM

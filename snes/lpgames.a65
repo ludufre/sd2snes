@@ -1,5 +1,5 @@
 ; ======================================================================
-;  Settings > Link > Link Play (bank $C4, linked after gblink.a65 and before c4end.a65): the
+;  Main menu > Link > Link Play (bank $C4, linked after gblink.a65 and before c4end.a65): the
 ;  games the Link can play in a Link Play room, as the GameDB lists them, fetched when the row
 ;  is opened (WIFI_OP_LP_GAMES, src/netblk.h "Rooms").
 ;

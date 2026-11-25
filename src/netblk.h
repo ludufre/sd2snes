@@ -124,12 +124,20 @@
    Link), so the host leaves the cartridge's clock alone instead of setting it from the
    network's time; without it (on, or an older firmware) the host sets it as it always did.
    Written at every menu load and again at every SNES_CMD_SAVE_CFG (netblk_cfg).
+   NB_CAP2_FWCHAN (+25): the menu image loaded last advertises MENU_CAP_FEAT_FWCHAN, the row of the
+   cartridge's update channel (WIFI_OP_FW_CHAN): the user chooses the channel there, and a host
+   that was never told one keeps to the releases.  Without it (a block read, an older menu) the
+   user has no way to choose, and such a host offers the betas.  Written by netblk_menu() from
+   the image just loaded; the last value holds while a game runs.
 
    NB_CAP_LINKPLAY: this firmware has the Link Play mode (LPARM, "Link Play" below).
    NB_CAP_ROOM: this firmware keeps LROOM and serves SNES_CMD_LINK_GAME ("Rooms" below).
    CAPS2 (+25, the second byte; +24's eight bits are all taken, and an older firmware leaves the
    reserved byte 0).  NB_CAP2_LPSAVE: the Link Play mode shares a save (LPARM v2: LP_F_SAVE,
-   LP_F_KEEP, "Link Play" below).  Written with +24, at every menu load and SNES_CMD_SAVE_CFG.
+   LP_F_KEEP, "Link Play" below).  NB_CAP2_FILECRC: the USB server answers the CRC opcode
+   (0x10, filecrc.h): the size and CRC-32 of card files, read on the cart, while the menu runs
+   (a game gets the error FILECRC_E_BUSY); a host without it reads the files over the USB.
+   Written with +24, at every menu load and SNES_CMD_SAVE_CFG.
 
    RetroAchievements, with CONFIG_RA_SNAP (the rule lives in ra_snap_reset, cheat.c):
      NB_CAP_RA_CFG set     off (no capture, NB_GF_RA_OFF) unless the game's CFG.ra_enable;
@@ -430,7 +438,13 @@
      +57    1  WQ_A_BSX_MSG       why nothing is on the air (WQ_BSXF_ONLINE clear): WQ_BSX_MSG_*
      +58    1  WQ_A_BSX_KDONE     the local copy's data-groups done, +59 WQ_A_BSX_KTOTAL of them
                                   (255 at most each)
-     +60   28  0
+     +60    1  WQ_A_BSX_TXT       WQ_BSX_TXT_MARK ('K') when the host wrote the download speed's
+                                  row in parts (a request with the mark at WQ_REQ_BSX_TXT, below):
+                                  then LT_BSXSPD_ROW holds the row's label alone and +61 / +74 the
+                                  names of its two values; 0 = the row as one text (an older host)
+     +61   13  WQ_A_BSX_FAST      with the mark: the "fast" value's name, NUL-terminated
+     +74   13  WQ_A_BSX_ORIG      ... the "original" one's
+     +87    1  0
      +88  168  WQ_A_BSX_LIST      WQ_A_BSX_NMAX entries of WQ_A_BSX_ENT (21) B: +0 WQ_BSXT_*, +1 its
                                   name, ASCII ('?' for what is not), NUL-terminated (20 at most)
      +256   6  0
@@ -448,7 +462,7 @@
                                   ASCII, NUL-terminated
    The firmware updates (a host that answers them; an older one answers FAIL without the 'F'):
      WIFI_OP_FW_STATUS   what the host knows of the two updates: the cartridge's firmware (the
-                         latest sd2snes+ release, written to /sd2snes on the card) and the host's
+                         latest of its channel, below, written to /sd2snes on the card) and the host's
                          own.  Request +0 (WQ_REQ_FW_CHECK) = 1: look for them first (BUSY, then
                          the answer with the same seq once both looks ended, 40 s at most);
                          otherwise OK at once.  Without a network the answer says so
@@ -465,6 +479,15 @@
                          image is in place, and the host restarts a second or two later (its area
                          comes back with the new version text).  A refusal (WQ_FWE_RADIO, BUSY,
                          NONET, NOUPD) is FAIL at once.
+     WIFI_OP_FW_CHAN     choose the channel of the cartridge's update (a host whose answers say
+                         WQ_FWF_CHAN; the menu sends it to no other): request +0 (WQ_REQ_FW_CHAN)
+                         WQ_FWC_STABLE (releases only) or WQ_FWC_BETA (the betas too: the newest
+                         published, a beta or a release).  The host stores it, and when the channel
+                         in force changed it forgets the latest it knew and looks again, as
+                         FW_STATUS with WQ_REQ_FW_CHECK = 1 does (BUSY, then the answer with the same
+                         seq).  FAIL with WQ_FWE_BUSY while an install runs, WQ_FWE_OTHER for another
+                         value; either way the answer says the channel in force, and the menu shows
+                         that one, never the one it asked for.
    Their answers (like a scan's) do not carry the LED and cloud fields.  From +51 on:
      +51    1  0
      +52    1  'F' (WQ_A_FW_MAGIC)
@@ -479,11 +502,15 @@
      +60   20  WQ_A_FW_CINST      the cartridge's version as the host shows it ("2.19b8": the part after
                                   "-br-" of a release; a development build's version as it is), ASCII,
                                   NUL-terminated; empty = the host has not read it
-     +80   20  WQ_A_FW_CLAT       the latest release, the same form; empty = not known
+     +80   20  WQ_A_FW_CLAT       the latest of the channel, the same form; empty = not known
      +100  12  WQ_A_FW_HLAT       the host's latest version ("0.19.0"); empty = not known (the running
                                   one is the version text at +262)
      +112  32  WQ_A_FW_FILE       while the cartridge's install writes: the file, after "/sd2snes/"
-     +144 118  0
+     +144   1  WQ_A_FW_CHAN       with WQ_FWF_CHAN: the channel of the cartridge's update, WQ_FWC_*
+     +145   1  WQ_A_FW_SRC        with WQ_FWF_CHAN: where WQ_A_FW_CLAT came from, WQ_FWSRC_*: the
+                                  channel's manifest on the CDN, or GitHub's latest release (no manifest
+                                  could be read: a beta channel then knows only the releases)
+     +146 116  0
    The Game Boy link cable (a host that answers WIFI_OP_GBL_STATUS with the 'L' at +52; one that
    does not know the op answers FAIL at once with an ordinary status payload, whose +52 is never
    'L').  The host plays a Game Boy game's link cable over the network (the game runs on the
@@ -586,6 +613,20 @@
      +53   35  WQ_A_LG_DESC     the row's description, NUL-terminated
      +248  14  WQ_A_LG_LABEL    the row's text, with the ellipsis of a row that opens a screen;
                                 NUL-terminated when shorter; empty = no legend
+   Every answer to a WIFI_OP_STATUS of a host of version 0.26.0 or later (the version text at
+   +262) also carries, at +52 (WQ_A_NAT), the type of NAT the host measured on its network, for
+   the menu to show in the Wi-Fi row's description:
+     +52    1  WQ_A_NAT         WQ_NAT_PRESENT (bit 7): a measurement is there; without it nothing
+                                is known and the rest says nothing.  Bits 0-2 (WQ_NAT_TYPE): 1 Open,
+                                2 Moderate, 3 Strict, 4 Blocked (WQ_NAT_OPEN..WQ_NAT_BLOCKED; any
+                                other value: not known).  Bits 3-4 (WQ_NAT_METHOD, >> WQ_NAT_MSHIFT):
+                                how the host opened its port on the router, 0 none, 1 PCP, 2 NAT-PMP,
+                                3 UPnP (WQ_NAT_M_*).  Bit 5 (WQ_NAT_CGNAT): the router itself is
+                                behind the provider's NAT (carrier-grade).  Bit 6 (WQ_NAT_STALE):
+                                the measurement is more than an hour old.
+   +52 is free only in that answer: in the others it is a magic ('R', 'G', 'B', 'S', ...) or a
+   byte of the scan's list, and an older host leaves 0 there, so a reader takes it only from a
+   STATUS answer of that version.
    LINKTXT.  SRAM_LINKTXT_ADDR ($FF4580), LINKTXT_SIZE (192) B, BSRAM: the text of menu rows the
    host names, so the menu holds no string for them.  The host is the only writer; the menu
    prints the fields where they are; the firmware never touches the block.  Text is in the menu
@@ -596,7 +637,46 @@
                                the row again over itself after a change)
      +48  144  LT_BSXSPD_DESC  its description (the menu wraps it)
    A host that says WQ_BSXF_SPEED writes both before every BSX_STATUS / BSX_SET answer, so they
-   say the speed that answer's flags say; a menu shows the row only with that flag.
+   say the speed that answer's flags say; a menu shows the row only with that flag.  A menu that
+   shows the row as a label and a value (a value row of its own, the two values' names from the
+   answer) puts WQ_BSX_TXT_MARK at request +7 (WQ_REQ_BSX_TXT) of every BSX_STATUS / BSX_SET: a
+   host that knows the mark then writes LT_BSXSPD_ROW with the label alone (no value, no padding)
+   and answers with the mark at WQ_A_BSX_TXT and the names at WQ_A_BSX_FAST / WQ_A_BSX_ORIG; one
+   that does not leaves +60 at 0 and the row as one text, which such a menu shows as before.  A
+   request without the mark (an older menu) always gets the row as one text.
+
+   The time zone (a host that says LR_HC_TZ in LROOM's LR_HCAPS).  The host sets the cartridge's
+   clock from the network in the zone chosen here: a zone of a list of regions and cities, as the
+   IANA names them (America/Sao_Paulo), each with its daylight saving rule, or a fixed offset
+   (one set as minutes through the host's own API, an older host's setting).  No zone chosen =
+   America/Sao_Paulo, the fixed UTC-3 an older host used; the cartridge's clock follows the offset
+   of the moment, so it changes with daylight saving (the host sets it again at the next menu after
+   the change).  Both ops answer with the 'Z' at +52; an older host answers FAIL without it.
+     WIFI_OP_TZ_LIST     a page of a list: request +2 (WQ_REQ_TZ_REGION) a region's index, its
+                         cities, or WQ_TZ_REGIONS, the regions; +3 (WQ_REQ_TZ_PAGE) the page.  OK
+                         at once (the list is the host's own, no network).  FAIL with the 'Z' for a
+                         region or a page that is not there.
+     WIFI_OP_TZ_SET      choose a zone: request +2 (WQ_REQ_TZ_REGION) the region, +3
+                         (WQ_REQ_TZ_CITY) the city's index in it, WQ_TZ_FIRST = the region's first
+                         city.  Stored by the host; BUSY, then OK with the same seq and the answer of
+                         a TZ_LIST of that region's page 0 (the zone in force is the new one).  FAIL
+                         with the 'Z' for an index that is not there.
+   The answer of both, from +51 on:
+     +51    1  0
+     +52    1  'Z' (WQ_A_TZ_MAGIC)
+     +53    1  WQ_A_TZ_REG        the region of the zone in force; WQ_TZ_NONE for a fixed offset
+     +54    1  WQ_A_TZ_CITY       its city's index in the region; WQ_TZ_NONE as above
+     +55    1  WQ_A_TZ_N          the names of the list asked, all its pages (WQ_TZ_NMAX at most)
+     +56    1  WQ_A_TZ_PAGE       the page answered
+     +57    1  WQ_A_TZ_PN         the names in this page
+     +58    2  WQ_A_TZ_OFF        the offset in force now, minutes east of UTC, i16, low byte first
+                                  (daylight saving included)
+     +60   24  WQ_A_TZ_NOW        the zone in force as the menu shows it, ASCII, NUL-terminated:
+                                  "America/Sao Paulo" ('_' as a space), "UTC-03:00" for an offset
+     +84  176  WQ_A_TZ_NAMES      the page's names, one after the other, each NUL-terminated, ASCII,
+                                  '_' as a space, WQ_TZ_NAME_LEN B at most with its NUL; a page holds
+                                  the next names that fit (the list's order never changes)
+     +260   2  0
    WQ_FWS_IDLE = nothing to install (or not looked for yet: see the versions), CHECKING, AVAILABLE
    (an install would change something: a newer version, or a release over a development build),
    DOWNLOADING, WRITING (the cartridge's files put in place; the host's image checked and made the
@@ -737,7 +817,8 @@
      +18   1  LR_POLICY_NOW    host: WQ_RM_POL_*, the policy in force
      +19   1  LR_HCAPS         host: LR_HC_*, what this host does on top of the rooms (an older one
                                leaves 0): LR_HC_LPGAMES it answers WIFI_OP_LP_GAMES, LR_HC_GBBOOT
-                               it starts LR_PATH for a link cable room asked with WQ_RM_RF_PATH
+                               it starts LR_PATH for a link cable room asked with WQ_RM_RF_PATH,
+                               LR_HC_TZ it answers WIFI_OP_TZ_LIST / WIFI_OP_TZ_SET
      +20   7  LR_CODE          host: the room's code, NUL-terminated
      +27  33  LR_PEER          host: the other side's name
      +60  20  LR_PEERHW        host: what the other side plays on
@@ -1034,6 +1115,8 @@
 #define NB_CAP_ROOM         0x40      /* this firmware keeps LROOM for the host's rooms and serves SNES_CMD_LINK_GAME */
 #define NB_CAP_CLOCK_MANUAL 0x80      /* the user turned "Set clock via Link" off: do not set the cart's clock */
 #define NB_CAP2_LPSAVE      0x01      /* CAPS2: the Link Play mode shares a save (LPARM v2: LP_F_SAVE, LP_F_KEEP) */
+#define NB_CAP2_FWCHAN      0x02      /* CAPS2: the menu loaded last has the update channel's row (MENU_CAP_FEAT_FWCHAN) */
+#define NB_CAP2_FILECRC     0x04      /* CAPS2: the USB server's CRC opcode (0x10): card files hashed on the cart, in the menu */
 
 #define NB_EV_MENU_READY    1
 #define NB_EV_GAME_START    2
@@ -1119,6 +1202,12 @@ _Static_assert(WQ_A_RG_CRC + 8 == WQ_A_RG_TICK && WQ_A_RG_TICK < WQ_A_RG_TEXT, "
 #define WQ_REQ_BSX_SPEED    6         /* 0 = fast, 1 = original (WQ_BSXF_SPEED hosts) */
 #define WQ_REQ_BSX_PAGE     2         /* BSX_SCHED: the page */
 #define WQ_REQ_BSX_FETCH    3         /* 1 = from the GameDB first */
+#define WQ_REQ_BSX_TXT      7         /* BSX_STATUS / BSX_SET: WQ_BSX_TXT_MARK = the speed row in parts */
+#define WQ_BSX_TXT_MARK     0x4B      /* 'K' */
+#define WQ_A_BSX_TXT        60        /* WQ_BSX_TXT_MARK: LT_BSXSPD_ROW is the label, the values follow */
+#define WQ_A_BSX_FAST       61        /* char[WQ_A_BSX_VAL_LEN] NUL */
+#define WQ_A_BSX_ORIG       74
+#define WQ_A_BSX_VAL_LEN    13
 #define WQ_BSX_SET_SRC      0x01
 #define WQ_BSX_SET_KEEP     0x02
 #define WQ_BSX_SET_SPEED    0x80      /* WQ_BSX_SET_KEEP / _SPEED are the bits of WQ_BSXF_KEEP / _ORIGINAL: the
@@ -1189,7 +1278,22 @@ _Static_assert(WQ_A_RG_CRC + 8 == WQ_A_RG_TICK && WQ_A_RG_TICK < WQ_A_RG_TEXT, "
 #define WQ_A_LG_DESC_LEN    35
 #define WQ_A_LG_LABEL       248       /* STATUS: char[14], the legend row's text; empty = none */
 #define WQ_A_LG_LABEL_LEN   14
-#define WQ_SC_OK            0         /* WQ_A_SC_STATE */
+#define WQ_A_NAT            52        /* STATUS, hosts >= 0.26.0: the NAT type measured, WQ_NAT_* */
+#define WQ_NAT_PRESENT      0x80      /* WQ_A_NAT: a measurement is there (0 = nothing known) */
+#define WQ_NAT_TYPE         0x07      /* ... the type: */
+#define WQ_NAT_OPEN         1
+#define WQ_NAT_MODERATE     2
+#define WQ_NAT_STRICT       3
+#define WQ_NAT_BLOCKED      4
+#define WQ_NAT_METHOD       0x18      /* ... how the port was opened, (WQ_A_NAT & this) >> WQ_NAT_MSHIFT: */
+#define WQ_NAT_MSHIFT       3
+#define WQ_NAT_M_NONE       0
+#define WQ_NAT_M_PCP        1
+#define WQ_NAT_M_NATPMP     2
+#define WQ_NAT_M_UPNP       3
+#define WQ_NAT_CGNAT        0x20      /* ... behind the provider's NAT (carrier-grade) */
+#define WQ_NAT_STALE        0x40      /* ... measured more than an hour ago */
+#define WQ_SC_OK           0         /* WQ_A_SC_STATE */
 #define WQ_SC_CARD          1         /* the source is the card: no schedule */
 #define WQ_SC_NONE          2         /* no schedule for the day */
 #define WQ_SC_NONET         3         /* the GameDB did not answer */
@@ -1224,6 +1328,15 @@ _Static_assert(WQ_A_RG_CRC + 8 == WQ_A_RG_TICK && WQ_A_RG_TICK < WQ_A_RG_TEXT, "
 #define WQ_FWF_CDEV         0x01      /* WQ_A_FW_FLAGS: the cartridge runs a development build */
 #define WQ_FWF_NONET        0x02      /* the host is not on a network: nothing can be looked for */
 #define WQ_FWF_RADIO        0x04      /* the internet radio plays: no install while it does */
+#define WQ_FWF_CHAN         0x08      /* the host has the update's channels: WIFI_OP_FW_CHAN, WQ_A_FW_CHAN, WQ_A_FW_SRC */
+#define WQ_REQ_FW_CHAN      2         /* FW_CHAN: WQ_FWC_* */
+#define WQ_FWC_STABLE       1         /* WQ_REQ_FW_CHAN, WQ_A_FW_CHAN: the releases */
+#define WQ_FWC_BETA         2         /* the betas too */
+#define WQ_A_FW_CHAN        144       /* WQ_FWC_* */
+#define WQ_A_FW_SRC         145       /* WQ_FWSRC_* */
+#define WQ_FWSRC_NONE       0         /* WQ_A_FW_SRC: nothing found yet */
+#define WQ_FWSRC_CDN        1         /* the channel's manifest */
+#define WQ_FWSRC_GITHUB     2         /* GitHub's latest release, without a manifest */
 #define WQ_FWE_NONE         0         /* WQ_A_FW_ERR */
 #define WQ_FWE_NONET        1         /* not on a network */
 #define WQ_FWE_RADIO        2         /* the internet radio plays */
@@ -1285,6 +1398,7 @@ _Static_assert(WQ_A_RG_CRC + 8 == WQ_A_RG_TICK && WQ_A_RG_TICK < WQ_A_RG_TEXT, "
 #define WQ_GBLF_PAIRED      0x01      /* WQ_A_GBL_FLAGS: the host is paired with a cloud account */
 _Static_assert(WQ_A_FW_FILE + WQ_A_FW_FILELEN <= WQ_A_VER, "the update fields must end before the version text");
 _Static_assert(WQ_A_FW_CLAT + WQ_A_FW_VERLEN <= WQ_A_FW_HLAT && WQ_A_FW_HLAT + WQ_A_FW_HLATLEN <= WQ_A_FW_FILE, "the update fields overlap");
+_Static_assert(WQ_A_FW_FILE + WQ_A_FW_FILELEN <= WQ_A_FW_CHAN && WQ_A_FW_SRC < WQ_A_VER, "the channel's fields sit after the file");
 _Static_assert(WQ_A_BSX_LIST + WQ_A_BSX_NMAX * WQ_A_BSX_ENT <= WQ_A_VER, "the BSX list must end before the version text");
 _Static_assert(WQ_A_SC_LIST + WQ_SC_PER * WQ_SC_ENT <= WQ_A_VER, "a schedule page must end before the version text");
 _Static_assert(WQ_A_SC_NAME + WQ_A_SC_NAME_LEN <= WQ_A_SC_LIST, "the schedule's header must end before its list");
@@ -1320,6 +1434,7 @@ _Static_assert(WQ_A_GBL_CODE + WQ_GBL_CODE_LEN <= WQ_A_GBL_HOST && WQ_A_GBL_HOST
 #define WIFI_OP_BSX_SCHED   17        /* a page of the chosen transmission's schedule */
 #define WIFI_OP_FW_STATUS   20        /* the firmware updates: what the host knows (WQ_REQ_FW_CHECK = 1: look first) */
 #define WIFI_OP_FW_INSTALL  21        /* install one (WQ_REQ_FW_WHAT) */
+#define WIFI_OP_FW_CHAN     27        /* the cartridge's update channel (WQ_REQ_FW_CHAN), then a look */
 #define WIFI_OP_LED_LEGEND  22        /* a page of the LED's legend, as WIFI_OP_BSX_SCHED answers */
 #define WIFI_OP_RA_GAME     23        /* the game sheet's RetroAchievements line for the ROM whose CRC32 is at WQ_REQ */
 #define WIFI_OP_GBL_STATUS  24        /* the Game Boy link cable: the mode and the state */
@@ -1408,6 +1523,30 @@ _Static_assert(LP_FILL_DONE == 7 && LP_KEEP_CRC == 8 && LP_APPLY_CRC + 4 == LPAR
 #define WIFI_OP_ROOM_STATUS WIFI_OP_GBL_STATUS
 #define WIFI_OP_ROOM_SET    WIFI_OP_GBL_SET
 #define WIFI_OP_LP_GAMES    26        /* a page of the games the host can play in a Link Play room (WQ_REQ_LPG_*) */
+#define WIFI_OP_TZ_LIST     30        /* a page of the time zones' regions or of a region's cities (WQ_REQ_TZ_*) */
+#define WIFI_OP_TZ_SET      31        /* choose the time zone (WQ_REQ_TZ_REGION, WQ_REQ_TZ_CITY) */
+#define WQ_REQ_TZ_REGION    2         /* TZ_LIST, TZ_SET: a region's index; TZ_LIST: WQ_TZ_REGIONS */
+#define WQ_REQ_TZ_PAGE      3         /* TZ_LIST: the page */
+#define WQ_REQ_TZ_CITY      3         /* TZ_SET: the city's index in the region, WQ_TZ_FIRST */
+#define WQ_TZ_REGIONS       0xFF      /* WQ_REQ_TZ_REGION: the list of the regions */
+#define WQ_TZ_FIRST         0xFF      /* WQ_REQ_TZ_CITY: the region's first city */
+#define WQ_TZ_NONE          0xFF      /* WQ_A_TZ_REG / _CITY: a fixed offset, no zone of the list */
+#define WQ_A_TZ_MAGIC       52        /* 'Z' */
+#define WQ_A_TZ_REG         53
+#define WQ_A_TZ_CITY        54
+#define WQ_A_TZ_N           55
+#define WQ_A_TZ_PAGE        56
+#define WQ_A_TZ_PN          57
+#define WQ_A_TZ_OFF         58        /* i16, minutes east of UTC */
+#define WQ_A_TZ_NOW         60        /* char[WQ_A_TZ_NOW_LEN] NUL */
+#define WQ_A_TZ_NOW_LEN     24
+#define WQ_A_TZ_NAMES       84        /* the page's names, NUL-terminated each */
+#define WQ_A_TZ_NAMES_LEN   176
+#define WQ_TZ_NAME_LEN      20        /* a name with its NUL, at most */
+#define WQ_TZ_NMAX          48        /* names in a list, at most */
+_Static_assert(WQ_A_TZ_NOW + WQ_A_TZ_NOW_LEN == WQ_A_TZ_NAMES && WQ_A_TZ_NAMES + WQ_A_TZ_NAMES_LEN <= WQ_A_VER,
+               "the time zone answer's fields overlap");
+_Static_assert(WQ_A_BSX_ORIG + WQ_A_BSX_VAL_LEN < WQ_A_BSX_LIST, "the speed row's values overlap the list");
 #define WQ_REQ_RM_KIND      10        /* WQ_RM_KIND_* */
 #define WQ_REQ_RM_POLICY    11        /* WQ_RM_POL_* */
 #define WQ_REQ_RM_CRC       12        /* Link Play: char[WQ_RM_CRC_LEN], the ROM's CRC32 as GI_CRC's text */
@@ -1545,6 +1684,7 @@ _Static_assert(WQ_REQ_LPG_FETCH + 1 <= WQ_REQ_PASS, "the games' request sits bel
 #define LR_F_ALTERN         0x04      /* = WQ_GBLF_ALTERN */
 #define LR_HC_LPGAMES       0x01      /* LR_HCAPS: the host answers WIFI_OP_LP_GAMES */
 #define LR_HC_GBBOOT        0x02      /* ... it starts LR_PATH for a link cable room asked with WQ_RM_RF_PATH */
+#define LR_HC_TZ            0x40      /* ... it answers WIFI_OP_TZ_LIST / WIFI_OP_TZ_SET (the time zone) */
 #define LR_G_OK             1
 #define LR_G_FAIL           2
 #define LR_G_PENDING        0xFF      /* what the menu writes before the command */

@@ -18,7 +18,7 @@
 ;  THE ROW.  Settings gets it from lock_menu_body (lock.a65) through fm_menu_hook, after
 ;  fm_bank_ok, like the parental lock's row -- and only when the firmware publishes NETBLK
 ;  (magic 'NB'): an older firmware has neither the block nor the commands, and the row is
-;  left out rather than offered to fail.  It is the first row of Settings > Link (link.a65,
+;  left out rather than offered to fail.  It is the first row of Main menu > Link (link.a65,
 ;  bank $C4), or Settings' own row when that bank is not there (link_row_c3).  The row's
 ;  handler lives here: the bank was checked when the table was built, and Settings never
 ;  lends it to the guide viewer.  The password is typed masked (ce_kbd_field, bit 7).
@@ -108,11 +108,10 @@
 #define WF_ST       $7E9C9F     /* the answer's raw status (WIFI_ST_*) */
 
 ; ======================================================================
-;  link_row_c3: Settings' row, appended at FM_TAB_CFG + FMX_TLEN (lock_menu_body, in front of
-;  the tour's row) when the firmware has NETBLK.  With bank $C4 it is "Link", a submenu
-;  (link.a65 link_row builds it, its tables and the RetroAchievements rows) whose first row is
-;  the Wi-Fi one; without the bank, the Wi-Fi row itself, where it always was.  .as/.xl, DP 0,
-;  DB $7E.
+;  link_row_c3: Settings' Wi-Fi row, appended at FM_TAB_CFG + FMX_TLEN (lock_menu_body, in
+;  front of the tour's row) when the firmware has NETBLK and bank $C4 is not there.  With the
+;  bank, Settings has no row of the Link's: "Link" is a row of the main menu (link.a65
+;  link_mm_c4), whose submenu's first row is the Wi-Fi one.  .as/.xl, DP 0, DB $7E.
 ; ======================================================================
 link_row_c3:
   .as : .xl
@@ -121,6 +120,8 @@ link_row_c3:
   cmp #$424e                ; 'N','B'
   sep #$20 : .as
   bne lrc_out
+  jsr c4_bank_ok
+  bcs lrc_out               ; bank $C4 there: the Link is the main menu's
   rep #$20 : .al
   lda !FMX_TLEN
   pha
@@ -132,10 +133,6 @@ link_row_c3:
   adc #!FM_TAB_CFG
   tax                       ; X = the row
   sep #$20 : .as
-  jsr c4_bank_ok
-  bcc wifi_row              ; no bank $C4: the Wi-Fi row in Settings
-  jsl @link_row             ; link.a65: the Link row at X, LINK_TAB and the rest
-  ldx #!LINK_TAB+4          ; and the Wi-Fi row as LINK_TAB's first
 ; wifi_row: the Wi-Fi row at $7E:X, an MTYPE_FUNC (back to the menu it is in after it)
 ; calling wifi_h_cfg.  .as/.xl, DP 0, DB $7E.
 wifi_row:

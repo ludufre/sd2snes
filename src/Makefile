@@ -108,7 +108,7 @@ SRC += sufami.c
 # Xeno Crisis: the soft CPU image loader and the service of the xc cores.  Every config.
 SRC += xc.c
 
-SRC += usbdesc.c usbcore.c usbuser.c cdcuser.c usbinterface.c
+SRC += usbdesc.c usbcore.c usbuser.c cdcuser.c usbinterface.c filecrc.c
 
 # C library: newlib-nano (see LDFLAGS), with its malloc-backed strtok replaced.
 SRC += strtok.c

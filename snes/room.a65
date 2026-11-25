@@ -28,16 +28,17 @@
 ;  about a kind: its number and its bit in LR_KINDS, the class of file it plays, what B does
 ;  in the lobby, whether the Link starts the game or the user does, the window's title, the
 ;  lobby's key line and the texts of the two reasons that name the kind.  The other kind, the
-;  Game Boy link cable (rm_k_gbl), is asked for from Settings > Link (gblink.a65), which calls
-;  rm_kind, rm_code, rm_try, rm_lobby / rm_reopen, rm_reason_pop and rm_kv.
+;  Game Boy link cable (rm_k_gbl), is asked for from a Game Boy game's context menu (gblink.a65),
+;  which calls rm_kind, rm_code, rm_try, rm_start, rm_reopen, rm_reason_pop and rm_kv.
 ;
 ;  A Game Boy game's context menu (a .gb / .gbc by its name, rm_ctx_isgb) gets "Link cable..."
 ;  in the place of "Play online..." when the Link has the link cable's rooms and starts a file
 ;  for them (LR_HC_GBBOOT): the same submenu and steps with the link cable's kind and the file
 ;  (rm_k_gbg: the request carries the CRC32 and "LR_PATH names the file"), and the lobby of Link
 ;  Play's (B leaves the room): once the other player is in it the Link says it starts the game
-;  and boots the file, as for Link Play.  The room is a link cable room from then on (Settings >
-;  Link > Link cable).
+;  and boots the file, as for Link Play.  The room is a link cable room from then on: the same
+;  row on any Game Boy game opens its lobby (gblink.a65 gbx_play), as do the local link (Local:
+;  host / Local: connect, the menu then boots the game) and turning the cable off.
 ;
 ;  Runs like the rest of the bank (link.a65): DP 0, DB $7E, .as/.xl, reached by jsl from
 ;  show_menu's rows and from the two gates in bank $C1, which look at the banks' magics first.
@@ -149,9 +150,6 @@ rm_ctx_row:
   lda @NETBLK+NB_HOST_MAGIC
   cmp #$5348                ; 'H','S'
   bne rm_ctx_no16
-  lda @LROOM+LR_MAGIC
-  cmp #$524c                ; 'L','R'
-  bne rm_ctx_no16
   sep #$20 : .as
   inx
   inx
@@ -205,6 +203,8 @@ rm_ctx_kind:                ; a Game Boy ROM: the link cable's row; any other ga
   .as : .xl
   jsr rm_ctx_isgb
   bcs rm_ctx_gb
+  jsr rm_lr_ok              ; Link Play: only a Link that publishes LROOM
+  bcc rm_ctx_out
   lda @LROOM+LR_KINDS
   and #WQ_RM_KINDS_LINKPLAY
   beq rm_ctx_out
@@ -220,14 +220,16 @@ rm_ctx_lpg:
   rep #$20 : .al
   lda #!rm_t_ctxgrey
   bra rm_ctx_tpl
-rm_ctx_gb:
-  .as : .xl
+rm_ctx_gb:                  ; (the link cable lives here alone: a Link without its rooms, or that
+  .as : .xl                 ;   would not start the file, gets the row grey, which says to update it)
+  jsr rm_lr_ok
+  bcc rm_ctx_gbold
   lda @LROOM+LR_KINDS
   and #WQ_RM_KINDS_GBLINK
-  beq rm_ctx_out
-  lda @LROOM+LR_HCAPS       ; (a Link that would not start the file gets no row)
+  beq rm_ctx_gbold
+  lda @LROOM+LR_HCAPS
   and #LR_HC_GBBOOT
-  beq rm_ctx_out
+  beq rm_ctx_gbold
   cpy #!rm_h_recent-1       ; the link cable's handler of the same menu
   beq rm_ctx_gr
   cpy #!rm_h_fav-1
@@ -245,6 +247,12 @@ rm_ctx_g:
   .as : .xl
   rep #$20 : .al
   lda #!rm_t_gbrow
+  bra rm_ctx_tpl
+rm_ctx_gbold:
+  .as : .xl
+  ldy #!rm_h_gbold-1
+  rep #$20 : .al
+  lda #!rm_t_gbgrey
 rm_ctx_tpl:
   .al : .xl
   sta !RM_P2                ; the row's template
@@ -322,6 +330,20 @@ rm_ctx_cnt_e:
 rm_ctx_cnt_o:
   .as : .xl
   jmp rm_ctx_out
+
+; rm_lr_ok: carry SET = the Link publishes LROOM ('L','R').  .as/.xl, keeps X and Y.
+rm_lr_ok:
+  .as : .xl
+  rep #$20 : .al
+  lda @LROOM+LR_MAGIC
+  cmp #$524c                ; 'L','R'
+  sep #$20 : .as
+  clc
+  bne rm_lr_o
+  sec
+rm_lr_o:
+  .as : .xl
+  rts
 
 ; rm_ctx_isgb: carry SET when the context menu's game is a Game Boy ROM by its name: .gb or
 ; .gbc (rm_ctx_ext).  A list entry with a patch shows the patch's name, with no extension: no
@@ -975,8 +997,30 @@ rm_h_gbf:
 rm_h_gbgo:
   .as : .xl
   sta !RM_WHERE
-  ldx #!rm_k_gbg
-  bra rm_h_kd
+  jsr gbx_play              ; gblink.a65: the rooms, the local link and the room that is there
+  pld
+  plb
+  plp
+  rtl
+; the same row, grey: a Link without the link cable's rooms, or one that does not start the file
+rm_h_gbold:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  ldx #!RM_SAVE
+  jsr lk_keep
+  lda #WQ_RM_R_OLDLINK      ; "update the Link's firmware"
+  jsr rm_reason_pop
+  sep #$20 : .as
+  rep #$10 : .xl
+  ldx #!RM_SAVE
+  jsr lk_back
+  pld
+  plb
+  plp
+  rtl
 ; the row grey (rm_fp_grey), any of the three menus: "no support" at once, with no CRC32 and
 ; nothing asked of the Link
 rm_h_nolp:
@@ -2798,20 +2842,37 @@ rm_t_ctxgrey:
  .word !(rm_grey_yes-1)
  .byt  ^(rm_grey_yes-1)
 
-; the same row on a Game Boy game (rm_ctx_row writes its handler too)
+; the same row on a Game Boy game (rm_ctx_row writes its handler too): the context menu shuts
+; after it, so the game that a local link asked for boots from the browser's own path
+; (gi_ctx_pending = 2, gameinfo.a65 gms_common)
 rm_t_gbrow:
- .byt  MTYPE_FUNC
+ .byt  MTYPE_FUNC_CLOSE
  .word !mtext_link_gblx
  .byt  ^mtext_link_gblx
  .word 0
  .byt  ^rm_h_gbb
  .byt  0
  .byt  0,0,0
- .word !mdesc_link_rm_ctx
- .byt  ^mdesc_link_rm_ctx
+ .word !mdesc_link_gbl
+ .byt  ^mdesc_link_gbl
  .byt  0,0,0
  .byt  0,0,0
  .byt  0,0,0
+; ... grey, for a Link that cannot do it (its handler is rm_h_gbold)
+rm_t_gbgrey:
+ .byt  MTYPE_FUNC
+ .word !mtext_link_gblx
+ .byt  ^mtext_link_gblx
+ .word 0
+ .byt  ^rm_h_gbold
+ .byt  0
+ .byt  0,0,0
+ .word !mdesc_link_gbl
+ .byt  ^mdesc_link_gbl
+ .byt  0,0,0
+ .byt  0,0,0
+ .word !(rm_grey_yes-1)
+ .byt  ^(rm_grey_yes-1)
 
 ; RM_TAB (its title is the kind's) and, right after it, the Connection row's value table (RM_T_KV)
 rm_t_tab:

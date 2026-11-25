@@ -57,6 +57,10 @@
  260     64   firmware version string (e.g. 'v1.11.1')
  324     64   name of device (e.g. "sd2snes Mk.II", "FXPAK PRO STM32")
 
+ OPCODE_CRC (0x10, after RESPONSE; sd2snes+, NETBLK NB_CAP2_FILECRC): the size and CRC-32
+ of up to 16 card files read on the cart, no data phase.  Command and response layout
+ in filecrc.h.
+
 
 */
 

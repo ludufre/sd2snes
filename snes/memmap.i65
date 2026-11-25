@@ -221,29 +221,42 @@
 #define RA_USER                     $7ED3C0    /* 33 B: a name from an answer */
 #define FMX_PRE                     $7ED3E8    /* 3 B: a resolved string (word, bank): fm_str's label X = 0 */
 #define C4X_STRT                    $7ED3EC    /* word: c4_str's own scratch (link.a65) */
-#define C4_SCR                      $7ED3F0    /* scratch of bank $C4's code, up to $7ED6FF (link.a65 uses +0..+507; +512..+639 are RM_COPY, RM_KD, RM_CODE and RM_CRC, below) */
+#define C4_SCR                      $7ED3F0    /* scratch of bank $C4's code, up to $7ED6FF (link.a65 uses +0..+507 and +640..+783, LK_NATD; +512..+639 are RM_COPY, RM_KD, RM_CODE and RM_CRC, below) */
 #define LINK_TAB                    $7ED700    /* 512 B: the Link submenu (4 + 11 x 23 + 1 = 258 B: Wi-Fi, RetroAchievements, the LED, the cloud account, Radio, Satellaview, the link cable, Link Play, the clock, the LED's legend, the firmware updates; fwdl.a65 fwr_end stops at these 11 rows) */
 #define RM_TAB                      $7ED900    /* 96 B: the online room's submenu (room.a65: 4 + 3 x 23 + 1 = 74 B: Create, Join, Connection) and, at +74, the Connection row's value table (3 x 5 + 2 = 17 B); $7ED960-$7ED97E is free */
 #define NET_ICON                    $7ED97F    /* 1 = the internet icon is on the statusbar (wifi.a65 net_icon); it sat at $7ED800 until LINK_TAB took 11 rows */
 /* Settings > Link > Satellaview (link.a65): its table, the source list, the rows' texts and the schedule */
 #define SV_TAB                      $7ED980    /* 160 B: the submenu (4 + 6 x 23 + 1 = 143 B) */
-#define SV_PICK                     $7EDA20    /* 224 B: the source list (4 + 9 x 23 + 1 = 212 B) */
+/* Main menu > Link > Clock (link.a65 tz_*): its table and state, in the room the Satellaview source list had */
+#define TZ_TAB                      $7EDA20    /* 112 B: the submenu (4 + 4 x 23 + 1 = 97 B: Set clock via Link, Time zone, City, the offset) */
+#define TZ_VARS                     $7EDA90    /* 16 B: the state (link.a65 TZ_*) */
+#define TZ_V_REG                    $7EDA90    /* TZ_VARS+0: the Time zone row's value (show_menu edits it, link.a65 lk_commit sends it) */
+#define TZ_V_CITY                   $7EDA91    /* TZ_VARS+1: the City row's */
+#define TZ_OFFTXT                   $7EDAA0    /* 16 B: the offset row's value, "UTC-03:00" */
+#define TZ_ROWTXT                   $7EDAB0    /* 16 B: the Link submenu's row, "Clock" and the ellipsis */
+#define TZ_NOWTXT                   $7EDAC0    /* 24 B: the zone in force as the Link names it (WQ_A_TZ_NOW), a fixed offset's value */
+/* $7EDAD8-$7EDAFF: free */
 #define SV_PNAME                    $7EDB00    /* 9 x 24 B: the list's names, "* " in front of the chosen one */
-#define SV_SRCTXT                   $7EDBE0    /* 48 B: the Source row */
-#define SV_STTXT                    $7EDC10    /* 32 B: the Status row */
-#define SV_KPTXT                    $7EDC30    /* 48 B: the local copy's row */
+#define SV_SRCKV                    $7EDBE0    /* 52 B: the Source row's values: one a transmission, the card's, maybe "?" (10 x 5 + 2) */
+#define SV_STKV                     $7EDC14    /* 12 B: the Status row's values, Offline / Online */
+#define SV_QMARK                    $7EDC20    /* 2 B: "?", the value of a transmission the list does not have */
+/* $7EDC22-$7EDC2F: free */
+#define SV_SPKV                     $7EDC30    /* 12 B: the download speed row's values (a Link that writes it in parts) */
+#define SV_SPNAME                   $7EDC3C    /* 26 B: their names, WQ_A_BSX_FAST and WQ_A_BSX_ORIG as the answer brought them */
+/* $7EDC56-$7EDC5F: free */
 #define SV_ROWTXT                   $7EDC60    /* 16 B: the Link submenu's row, "Satellaview" and the ellipsis */
 #define SV_VARS                     $7EDC70    /* 48 B: the state (link.a65 SV_*) */
 #define SV_SCHED                    $7EDCA0    /* 1344 B: the schedule, 32 entries of WQ_SC_ENT (42) B, as the Link sends them */
 #define SV_SC_HDR                   $7EE1E0    /* 32 B: its day (11 B) and the transmission's name (21 B) */
 /* Settings > Link > Firmware updates (fwdl.a65): its table, the rows' texts and the state */
-#define FW_TAB                      $7EE200    /* 64 B: the submenu (4 + 2 x 23 + 1 = 51 B) */
+#define FW_V_BETA                   $7EE2F2    /* FW_VARS+50: the betas row's value, 0 No / 1 Yes (fwchan.a65; link.a65 lk_commit) */
+#define FW_TMP                      $7EE200    /* 32 B: a text of WIFI_BLK / NETBLK copied to bank $7E */
+/* $7EE220-$7EE23F: free (the betas row's text, before it was a value row) */
 #define FW_CTXT                     $7EE240    /* 48 B: the sd2snes row, "sd2snes <installed> > <latest>" */
 #define FW_HTXT                     $7EE270    /* 48 B: the Link row */
 #define FW_ROWTXT                   $7EE2A0    /* 32 B: the Link submenu's row and the ellipsis */
 #define FW_VARS                     $7EE2C0    /* 64 B: the state (fwdl.a65 FW_*) */
-#define FW_LINE                     $7EE300    /* 64 B: a line of the install window being composed */
-#define FW_TMP                      $7EE340    /* 32 B: a text of WIFI_BLK / NETBLK copied to bank $7E */
+#define FW_TAB                      $7EE300    /* 96 B: the submenu (4 + 3 x 23 + 1 = 74 B: sd2snes, Link, betas) */
 #define LG_ROWTXT                   $7EE360    /* 16 B: the Link submenu's LED legend row, as the Link names it (WQ_A_LG_LABEL, 14 B, and its NUL) */
 #define LG_DESC                     $7EE370    /* 36 B: its description (WQ_A_LG_DESC) */
 /* The colors of the LED legend's lines (link.a65 lgc_build): the state, the HDMA table that writes
@@ -271,14 +284,10 @@
 #define RLM_VARS                    $7EE540    /* 64 B (ralistm.a65: the core's ra_* words, then RLM_*) */
 #define RLM_RB                      $7EE580    /* 64 B: a row, one byte a column */
 #define RLM_PAL                     $7EE5C0    /* word: the row's palette, as the core names it */
-/* Settings > Link > Game Boy link cable (gblink.a65): its table, the mode list, the rows' texts and the state */
-#define GL_TAB                      $7EE5D0    /* 104 B: the submenu (4 + 4 x 23 + 1 = 97 B: Mode, Address or Code, Connection, State) */
-#define GL_PICK                     $7EE638    /* 120 B: the mode list (4 + 5 x 23 + 1 = 120 B) */
-#define GL_MDTXT                    $7EE6B0    /* 48 B: the Mode row, "<text_link_gbl_mode> <value>" */
-#define GL_VLTXT                    $7EE6E0    /* 48 B: the Address or the Code row */
-#define GL_STTXT                    $7EE710    /* 64 B: the State row */
-#define GL_ROWTXT                   $7EE750    /* 32 B: the Link submenu's row and the ellipsis */
-#define GL_VARS                     $7EE770    /* 32 B: the state (link.a65 GL_*) */
+/* The Game Boy link cable of a Game Boy game's context menu (gblink.a65): its submenu and the state */
+#define GBX_TAB                     $7EE5D0    /* 224 B: the submenu (4 + 6 x 23 + 1 = 143 B: Create, Join, Connection, Local: host, Local: connect, Off) */
+/* $7EE6B0-$7EE76F: free (the link cable screen of Main menu > Link had its rows' texts there) */
+#define GL_VARS                     $7EE770    /* 32 B: the state (gblink.a65 GL_*) */
 #define GL_HOST                     $7EE790    /* 64 B: the address of the answer (WQ_A_GBL_HOST), and of a local-connect request (room.a65 RM_HOST) */
 /* The online rooms (room.a65): the submenu's table, a line being composed, the state.  The copy of the
    Link's part of LROOM, the kind's descriptor and the texts the requests carry sit at the end of
@@ -1007,7 +1016,8 @@
 #define MENU_CAP_FEAT_EXPWARN       $02 /* bit 1 of MENU_CAP_FEAT: the menu answers EXP_ASK (the experimental-core warning). Lockstep with MENU_CAP_FEAT_EXPWARN in src/memmap.h. */
 #define MENU_CAP_FEAT_GOPT          $04 /* bit 2 of MENU_CAP_FEAT: the menu publishes at $C0FF09-$C0FF13 what the in-game menu's game options screen reads of it (MENU_GOPT_PTRS). Read by snes/igopt.i65 only. */
 #define MENU_CAP_FEAT_RA            $08 /* bit 3 of MENU_CAP_FEAT: the menu has the RetroAchievements settings (CFG_RA_ENABLE / CFG_RA_HARDCORE): the firmware lets them, not the Link, decide the mode (NB_CAP_RA_CFG). Lockstep with MENU_CAP_FEAT_RA in src/memmap.h. */
-#define MENU_CAP_FEAT               MENU_CAP_FEAT_HXPAD|MENU_CAP_FEAT_EXPWARN|MENU_CAP_FEAT_GOPT|MENU_CAP_FEAT_RA /* the feature bitmask the header stamps at $C0FF05 (the marker's old reserved byte). Add new bits here; never reuse one. */
+#define MENU_CAP_FEAT_FWCHAN        $10 /* bit 4 of MENU_CAP_FEAT: the menu has the update channel's row (fwchan.a65): the firmware publishes NB_CAP2_FWCHAN, and the Link offers a menu without it the betas. Lockstep with MENU_CAP_FEAT_FWCHAN in src/memmap.h. */
+#define MENU_CAP_FEAT               MENU_CAP_FEAT_HXPAD|MENU_CAP_FEAT_EXPWARN|MENU_CAP_FEAT_GOPT|MENU_CAP_FEAT_RA|MENU_CAP_FEAT_FWCHAN /* the feature bitmask the header stamps at $C0FF05 (the marker's old reserved byte). Add new bits here; never reuse one. */
 #define MENU_GOPT_PTRS              $C0FF09 /* MENU_CAP_FEAT_GOPT: one bank byte ($C1, all five live there; utils/hdrcheck.py checks it at build), then the words of menu_enttab_cfg, strtab_lo, strtab_hi, strpool_bank, strtab_nlang_latin (snes/header.a65). */
 #define MENU_ADDR_HXPAD             $C0FF06 /* DOCUMENTAL: 3-byte far address of hx_pad, valid only when MENU_CAP_FEAT bit 0 is set. Lockstep with MENU_ADDR_HXPAD in src/memmap.h. */
 #define MENU_HXPAD_BANK             $C1 /* the bank hookxlate.a65 is linked into, stamped as a LITERAL into the far address at MENU_ADDR_HXPAD because header.a65 assembles to IPS and snescom refuses a segment-type extern (`^label`) there. If hookxlate.a65 ever changes banks this literal must change with it -- the link would stay silent, and the firmware would `jsl` into the wrong bank. Lockstep with MENU_HXPAD_BANK in src/memmap.h and with the `.link page` in snes/hookxlate.a65. */
@@ -1203,6 +1213,7 @@
 #define WIFI_OP_BSX_SCHED           17   /* a page of the chosen transmission's schedule */
 #define WIFI_OP_FW_STATUS           20   /* the firmware updates: what the Link knows (WQ_REQ_FW_CHECK = 1: look first) */
 #define WIFI_OP_FW_INSTALL          21   /* install one (WQ_REQ_FW_WHAT: WQ_FW_CART / WQ_FW_HOST): BUSY with the progress, then OK / FAIL */
+#define WIFI_OP_FW_CHAN             27   /* the channel of the cartridge's update (WQ_REQ_FW_CHAN), then the look of FW_STATUS (a Link with WQ_FWF_CHAN) */
 #define WIFI_OP_LED_LEGEND          22   /* a page of the legend of the Link's LED: lines of text, asked and answered as WIFI_OP_BSX_SCHED */
 #define WIFI_OP_RA_GAME             23   /* the game sheet's RetroAchievements line: WQ_REQ = the ROM's CRC32, 8 hex digits (BUSY, then the answer) */
 #define WQ_A_RG_MAGIC               52   /* 'G' */
@@ -1248,6 +1259,13 @@
 #define WQ_A_LG_DESC_LEN            35
 #define WQ_A_LG_LABEL               248  /* ... char[14], the legend row's text; empty = a Link without a legend */
 #define WQ_A_LG_LABEL_LEN           14
+#define WQ_A_NAT                    52   /* a STATUS answer of a Link 0.26.0 or later: the NAT type it measured (WQ_NAT_*) */
+#define WQ_NAT_TYPE                 $07  /* 1 Open .. 4 Blocked */
+#define WQ_NAT_OPEN                 1
+#define WQ_NAT_BLOCKED              4
+#define WQ_NAT_METHOD               $18  /* how the Link opened its port: 1 PCP, 2 NAT-PMP, 3 UPnP (<< 3) */
+#define WQ_NAT_CGNAT                $20  /* behind the provider's NAT */
+/* (bit 7 = a measurement is there: the menu tests it with bpl; bit 6, measured over an hour ago, is not shown) */
 /* the firmware update ops (src/netblk.h is the contract) */
 #define WQ_REQ_FW_CHECK             2
 #define WQ_REQ_FW_WHAT              2
@@ -1279,6 +1297,15 @@
 #define WQ_FWF_CDEV                 $01
 #define WQ_FWF_NONET                $02
 #define WQ_FWF_RADIO                $04
+#define WQ_FWF_CHAN                 $08  /* the Link has the update's channels: WIFI_OP_FW_CHAN, WQ_A_FW_CHAN, WQ_A_FW_SRC */
+#define WQ_REQ_FW_CHAN              2
+#define WQ_FWC_STABLE               1
+#define WQ_FWC_BETA                 2
+#define WQ_A_FW_CHAN                144  /* WQ_FWC_*: the channel in force */
+#define WQ_A_FW_SRC                 145  /* WQ_FWSRC_*: where WQ_A_FW_CLAT came from */
+#define WQ_FWSRC_NONE               0
+#define WQ_FWSRC_CDN                1
+#define WQ_FWSRC_GITHUB             2    /* no manifest could be read: a beta channel knows only the releases */
 #define WQ_FWE_NONE                 0
 #define WQ_FWE_NONET                1
 #define WQ_FWE_RADIO                2
@@ -1295,6 +1322,12 @@
 #define WQ_REQ_BSX_GEN              4    /* BSX_SET: that list's WQ_A_BSX_GEN */
 #define WQ_REQ_BSX_KEEP             5    /* BSX_SET: 0/1 */
 #define WQ_REQ_BSX_SPEED            6    /* BSX_SET: the downloads' speed, 0 = fast, 1 = original */
+#define WQ_REQ_BSX_TXT              7    /* BSX_STATUS / BSX_SET: WQ_BSX_TXT_MARK = the speed row in parts (a Link that knows it) */
+#define WQ_BSX_TXT_MARK             $4B  /* 'K' */
+#define WQ_A_BSX_TXT                60   /* WQ_BSX_TXT_MARK: LT_BSXSPD_ROW is the label alone, the values' names follow */
+#define WQ_A_BSX_FAST               61   /* char[WQ_A_BSX_VAL_LEN] NUL */
+#define WQ_A_BSX_ORIG               74
+#define WQ_A_BSX_VAL_LEN            13
 #define WQ_BSX_SET_SRC              $01
 #define WQ_BSX_SET_KEEP             $02
 #define WQ_BSX_SET_SPEED            $80  /* the bit of WQ_BSXF_ORIGINAL, as WQ_BSX_SET_KEEP is WQ_BSXF_KEEP's (link.a65 bshk_go) */
@@ -1464,6 +1497,7 @@
 #define LR_F_NOGAME                 $02  /* no Game Boy game runs */
 #define LR_F_ALTERN                 $04  /* the link cable: the game's two sides take turns as the link's master (a delay shows) */
 #define LR_HC_LPGAMES               $01  /* LR_HCAPS: the Link answers WIFI_OP_LP_GAMES (Settings > Link > Link Play) */
+#define LR_HC_TZ                    $40  /* ... it answers WIFI_OP_TZ_LIST / WIFI_OP_TZ_SET (Main menu > Link > Clock) */
 #define LR_HC_GBBOOT                $02  /* ... it starts LR_PATH for a link cable room asked with WQ_RM_RF_PATH (a Game Boy game's context row) */
 #define LR_G_OK                     1
 #define LR_G_FAIL                   2
@@ -1509,6 +1543,31 @@
 #define LPG_RECSZ                   128
 #define LPG_DESC                    48   /* the record's description */
 #define LPG_MAX                     120  /* games the menu shows: 4 + 120 x 23 + 1 B of table below LPG_REC, 120 records to $FB4C00 */
+#define WIFI_OP_TZ_LIST             30   /* a page of the time zones' regions or of a region's cities (src/netblk.h) */
+#define WIFI_OP_TZ_SET              31   /* choose the time zone */
+#define WQ_REQ_TZ_REGION            2    /* TZ_LIST, TZ_SET: a region's index; TZ_LIST: WQ_TZ_REGIONS */
+#define WQ_REQ_TZ_PAGE              3    /* TZ_LIST: the page */
+#define WQ_REQ_TZ_CITY              3    /* TZ_SET: the city's index in the region, WQ_TZ_FIRST */
+#define WQ_TZ_REGIONS               $FF
+#define WQ_TZ_FIRST                 $FF
+#define WQ_TZ_NONE                  $FF  /* WQ_A_TZ_REG / _CITY: a fixed offset, no zone of the list */
+#define WQ_A_TZ_MAGIC               52   /* 'Z' */
+#define WQ_A_TZ_REG                 53
+#define WQ_A_TZ_CITY                54
+#define WQ_A_TZ_N                   55
+#define WQ_A_TZ_PAGE                56
+#define WQ_A_TZ_PN                  57
+#define WQ_A_TZ_OFF                 58   /* i16, minutes east of UTC */
+#define WQ_A_TZ_NOW                 60   /* char[24] NUL */
+#define WQ_A_TZ_NAMES               84   /* the page's names, NUL-terminated each */
+#define WQ_A_TZ_NAMES_LEN           176
+#define WQ_TZ_NAME_LEN              20
+#define WQ_TZ_NMAX                  48
+/* the time zone's lists in bank $FB, in the room of the Link Play list (LPG_TAB: the two screens never open together) */
+#define TZ_RNAMES                   $FB0000    /* the regions' names, packed (12 x 20 B at most) */
+#define TZ_RKV                      $FB0100    /* the Time zone row's values (12 x 5 + 2, and a fixed offset's) */
+#define TZ_CNAMES                   $FB0200    /* the cities' names, packed (WQ_TZ_NMAX x 20 B at most) */
+#define TZ_CKV                      $FB0600    /* the City row's values (WQ_TZ_NMAX x 5 + 2) */
 #define WIFI_OP_LP_GAMES            26   /* a page of the games the Link can play in a Link Play room: asked as WIFI_OP_BSX_SCHED (+0 the page, +1 fetch first) */
 #define WQ_REQ_LPG_PAGE             2    /* WIFI_OP_LP_GAMES: the page (offsets in the block) */
 #define WQ_REQ_LPG_FETCH            3    /* 1 = the Link fetches the list from the GameDB first */
@@ -1837,6 +1896,7 @@
 #define MTYPE_SUBMENU               $02
 #define MTYPE_VALUE                 $03
 #define MTYPE_FUNC_CLOSE            $04
+#define MTYPE_NOSEL                 $06 /* fork: a row the bar does not stop on (link.a65's information rows): show_menu prints it and does nothing with A, Up / Down go past it (fmres.a65 msel_nosel), and its byte 17 is its value's palette (mpo_pal). ($05 is link.a65's MTYPE_INFO, a list row the bar does stop on.) */
 
 #define OPTTYPE_NONE                $00
 #define OPTTYPE_BYTE                $01
