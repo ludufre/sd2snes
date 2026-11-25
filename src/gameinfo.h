@@ -158,6 +158,7 @@ void gameinfo_desc_full(void);
    not send (menucmd_fmv_gate). See gameinfo.c. */
 extern uint8_t gameinfo_crc_on;
 void gameinfo_crc_step(void);
+void gi_crc_start(const uint8_t *rom_path);   /* arms the job on a file (takes the FRAME over); menucmd.c for a room's game */
 void gameinfo_crc_cancel(void);
 
 #endif

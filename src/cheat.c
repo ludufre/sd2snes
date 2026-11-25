@@ -201,6 +201,11 @@ void ra_snap_reset(void) {
     ra_off = ra_hook_forced = 0;
     ra_hardcore = (flags & NB_HS_F_HC) && !patched;
   }
+  /* Link Play (netblk.h, LPARM): no capture and no forced hook, whoever decides above */
+  if(linkplay_on) {
+    ra_off = 1;
+    ra_hardcore = ra_hook_forced = 0;
+  }
   printf("RA: off=%d hardcore=%d hook=%d\n", ra_off, ra_hardcore, ra_hook_forced);
   memset(hdr, 0, sizeof(hdr));
   hdr[0x12] = patched ? RA_SNAP_F_PATCHED : 0;
@@ -236,6 +241,7 @@ void cheat_program() {
   cheat_count = sram_readshort(SRAM_NUM_CHEATS);
   if(cheat_count > CHEAT_RECORD_MAX) cheat_count = CHEAT_RECORD_MAX;
 
+  if(linkplay_on) cheat_count = 0;   /* Link Play (netblk.h, LPARM): the game runs as the ROM is */
   printf("cheat_program: %d cheats present\n", cheat_count);
   /* get list of activated cheats from menu */
   cheat_init(); /* reset counters and state */
@@ -444,7 +450,7 @@ void cheat_rom_psram_apply(void) {
     uint8_t np = sram_readbyte(rec + 255);
     if(np > CHEAT_NUM_CODES_PER_CHEAT) np = CHEAT_NUM_CODES_PER_CHEAT;
 #ifdef CONFIG_RA_SNAP
-    uint8_t want = CFG.enable_cheats && !ra_hardcore && (flags & CHEAT_FLAG_ENABLE);
+    uint8_t want = CFG.enable_cheats && !ra_hardcore && !linkplay_on && (flags & CHEAT_FLAG_ENABLE);
 #else
     uint8_t want = CFG.enable_cheats && (flags & CHEAT_FLAG_ENABLE);
 #endif

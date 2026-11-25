@@ -291,5 +291,5 @@ RAM0_BASES            = {0}
 RAM0_SECOND_ADDR      = (2)
 MEMTEST_ITERATIONS    = (256)
 
-# PROTOTYPE (feat-esp32-ra): per-frame WRAM snapshot for the RetroAchievements client (cheat.c)
+# Per-frame WRAM snapshot for the RetroAchievements client (cheat.c)
 CONFIG_RA_SNAP = y

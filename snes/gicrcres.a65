@@ -64,6 +64,22 @@ ggt_no:
   clc
   rts
 
+; rm_boot_gate (the coldboot, through onboarding_gate): the Link left the result of an online
+; session the menu has not shown yet (LROOM, memmap.i65): room.a65's popup, in bank $C4, with
+; the banks in place.  Any widths in, kept.
+rm_boot_gate:
+  php
+  sep #$20 : .as
+  lda @LROOM+LR_RES_GEN
+  cmp @LROOM+LR_SEEN
+  beq rbg_out
+  jsr gira_gate
+  bcc rbg_out
+  jsl @rm_boot_pop
+rbg_out:
+  plp
+  rts
+
 gira_draw:
   .as
   jsr gira_gate

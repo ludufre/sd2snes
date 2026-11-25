@@ -14,6 +14,7 @@
 
 ; jsl from snes/main.a65's coldboot. The tour seen already (the usual case) costs no bank.
 onboarding_gate:
+  jsr rm_boot_gate          ; first the result of an online session that just ended (gicrcres.a65)
   php
   sep #$20 : .as
   lda @CFG_ONBOARDING_VERSION

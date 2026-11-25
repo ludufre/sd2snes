@@ -34,6 +34,8 @@ memory.c: RAM operations
 #include "crc.h"
 #include "crc32.h"
 #include "netblk.h"
+#include "linkplay.h"  /* lp_stageable: the Link Play save staged */
+#include "psram_io.h"  /* psram_stream: ... and read, bounded */
 #include "bootleg.h"
 #include "ff.h"
 #include "fileops.h"
@@ -760,7 +762,7 @@ static void load_bs_pack_slot(const load_ctx_t *c) {
     romprops.fpga_features |= FEAT_BSSLOT;
     /* seed the autosave baseline + reset scan state per game (globals, like
        saveram_offset) so an unchanged pack is not re-written */
-    savetrack_seed(&bs_pack, calc_sram_crc_raw(BS_PACK_ADDR, BS_PACK_SIZE));
+    savetrack_seed(&bs_pack, calc_sram_crc_raw(BS_PACK_ADDR, BS_PACK_SIZE, 0));
     /* sync the erase seq to the FPGA's current value so a stale seq from a previous
        game doesn't trigger a spurious erase on the first poll */
     bs_pack_erase_seq = (fpga_status() >> 11) & 0x3;
@@ -886,7 +888,7 @@ static void load_stage_bios(uint8_t *filename, tick_t ticksstart) {
       /* a patch the user picked for this very file is the user's choice of BIOS */
       if(!ips_pending_index) load_bsx_translate(filename);
       load_bs_baseunit_pack(filename);
-      savetrack_seed(&bs_pack, calc_sram_crc_raw(SRAM_BSX_BASE_PACK_ADDR, SRAM_BSX_BASE_PACK_SIZE));
+      savetrack_seed(&bs_pack, calc_sram_crc_raw(SRAM_BSX_BASE_PACK_ADDR, SRAM_BSX_BASE_PACK_SIZE, 0));
     } else {
       /* .bs pack game: the BIOS comes from the SD; the loaded .bs is the pack.  The .bs at
          0x000000 (ROM staging) is READ-ONLY, so the SNES can't save there -- copy it to the
@@ -1786,6 +1788,8 @@ uint32_t load_rom(uint8_t* filename, uint32_t base_addr, uint8_t flags) {
   if(!ips_recore_active) {
     gameopt_restore();
     if(!c.is_menu) gameopt_apply(game_sidecar_src(filename));
+    /* Link Play (netblk.h, LPARM): a host armed the mode for this load; over the game's values */
+    linkplay_load(c.is_menu);
   }
 
   if(!load_open(&c)) return 0;
@@ -2087,11 +2091,75 @@ uint32_t load_sram_offload(uint8_t* filename, uint32_t base_addr, uint8_t flags)
    but migrate_and_load_srm (here) is the first user. */
 static int  append_srm_name(char *buf, size_t buflen, uint8_t *filename, uint8_t slot);
 
+/* One file into the Link Play window (linkplay_stage): LP_SV_STAGED, LP_SV_NOFILE (it is not
+   there), LP_SV_ERROR (the card failed, the file was short). */
+static uint8_t lp_stage_file(const char *name, uint32_t n) {
+  uint8_t res = LP_SV_ERROR;
+  file_open((uint8_t*)name, FA_READ);
+  if(!file_res) {
+    uint32_t k = f_size(&file_handle);
+    if(psram_stream(&file_handle, SRAM_LP_SAVE_ADDR, k < n ? k : n, NULL)) res = LP_SV_STAGED;
+    file_close();
+  } else if(file_res == FR_NO_FILE || file_res == FR_NO_PATH) {
+    res = LP_SV_NOFILE;
+  }
+  return res;
+}
+
+/* Link Play (netblk.h, LPARM): the session's RAM is the host's fill, never the user's save, and
+   with LP_F_SAVE the game's Link Play save (<stem>.lp.srm, SRM_SLOT_LP) goes to the window the
+   hosts share the session's save from (SRAM_LP_SAVE_ADDR) -- or, while the game has none yet,
+   the save of its active slot, as a load out of the mode would read it: the Link Play save
+   starts from the player's own.  The card is only read: no old-place migration, and every way the
+   read can go wrong but the files' absence is an error, never "no save" (a session that starts
+   from a blank RAM writes it over the Link Play save at its end).  The live slot of the load is
+   then the Link Play save's, whatever the host does: the four slots never see the session.  Here,
+   where every battery load passes. */
+static __attribute__((noinline)) void linkplay_stage(uint8_t* filename, char *name) {
+  uint8_t res = LP_SV_NONE;
+  uint32_t n = romprops.ramsize_bytes, crc = 0;
+  linkplay_fill();
+  if(linkplay_stage_wanted()) {
+    res = LP_SV_NOSAVE;
+    if(lp_stageable(romprops.sramsize_bytes, n, romprops.has_sufami)) {
+      menu_sfx_stop();                        /* the window is the menu's effects' (memmap.h) */
+      menu_sfx_forget();
+      sram_memset(SRAM_LP_SAVE_ADDR, n, romprops.has_gsu ? 0x00 : 0xFF);   /* a fresh RAM, as load_saveram's */
+      res = LP_SV_ERROR;
+      if(append_srm_name(name, 256, filename, SRM_SLOT_LP) >= 0
+         && (res = lp_stage_file(name, n)) == LP_SV_NOFILE
+         && append_srm_name(name, 256, filename, srm_slot) >= 0) {
+        res = lp_stage_file(name, n);
+        if(res == LP_SV_NOFILE) {
+          /* none where saves are kept; one still at its old place next to the ROM (slot 0 only ever
+             moves) is a save all the same: not moved here, and not taken for "no save" either */
+          char *dot;
+          strlcpy_nul(name, (const char*)filename, 256);
+          dot = strrchr(name, '.');
+          if(!srm_slot && dot && dot - name < 256 - 5) {
+            strcpy(dot, ".srm");
+            if(file_exists(name)) res = LP_SV_ERROR;
+          }
+        }
+      }
+      file_res = FR_OK;                       /* a save the mode does not load is no error of the load */
+      crc = crc32_finalize(calc_sram_crc_raw(SRAM_LP_SAVE_ADDR, n, crc32_init()));
+    }
+  }
+  linkplay_staged(res, n, crc);
+}
+
 uint32_t migrate_and_load_srm(uint8_t* filename, uint32_t base_addr) {
-  uint8_t srmfile[256];
   /* Resolve the active slot from the sidecar ONCE per game load; this sets the
-     immutable session slot (srm_slot) that every save path below routes through. */
+     immutable session slot (srm_slot) that every save path below routes through
+     (a Link Play session's end too: linkplay_keep_due). */
+  uint8_t srmfile[256];
   srm_slot_load(filename);
+  if(linkplay_on) {
+    linkplay_stage(filename, (char*)srmfile);
+    srm_slot = SRM_SLOT_LP;                 /* after the stage: its seed is the active slot */
+    return 1;
+  }
   /* When a patched load is active, derive the .srm name from the IPS file
      path instead of the ROM filename so each patch gets its own save.  The
      slot suffix (".srm" / ".0N.srm") is applied on top by append_srm_name. */
@@ -2246,6 +2314,8 @@ _Static_assert(SRM_SLOT_COUNT <= 9, "srm_slot_ext ('.0N.srm') assumes a single-d
 void srm_slot_ext(char *ext, size_t extlen, uint8_t slot) {
   if(slot == 0 || extlen < 8) {
     strncpy(ext, ".srm", extlen);
+  } else if(slot == SRM_SLOT_LP) {
+    strcpy(ext, ".lp.srm");
   } else {
     ext[0] = '.'; ext[1] = '0'; ext[2] = (char)('0' + slot + 1);
     ext[3] = '.'; ext[4] = 's'; ext[5] = 'r'; ext[6] = 'm'; ext[7] = 0;
@@ -2328,7 +2398,7 @@ void slot_sidecar_state_set(const char *src, uint8_t ss) {
    One block for the menu's saves screen and the in-game SAVES tab: per slot, whether the
    file exists, its date and its size, as text the menu prints as is.  The date follows
    the menu language like the clock does (snes/time.a65 time_date_sep, lockstep below). */
-_Static_assert(SAVES_BLK_SIZE == 264, "SAVES_BLK: memmap.h reserves 264 B");
+_Static_assert(SAVES_BLK_SIZE == 296, "SAVES_BLK: memmap.h reserves 296 B");
 _Static_assert(SAVES_E_SIZE + SAVES_SIZE_LEN <= SAVES_E_CLOUD && SAVES_E_DATE + SAVES_DATE_LEN <= SAVES_E_SIZE
                && SAVES_E_CLOUD < SAVES_E_FDATE && SAVES_E_FTIME + 2 <= SAVES_ENTRY_SIZE,
                "SAVES_BLK entry fields overlap");
@@ -2336,7 +2406,7 @@ static const uint8_t saves_date_fmt[] = {   /* bit 7 = day first, bit 6 = year f
   0x2f, 0xaf, 0xaf, 0xae, 0xaf, 0xaf, 0xae, 0xad, 0x6f, 0x2f
 };
 
-/* The file of slot `slot` (0..3) of `kind` for the saves keyed off src; -1 = no name. */
+/* The file of slot `slot` (0..3, SAVES_SLOT_LP) of `kind` for the saves keyed off src; -1 = no name. */
 int saves_path(char *p, int n, const char *src, uint8_t kind, uint8_t slot) {
   char ext[10];
   if(kind == SAVES_KIND_SRM) {
@@ -2349,13 +2419,13 @@ int saves_path(char *p, int n, const char *src, uint8_t kind, uint8_t slot) {
 }
 
 /* Slot `slot` of `kind` into its SAVES_BLK entry (all zero when the file is absent, or
-   when `on` is 0: a slot the options turn off). */
-static void saves_entry(const char *src, uint8_t kind, uint8_t slot, uint8_t on) {
+   when `on` is 0: a slot the options turn off).  The Link Play save's is the last entry. */
+void saves_entry(const char *src, uint8_t kind, uint8_t slot, uint8_t on) {
   uint8_t e[SAVES_ENTRY_SIZE];
   char path[256];
   FILINFO fno;
   uint32_t sz = 0;
-  uint8_t i = kind * SAVES_SLOTS + slot;
+  uint8_t i = slot == SAVES_SLOT_LP ? SAVES_LP_INDEX : kind * SAVES_SLOTS + slot;
   memset(e, 0, sizeof(e));
   fno.lfname = NULL;
   if(on && saves_path(path, sizeof(path), src, kind, slot) >= 0
@@ -2442,6 +2512,9 @@ static uint8_t rom_scan_bs_vendor(uint32_t size) {
 
 void save_srm(uint8_t* filename, uint32_t sram_size, uint32_t base_addr) {
     char srmfile[256];
+    /* Link Play (netblk.h): the RAM is the session's, the file is the user's.  Here and not at
+       the callers, so that no save site can miss it. */
+    if(linkplay_on) return;
     /* Route through the immutable live session slot -- all five save sites
        (prepare_reset, in-game autosave x2, MSU autosave x2) inherit it for free
        and can never diverge. */
@@ -2737,11 +2810,11 @@ uint32_t calc_sram_crc(uint32_t base_addr, uint32_t size, uint32_t crc) {
   return crc;
 }
 
-/* CRC a PSRAM range.  Like calc_sram_crc but with no get_snes_reset bail, for callers
-   that already hold the SNES in reset: the read is stable and bailing out half way
-   could only produce a bogus checksum. */
-uint32_t calc_sram_crc_raw(uint32_t addr, uint32_t size) {
-  uint32_t crc = 0;
+/* CRC a PSRAM range, from the running value crc (0 for a sum of its own).  Like
+   calc_sram_crc but with no get_snes_reset bail, for callers that already hold the SNES in
+   reset, or that sum what a reset does not change (the ROM image, linkplay_poll): the read
+   is stable and bailing out half way could only produce a bogus checksum. */
+uint32_t calc_sram_crc_raw(uint32_t addr, uint32_t size, uint32_t crc) {
   psram_rd_open(addr);
   for(uint32_t i = 0; i < size; i++) crc = crc32_update_inline(crc, psram_rd_byte());
   FPGA_DESELECT();

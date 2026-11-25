@@ -362,6 +362,9 @@ wire        HLT_IFD_rsp;
 wire        HLT_EXE_rsp;
 wire        HLT_DMA_rsp;
 wire        HLT_SER_rsp;
+`ifdef SGB_LINKPORT
+wire        LP_master;
+`endif
 
 assign      HLT_RSP = HLT_REQ_sync & HLT_IFD_rsp & HLT_EXE_rsp & HLT_DMA_rsp & HLT_SER_rsp;
 
@@ -445,7 +448,12 @@ reg         hlt_req_sync_r;
 
 always @(posedge CLK) begin
   if (CLK_BUS_EDGE) ppu_vblank_sync_r <= {ppu_vblank_sync_r[0],PPU_vblank};
+`ifdef SGB_LINKPORT
+  // a held master transfer is released by HLT_REQ.  let its interrupt be recorded before time stops.
+  hlt_req_sync_r <= cpu_ireset_r ? 0 : (CLK_BUS_EDGE && ppu_vblank_sync_r == 2'b01) ? (HLT_REQ & ~LP_master) : hlt_req_sync_r;
+`else
   hlt_req_sync_r <= cpu_ireset_r ? 0 : (CLK_BUS_EDGE && ppu_vblank_sync_r == 2'b01) ? HLT_REQ : hlt_req_sync_r;
+`endif
 end
 
 assign HLT_REQ_sync = hlt_req_sync_r;
@@ -586,6 +594,16 @@ reg [15:0]  SP_r;
 reg [7:0]   REG_P1_r;   // FF00
 reg [7:0]   REG_SB_r;   // FF01
 reg [7:0]   REG_SC_r;   // FF02
+`ifdef SGB_LINKPORT
+// virtual link port.  debug source only.
+reg         lp_en_r;      // FF79[0]
+reg         lp_long_r;    // FF79[2]
+reg [3:0]   lp_tmo_r;     // FF79[7:4]
+reg         lp_refused_r; // FF7A[6]
+reg         lp_abort_r;   // FF7A[7]
+reg [7:0]   lp_seq_r;     // FF7B
+reg [7:0]   lp_txd_r;     // FF7C
+`endif
 
 reg [15:0]  REG_DIV_r;  // FF04 top 8b
 reg [7:0]   REG_TIMA_r; // FF05
@@ -1270,6 +1288,15 @@ always @(posedge CLK) begin
           8'h75: if (reg_src_r) reg_mdr_r <= MBC_REG_DATA;
           8'h76: if (reg_src_r) reg_mdr_r <= MBC_REG_DATA;
           8'h77: if (reg_src_r) reg_mdr_r <= MBC_REG_DATA;
+`endif
+
+`ifdef SGB_LINKPORT
+          // virtual link port.  only the debug source sees it and it is written in SERIAL
+          8'h78: reg_mdr_r[7:0] <= reg_src_r ? 8'hB1 : 8'hFF;
+          8'h79: reg_mdr_r[7:0] <= reg_src_r ? {lp_tmo_r,1'b1,lp_long_r,1'b0,lp_en_r} : 8'hFF;
+          8'h7A: reg_mdr_r[7:0] <= reg_src_r ? {lp_abort_r,lp_refused_r,1'b1,cpu_speed_r,REG_SC_r[1],REG_SC_r[0],REG_SC_r[7] & ~REG_SC_r[0],LP_master} : 8'hFF;
+          8'h7B: reg_mdr_r[7:0] <= reg_src_r ? lp_seq_r : 8'hFF;
+          8'h7C: reg_mdr_r[7:0] <= reg_src_r ? lp_txd_r : 8'hFF;
 `endif
 
           8'hFF: begin reg_mdr_r[7:0] <= {3'h0,REG_IE_r[4:0]};          if (reg_wr_r) REG_IE_r[4:0]   <= reg_wr_data_r[4:0]; end
@@ -4157,7 +4184,9 @@ assign MCT_HRAM_wren = mct_wr_r & |(mct_state_r & ST_MCT_HRAM) & mct_req_r[0];
 assign MCT_HRAM_address = mct_addr_r[6:0];
 assign MCT_HRAM_data = mct_mdr_r;
 
-assign MCT_REG_wren = mct_wr_r & |(mct_state_r & ST_MCT_REG) & mct_req_r[0];
+// held for the whole request: the register bus may take it late, when a debug access was in flight,
+// and it samples the write enable only then (a one-cycle enable turned such a write into a read)
+assign MCT_REG_wren = mct_wr_r & |(mct_state_r & ST_MCT_REG);
 assign MCT_REG_address = mct_addr_r[7:0];
 assign MCT_REG_data = mct_mdr_r;
 
@@ -4719,10 +4748,44 @@ assign HLT_SER_rsp = HLT_REQ_sync & (~REG_SC_r[7] | ~REG_SC_r[0]);
 
 assign ser_clk_d0 = ~REG_SC_r[7] ? 1'b1 : SER_CLK;
 
+`ifdef SGB_LINKPORT
+// Virtual link port.  A host on the MCU side stands in for the cable using the debug only registers at FF78-FF7D:
+//   FF78 R   ID    B1
+//   FF79 R/W CTRL  [0] enable, [1] reads 0, [2] long timeout, [3] reads 1 (the long timeout exists),
+//                  [7:4] master timeout of (n+1)*2^17 clocks of 4.19 MHz, (n+1)*2^18 with [2] set
+//   FF7A R   STAT  [0] master pending, [1] slave armed, [2] SC[0], [3] SC[1], [4] CPU at double speed (KEY1[7]),
+//                  [5] 1 (CGB core), [6] last FF7D write refused, [7] last master transfer ended by timeout or halt
+//   FF7B R   SEQ   +1 on each master start and on each completion or cancel
+//   FF7C R   TXD   SB at master start or at the accepted slave delivery
+//   FF7D W   RXD   completes the pending master or armed slave transfer with this byte
+// While enabled a master transfer does not run the bit clock.  It waits for the host and gives up with FF on
+// timeout, or at once on HLT_REQ so the halt is never held off.  Nothing changes while the enable is clear.
+reg  [21:0] lp_ctr_r;
+wire        lp_tick   = CLK_CE1;   // 4.19 MHz at either CPU speed
+
+wire        lp_slave  = lp_en_r & REG_SC_r[7] & ~REG_SC_r[0];
+assign      LP_master = lp_en_r & REG_SC_r[7] &  REG_SC_r[0];
+wire        ser_clk_run = REG_SC_r[0] & ~lp_en_r;
+// the host turning the port off lets go of a held transfer the same way
+wire        lp_drop   = REG_req_val & reg_src_r & ~HLT_RSP & (REG_address == 8'h79) & ~REG_req_data[0];
+`else
+wire        ser_clk_run = REG_SC_r[0];
+`endif
+
 always @(posedge CLK) begin
   if (cpu_ireset_r) begin
     REG_SB_r <= 0;
     REG_SC_r <= 8'h7F;
+`ifdef SGB_LINKPORT
+    lp_en_r      <= 0;
+    lp_tmo_r     <= 0;
+    lp_long_r    <= 0;
+    lp_refused_r <= 0;
+    lp_abort_r   <= 0;
+    lp_seq_r     <= 0;
+    lp_txd_r     <= 0;
+    lp_ctr_r     <= 0;
+`endif
 
     ser_done_r      <= 0;
     ser_ctr_r       <= 10'h200;
@@ -4752,7 +4815,7 @@ always @(posedge CLK) begin
         ser_pos_r <= 0;
       end
       else begin
-        ser_ctr_r <= REG_SC_r[0] ? ser_ctr_r + 1 : ser_ctr_r;
+        ser_ctr_r <= ser_clk_run ? ser_ctr_r + 1 : ser_ctr_r;
 
         if (ser_pos_r[3]) begin
           REG_SC_r[7] <= 0;
@@ -4761,11 +4824,65 @@ always @(posedge CLK) begin
       end
     end
 
+`ifdef SGB_LINKPORT
+    if (~LP_master) begin
+      lp_ctr_r <= 0;
+    end
+    else if (HLT_REQ | lp_drop | (lp_tick & lp_ctr_r == (lp_long_r ? {lp_tmo_r,18'h3FFFF} : {1'b0,lp_tmo_r,17'h1FFFF}))) begin
+      // nobody answered: same as no cable
+      REG_SB_r    <= 8'hFF;
+      REG_SC_r[7] <= 0;
+      ser_done_r  <= 1;
+      lp_abort_r  <= 1;
+      lp_seq_r    <= lp_seq_r + 1;
+    end
+    else if (lp_tick) begin
+      lp_ctr_r <= lp_ctr_r + 1;
+    end
+`endif
+
     if (REG_req_val) begin
       case (REG_address)
         8'h01: REG_SB_r[7:0] <= REG_req_data[7:0];
+`ifdef SGB_LINKPORT
+        // nothing here is part of a save state: ignore the debug writes of a state load (HLT_RSP)
+        8'h79: if (reg_src_r & ~HLT_RSP) begin
+          lp_en_r  <= REG_req_data[0];
+          lp_tmo_r <= REG_req_data[7:4];
+          lp_long_r <= REG_req_data[2];
+        end
+        8'h7D: if (reg_src_r & ~HLT_RSP) begin
+          if ((LP_master | lp_slave) & ~HLT_REQ) begin
+            if (lp_slave) lp_txd_r <= REG_SB_r;
+            else          lp_abort_r <= 0;
+            REG_SB_r     <= REG_req_data[7:0];
+            REG_SC_r[7]  <= 0;
+            ser_done_r   <= 1;
+            lp_refused_r <= 0;
+            lp_seq_r     <= lp_seq_r + 1;
+          end
+          else begin
+            lp_refused_r <= 1;
+          end
+        end
+`endif
         8'h02: begin
          REG_SC_r[7:0] <= REG_req_data[7:0];
+`ifdef SGB_LINKPORT
+         if (lp_en_r) begin
+           if (REG_req_data[7] & REG_req_data[0]) begin
+             // master start: latch the byte and wait for the host
+             lp_txd_r <= REG_SB_r;
+             lp_ctr_r <= 0;
+             lp_seq_r <= lp_seq_r + 1;
+           end
+           else if (LP_master) begin
+             // cancelled
+             lp_abort_r <= 0;
+             lp_seq_r   <= lp_seq_r + 1;
+           end
+         end
+`endif
          // support MCU/DBG triggering interrupt on 1->0 transition.  it's possible, but highly unlikely save states could trigger this and we
          // may not want that.  that would happen only on the few games that use this and require saving and then loading a state in
          // external clock mode when the state machine is active.  BMQ doesn't want to assert interrupt on CPU write of SC.

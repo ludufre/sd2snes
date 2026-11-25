@@ -190,7 +190,7 @@ static uint8_t slotb_write(void) {
 
 void sufami_slotb_crc_seed(void) {
   savetrack_seed(&slotb, sufami_slotb_ramsize
-                         ? calc_sram_crc_raw(SUFAMI_SLOTB_SAVE_ADDR, sufami_slotb_ramsize) : 0);
+                         ? calc_sram_crc_raw(SUFAMI_SLOTB_SAVE_ADDR, sufami_slotb_ramsize, 0) : 0);
 }
 
 void sufami_slotb_autosave(void) {
@@ -228,7 +228,7 @@ void sufami_slotb_flush_inreset(void) {
   /* calc_sram_crc gives up as soon as get_snes_reset() is true, and we are called
      with the SNES already held in reset, so read raw here (as prepare_reset does for
      the BS-X pack). */
-  crc = calc_sram_crc_raw(SUFAMI_SLOTB_SAVE_ADDR, sufami_slotb_ramsize);
+  crc = calc_sram_crc_raw(SUFAMI_SLOTB_SAVE_ADDR, sufami_slotb_ramsize, 0);
 
   if(savetrack_reset_dirty(&slotb, crc)) {
     writeled(1);

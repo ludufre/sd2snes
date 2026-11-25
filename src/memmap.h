@@ -236,10 +236,10 @@
 #define SS_SDD1_GATE_ADDR            (0xFF0719L) /* 1 byte armed at game load = (fpga_conf==FPGA_SDD1), on Mk.II AND Mk.III -- the S-DD1 decompressor FSM is never mid-transfer at an NMI boundary, so the handler captures/restores the bus-visible config block ($4800-$4807) directly over the bus (no chip halt/scan window). Free $FF0701..$FF07FF gap, after SS_OBC1_GATE. Lockstep with SS_SDD1_GATE in snes/memmap.i65. */
 #define SS_CX4_GATE_ADDR             (0xFF071FL) /* 1 byte armed at game load = (fpga_conf==FPGA_CX4), on Mk.II AND Mk.III. The savestate handler reads it to decide whether to capture/restore the CX4: the core is asked to halt early and runs to its next clean boundary (run-to-stop), then the handler reaches its state through the $E8:00xx scan window plus the native $00:6000-$7FFF space, and REPLAYS the program cache instead of capturing it. Free $FF0701..$FF07FF gap, after EXPORT_RESULT -- the last byte before the BPS breadcrumbs at $FF0720. Lockstep with SS_CX4_GATE in snes/memmap.i65. */
 #define SRAM_LOAD_NACK_ADDR          (0xFF071DL) /* 1 = this game load was refused (missing chip BIOS / unimplemented chip). Set by load_abort_missing BEFORE the 0xaa it writes to SNES_CMD, and never cleared by the MCU: that 0xaa lasts only until the menu loop re-arms MCU_CMD_RDY (0x55 == the ACK) on its next iteration, which is far too short a window for the SNES to catch now that game_handshake runs the iris before waiting for an answer. The SNES clears this byte just before sending the command and tests it afterwards. Free $FF0701..$FF07FF gap, after PATCH_HDR_SEL. Lockstep with LOAD_NACK in snes/memmap.i65. */
-#define SRAM_EXPORT_PATH_ADDR        (0xFF4D00L) /* full SD path of the ROM the last "create patched ROM" wrote, 256 B. Parked in the free gap between SRAM_LASTGAME_FILE_ADDR's 256 bytes and IPS_LIST at 0xFF5000, because the menu reload rewrites SRAM_LASTGAME_DIR/FILE from the recents list before the SNES boots -- so the export cannot just fill those in directly; the reload path copies from here afterwards. Was 0xFF4B00 until the browser-restore feature landed on that same "free" address from another branch; it now owns 0xFF4B00/0xFF4C00, so this moved up to 0xFF4D00. 0xFF4E00 is the NSF player's block (128 B), 0xFF4E80 the module status byte; 0xFF4E90 the saves screen's (264 B), then free up to IPS_LIST. */
+#define SRAM_EXPORT_PATH_ADDR        (0xFF4D00L) /* full SD path of the ROM the last "create patched ROM" wrote, 256 B. Parked in the free gap between SRAM_LASTGAME_FILE_ADDR's 256 bytes and IPS_LIST at 0xFF5000, because the menu reload rewrites SRAM_LASTGAME_DIR/FILE from the recents list before the SNES boots -- so the export cannot just fill those in directly; the reload path copies from here afterwards. Was 0xFF4B00 until the browser-restore feature landed on that same "free" address from another branch; it now owns 0xFF4B00/0xFF4C00, so this moved up to 0xFF4D00. 0xFF4E00 is the NSF player's block (128 B), 0xFF4E80 the module status byte; 0xFF4E90 the saves screen's (296 B), 0xFF4FC0 its file sizes (36 B), then free up to IPS_LIST. */
 #define SRAM_MODULE_STATUS           (0xFF4E80L) /* MODULE_ST_* (module.h): what the last SNES_CMD_MOD_OPEN did, 1 B. Lockstep with MODULE_STATUS in snes/memmap.i65. */
-#define SRAM_SAVES_ADDR              (0xFF4E90L) /* the saves screen's block (SAVES_BLK), 264 B: header + the 4 battery saves + the 4 savestates of one game, each with its date and size as text (layout: SAVES_* in memory.h). The firmware writes it for SNES_CMD_SAVES (menu) and with the in-game SAVES tab's staging (saveinfo_stage, battery saves only); the menu zeroes the magic before the command. Lockstep with SAVES_BLK in snes/memmap.i65. */
-#define SRAM_SAVES_FSIZE_ADDR        (0xFF4FA0L) /* 32 B, MCU only: the exact size of each of SAVES_BLK's 8 files (u32 each, 0 = none), which the block itself only holds as text; saves_entry writes them, the saves screen's cloud column (saves_cloud, savesop.c) compares them with CLOUDIDX. */
+#define SRAM_SAVES_ADDR              (0xFF4E90L) /* the saves screen's block (SAVES_BLK), 296 B: header + the 4 battery saves + the 4 savestates of one game + its Link Play save (the menu's only), each with its date and size as text (layout: SAVES_* in memory.h). The firmware writes it for SNES_CMD_SAVES (menu) and with the in-game SAVES tab's staging (saveinfo_stage, battery saves only); the menu zeroes the magic before the command. Lockstep with SAVES_BLK in snes/memmap.i65. */
+#define SRAM_SAVES_FSIZE_ADDR        (0xFF4FC0L) /* 36 B, MCU only: the exact size of each of SAVES_BLK's 9 files (u32 each, 0 = none), which the block itself only holds as text; saves_entry writes them, the saves screen's cloud column (saves_cloud, savesop.c) compares them with CLOUDIDX. */
 #define SRAM_GAMEOPT_ADDR            (0xFF4900L) /* the game's per-game settings (GAMEOPT_BLK), GAMEOPT_BLK_SIZE (168) B, layout GAMEOPT_* in gameopt.h: written at every game load (the in-game menu's options screen) and for every SNES_CMD_GAMEOPT (the menu's); the menu zeroes the magic before the command. The top of the free 0xFF43C0..0xFF49FF gap above NETBLK (it was 32 B at 0xFF4FA0 while it held one option). Lockstep with GAMEOPT_BLK in snes/memmap.i65. */
 #define SRAM_NSFPLAY_ADDR            (0xFF4E00L) /* menu NSF player status block, 128 B (nsfplay_blk_t in src/nsfplay/nsfmod.h), in the free tail of the 0xFF4B00..0xFF4FFF gap after EXPORT_PATH. The module is the sole writer (once per menu-loop pass); the menu only zeroes the magic before CMD_MOD_OPEN. Lockstep with NSFPLAY_BLK in snes/memmap.i65. */
 #define SRAM_EXPORT_RESULT_ADDR      (0xFF071EL) /* result of the last "create patched ROM" export, reported to the user AFTER the menu reload (the export resets the SNES, so nothing can be shown while it runs): 0 = nothing to report, 1 = written, 2 = failed, 3 = ROM written but a sidecar that existed did not copy, 4 = refused because the .sfc already exists (patch_export_exists, checked before the SNES is halted), 0xff = capability sentinel the MENU pre-loads before SNES_CMD_EXPORT_CHECK (PATCH_EXPORT_PROBE; the firmware must never write it -- the check handler overwrites it unconditionally, so an 0xff surviving the ACK means this firmware has no export). Values are the PATCH_EXPORT_* constants in src/patch.h. The reloaded browser pops a modal and clears it. Free $FF0701..$FF07FF gap, after LOAD_NACK. Lockstep with EXPORT_RESULT in snes/memmap.i65. */
@@ -286,6 +286,12 @@
 #define TRAINER_PINS_BYTES           (64)
 #define SRAM_TRAINER_SNAP_LO_ADDR    (0xFB0000L) /* previous-value snapshot of WRAM $7E0000-$7EFFFF. Bank-identity with $7E so the scan is `lda @$7E0000,x` / `cmp @$FB0000,x` with no address arithmetic. */
 #define SRAM_TRAINER_SNAP_HI_ADDR    (0xFC0000L) /* previous-value snapshot of WRAM $7F0000-$7FFFFF (bank-identity with $7F). */
+/* RESERVATION ONLY -- the firmware never reads or writes it.  Menu time, the snapshot bank above is idle (the
+   trainer runs with a game, and every load starts its session over: trainer_stage), so the MENU builds the list of
+   Settings > Link > Link Play there (snes/lpgames.a65: a show_menu table and one record a game, from the Link's
+   answers to WIFI_OP_LP_GAMES).  Lockstep with LPG_TAB / LPG_REC in snes/memmap.i65. */
+#define SRAM_LPGAMES_ADDR            (0xFB0000L)
+#define LPGAMES_BYTES                (0x4C00L)
 
 /* Pristine copy of the 4 KiB menu font, taken the first time theme_font_edges()
    remaps it for the current menu image. The remap only ever CLEARS high-plane
@@ -354,6 +360,17 @@
    0xFF43C0..0xFF43FF gap between NETBLK and RADIO_BLK, so NETBLK can still grow into the rest.  Lockstep
    with RA_SFX in snes/memmap.i65 (a reservation). */
 /* SRAM_RA_SFX_ADDR: link_abi.h */
+/* The Link Play block (LPARM, netblk.h: LP_* / LPARM_SIZE), 32 B: the host on the USB port arms the
+   Link Play mode of the next game load and asks for the ROM's CRC32 and the save to share; the
+   firmware answers in its own bytes; the menu never touches it.  The first 32 B of the
+   0xFF43C0..0xFF43FF gap.  Lockstep with LPARM in snes/memmap.i65 (a reservation). */
+/* SRAM_LPARM_ADDR: link_abi.h */
+/* The Link Play mode's staging window for the save it shares (netblk.h, LP_F_SAVE): the game's save
+   file as a load would read it, LP_SAVE_MAX bytes at most, for the host to copy.  The menu's effect
+   window (SRAM_MENU_SFX_ADDR), which is idle in a game; in the mode RetroAchievements is off and the
+   unlock sound is refused (netblk.c rs_play), so nothing else comes there.  Who stages stops the
+   effects and calls menu_sfx_forget(). */
+/* SRAM_LP_SAVE_ADDR: link_abi.h */
 /* The radio's diagnostics (radio.h, RADIO_DIAG), 64 B right after RADIO_BLK: firmware-written, read by
    the host; the menu never touches it.  Lockstep with RADIO_DIAG in snes/memmap.i65 (a reservation). */
 /* SRAM_RADIO_DIAG_ADDR: link_abi.h */
@@ -361,11 +378,20 @@
    right after RADIO_DIAG: host-written, printed by the menu where it is; the firmware never touches
    it.  Lockstep with LINKTXT in snes/memmap.i65. */
 #define SRAM_LINKTXT_ADDR            (0xFF4580L)
+/* The rooms block (LROOM, netblk.h: LR_* / LROOM_SIZE), 448 B right after LINKTXT: the host on the USB
+   port writes the room's state in +0..+95, the menu its own bytes at +96, the firmware what
+   SNES_CMD_LINK_GAME and SNES_CMD_LINK_FP found from +104 on.  Lockstep with LROOM in snes/memmap.i65. */
+/* SRAM_LROOM_ADDR: link_abi.h */
+/* The fingerprints of the games a Link Play room can be for (LPFP, netblk.h: LF_* / LPFP_SIZE), 256 B
+   right after LROOM: host-written, read by the menu to grey the context row of a game that is none
+   of them; the firmware only zeroes it (at boot, and when the host goes quiet in the menu).
+   Lockstep with LPFP in snes/memmap.i65. */
+/* SRAM_LPFP_ADDR: link_abi.h */
 /* Favorites mirror, 20*256 = 0x1400 bytes -> 0xFF6000..0xFF73FF.  Relocated out of
    the old 0xFF4000 slot (which only fit 10 entries before LAST_GAME_FILE) into the
    free gap past IPS_LIST so growing to 20 needed only this one address (kept in
    lockstep with FAVORITE_GAMES in snes/memmap.i65).  The old 0xFF4000 slot now hosts
-   SRAM_WIFI_ADDR (437 B), at 0xFF41C0 SRAM_NETBLK_ADDR (512 B) and, at 0xFF4900, SRAM_GAMEOPT_ADDR; 0xFF43C0..0xFF43F7 and 0xFF4640..0xFF48FF stay free (RA_SFX takes 0xFF43F8..0xFF43FF) (RADIO_BLK takes 0xFF4400..0xFF453F, RADIO_DIAG 0xFF4540..0xFF457F, LINKTXT 0xFF4580..0xFF463F).  MAX_FAVORITE_GAMES
+   SRAM_WIFI_ADDR (437 B), at 0xFF41C0 SRAM_NETBLK_ADDR (512 B) and, at 0xFF4900, SRAM_GAMEOPT_ADDR; 0xFF43E0..0xFF43F7 stays free (LROOM takes 0xFF4640..0xFF47FF, LPFP 0xFF4800..0xFF48FF) (LPARM takes 0xFF43C0..0xFF43DF, RA_SFX 0xFF43F8..0xFF43FF) (RADIO_BLK takes 0xFF4400..0xFF453F, RADIO_DIAG 0xFF4540..0xFF457F, LINKTXT 0xFF4580..0xFF463F).  MAX_FAVORITE_GAMES
    (cfg.h) sizes this; nothing else lives up to SCRATCHPAD. */
 #define SRAM_FAVORITEGAMES_ADDR      (0xFF6000L)
 /* base ROM basename of the most recent game, for reset_to_menu==3 (Rom) pre-select.
@@ -606,8 +632,8 @@ _Static_assert(SRAM_NSFPLAY_ADDR + 128 <= SRAM_MODULE_STATUS,
                "NSFPLAY (128 B) must stay below MODULE_STATUS");
 _Static_assert(SRAM_MODULE_STATUS + 1 <= SRAM_SAVES_ADDR,
                "MODULE_STATUS must stay below SAVES");
-_Static_assert(SRAM_SAVES_ADDR + 264 <= SRAM_SAVES_FSIZE_ADDR && SRAM_SAVES_FSIZE_ADDR + 32 <= SRAM_IPS_LIST_ADDR,
-               "SAVES (264 B) and its file sizes (32 B) must stay below IPS_LIST");
+_Static_assert(SRAM_SAVES_ADDR + 296 <= SRAM_SAVES_FSIZE_ADDR && SRAM_SAVES_FSIZE_ADDR + 36 <= SRAM_IPS_LIST_ADDR,
+               "SAVES (296 B) and its file sizes (36 B) must stay below IPS_LIST");
 _Static_assert(SRAM_WIFI_ADDR + 437 <= SRAM_NETBLK_ADDR,
                "the WiFi block (437 B) must stay below NETBLK");
 _Static_assert(SRAM_NETBLK_ADDR + 512 <= SRAM_GAMEOPT_ADDR,
@@ -616,10 +642,18 @@ _Static_assert(SRAM_NETBLK_ADDR + 512 <= SRAM_RADIO_ADDR && SRAM_RADIO_ADDR + 32
                "RADIO_BLK (320 B) must sit between NETBLK and GAMEOPT");
 _Static_assert(SRAM_NETBLK_ADDR + 512 <= SRAM_RA_SFX_ADDR && SRAM_RA_SFX_ADDR + 8 <= SRAM_RADIO_ADDR,
                "RA_SFX (8 B) must sit between NETBLK and RADIO_BLK");
+_Static_assert(SRAM_NETBLK_ADDR + 512 <= SRAM_LPARM_ADDR && SRAM_LPARM_ADDR + 32 <= SRAM_RA_SFX_ADDR,
+               "LPARM (32 B) must sit between NETBLK and RA_SFX");
+_Static_assert(SRAM_LP_SAVE_ADDR == SRAM_MENU_SFX_ADDR, "the Link Play save (link_abi.h) is the effect window's start");
+_Static_assert(SRAM_LP_SAVE_ADDR + 0x20000 <= 0xD00000L, "the Link Play save's window (128 KB) stays in the effect window $CC-$CF");
 _Static_assert(SRAM_RADIO_ADDR + 320 <= SRAM_RADIO_DIAG_ADDR && SRAM_RADIO_DIAG_ADDR + 64 <= SRAM_GAMEOPT_ADDR,
                "RADIO_DIAG (64 B) must sit between RADIO_BLK and GAMEOPT");
 _Static_assert(SRAM_RADIO_DIAG_ADDR + 64 <= SRAM_LINKTXT_ADDR && SRAM_LINKTXT_ADDR + 192 <= SRAM_GAMEOPT_ADDR,
                "LINKTXT (192 B) must sit between RADIO_DIAG and GAMEOPT");
+_Static_assert(SRAM_LINKTXT_ADDR + 192 <= SRAM_LROOM_ADDR && SRAM_LROOM_ADDR + 448 <= SRAM_GAMEOPT_ADDR,
+               "LROOM (448 B) must sit between LINKTXT and GAMEOPT");
+_Static_assert(SRAM_LROOM_ADDR + 448 == SRAM_LPFP_ADDR && SRAM_LPFP_ADDR + 256 <= SRAM_GAMEOPT_ADDR,
+               "LPFP (256 B) must follow LROOM and end before GAMEOPT");
 _Static_assert(SRAM_GAMEOPT_ADDR + 168 <= SRAM_LASTGAME_FILE_ADDR,
                "GAMEOPT (168 B) must stay below LAST_GAME_FILE");
 _Static_assert(SRAM_NSF_BK_SIZE >= 0x2800L + 256L * 4096,
@@ -650,6 +684,9 @@ _Static_assert(SRAM_FONT_ORIG_ADDR >= SRAM_TRAINER_META_ADDR + TRAINER_META_BYTE
 _Static_assert(SRAM_THEME_BG_ADDR >= SRAM_FONT_ORIG_ADDR + FONT_ORIG_BYTES
                && SRAM_THEME_BG_ADDR + THEME_BG_BYTES <= SRAM_TRAINER_SNAP_LO_ADDR,
                "the theme background must fit in the spare tail of the trainer bank");
+_Static_assert(SRAM_LPGAMES_ADDR >= SRAM_TRAINER_SNAP_LO_ADDR
+               && SRAM_LPGAMES_ADDR + LPGAMES_BYTES <= SRAM_TRAINER_SNAP_HI_ADDR,
+               "the menu's Link Play list lives in the trainer's (game-time) $7E snapshot bank");
 _Static_assert(SRAM_TRAINER_SNAP_HI_ADDR + 0x10000L <= SRAM_SPC_DATA_ADDR,
                "the trainer snapshot must stay below the menu SPC data bank");
 _Static_assert(SRAM_TRAINER_BITMAP_ADDR >= 0xF70000L + 0x30000L,

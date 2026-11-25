@@ -1,0 +1,46 @@
+; ======================================================================
+;  The saves screen's way into bank $C4 (saves.a65), from bank $C3: savesgate.a65 ($C0) has
+;  put $C3 back with fm_bank_ok and jumps here; c4_bank_ok (fileman.a65) checks $C4 the same
+;  way (FM_OP_BANK restages the two together) before the jump, and the error blip answers
+;  when it cannot be had.  The screen itself moved to $C4 for room: $C3 holds the file
+;  manager and its string pool.  Same contract as the entries they stand for: the three
+;  context rows are show_menu FUNCs, saves_from_gi is a jsl; every one rtl's back.
+; ======================================================================
+.link page $c3
+#include "memmap.i65"
+; memmap.i65 re-asserts '.link page $c0' on include; re-declare $c3 AFTER it.
+.link page $c3
+
+saves_ctx_browser_c3:
+  php
+  sep #$20 : .as
+  lda #SVW_BROWSER
+  bra sst_ctx
+saves_ctx_recent_c3:
+  php
+  sep #$20 : .as
+  lda #SVW_RECENT
+  bra sst_ctx
+saves_ctx_fav_c3:
+  php
+  sep #$20 : .as
+  lda #SVW_FAV
+sst_ctx:
+  .as
+  jsr c4_bank_ok                ; keeps A
+  bcc sst_no
+  jmp @saves_ctx_c4             ; P on the stack, A = SVW_*
+sst_no:
+  .as
+  lda #$04                      ; error blip
+  sta @SFX_MAILBOX
+  plp
+  rtl
+
+saves_from_gi_c3:
+  php
+  sep #$20 : .as
+  jsr c4_bank_ok
+  bcc sst_no
+  plp
+  jmp @saves_from_gi_c4

@@ -11,6 +11,7 @@
 #include "filetypes.h"
 #include "memory.h"
 #include "netblk.h"
+#include "linkplay.h"  /* lr_class, lr_entry_cut, lr_fp_at: the game of an online room */
 #include "radio.h"
 #include "snes.h"
 #include "cover.h"
@@ -268,6 +269,68 @@ static NO_INLINE void gameopt_from(void) {
   sel_name(s, 0);                    /* the ROM decides which options apply to it */
   gameopt_classify((const char*)file_lfn);
   gameopt_command(sel_sidecar(s), op, idx, val, 0);
+}
+
+/* SNES_CMD_LINK_GAME: the game an online room is asked for (netblk.h, "Rooms").  The file's
+   path, its class and whether the list entry carries a patch go to LROOM for the menu and the
+   host, and the info screen's CRC32 job starts on the ROM itself (the patch tag is cut, as for
+   the info screen): no card access here but the list's own read, and the sum runs between the
+   menu's commands.  The command gate cancelled an older job, and no card module is open, so
+   the FRAME is free for it. */
+static NO_INLINE void link_game_from(void) {
+  uint8_t where = snescmd_readbyte(SNESCMD_MCU_PARAM + 8);
+  uint8_t g[3];
+  uint16_t n;
+  _Static_assert(LR_G_CLASS == LR_G_RES + 1 && LR_G_FLAGS == LR_G_RES + 2, "the three answer bytes go out in one write");
+  file_lfn[0] = 0;
+  sel_name(where == 2 ? SEL_FAV : where == 1 ? SEL_RECENT : SEL_BROWSER, 1);
+  g[LR_G_FLAGS - LR_G_RES] = lr_entry_cut((char*)file_lfn);
+  g[LR_G_CLASS - LR_G_RES] = lr_class((const char*)file_lfn);
+  g[0] = LR_G_OK;
+  n = strlen((char*)file_lfn);
+  if(!n || n >= LR_PATH_LEN) {
+    sram_writebyte(LR_G_FAIL, SRAM_LROOM_ADDR + LR_G_RES);
+    return;
+  }
+  sram_writeblock(file_lfn, SRAM_LROOM_ADDR + LR_PATH, n + 1);
+  gi_crc_start(file_lfn);
+  sram_writeblock(g, SRAM_LROOM_ADDR + LR_G_RES, sizeof(g));
+}
+
+/* SNES_CMD_LINK_FP: the fingerprint of the game a context menu opens on (netblk.h, "Rooms"), for the
+   menu to hold against the host's LPFP before it shows "Play online...".  The ROM as SNES_CMD_LINK_GAME
+   takes it (a list entry's ROM part, never its patch), opened only when it is a SNES one, and 4 bytes
+   read per header class asked: no job, no CRC32, the whole answer in one write before the $55. */
+static NO_INLINE void link_fp_from(void) {
+  uint8_t where = snescmd_readbyte(SNESCMD_MCU_PARAM + 8);
+  uint8_t want = snescmd_readbyte(SNESCMD_MCU_PARAM + 9);
+  uint8_t a[LR_FP_LEN];
+  memset(a, 0, sizeof(a));
+  a[0] = LR_G_FAIL;
+  file_lfn[0] = 0;
+  sel_name(where == 2 ? SEL_FAV : where == 1 ? SEL_RECENT : SEL_BROWSER, 0);
+  if(file_lfn[0]) {
+    a[LR_FP_CLASS - LR_FP_RES] = lr_class((const char*)file_lfn);
+    a[0] = LR_G_OK;
+    if(a[LR_FP_CLASS - LR_FP_RES] == LR_CLASS_SNES) {
+      file_open(file_lfn, FA_READ);
+      if(file_status != FILE_OK) {
+        a[0] = LR_G_FAIL;
+      } else {
+        uint32_t size = file_handle.fsize, rom = size - lr_fp_skip(size);
+        memcpy(a + LR_FP_SIZE - LR_FP_RES, &rom, 4);
+        for(uint8_t n = LF_HDR_LOROM; n <= LF_HDR_EXHIROM; n++) {
+          uint32_t at = lr_fp_at(size, n);
+          UINT got;
+          if((want >> (n - 1) & 1) && at && f_lseek(&file_handle, at) == FR_OK
+             && f_read(&file_handle, a + LR_FP_BYTES - LR_FP_RES + 4 * (n - 1), 4, &got) == FR_OK && got == 4)
+            a[LR_FP_HDRS - LR_FP_RES] |= 1 << (n - 1);
+        }
+        file_close();
+      }
+    }
+  }
+  sram_writeblock(a, SRAM_LROOM_ADDR + LR_FP_RES, sizeof(a));
 }
 
 static void delete_srm_from(sel_src_t s) {
@@ -854,6 +917,12 @@ uint8_t menucmd_dispatch(uint8_t cmd, uint8_t *menu_reload) {
       return 0;
     case SNES_CMD_GAMEOPT:
       gameopt_from();
+      return 0;
+    case SNES_CMD_LINK_GAME:
+      link_game_from();
+      return 0;
+    case SNES_CMD_LINK_FP:
+      link_fp_from();
       return 0;
     case SNES_CMD_DELETE_FILE_FAV:
       delete_file_from(SEL_FAV);

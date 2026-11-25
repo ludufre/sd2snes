@@ -570,12 +570,16 @@ int main(void) {
     printf("cmd was %x, going to snes main loop\n", cmd);
 
     /* clear SNES cmd */
+  game_start:
     snes_set_mcu_cmd(0);
-    /* every way into a game passes here: a menu launch, autoboot, USB BOOT */
+    /* every way into a game passes here: a menu launch, autoboot, USB BOOT (from the menu, or
+       from inside a game: the two loops below come back here with the game it loaded) */
     netblk_game(file_lfn);
 
     if(romprops.has_msu1) {
-      while(!msu1_loop());
+      int msu_out;
+      while(!(msu_out = msu1_loop()));
+      if(msu_out == 2) goto game_start;
       if(romprops.has_xc) xc_report();
       /* An MSU-1 game runs its own loop instead of the one below, so the
          reset-to-menu flag has to be raised HERE too: msu1_loop only ever
@@ -601,11 +605,17 @@ int main(void) {
       //usb upload/boot/lock
       WD_SITE(WD_SITE_USBINT);
       usb_cmd |= usbint_handler();
-      if (usb_cmd == SNES_CMD_GAMELOOP) usb_cmd = 0;
+      netblk_gblink_watch();   /* a host gone quiet lets go of the Game Boy link port (netblk.c) */
+      /* a USB BOOT loaded another game under this loop (it left this one first, usbinterface.c):
+         its GAME_START, and the loop that game needs */
+      if (usb_cmd == SNES_CMD_GAMELOOP) goto game_start;
       /* internet radio in the BS-X Town (radio.h): the DAC's pump, every turn (no-op without a session) */
       radio_game_service();
       /* the RetroAchievements unlock sound the host asks for (netblk.h RA_SFX; ~100 ms gate inside) */
       netblk_ra_sfx_poll();
+      /* Link Play (netblk.h, LPARM): the host's block, the ROM's CRC32 it asked for; leaving
+         the game is the reset to the menu, served below */
+      if(linkplay_poll()) usb_cmd = SNES_CMD_RESET_TO_MENU;
       /* Xeno Crisis on the Mk.III without an MSU-1 pack: answer the mixer's music packets */
       if(romprops.has_xc) xc_poll();
 
@@ -655,7 +665,8 @@ int main(void) {
           WD_SITE(WD_SITE_CIC_PRINT);
           /* debug print only, but get_cic_state() samples the CIC pin 100,000 times
              (~12 ms on the Mk.III): too long a gap for the Xeno Crisis soft CPU */
-          if(!romprops.has_xc) printf("%s ", get_cic_statename(get_cic_state()));
+          /* ... and for a Link Play session, whose host reads and writes the cart every frame */
+          if(!romprops.has_xc && !linkplay_on) printf("%s ", get_cic_statename(get_cic_state()));
           WD_SITE(WD_SITE_SNES_LOOP);
           cmd=snes_main_loop();
           if (usb_cmd && !cmd) cmd = usb_cmd;

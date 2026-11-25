@@ -560,7 +560,9 @@ def main():
                     ("text_wifi_", 40),   # wifi.a65 composes "<label> <value>" in 48 columns
                     ("text_ra_", 40),     # bank $C4: one-line popups (fm_center, FMC_W-4)
                     ("text_svc_", 8),     # the saves screen's cloud column: the window fits 60 columns
-                    ("text_cdel_", 40), ("text_link_", 40),
+                    ("text_cdel_", 40),
+                    # the online rooms (room.a65): a line of the lobby or a popup, 48 columns
+                    ("text_link_rm_", 48), ("text_link_", 40),
                     ("text_ce_kbd_keys_", 42), ("text_ce_", 6))
     WIDTH_DEFAULT = 56
 

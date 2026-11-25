@@ -1,0 +1,2868 @@
+; ======================================================================
+;  Online rooms (bank $C4): the menu's side of the rooms two players share by a code through
+;  the sd2snes+ Link (src/netblk.h, "Rooms").  An engine and one descriptor per kind of room;
+;  the kind here is Link Play (a Super NES game played by two consoles), asked for from a
+;  game's context menu:
+;
+;    Y on a game > "Play online..." > Create a room / Join with a code... / Connection
+;
+;  The row is there only with a Link on the port that publishes LROOM with the Link Play kind
+;  (rm_ctx_row, called by fm_menu_hook once the context table is in WRAM), in the browser,
+;  Recents and Favorites alike.  Creating or joining:
+;    1. CMD_LINK_GAME tells the firmware which file the room is for: it writes the path and
+;       the file's class into LROOM and starts the CRC32 job of the game info screen (rm_game).
+;       ANY command ends that job, so nothing is sent until GI_CRC says ready or failed.
+;    2. joining: the room's code on the name keyboard (rm_code).
+;    3. WIFI_OP_ROOM_SET through the request queue: the kind, the mode, the policy, the CRC32
+;       as text and "LR_PATH names the file" (rm_set).  The answer is taken only with the 'L'
+;       and the kind asked for: an older Link answers for the link cable whatever was asked.
+;    4. the lobby (rm_lobby): a window that follows LROOM, which the Link rewrites at every
+;       change of the room, frame by frame, with no command at all.  Once the two sides agree
+;       the Link starts the game itself (a USB BOOT of LR_PATH), so the lobby just ends with
+;       the menu.
+;  When a Link Play session is over the cartridge is back in the menu on its own and the Link
+;  left how it ended in LROOM: one popup at the next coldboot (rm_boot_pop, through
+;  rm_boot_gate in bank $C1), marked as seen in LR_SEEN.
+;
+;  THE KIND'S DESCRIPTOR (RMK_*, 16 bytes, copied to RM_KD by rm_kind) is all the engine knows
+;  about a kind: its number and its bit in LR_KINDS, the class of file it plays, what B does
+;  in the lobby, whether the Link starts the game or the user does, the window's title, the
+;  lobby's key line and the texts of the two reasons that name the kind.  The other kind, the
+;  Game Boy link cable (rm_k_gbl), is asked for from Settings > Link (gblink.a65), which calls
+;  rm_kind, rm_code, rm_try, rm_lobby / rm_reopen, rm_reason_pop and rm_kv.
+;
+;  A Game Boy game's context menu (a .gb / .gbc by its name, rm_ctx_isgb) gets "Link cable..."
+;  in the place of "Play online..." when the Link has the link cable's rooms and starts a file
+;  for them (LR_HC_GBBOOT): the same submenu and steps with the link cable's kind and the file
+;  (rm_k_gbg: the request carries the CRC32 and "LR_PATH names the file"), and the lobby of Link
+;  Play's (B leaves the room): once the other player is in it the Link says it starts the game
+;  and boots the file, as for Link Play.  The room is a link cable room from then on (Settings >
+;  Link > Link cable).
+;
+;  Runs like the rest of the bank (link.a65): DP 0, DB $7E, .as/.xl, reached by jsl from
+;  show_menu's rows and from the two gates in bank $C1, which look at the banks' magics first.
+;  Every label here starts with rm_.
+; ======================================================================
+.link page $c4
+#include "memmap.i65"
+; memmap.i65 re-asserts '.link page $c0' on include; re-declare $c4 AFTER it.
+.link page $c4
+
+/* link.a65's scratch and the pairing screen's geometry, which cl_put / cl_blank work with
+   (lockstep with the defines there) */
+#define LK_PAL      C4_SCR+103  /* the palette of the next line cl_put prints */
+#define LK_WY       C4_SCR+247  /* the row of the window's first line */
+#define CLW_X       6
+#define CLW_W       52
+#define CLW_TW      48
+/* wifi.a65's answer copy and result (lockstep with WF_ANS / WF_RES there) */
+#define WF_ANS      $7E9A00
+#define WF_RES      $7E9C86
+#define WF_ST       $7E9C9F
+#define WFR_OK      0
+#define WFR_FAIL    1
+#define WFR_NOANS   2
+#define WFR_CANCEL  3
+
+/* the kind's descriptor */
+#define RMK_KIND    0           /* WQ_RM_KIND_* */
+#define RMK_BIT     1           /* its bit in LR_KINDS, WQ_RM_KINDS_* */
+#define RMK_FLAGS   2           /* RMKF_* */
+#define RMK_CLASS   3           /* the LR_CLASS_* of the files it plays (with RMKF_GAME) */
+#define RMK_TITLE   4           /* word: the window's title */
+#define RMK_KEYS    6           /* word: the lobby's last line, the keys */
+#define RMK_ROFF    8           /* word: reason 12, "this kind is switched off on the Link" */
+#define RMK_RBUSY   10          /* word: reason WQ_RM_R_BUSY, "leave the other kind's room first" */
+#define RMK_WAIT    12          /* word: the lobby's text while alone in the room */
+#define RMK_LEN     16
+#define RMKF_GAME   $01         /* the room is for a file: the request carries its CRC32 and WQ_RM_RF_PATH */
+#define RMKF_BSTAYS $02         /* B shuts the lobby and the room goes on; Y leaves it */
+#define RMKF_USER   $04         /* the user loads the game, not the Link: linked is as far as the room goes
+                                   ("Connected to <name>"), and the lobby says LR_F_NOGAME.  (The warning of a
+                                   high delay in a game whose two sides take turns as the link's master,
+                                   LR_F_ALTERN, goes by the kind: rm_slow) */
+
+/* the state (RM_VARS, 48 B) */
+#define RM_WHERE    RM_VARS+0   /* SVW_*: where the game is */
+#define RM_PICK     RM_VARS+1   /* the submenu's choice: 0 none, 1 create, 2 join */
+#define RM_MODE     RM_VARS+2   /* the mode of the request, WQ_GBL_MODE_* */
+#define RM_GEN      RM_VARS+3   /* the LR_GEN the lobby drew */
+#define RM_GEN0     RM_VARS+4   /* the LR_GEN from before the request: a block still at it is the old room's */
+#define RM_LIVE     RM_VARS+5   /* 1 = LROOM was seen with this room */
+#define RM_ST       RM_VARS+6   /* the room's state as taken last */
+#define RM_PEERON   RM_VARS+7   /* 1 = the other player is in the room */
+#define RM_DRAWN    RM_VARS+8   /* 0 = the lobby's lines are to be drawn again */
+#define RM_SEC      RM_VARS+9   /* frames to the next second */
+#define RM_T        RM_VARS+10  /* scratch */
+#define RM_T2       RM_VARS+11
+#define RM_TO       RM_VARS+12  /* word: frames waited (the CRC32, LROOM not this room's) */
+#define RM_START    RM_VARS+14  /* word: frames in WQ_RM_ST_STARTING */
+#define RM_EXP      RM_VARS+16  /* word: seconds until the room closes, counted down here between publications */
+#define RM_NUM      RM_VARS+18  /* word: rm_dec's number; rm_ctx_row's new row */
+#define RM_DV       RM_VARS+20  /* word: rm_dig's power of ten; rm_ctx_row's handler */
+#define RM_P2       RM_VARS+22  /* 3 B: rm_pop2's second line (word, bank) */
+#define RM_SAVE     RM_VARS+25  /* 14 B: lk_keep / lk_back of the caller's window, list and bar */
+#define RM_PBAK     RM_VARS+39  /* 8 B: MCU_PARAM[0..7] as the context menu left it (the game) */
+#define RM_DARK     RM_VARS+47  /* 0, or $80 | the menu's brightness: the lobby put the screen out (rm_dark) */
+/* the address a local-connect request carries (the link cable's own mode: gblink.a65 fills it) */
+#define RM_HOST     GL_HOST
+
+/* the submenu's template (rm_t_tab): where its value table starts, and its length with it */
+#define RM_T_KV     4+3*MENU_ENTRY_SIZE+1
+#define RM_T_TABLEN 4+3*MENU_ENTRY_SIZE+1+17
+
+#define RM_CMDMAX   600         /* frames CMD_LINK_GAME may take */
+#define RM_CRCMAX   1800        /* frames the CRC32 may take */
+#define RM_SETMAX   1500        /* frames a room request waits: the Link answers within 20 s */
+#define RM_OFFMAX   480         /* frames the request that leaves a room waits */
+#define RM_GRACE    300         /* frames the lobby goes on without LROOM being this room's */
+#define RM_STARTMAX 1800        /* frames in STARTING before the lobby gives up */
+#define RM_GOSHOW   60          /* frames in STARTING with the lobby on the screen, before it goes dark */
+#define RM_GOSLOW   150         /* ... with the slow-game warning on it (rm_slow): the Link waits 4 s before
+                                   its BOOT then, and 150 frames are 2.5 s NTSC, 3 s PAL, and the ramp */
+#define RM_LOBH     7           /* the lobby's lines */
+#define RM_SLOWMS   20          /* a round trip above this, in a game that says LR_F_ALTERN, gets the warning (RMKF_USER) */
+#define RM_NAMECAP  20          /* the lobby shows this much of the other player's name */
+
+; ======================================================================
+;  rm_ctx_row: fm_menu_hook's last act (fmres.a65, after the look at the banks' magics), with
+;  a context table in WRAM at DBR:X.  A game's own table, known by the game options row in it
+;  (gameopt.a65 puts that row on exactly those: the browser's file menu, Recents, Favorites),
+;  gets the "Play online..." row right after it, when a Link is on the port and says it has
+;  Link Play rooms.  An MSU-1 folder opened as its game gets none: the Link starts a file.
+;  The browser's menu of a game has MENU_VISMAX rows with this one, and a window that tall
+;  from its usual row leaves the description box no room: it opens one row higher then.
+;  .as in, 16-bit X made here; X, DBR and DP kept (show_menu goes on with them).
+; ======================================================================
+rm_ctx_row:
+  .as
+  rep #$10 : .xl
+  phd
+  pea $0000
+  pld
+  phx
+  phb                       ; (a table that is not in WRAM is not one of those)
+  pla
+  cmp #$7e
+  bne rm_ctx_out
+  rep #$20 : .al
+  lda @NETBLK+NB_HOST_MAGIC
+  cmp #$5348                ; 'H','S'
+  bne rm_ctx_no16
+  lda @LROOM+LR_MAGIC
+  cmp #$524c                ; 'L','R'
+  bne rm_ctx_no16
+  sep #$20 : .as
+  inx
+  inx
+  inx
+  inx
+rm_ctx_scan:
+  .as : .xl
+  lda !$0000, x
+  beq rm_ctx_out
+  lda !$0006, x
+  cmp #^gopt_h_browser
+  bne rm_ctx_next
+  rep #$20 : .al
+  lda !$0004, x
+  ldy #!rm_h_browser-1
+  cmp #!gopt_h_browser-1
+  beq rm_ctx_hit16
+  ldy #!rm_h_recent-1
+  cmp #!gopt_h_recent-1
+  beq rm_ctx_hit16
+  ldy #!rm_h_fav-1
+  cmp #!gopt_h_fav-1
+  beq rm_ctx_hit16
+  sep #$20 : .as
+rm_ctx_next:
+  .as : .xl
+  rep #$20 : .al
+  txa
+  clc
+  adc #MENU_ENTRY_SIZE
+  tax
+  sep #$20 : .as
+  bra rm_ctx_scan
+rm_ctx_no16:
+  .al : .xl
+  sep #$20 : .as
+rm_ctx_out:
+  .as : .xl
+  plx
+  pld
+  rtl
+rm_ctx_hit16:
+  .al : .xl
+  sep #$20 : .as
+  cpy #!rm_h_browser-1
+  bne rm_ctx_kind
+  lda @FM_ARMV              ; the browser's menu of an MSU-1 folder opened as its game
+  cmp #$02
+  beq rm_ctx_out
+rm_ctx_kind:                ; a Game Boy ROM: the link cable's row; any other game: Link Play's
+  .as : .xl
+  jsr rm_ctx_isgb
+  bcs rm_ctx_gb
+  lda @LROOM+LR_KINDS
+  and #WQ_RM_KINDS_LINKPLAY
+  beq rm_ctx_out
+  jsr rm_fp_grey            ; a game no Link Play game can be: the row grey, and its own handler
+  .as : .xl
+  bcs rm_ctx_lpg
+  rep #$20 : .al
+  lda #!rm_t_ctxrow
+  bra rm_ctx_tpl
+rm_ctx_lpg:
+  .as : .xl
+  ldy #!rm_h_nolp-1
+  rep #$20 : .al
+  lda #!rm_t_ctxgrey
+  bra rm_ctx_tpl
+rm_ctx_gb:
+  .as : .xl
+  lda @LROOM+LR_KINDS
+  and #WQ_RM_KINDS_GBLINK
+  beq rm_ctx_out
+  lda @LROOM+LR_HCAPS       ; (a Link that would not start the file gets no row)
+  and #LR_HC_GBBOOT
+  beq rm_ctx_out
+  cpy #!rm_h_recent-1       ; the link cable's handler of the same menu
+  beq rm_ctx_gr
+  cpy #!rm_h_fav-1
+  beq rm_ctx_gf
+  ldy #!rm_h_gbb-1
+  bra rm_ctx_g
+rm_ctx_gr:
+  .as : .xl
+  ldy #!rm_h_gbr-1
+  bra rm_ctx_g
+rm_ctx_gf:
+  .as : .xl
+  ldy #!rm_h_gbf-1
+rm_ctx_g:
+  .as : .xl
+  rep #$20 : .al
+  lda #!rm_t_gbrow
+rm_ctx_tpl:
+  .al : .xl
+  sta !RM_P2                ; the row's template
+  sep #$20 : .as
+rm_ctx_ins:
+  .as : .xl
+  sty !RM_DV                ; the handler
+  rep #$20 : .al
+  txa
+  clc
+  adc #MENU_ENTRY_SIZE
+  sta !RM_NUM               ; where the row goes: after the game options row
+  tax
+  sep #$20 : .as
+rm_ctx_end:
+  .as : .xl
+  lda !$0000, x
+  beq rm_ctx_mv
+  rep #$20 : .al
+  txa
+  clc
+  adc #MENU_ENTRY_SIZE
+  tax
+  sep #$20 : .as
+  bra rm_ctx_end
+rm_ctx_mv:                  ; X = the table's end: the rows from there down to the new one move up
+  .as : .xl
+  lda !$0000, x
+  sta !MENU_ENTRY_SIZE, x
+  cpx !RM_NUM
+  beq rm_ctx_put
+  dex
+  bra rm_ctx_mv
+rm_ctx_put:
+  .as : .xl
+  rep #$20 : .al
+  lda #MENU_ENTRY_SIZE-1
+  ldx !RM_P2
+  ldy !RM_NUM
+  jsr lk_copy
+  .as : .xl
+  ldx !RM_NUM
+  rep #$20 : .al
+  lda !RM_DV
+  sta !$0004, x
+  sep #$20 : .as
+  jsr lk_row_fix
+  rep #$20 : .al            ; a menu that reaches MENU_VISMAX rows with this one leaves no room
+  lda 1, s                  ;   under it for the description box: one row up makes it
+  clc
+  adc #$0004
+  tax
+  sep #$20 : .as
+  ldy #$0000
+rm_ctx_cnt:
+  .as : .xl
+  lda !$0000, x
+  beq rm_ctx_cnt_e
+  iny
+  rep #$20 : .al
+  txa
+  clc
+  adc #MENU_ENTRY_SIZE
+  tax
+  sep #$20 : .as
+  bra rm_ctx_cnt
+rm_ctx_cnt_e:
+  .as : .xl
+  cpy #MENU_VISMAX
+  bcc rm_ctx_cnt_o
+  lda window_y
+  cmp #11
+  bcc rm_ctx_cnt_o
+  dec window_y
+rm_ctx_cnt_o:
+  .as : .xl
+  jmp rm_ctx_out
+
+; rm_ctx_isgb: carry SET when the context menu's game is a Game Boy ROM by its name: .gb or
+; .gbc (rm_ctx_ext).  A list entry with a patch shows the patch's name, with no extension: no
+; row of the link cable.  Y = the game options row's handler - 1, which tells the three menus
+; apart.  .as/.xl, DP 0, DB $7E; keeps X and Y.
+rm_ctx_isgb:
+  .as : .xl
+  jsr rm_ctx_ext
+  cmp #$02
+  beq rm_gb_2
+  cmp #$03
+  bne rm_gb_no
+  lda !RM_NUM+2
+  cmp #$43                  ; 'C'
+  bne rm_gb_no
+rm_gb_2:
+  .as : .xl
+  rep #$20 : .al
+  lda !RM_NUM
+  cmp #$4247                ; 'G','B'
+  sep #$20 : .as
+  bne rm_gb_no
+  sec
+  rts
+rm_gb_no:
+  .as : .xl
+  clc
+  rts
+
+; rm_ctx_ext: the extension of the context menu's game by its name: what follows the name's
+; last dot ($01 stands for the dot of a name the browser shows without its extension), up to
+; its NUL or the TAB of a list entry.  RM_NUM..RM_NUM+3 = its first four letters with bit 5
+; cleared (capitals), A = how many it has (0 = none, 5 = more than four).  The browser's name
+; is its directory entry's (MCU_PARAM+4..6, bank + $C0, 6 bytes on), a list's the 256 bytes of
+; its index (MCU_PARAM) in LAST_GAME or FAVORITE_GAMES.  Y = the game options row's handler - 1.
+; RM_P2 is its scratch (rm_ctx_row writes it afterwards).  .as/.xl, DP 0, DB $7E; keeps X, Y and
+; print_ptr.
+rm_ctx_ext:
+  .as : .xl
+  phx
+  phy
+  rep #$20 : .al
+  lda print_ptr
+  pha
+  stz !RM_NUM
+  stz !RM_DV
+  sep #$20 : .as
+  lda print_ptr+2
+  pha
+  jsr rm_ctx_name
+  ldy #$0000
+  ldx #$ffff                ; the last dot's place: none yet
+rm_ext_l:
+  .as : .xl
+  lda [print_ptr], y
+  beq rm_ext_end
+  cmp #$09
+  beq rm_ext_end
+  cmp #$2e                  ; '.'
+  beq rm_ext_dot
+  cmp #$01
+  bne rm_ext_n
+rm_ext_dot:
+  .as : .xl
+  tyx
+rm_ext_n:
+  .as : .xl
+  iny
+  cpy #$0100
+  bcc rm_ext_l
+rm_ext_end:
+  .as : .xl
+  inx
+  beq rm_ext_o              ; (X = 0: no letters)
+  txy
+  ldx #$0000
+rm_ext_c:
+  .as : .xl
+  lda [print_ptr], y
+  beq rm_ext_o
+  cmp #$09
+  beq rm_ext_o
+  cpx #$0004
+  bcs rm_ext_long
+  and #$df
+  sta !RM_NUM, x
+  iny
+  inx
+  bra rm_ext_c
+rm_ext_long:
+  .as : .xl
+  ldx #$0005
+rm_ext_o:
+  .as : .xl
+  txa
+  sta !RM_P2
+  pla
+  sta print_ptr+2
+  rep #$20 : .al
+  pla
+  sta print_ptr
+  sep #$20 : .as
+  ply
+  plx
+  lda !RM_P2
+  rts
+
+; rm_ctx_name: print_ptr = the context menu's game's name (rm_ctx_ext's).  Y = the game options
+; row's handler - 1.  .as/.xl.
+rm_ctx_name:
+  .as : .xl
+  cpy #!rm_h_browser-1
+  bne rm_nm_list
+  rep #$20 : .al
+  lda @MCU_PARAM+4
+  clc
+  adc #$0006
+  sta print_ptr
+  sep #$20 : .as
+  lda @MCU_PARAM+6
+  clc
+  adc #$c0
+  sta print_ptr+2
+  rts
+rm_nm_list:
+  .as : .xl
+  lda #^LAST_GAME           ; (both lists are in bank $FF)
+  sta print_ptr+2
+  rep #$20 : .al
+  lda @MCU_PARAM
+  and #$00ff
+  xba                       ; 256 bytes an entry
+  cpy #!rm_h_recent-1
+  bne rm_nm_fav
+  clc
+  adc #!LAST_GAME
+  bra rm_nm_lst
+rm_nm_fav:
+  .al : .xl
+  clc
+  adc #!FAVORITE_GAMES
+rm_nm_lst:
+  .al : .xl
+  sta print_ptr
+  sep #$20 : .as
+  rts
+
+; ======================================================================
+;  rm_fp_grey: carry SET = the context row "Play online..." goes grey: its game is not one any
+;  of the Link's Link Play games can be (netblk.h, "Rooms": LPFP and SNES_CMD_LINK_FP).  Grey
+;  only on what is known, never on missing data: a file that is no SNES ROM, or a SNES ROM that
+;  none of the Link's fingerprints is.  No fingerprints (no LPFP, a partial one, one being
+;  rewritten), an older firmware, a file that would not open: the row as it ever was.
+;  The browser's file is judged by its name, then by the size its entry shows: a ROM of a size
+;  no listed game has is grey with no command at all; one of a listed size costs one
+;  SNES_CMD_LINK_FP for the header bytes.  A list's entry (Recents, Favorites) has a name
+;  only, the patch's for a patched one: the firmware is always asked, and judges the ROM part.
+;  A grey row is cosmetic like any (show_menu still runs it): its handler (rm_h_nolp) refuses.
+;  Y = the game options row's handler - 1 (rm_ctx_isgb's).  .as/.xl, DP 0, DB $7E; keeps X, Y.
+;  Scratch: RM_T (the LF_GEN taken, 0 = no fingerprints), RM_T2 (the header classes to read),
+;  RM_TO (the size the entry shows, in KB), RM_DV, and rm_ctx_ext's.
+; ======================================================================
+#define RM_FPMAX    120         /* frames SNES_CMD_LINK_FP may take */
+rm_fp_grey:
+  .as : .xl
+  phx
+  phy
+  stz !RM_T2
+  cpy #!rm_h_browser-1
+  bne rm_fpg_list
+  jsr rm_ctx_ext            ; the browser's: a SNES ROM by its extension, or grey
+  jsr rm_fp_snes
+  bcc rm_fpg_yes
+  jsr rm_fp_tab
+  lda !RM_T
+  beq rm_fpg_no             ; no fingerprints: as ever
+  jsr rm_fp_kb
+  jsr rm_fp_cand
+  lda !RM_T
+  beq rm_fpg_no             ; (the block moved under the scan)
+  lda !RM_T2
+  beq rm_fpg_yes            ; no listed game of that size: grey, nothing asked
+  lda #SVW_BROWSER
+  bra rm_fpg_ask
+rm_fpg_list:
+  .as : .xl
+  jsr rm_fp_tab
+  lda !RM_T
+  beq rm_fpg_lw             ; no fingerprints: the class alone is asked
+  rep #$20 : .al
+  lda #$ffff                ; (no size: every class the block has)
+  sta !RM_TO
+  sep #$20 : .as
+  jsr rm_fp_cand
+rm_fpg_lw:
+  .as : .xl
+  lda #SVW_RECENT
+  cpy #!rm_h_recent-1
+  beq rm_fpg_ask
+  lda #SVW_FAV
+rm_fpg_ask:
+  .as : .xl
+  jsr rm_fp_cmd
+  bcc rm_fpg_no             ; no answer (an older firmware, no file): as ever
+  lda @LROOM+LR_FP_CLASS
+  cmp #LR_CLASS_SNES
+  bne rm_fpg_yes            ; a list's file of another console
+  lda !RM_T
+  beq rm_fpg_no
+  lda !RM_T2
+  beq rm_fpg_yes            ; fingerprints, and none of them (an empty list)
+  jsr rm_fp_match
+  bcs rm_fpg_no             ; one of them is the file
+rm_fpg_yes:
+  .as : .xl
+  ply
+  plx
+  sec
+  rts
+rm_fpg_no:
+  .as : .xl
+  ply
+  plx
+  clc
+  rts
+
+; rm_fp_snes: carry SET = the extension rm_ctx_ext found is a SNES ROM's, as the firmware's
+; lr_class has them (.sfc, .smc, .swc, .fig).  A = rm_ctx_ext's count.  .as/.xl; keeps X.
+rm_fp_snes:
+  .as : .xl
+  cmp #$03
+  bne rm_fps_no
+  phx
+  ldx #$0000
+rm_fps_l:
+  .as : .xl
+  rep #$20 : .al
+  lda !RM_NUM
+  cmp @rm_t_snesext, x
+  sep #$20 : .as
+  bne rm_fps_n
+  lda !RM_NUM+2
+  cmp @rm_t_snesext+2, x
+  beq rm_fps_yes
+rm_fps_n:
+  .as : .xl
+  inx
+  inx
+  inx
+  cpx #$000c
+  bcc rm_fps_l
+  plx
+rm_fps_no:
+  .as : .xl
+  clc
+  rts
+rm_fps_yes:
+  .as : .xl
+  plx
+  sec
+  rts
+rm_t_snesext:
+  .byt $53, $46, $43         ; SFC
+  .byt $53, $4d, $43         ; SMC
+  .byt $53, $57, $43         ; SWC
+  .byt $46, $49, $47         ; FIG
+
+; rm_fp_tab: RM_T = LPFP's LF_GEN when the block can be taken (the magic, version 1, not
+; partial, a count that fits), else 0 (LF_GEN 0 is a block being written).  .as/.xl.
+rm_fp_tab:
+  .as : .xl
+  stz !RM_T
+  rep #$20 : .al
+  lda @LPFP+LF_MAGIC
+  cmp #$464c                ; 'L','F'
+  sep #$20 : .as
+  bne rm_fpt_o
+  lda @LPFP+LF_VER
+  cmp #LPFP_VERSION
+  bne rm_fpt_o
+  lda @LPFP+LF_FLAGS
+  and #LF_F_PARTIAL
+  bne rm_fpt_o
+  lda @LPFP+LF_N
+  cmp #LF_MAX+1
+  bcs rm_fpt_o
+  lda @LPFP+LF_GEN
+  sta !RM_T
+rm_fpt_o:
+  .as : .xl
+  rts
+
+; rm_fp_kb: RM_TO = the size the browser's entry shows, in KB: its 6 bytes of size text (5
+; digits right-aligned in spaces, then the unit: ' ' bytes, 'k', 'M'; filetypes.c,
+; make_filesize_string), $ffff when the unit is not 'k' (no SNES ROM is shown otherwise) or a
+; byte is not a digit.  .as/.xl; keeps X, Y and print_ptr.
+rm_fp_kb:
+  .as : .xl
+  phy
+  rep #$20 : .al
+  lda print_ptr
+  pha
+  lda #$ffff
+  sta !RM_TO
+  lda @MCU_PARAM+4
+  sta print_ptr
+  sep #$20 : .as
+  lda print_ptr+2
+  pha
+  lda @MCU_PARAM+6
+  clc
+  adc #$c0
+  sta print_ptr+2
+  ldy #$0005
+  lda [print_ptr], y
+  cmp #$6b                  ; 'k'
+  bne rm_fpk_o
+  rep #$20 : .al
+  stz !RM_TO
+  sep #$20 : .as
+  ldy #$0000
+rm_fpk_l:
+  .as : .xl
+  lda [print_ptr], y
+  cmp #$20
+  beq rm_fpk_n
+  sec
+  sbc #$30
+  cmp #$0a
+  bcs rm_fpk_bad
+  rep #$20 : .al
+  and #$00ff
+  pha
+  lda !RM_TO                ; RM_TO * 10 + the digit
+  asl
+  sta !RM_DV
+  asl
+  asl
+  clc
+  adc !RM_DV
+  clc
+  adc 1, s
+  sta !RM_TO
+  pla
+  sep #$20 : .as
+rm_fpk_n:
+  .as : .xl
+  iny
+  cpy #$0005
+  bcc rm_fpk_l
+  bra rm_fpk_o
+rm_fpk_bad:
+  .as : .xl
+  rep #$20 : .al
+  lda #$ffff
+  sta !RM_TO
+  sep #$20 : .as
+rm_fpk_o:
+  .as : .xl
+  pla
+  sta print_ptr+2
+  rep #$20 : .al
+  pla
+  sta print_ptr
+  sep #$20 : .as
+  ply
+  rts
+
+; rm_fp_cand: RM_T2 = the header classes (bit n-1 for LF_HDR n) of LPFP's entries whose size is
+; the one the browser shows (RM_TO, in KB: the size's KB, or one more with a copier header),
+; or of every entry with RM_TO = $ffff.  LF_GEN read again after the scan: moved = RM_T and
+; RM_T2 0 (no fingerprints).  .as/.xl, DB $7E; keeps Y.
+rm_fp_cand:
+  .as : .xl
+  phb
+  lda #$ff
+  pha
+  plb                       ; (LPFP is in bank $FF; RM_* are reached long)
+  lda #$00
+  sta @RM_T2
+  rep #$20 : .al
+  lda !LPFP+LF_N
+  and #$00ff
+  asl
+  asl
+  asl
+  sta @RM_DV                ; the entries' end
+  ldx #$0000
+rm_fpc_l:
+  .al : .xl
+  txa
+  cmp @RM_DV
+  bcs rm_fpc_e
+  lda !LPFP+LF_HDR_LEN+LF_E_SIZE+1, x
+  lsr                       ; the size's KB (its bytes 1 and 2, over 4)
+  lsr
+  cmp @RM_TO
+  beq rm_fpc_y
+  inc
+  cmp @RM_TO
+  beq rm_fpc_y
+  lda @RM_TO
+  cmp #$ffff
+  bne rm_fpc_n
+rm_fpc_y:
+  .al : .xl
+  sep #$20 : .as
+  lda !LPFP+LF_HDR_LEN+LF_E_HDR, x
+  jsr rm_fp_bit
+  ora @RM_T2
+  sta @RM_T2
+  rep #$20 : .al
+rm_fpc_n:
+  .al : .xl
+  txa
+  clc
+  adc #LF_ENT
+  tax
+  bra rm_fpc_l
+rm_fpc_e:
+  .al : .xl
+  sep #$20 : .as
+  lda !LPFP+LF_GEN
+  cmp @RM_T
+  beq rm_fpc_o
+  lda #$00
+  sta @RM_T
+  sta @RM_T2
+rm_fpc_o:
+  .as : .xl
+  plb
+  rts
+
+; rm_fp_bit: A = the bit of header class A (LF_HDR 1, 2, 3 -> $01, $02, $04), 0 for any other.
+; .as.
+rm_fp_bit:
+  .as
+  cmp #LF_HDR_EXHIROM
+  beq rm_fpb_4
+  cmp #LF_HDR_EXHIROM
+  bcc rm_fpb_o
+  lda #$00
+rm_fpb_o:
+  .as
+  rts
+rm_fpb_4:
+  .as
+  lda #$04
+  rts
+
+; rm_fp_cmd: SNES_CMD_LINK_FP for the game the context menu opens on (A = SVW_*, MCU_PARAM
+; +0..7 as the context menu has them; RM_T2 = the classes to read).  The rules of a command
+; from the menu: a cover in flight first, the wait for the $55 bounded, MCU_CMD cleared with
+; #$00.  Carry SET = the firmware answered LR_G_OK.  .as/.xl; keeps Y.
+rm_fp_cmd:
+  .as : .xl
+  phy
+  pha
+  phb                       ; a cover request in flight answers $55 too (cover_show's DMA
+  lda #$00                  ;   writes $43xx absolute: DB 0)
+  pha
+  plb
+  jsl @ui_call_coversync
+  plb
+  jsl @fmf_env
+  .as : .xl
+  pla
+  sta @MCU_PARAM+8
+  lda !RM_T2
+  sta @MCU_PARAM+9
+  lda #LR_G_PENDING         ; a firmware without the command leaves this as it is
+  sta @LROOM+LR_FP_RES
+  lda #$00
+  sta @SNES_CMD
+  lda #CMD_LINK_FP
+  sta @MCU_CMD
+  ldy #RM_FPMAX
+rm_fpm_w:
+  .as : .xl
+  lda @SNES_CMD             ; ready again = the handler is done (the echo comes first)
+  cmp #CMD_MCU_RDY
+  beq rm_fpm_a
+  cmp #$aa
+  beq rm_fpm_a
+  phy
+  jsr lk_frame
+  .as : .xl
+  ply
+  dey
+  bne rm_fpm_w
+rm_fpm_a:
+  .as : .xl
+  lda #$00                  ; #$00, never #$55: the firmware would run a $55 as a command
+  sta @MCU_CMD
+  ply
+  lda @LROOM+LR_FP_RES
+  cmp #LR_G_OK
+  beq rm_fpm_ok
+  clc
+  rts
+rm_fpm_ok:
+  .as : .xl
+  sec
+  rts
+
+; rm_fp_match: carry SET = an entry of LPFP is the file SNES_CMD_LINK_FP read: the same size
+; to the byte and the same 4 bytes at its class, read (LR_FP_HDRS).  LF_GEN moved since RM_T
+; was taken: carry SET too (no fingerprints: the row as ever).  .as/.xl, DB $7E; keeps Y.
+rm_fp_match:
+  .as : .xl
+  phy
+  phb
+  lda #$ff
+  pha
+  plb                       ; (LPFP and LROOM are in bank $FF; RM_* are reached long)
+  lda !LROOM+LR_FP_SIZE+3
+  bne rm_fpx_none           ; 16 MB or more: none of the entries' sizes
+  rep #$20 : .al
+  lda !LPFP+LF_N
+  and #$00ff
+  asl
+  asl
+  asl
+  sta @RM_DV
+  ldx #$0000
+rm_fpx_l:
+  .al : .xl
+  txa
+  cmp @RM_DV
+  bcs rm_fpx_e
+  lda !LPFP+LF_HDR_LEN+LF_E_SIZE, x
+  cmp !LROOM+LR_FP_SIZE
+  bne rm_fpx_n
+  sep #$20 : .as
+  lda !LPFP+LF_HDR_LEN+LF_E_SIZE+2, x
+  cmp !LROOM+LR_FP_SIZE+2
+  bne rm_fpx_n8
+  lda !LPFP+LF_HDR_LEN+LF_E_HDR, x
+  jsr rm_fp_bit
+  and !LROOM+LR_FP_HDRS
+  beq rm_fpx_n8             ; (that class was not read: the file is too short for it)
+  lda !LPFP+LF_HDR_LEN+LF_E_HDR, x
+  dec
+  asl
+  asl
+  rep #$20 : .al
+  and #$00ff
+  tay                       ; the class's 4 bytes in LR_FP_BYTES
+  lda !LPFP+LF_HDR_LEN+LF_E_BYTES, x
+  cmp !LROOM+LR_FP_BYTES, y
+  bne rm_fpx_n
+  lda !LPFP+LF_HDR_LEN+LF_E_BYTES+2, x
+  cmp !LROOM+LR_FP_BYTES+2, y
+  beq rm_fpx_yes
+  bra rm_fpx_n
+rm_fpx_n8:
+  .as : .xl
+  rep #$20 : .al
+rm_fpx_n:
+  .al : .xl
+  txa
+  clc
+  adc #LF_ENT
+  tax
+  bra rm_fpx_l
+rm_fpx_e:
+  .al : .xl
+  sep #$20 : .as
+rm_fpx_none:
+  .as : .xl
+  lda !LPFP+LF_GEN          ; none: unless the block moved under the scan
+  cmp @RM_T
+  bne rm_fpx_y8
+  plb
+  ply
+  clc
+  rts
+rm_fpx_yes:
+  .al : .xl
+  sep #$20 : .as
+rm_fpx_y8:
+  .as : .xl
+  plb
+  ply
+  sec
+  rts
+
+; ======================================================================
+;  The row's handlers (show_menu MTYPE_FUNC: any DBR/DP in, rtl out; MCU_PARAM holds the game
+;  as for the rows around it).  Leaving goes back to the context menu.
+; ======================================================================
+rm_h_browser:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  lda #SVW_BROWSER
+  bra rm_h_go
+rm_h_recent:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  lda #SVW_RECENT
+  bra rm_h_go
+rm_h_fav:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  lda #SVW_FAV
+rm_h_go:
+  .as : .xl
+  sta !RM_WHERE
+  ldx #!rm_k_lp
+rm_h_kd:
+  .as : .xl
+  jsr rm_kind
+  jsr rm_play
+  pld
+  plb
+  plp
+  rtl
+; the link cable's row of a Game Boy game, the same three
+rm_h_gbb:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  lda #SVW_BROWSER
+  bra rm_h_gbgo
+rm_h_gbr:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  lda #SVW_RECENT
+  bra rm_h_gbgo
+rm_h_gbf:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  lda #SVW_FAV
+rm_h_gbgo:
+  .as : .xl
+  sta !RM_WHERE
+  ldx #!rm_k_gbg
+  bra rm_h_kd
+; the row grey (rm_fp_grey), any of the three menus: "no support" at once, with no CRC32 and
+; nothing asked of the Link
+rm_h_nolp:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  ldx #!RM_SAVE
+  jsr lk_keep
+  ldx #!rm_k_lp
+  jsr rm_kind
+  lda #WQ_RM_R_UNSUPPORTED
+  jsr rm_reason_pop
+  sep #$20 : .as
+  rep #$10 : .xl
+  ldx #!RM_SAVE
+  jsr lk_back
+  pld
+  plb
+  plp
+  rtl
+
+; rm_kind: the engine works for the kind whose descriptor is $C4:X from here on.  .as/.xl.
+rm_kind:
+  .as : .xl
+  rep #$20 : .al
+  lda #RMK_LEN-1
+  ldy #!RM_KD
+  jsr lk_copy
+  .as : .xl
+  rts
+
+; rm_play: the submenu and what it starts, until B or a room that was entered and left.
+rm_play:
+  .as : .xl
+  ldx #!RM_SAVE
+  jsr lk_keep
+  ldx #$0007
+rm_play_p:
+  .as : .xl
+  lda @MCU_PARAM, x
+  sta !RM_PBAK, x
+  dex
+  bpl rm_play_p
+rm_play_m:
+  .as : .xl
+  jsr rm_menu
+  lda !RM_PICK
+  beq rm_play_o
+  jsr rm_start
+  bcs rm_play_m             ; nothing came of it: the submenu again
+rm_play_o:
+  .as : .xl
+  ldx #!RM_SAVE
+  jsr lk_back
+  rts
+
+; rm_menu: the submenu (RM_TAB, from its template, titled by the kind), one step in from the
+; context menu.  RM_PICK = the row picked, 0 = B.  The Connection row edits LR_POLICY itself.
+rm_menu:
+  .as : .xl
+  ldx #!RM_SAVE
+  jsr lk_back
+  rep #$20 : .al
+  lda #RM_T_TABLEN-1
+  ldx #!rm_t_tab
+  ldy #!RM_TAB
+  jsr lk_copy
+  .as : .xl
+  ldx !RM_KD+RMK_TITLE
+  stx !RM_TAB+1
+  ldx #!RM_TAB
+  jsr lk_tab_fix
+  jsr rm_kv_fix
+  lda window_x
+  inc
+  inc
+  cmp #$0d
+  bcc rm_menu_x
+  lda #$0c
+rm_menu_x:
+  .as : .xl
+  sta window_x
+  inc window_y
+  stz !RM_PICK
+  lda #$7e
+  pha
+  plb
+  ldx #!RM_TAB
+  jsl @ui_call_show_menu
+  jsl @fmf_env
+  .as : .xl
+  rts
+
+; rm_kv: the Connection row's value table alone, at its place after RM_TAB, for a menu of
+; another table that carries the row (rm_t_polrow).  rm_kv_fix: the table's texts resolved, and
+; LR_POLICY made one of its values.
+rm_kv:
+  .as : .xl
+  rep #$20 : .al
+  lda #17-1
+  ldx #!rm_t_tab+RM_T_KV
+  ldy #!RM_TAB+RM_T_KV
+  jsr lk_copy
+  .as : .xl
+rm_kv_fix:
+  .as : .xl
+  ldx #!RM_TAB+RM_T_KV+2
+  jsr lk_fix
+  ldx #!RM_TAB+RM_T_KV+7
+  jsr lk_fix
+  ldx #!RM_TAB+RM_T_KV+12
+  jsr lk_fix
+  lda @LROOM+LR_POLICY      ; a byte nobody wrote yet, or a value from elsewhere: automatic
+  cmp #WQ_RM_POL_RELAY+1
+  bcc rm_kv_o
+  lda #WQ_RM_POL_AUTO
+  sta @LROOM+LR_POLICY
+rm_kv_o:
+  .as : .xl
+  rts
+
+; the submenu's rows (MTYPE_FUNC_CLOSE: show_menu closes after them)
+rm_pk_create:
+  php
+  sep #$20 : .as
+  lda #$01
+  bra rm_pk_set
+rm_pk_join:
+  php
+  sep #$20 : .as
+  lda #$02
+rm_pk_set:
+  .as
+  sta @RM_PICK
+  plp
+  rtl
+
+; the two rows' greying predicate (show_menu rtl's to the address the row holds + 1): grey
+; while the Link is not paired with an account.  Cosmetic: picking the row says so (rm_start).
+rm_grey_pair:
+  .as
+  lda @LROOM+LR_FLAGS
+  and #LR_F_PAIRED
+  beq rm_grey_yes
+  clc
+  rtl
+rm_grey_yes:
+  .as
+  sec
+  rtl
+
+; rm_start: RM_PICK's action.  Carry SET = back to the submenu (refused, failed, cancelled);
+; CLEAR = the room was entered, and the lobby is over.
+rm_start:
+  .as : .xl
+  lda @LROOM+LR_FLAGS
+  and #LR_F_PAIRED
+  bne rm_start_p
+  lda #WQ_GBL_R_NOTPAIRED
+  jsr rm_reason_pop
+  sec
+  rts
+rm_start_p:
+  .as : .xl
+  jsr rm_game
+  bcc rm_start_no
+  lda !RM_PICK
+  cmp #$02
+  bne rm_start_host
+  jsr rm_code
+  bcc rm_start_no
+  lda #WQ_GBL_MODE_RJOIN
+  bra rm_start_set
+rm_start_host:
+  .as : .xl
+  lda #WQ_GBL_MODE_RHOST
+rm_start_set:
+  .as : .xl
+  jsr rm_set
+  bcc rm_start_no
+  jsr rm_lobby
+  clc
+  rts
+rm_start_no:
+  .as : .xl
+  sec
+  rts
+
+; ======================================================================
+;  rm_game: CMD_LINK_GAME for the game the context menu was opened on (RM_PBAK, RM_WHERE),
+;  then the wait for its CRC32 with no command sent (B cancels).  Carry SET = the file is one
+;  this kind plays and RM_CRC holds its CRC32; CLEAR = said why in a popup, or cancelled.
+; ======================================================================
+rm_game:
+  .as : .xl
+  ldx #$0007
+rm_game_p:
+  .as : .xl
+  lda !RM_PBAK, x
+  sta @MCU_PARAM, x
+  dex
+  bpl rm_game_p
+  ldx #LR_G_LEN-1
+  lda #$00
+rm_game_z:
+  .as : .xl
+  sta @LROOM+LR_G_RES, x
+  dex
+  bpl rm_game_z
+  lda #LR_G_PENDING         ; a firmware without the command leaves this as it is
+  sta @LROOM+LR_G_RES
+  phb                       ; a cover request in flight answers $55 too (cover_show's DMA
+  lda #$00                  ;   writes $43xx absolute: DB 0)
+  pha
+  plb
+  jsl @ui_call_coversync
+  plb
+  jsl @fmf_env
+  .as : .xl
+  lda !RM_WHERE
+  sta @MCU_PARAM+8
+  lda #$00
+  sta @SNES_CMD
+  lda #CMD_LINK_GAME
+  sta @MCU_CMD
+  ldy #RM_CMDMAX
+rm_game_w:
+  .as : .xl
+  lda @SNES_CMD             ; ready again = the handler is done (the echo comes first)
+  cmp #CMD_MCU_RDY
+  beq rm_game_a
+  cmp #$aa
+  beq rm_game_a
+  phy
+  jsr lk_frame
+  .as : .xl
+  ply
+  dey
+  bne rm_game_w
+rm_game_a:
+  .as : .xl
+  lda #$00                  ; #$00, never #$55: the firmware would run a $55 as a command
+  sta @MCU_CMD
+  lda @LROOM+LR_G_RES
+  cmp #LR_G_PENDING
+  bne rm_game_new
+  ldx #!text_si_updatefw    ; an older firmware (the menu alone was updated): bank $C1's text
+  stx print_src
+  lda #^text_si_updatefw
+  sta print_bank
+  jsl @ui_call_resolve
+  jsl @fmf_env
+  .as : .xl
+  jsr ra_pre
+  lda #$04                  ; error blip
+  sta @SFX_MAILBOX
+  jsl @fmf_popup
+  .as : .xl
+  clc
+  rts
+rm_game_new:
+  .as : .xl
+  cmp #LR_G_OK
+  beq rm_game_ok
+rm_game_cart:
+  .as : .xl
+  lda #WQ_RM_R_CART
+rm_game_pop:
+  .as : .xl
+  jsr rm_reason_pop
+  clc
+  rts
+rm_game_ok:
+  .as : .xl
+  lda @LROOM+LR_G_CLASS     ; a file of another console (or an MSU-1 folder): no room for it
+  cmp !RM_KD+RMK_CLASS
+  beq rm_game_cls
+  lda #WQ_RM_R_UNSUPPORTED
+  bra rm_game_pop
+rm_game_cls:
+  .as : .xl
+  lda #$01
+  ldx #$0000
+  jsr rm_win_open
+  ldx #!text_link_rm_chk
+  jsr c4_str
+  lda #$00
+  jsr cl_put
+  rep #$20 : .al
+  stz !RM_TO
+  sep #$20 : .as
+rm_game_c:
+  .as : .xl
+  jsr lk_frame
+  .as : .xl
+  lda pad_b
+  beq rm_game_cn
+  lda #$03                  ; back blip
+  sta @SFX_MAILBOX
+  lda #$01
+  jsr rm_win_close
+  clc
+  rts
+rm_game_cn:
+  .as : .xl
+  lda @GI_CRC+9
+  cmp #$02
+  beq rm_game_rdy
+  cmp #$03                  ; the file could not be read
+  beq rm_game_bad
+  rep #$20 : .al
+  inc !RM_TO
+  lda !RM_TO
+  cmp #RM_CRCMAX
+  sep #$20 : .as
+  bcc rm_game_c
+rm_game_bad:
+  .as : .xl
+  lda #$01
+  jsr rm_win_close
+  jmp rm_game_cart
+rm_game_rdy:
+  .as : .xl
+  ldx #$0007                ; kept here: the block is the game info screen's too
+rm_game_d:
+  .as : .xl
+  lda @GI_CRC, x
+  sta !RM_CRC, x
+  dex
+  bpl rm_game_d
+  stz !RM_CRC+8
+  lda #$01
+  jsr rm_win_close
+  lda @LROOM+LR_G_FLAGS     ; a list entry with a patch: the room plays the ROM itself
+  and #LR_GF_PATCH
+  beq rm_game_done
+  ldx #!text_link_rm_patch
+  jsr ra_pre_str
+  jsl @fmf_popup
+  .as : .xl
+rm_game_done:
+  .as : .xl
+  sec
+  rts
+
+; ======================================================================
+;  rm_code: the room's code typed on the name keyboard, into the request's field and from
+;  there to RM_CODE (which is what the keyboard starts with the next time).  Small letters are
+;  folded; a code that is not six characters of the rooms' alphabet gets a popup and the
+;  keyboard again.  Carry SET = RM_CODE holds a code; CLEAR = B.
+; ======================================================================
+rm_code:
+  .as : .xl
+  ldx #WQ_GBL_CODE_LEN-1
+rm_code_f:
+  .as : .xl
+  lda !RM_CODE, x
+  sta @WIFI_BLK+WQ_REQ_GBL_CODE, x
+  dex
+  bpl rm_code_f
+  ldx #!text_link_gbl_kcode
+  jsr ra_pre_str
+  lda #WQ_GBL_CODE_LEN-1    ; six characters and the NUL
+  ldx #!WIFI_BLK+WQ_REQ_GBL_CODE
+  jsl @wf_kbd_far
+  .as : .xl
+  php
+  ldx #WQ_GBL_CODE_LEN-2
+rm_code_b:
+  .as : .xl
+  lda @WIFI_BLK+WQ_REQ_GBL_CODE, x
+  sta !RM_CODE, x
+  lda #$00
+  sta @WIFI_BLK+WQ_REQ_GBL_CODE, x
+  dex
+  bpl rm_code_b
+  stz !RM_CODE+WQ_GBL_CODE_LEN-1
+  plp
+  bcs rm_code_typed
+  rts                       ; B: carry clear
+rm_code_typed:
+  .as : .xl
+  jsr rm_code_ok
+  bcs rm_code_o
+  ldx #!text_link_gbl_badfmt
+  jsr ra_pop
+  jmp rm_code
+rm_code_o:
+  .as : .xl
+  rts
+
+; rm_code_ok: RM_CODE with its small letters folded to capitals; carry SET when it is six
+; characters of the rooms' alphabet (A-Z without I and O, 2-9)
+rm_code_ok:
+  .as : .xl
+  ldx #WQ_GBL_CODE_LEN-2
+rm_code_ok_f:
+  .as : .xl
+  lda !RM_CODE, x
+  cmp #$61                  ; 'a'
+  bcc rm_code_ok_fn
+  cmp #$7b                  ; 'z' + 1
+  bcs rm_code_ok_fn
+  and #$df
+  sta !RM_CODE, x
+rm_code_ok_fn:
+  .as : .xl
+  dex
+  bpl rm_code_ok_f
+  ldx #$0000
+rm_code_ok_l:
+  .as : .xl
+  lda !RM_CODE, x
+  cmp #$32                  ; '2'
+  bcc rm_code_ok_bad
+  cmp #$3a                  ; '9' + 1
+  bcc rm_code_ok_n
+  cmp #$41                  ; 'A'
+  bcc rm_code_ok_bad
+  cmp #$5b                  ; 'Z' + 1
+  bcs rm_code_ok_bad
+  cmp #$49                  ; 'I'
+  beq rm_code_ok_bad
+  cmp #$4f                  ; 'O'
+  beq rm_code_ok_bad
+rm_code_ok_n:
+  .as : .xl
+  inx
+  cpx #WQ_GBL_CODE_LEN-1
+  bcc rm_code_ok_l
+  rts                       ; carry SET: six of them
+rm_code_ok_bad:
+  .as : .xl
+  clc
+  rts
+
+; ======================================================================
+;  The request.  rm_req: WIFI_OP_ROOM_SET with mode A for the engine's kind (the code from
+;  RM_CODE when joining, the address from RM_HOST for a local connection, the CRC32 and the
+;  path flag for a kind that plays a file), the wait box, the answer in WF_ANS; A = WFR_*.
+;  The request's payload is wiped on the way out.
+;  rm_try: the same, read: carry SET = the Link answered OK for this kind (the mode is in
+;  force: a room is entered); CLEAR = not, and A = the reason the Link gave (WQ_GBL_R_* /
+;  WQ_RM_R_*, nothing shown yet), or 0 when a popup said why already, or on B (which leaves
+;  the room the Link may have made meanwhile).  rm_set: rm_try and the reason's popup.
+;  rm_leave: mode OFF, whatever comes back; the room is no more for whoever reads RM_ST.
+; ======================================================================
+rm_req:
+  .as : .xl
+  sta !RM_MODE
+  jsr ra_wipe
+  lda !RM_MODE
+  sta @WIFI_BLK+WQ_REQ_GBL_MODE
+  lda !RM_KD+RMK_KIND
+  sta @WIFI_BLK+WQ_REQ_RM_KIND
+  lda @LROOM+LR_POLICY
+  sta @WIFI_BLK+WQ_REQ_RM_POLICY
+  ldy #RM_OFFMAX
+  lda !RM_MODE
+  beq rm_req_go             ; leaving: the mode and the kind are all of it
+  lda @LROOM+LR_GEN         ; the lobby takes LROOM for this room once it moved on from here
+  sta !RM_GEN0
+  stz !RM_LIVE
+  lda !RM_MODE
+  cmp #WQ_GBL_MODE_LCONN
+  bne rm_req_nh
+  ldx #$0000                ; up to its NUL: the rest of the field is the wiped payload's
+rm_req_h:
+  .as : .xl
+  lda !RM_HOST, x
+  beq rm_req_game
+  sta @WIFI_BLK+WQ_REQ_GBL_HOST, x
+  inx
+  cpx #WQ_GBL_HOST_LEN-1
+  bcc rm_req_h
+  bra rm_req_game
+rm_req_nh:
+  .as : .xl
+  cmp #WQ_GBL_MODE_RJOIN
+  bne rm_req_game
+  ldx #WQ_GBL_CODE_LEN-1
+rm_req_c:
+  .as : .xl
+  lda !RM_CODE, x
+  sta @WIFI_BLK+WQ_REQ_GBL_CODE, x
+  dex
+  bpl rm_req_c
+rm_req_game:
+  .as : .xl
+  ldy #RM_SETMAX
+  lda !RM_KD+RMK_FLAGS
+  and #RMKF_GAME
+  beq rm_req_go
+  ldx #$0008
+rm_req_d:
+  .as : .xl
+  lda !RM_CRC, x
+  sta @WIFI_BLK+WQ_REQ_RM_CRC, x
+  dex
+  bpl rm_req_d
+  lda #WQ_RM_RF_PATH
+  sta @WIFI_BLK+WQ_REQ_RM_FLAGS
+rm_req_go:
+  .as : .xl
+  ldx #!text_ra_asking
+  lda #WIFI_OP_ROOM_SET
+  jsr ra_ask
+  .as : .xl
+  pha
+  jsr ra_wipe
+  pla
+  rts
+
+rm_set:
+  .as : .xl
+  jsr rm_try
+  bcs rm_set_o
+  jsr rm_reason_pop         ; (0: nothing more to say)
+  clc
+rm_set_o:
+  .as : .xl
+  rts
+
+rm_try:
+  .as : .xl
+  jsr rm_req
+  cmp #WFR_CANCEL
+  bne rm_try_nc
+  jsr rm_leave
+  bra rm_try_said
+rm_try_nc:
+  .as : .xl
+  cmp #WFR_NOANS
+  bne rm_try_ans
+  jsr ra_noans
+  bra rm_try_said
+rm_try_ans:
+  .as : .xl
+  lda !WF_ANS+WQ_A_GBL_MAGIC
+  cmp #$4c                  ; 'L'
+  bne rm_try_old
+  lda !WF_ANS+WQ_A_RM_KIND  ; the answer is about the kind asked for, or it is not taken
+  cmp !RM_KD+RMK_KIND
+  bne rm_try_old
+  lda !WF_RES
+  beq rm_try_ok
+  lda !WF_ANS+WQ_A_GBL_REASON
+  bne rm_try_why
+  lda #WQ_RM_R_UNKNOWN      ; a failure with nothing said: "not available"
+  bra rm_try_why
+rm_try_old:                 ; no 'L', or another kind's answer: a Link from before the rooms,
+  .as : .xl                 ;   unless it is a failure of the queue itself (the host busy)
+  lda !WF_RES
+  beq rm_try_older
+  lda !WF_ST
+  cmp #WIFI_ST_FAIL
+  beq rm_try_older
+  jsr ra_fail
+rm_try_said:
+  .as : .xl
+  lda #$00
+  clc
+  rts
+rm_try_older:
+  .as : .xl
+  lda #WQ_RM_R_OLDLINK
+rm_try_why:
+  .as : .xl
+  clc
+  rts
+rm_try_ok:
+  .as : .xl
+  sec
+  rts
+
+rm_leave:
+  .as : .xl
+  stz !RM_ST
+  lda #WQ_GBL_MODE_OFF
+  jmp rm_req
+
+; ======================================================================
+;  The popups.  rm_reason_pop: reason A (WQ_GBL_R_* / WQ_RM_R_*) in a popup with the error
+;  blip; none for 0 and for WQ_RM_R_STOP (the player's own choice); the Link's plain failure for
+;  BADARG; with "no direct connection" and the Connection row on Direct, a second line that
+;  says what to try; a damaged game image and a shared save that did not go through always in two lines
+;  (text_link_rm_r32 / _r32b, text_link_rm_r33 / _r33b).  rm_reason_lbl: X = the reason's label of this bank ("not available"
+;  for one this menu has no text for); the two that name the kind come from its descriptor.
+; ======================================================================
+rm_reason_pop:
+  .as : .xl
+  cmp #$00
+  beq rm_reason_pop_o
+  cmp #WQ_RM_R_STOP
+  beq rm_reason_pop_o
+  cmp #WQ_GBL_R_BADARG
+  bne rm_reason_pop_l
+  jmp ra_fail
+rm_reason_pop_l:
+  .as : .xl
+  pha
+  jsr rm_reason_lbl
+  pla
+  ldy #!text_link_rm_r32b   ; a damaged game image: its sentence and, under it, what to do
+  cmp #WQ_RM_R_DAMAGED
+  beq rm_reason_pop_2
+  ldy #!text_link_rm_r33b   ; the shared save that did not go through: the same
+  cmp #WQ_RM_R_SAVE
+  beq rm_reason_pop_2
+  cmp #WQ_RM_R_NAT
+  bne rm_reason_pop_1
+  lda @LROOM+LR_POLICY
+  cmp #WQ_RM_POL_DIRECT
+  bne rm_reason_pop_1
+  ldy #!text_link_rm_natdir
+rm_reason_pop_2:
+  .as : .xl
+  phx                       ; Y = the second line's label of this bank
+  tyx
+  jsr c4_str
+  jsr rm_p2_src
+  plx
+  lda #$04                  ; error blip
+  sta @SFX_MAILBOX
+  jmp rm_pop2
+rm_reason_pop_1:
+  .as : .xl
+  jmp ra_pop
+rm_reason_pop_o:
+  .as : .xl
+  rts
+
+rm_reason_lbl:
+  .as : .xl
+  ldx !RM_KD+RMK_ROFF
+  cmp #12                   ; the kind is switched off on the Link
+  beq rm_reason_lbl_o
+  ldx !RM_KD+RMK_RBUSY
+  cmp #WQ_RM_R_BUSY
+  beq rm_reason_lbl_o
+  ldx #!text_link_gbl_na
+  cmp #WQ_RM_R_LAST+1
+  bcs rm_reason_lbl_o
+  rep #$20 : .al
+  and #$00ff
+  asl
+  tax
+  lda @rm_t_reasons, x
+  bne rm_reason_lbl_h
+  lda #!text_link_gbl_na
+rm_reason_lbl_h:
+  .al : .xl
+  tax
+  sep #$20 : .as
+rm_reason_lbl_o:
+  .as : .xl
+  rts
+
+; rm_p2_src: rm_pop2's second line = print_src / print_bank
+rm_p2_src:
+  .as : .xl
+  rep #$20 : .al
+  lda print_src
+  sta !RM_P2
+  sep #$20 : .as
+  lda print_bank
+  sta !RM_P2+2
+  rts
+
+; rm_pop2: a popup of two lines, label X over the string RM_P2 names, until A, B or START.
+; (The one-line popups are bank $C3's, fmf_popup; its far entry has no second line.)
+rm_pop2:
+  .as : .xl
+  phx
+  lda #$02
+  ldx #$0000
+  jsr rm_win_open
+  plx
+  jsr c4_str
+  lda #$00
+  jsr cl_put
+  rep #$20 : .al
+  lda !RM_P2
+  sta print_src
+  sep #$20 : .as
+  lda !RM_P2+2
+  sta print_bank
+  lda #$01
+  jsr cl_put
+rm_pop2_w:
+  .as : .xl
+  jsr lk_frame
+  .as : .xl
+  lda pad_a
+  ora pad_b
+  ora pad_start
+  beq rm_pop2_w
+  lda #$03                  ; back blip
+  sta @SFX_MAILBOX
+  lda #$02
+  jmp rm_win_close
+
+; ======================================================================
+;  The windows of this file: the pairing screen's place and width (link.a65 cl_put prints
+;  their lines, centred, 48 columns), A lines high.  rm_win_open: A = the lines, X = the
+;  title's label of this bank (0 = a closed top border); the bar goes off the screen (the
+;  callers put it back with lk_back).  rm_win_close: A = the lines it was opened with.
+; ======================================================================
+rm_win_open:
+  .as : .xl
+  jsr rm_geom
+  lda #$ff
+  sta bar_xl
+  sta bar_yl
+  sta bar_wl
+  lda #^zero                ; closed top border
+  sta window_tbank
+  ldy #!zero
+  sty window_taddr
+  cpx #$0000
+  beq rm_win_open_w
+  jsr c4_str
+  ldx print_src
+  stx window_taddr
+  lda print_bank
+  sta window_tbank
+rm_win_open_w:
+  .as : .xl
+  jsl @ui_call_wopen
+  jsl @fmf_env
+  .as : .xl
+  rts
+rm_win_close:
+  .as : .xl
+  jsr rm_geom
+  jsl @ui_call_wclose
+  jsl @fmf_env
+  .as : .xl
+  rts
+; rm_geom: window_* and LK_WY for a window of A lines.  Keeps X.
+rm_geom:
+  .as : .xl
+  pha
+  inc
+  inc
+  sta window_h
+  lda #CLW_X
+  sta window_x
+  lda #CLW_W
+  sta window_w
+  pla
+  cmp #$03
+  lda #12                   ; a box of a line or two: the popups' row
+  bcc rm_geom_y
+  lda #10                   ; the lobby: the pairing screen's
+rm_geom_y:
+  .as : .xl
+  sta window_y
+  inc
+  sta !LK_WY
+  rts
+
+; ======================================================================
+;  rm_lobby: the room's window, after rm_try said the room is entered (its answer is in
+;  WF_ANS: the first lines come from it).  rm_reopen: the same for a room entered before,
+;  whose window was shut and the room went on (RMKF_BSTAYS): RM_COPY is LROOM as rm_take
+;  left it.  Every frame: the host still there, LROOM taken when it is this kind's and newer
+;  than the request, the lines drawn again when LR_GEN moved (and once a second while the
+;  room's time counts down), then the keys.  Ends, with the window shut, when the room is
+;  left (B; asked first with the other player in it), closed or failed (a popup says why),
+;  when the host goes quiet, or never: once the two sides agree the Link restarts the console
+;  into the game.  RM_ST says how it ended: still WQ_GBL_ST_WAIT or _LINKED = the room goes on.
+;
+;  STARTING.  The Link says it and then boots the game over USB, which holds the console in
+;  reset while the file loads: whatever is on the screen stays there, without the menu's HDMA,
+;  until the game takes the PPU.  So the lobby shows "starting" for RM_GOSHOW frames, then
+;  puts the screen out (rm_dark: a ramp, then forced blank) and goes on waiting in the dark
+;  for the reset.  The Link gives it that time before its BOOT.  B does nothing in STARTING.
+;  A start that never comes (RM_STARTMAX), or a room that falls back or ends meanwhile, lights
+;  the screen again (rm_light) before anything is said.
+; ======================================================================
+rm_reopen:
+  .as : .xl
+  lda #$01
+  sta !RM_LIVE
+  lda !RM_COPY+LR_GEN
+  sta !RM_GEN
+  jsr rm_facts
+  bra rm_lobby_in
+rm_lobby:
+  .as : .xl
+  jsr rm_from_ans
+rm_lobby_in:
+  .as : .xl
+  rep #$20 : .al
+  stz !RM_TO
+  stz !RM_START
+  sep #$20 : .as
+  stz !RM_DARK
+  lda #60
+  sta !RM_SEC
+  lda #RM_LOBH
+  ldx !RM_KD+RMK_TITLE
+  jsr rm_win_open
+  jsr rm_draw
+rm_lobby_l:
+  .as : .xl
+  jsr lk_frame
+  .as : .xl
+  rep #$20 : .al
+  lda @NETBLK+NB_HOST_MAGIC
+  cmp #$5348                ; 'H','S': the firmware zeroes it when the host stops talking
+  sep #$20 : .as
+  beq rm_lobby_host
+  jsr rm_lob_close
+  jmp ra_noans
+rm_lobby_host:
+  .as : .xl
+  lda @LROOM+LR_KIND
+  cmp !RM_KD+RMK_KIND
+  bne rm_lobby_miss
+  lda !RM_LIVE
+  bne rm_lobby_take
+  lda @LROOM+LR_GEN         ; not published since the request: the room before this one
+  cmp !RM_GEN0
+  beq rm_lobby_miss
+rm_lobby_take:
+  .as : .xl
+  jsr rm_take
+  bcc rm_lobby_miss
+  lda !RM_COPY+LR_KIND
+  cmp !RM_KD+RMK_KIND
+  beq rm_lobby_mine
+rm_lobby_miss:              ; nothing new to go by this frame: the lines stay as they are
+  .as : .xl
+  rep #$20 : .al
+  inc !RM_TO
+  lda !RM_TO
+  cmp #RM_GRACE
+  sep #$20 : .as
+  bcs rm_lobby_gone
+  jmp rm_lobby_k
+rm_lobby_gone:              ; LROOM is not this room's for too long: the room is no more
+  .as : .xl
+  stz !RM_ST
+  jsr rm_lob_close
+  lda #8                    ; "the room was closed"
+  jmp rm_reason_pop
+rm_lobby_mine:
+  .as : .xl
+  lda #$01
+  sta !RM_LIVE
+  rep #$20 : .al
+  stz !RM_TO
+  sep #$20 : .as
+  lda !RM_COPY+LR_GEN
+  cmp !RM_GEN
+  beq rm_lobby_st
+  sta !RM_GEN
+  jsr rm_facts
+  stz !RM_DRAWN
+  lda #60
+  sta !RM_SEC
+rm_lobby_st:
+  .as : .xl
+  lda !RM_ST
+  cmp #WQ_GBL_ST_WAIT
+  beq rm_lobby_alive
+  cmp #WQ_GBL_ST_LINKED
+  beq rm_lobby_alive
+  cmp #WQ_RM_ST_STARTING
+  beq rm_lobby_go
+  jsr rm_lob_close          ; off, idle, error, ended: the room is over
+  lda !RM_COPY+LR_REASON
+  bne rm_lobby_why
+  lda #8                    ; no reason given: "the room was closed"
+rm_lobby_why:
+  .as : .xl
+  jmp rm_reason_pop
+rm_lobby_go:                ; the text up RM_GOSHOW frames (RM_GOSLOW with the slow-game warning, which
+  .as : .xl                 ;   the Link gives longer before its BOOT), then dark, once, to the reset
+  rep #$20 : .al
+  inc !RM_START
+  sep #$20 : .as
+  jsr rm_slow
+  rep #$20 : .al
+  lda !RM_START
+  bcs rm_lobby_gs
+  cmp #RM_GOSHOW
+  bra rm_lobby_gd
+rm_lobby_gs:
+  .al : .xl
+  cmp #RM_GOSLOW
+rm_lobby_gd:
+  .al : .xl
+  sep #$20 : .as
+  bcc rm_lobby_gm
+  lda !RM_DARK
+  bne rm_lobby_gm
+  jsr rm_dark
+rm_lobby_gm:
+  .as : .xl
+  rep #$20 : .al
+  lda !RM_START
+  cmp #RM_STARTMAX
+  sep #$20 : .as
+  bcc rm_lobby_tick
+  jsr rm_lob_close          ; the game never started
+  jsr rm_leave
+  lda #WQ_RM_R_CART
+  jmp rm_reason_pop
+rm_lobby_alive:
+  .as : .xl
+  rep #$20 : .al
+  stz !RM_START
+  sep #$20 : .as
+  jsr rm_light              ; (a start called off)
+rm_lobby_tick:
+  .as : .xl
+  dec !RM_SEC
+  bne rm_lobby_dr
+  lda #60
+  sta !RM_SEC
+  rep #$20 : .al
+  lda !RM_EXP
+  beq rm_lobby_dr16
+  dec
+  sta !RM_EXP
+  sep #$20 : .as
+  stz !RM_DRAWN
+  bra rm_lobby_dr
+rm_lobby_dr16:
+  .al : .xl
+  sep #$20 : .as
+rm_lobby_dr:
+  .as : .xl
+  lda !RM_DRAWN
+  bne rm_lobby_k
+  jsr rm_draw
+rm_lobby_k:
+  .as : .xl
+  lda pad_b
+  beq rm_lobby_ky
+  lda !RM_ST
+  cmp #WQ_RM_ST_STARTING    ; the console restarts in a moment
+  beq rm_lobby_next
+  lda !RM_KD+RMK_FLAGS
+  and #RMKF_BSTAYS
+  beq rm_lobby_ask
+  lda #$03                  ; back blip: the window shuts, the room goes on
+  sta @SFX_MAILBOX
+  jmp rm_lob_close
+rm_lobby_ky:
+  .as : .xl
+  lda pad_y
+  beq rm_lobby_next
+  lda !RM_KD+RMK_FLAGS
+  and #RMKF_BSTAYS
+  beq rm_lobby_next
+rm_lobby_ask:
+  .as : .xl
+  lda !RM_PEERON            ; alone in the room: nothing to ask
+  beq rm_lobby_out
+  ldx #!text_link_rm_leave
+  jsr c4_str
+  jsl @fmf_cl_first
+  jsl @fmf_confirm          ; carry SET = Yes ("No" comes first)
+  .as : .xl
+  bcs rm_lobby_shut
+rm_lobby_next:
+  .as : .xl
+  jmp rm_lobby_l
+rm_lobby_out:
+  .as : .xl
+  lda #$03                  ; back blip
+  sta @SFX_MAILBOX
+rm_lobby_shut:
+  .as : .xl
+  jsr rm_lob_close
+  jmp rm_leave
+
+; rm_lob_close: the lobby's window shut, and the screen lit again if the lobby put it out
+rm_lob_close:
+  .as : .xl
+  lda #RM_LOBH
+  jsr rm_win_close
+  ; fall through
+
+; rm_light: the screen back from rm_dark: out of forced blank at no brightness, and the
+; NMI's own ramp up to the menu's.  Nothing when the screen is lit.
+rm_light:
+  .as : .xl
+  lda !RM_DARK
+  beq rm_light_o
+  and #$7f
+  sta menu_brightness
+  sta tgt_bright
+  stz !RM_DARK
+  stz fade_count
+  lda #$01
+  sta fade_speed
+  lda #$00
+  sta cur_bright
+  sta @$002100
+rm_light_o:
+  .as : .xl
+  rts
+
+; rm_dark: the screen out, as the menu does before the resets it asks for itself: the
+; brightness down two steps a frame, then forced blank.  Each step pins the three
+; brightness variables together: the NMI's ramp has nothing to do, and what a button would
+; light the screen up to is 0 as well.  The screensaver's dim, which is a brightness too,
+; is put off by the count of idle frames starting again.
+rm_dark:
+  .as : .xl
+  lda menu_brightness
+  ora #$80
+  sta !RM_DARK
+  rep #$20 : .al
+  stz idle_count
+  sep #$20 : .as
+rm_dark_s:
+  .as : .xl
+  lda cur_bright
+  beq rm_dark_b
+  dec
+  beq rm_dark_p
+  dec
+rm_dark_p:
+  .as : .xl
+  jsr rm_dark_set
+  jsr lk_frame
+  .as : .xl
+  bra rm_dark_s
+rm_dark_b:
+  .as : .xl
+  jsr rm_dark_set           ; (all three at 0, whatever the ramp started from)
+  lda #$80
+  sta @$002100
+  rts
+rm_dark_set:
+  .as : .xl
+  sta cur_bright
+  sta tgt_bright
+  sta menu_brightness
+  sta @$002100
+  rts
+
+; rm_take: the Link's part of LROOM into RM_COPY.  Carry SET = a block with the magic, read
+; with one LR_GEN (the Link writes LR_GEN last, so a copy with the same one before and after
+; is one publication).
+rm_take:
+  .as : .xl
+  lda @LROOM+LR_GEN
+  sta !RM_T
+  phb
+  rep #$20 : .al
+  lda #LR_HOST_LEN-1
+  ldx #!LROOM
+  ldy #!RM_COPY
+  mvn $7e, $ff
+  plb
+  lda !RM_COPY+LR_MAGIC
+  cmp #$524c                ; 'L','R'
+  sep #$20 : .as
+  bne rm_take_no
+  lda @LROOM+LR_GEN
+  cmp !RM_T
+  bne rm_take_no
+  cmp !RM_COPY+LR_GEN
+  bne rm_take_no
+  sec
+  rts
+rm_take_no:
+  .as : .xl
+  clc
+  rts
+
+; rm_from_ans: RM_COPY as the request's answer (WF_ANS) describes the room, for the lobby's
+; first lines: LROOM follows with the Link's next publication.
+rm_from_ans:
+  .as : .xl
+  ldx #LR_HOST_LEN-1
+rm_from_ans_z:
+  .as : .xl
+  stz !RM_COPY, x
+  dex
+  bpl rm_from_ans_z
+  lda !RM_KD+RMK_KIND
+  sta !RM_COPY+LR_KIND
+  lda !WF_ANS+WQ_A_GBL_MODE
+  sta !RM_COPY+LR_MODE
+  lda !WF_ANS+WQ_A_GBL_STATE
+  sta !RM_COPY+LR_STATE
+  lda !WF_ANS+WQ_A_GBL_REASON
+  sta !RM_COPY+LR_REASON
+  lda !WF_ANS+WQ_A_GBL_FLAGS
+  sta !RM_COPY+LR_FLAGS
+  lda !WF_ANS+WQ_A_RM_PHASE
+  sta !RM_COPY+LR_PHASE
+  lda !WF_ANS+WQ_A_RM_PATH
+  sta !RM_COPY+LR_PATHK
+  rep #$20 : .al
+  lda !WF_ANS+WQ_A_RM_RTT
+  sta !RM_COPY+LR_RTT
+  lda !WF_ANS+WQ_A_RM_EXPIRES
+  sta !RM_COPY+LR_EXPIRES
+  sep #$20 : .as
+  ldx #WQ_GBL_CODE_LEN-2
+rm_from_ans_c:
+  .as : .xl
+  lda !WF_ANS+WQ_A_GBL_CODE, x
+  sta !RM_COPY+LR_CODE, x
+  dex
+  bpl rm_from_ans_c
+  ldx #31
+rm_from_ans_p:
+  .as : .xl
+  lda !WF_ANS+WQ_A_GBL_PEER, x
+  sta !RM_COPY+LR_PEER, x
+  dex
+  bpl rm_from_ans_p
+  ldx #18
+rm_from_ans_h:
+  .as : .xl
+  lda !WF_ANS+WQ_A_RM_PEERHW, x
+  sta !RM_COPY+LR_PEERHW, x
+  dex
+  bpl rm_from_ans_h
+  lda !RM_GEN0              ; the first publication after the request draws again
+  sta !RM_GEN
+  ; fall through
+
+; rm_facts: what the loop and the keys go by, from RM_COPY: RM_ST, RM_PEERON, RM_EXP
+rm_facts:
+  .as : .xl
+  lda !RM_COPY+LR_STATE
+  sta !RM_ST
+  stz !RM_PEERON
+  cmp #WQ_GBL_ST_LINKED
+  beq rm_facts_peer
+  cmp #WQ_RM_ST_STARTING
+  beq rm_facts_peer
+  lda !RM_COPY+LR_PEER
+  beq rm_facts_exp
+rm_facts_peer:
+  .as : .xl
+  inc !RM_PEERON
+rm_facts_exp:
+  .as : .xl
+  rep #$20 : .al
+  lda !RM_COPY+LR_EXPIRES
+  sta !RM_EXP
+  sep #$20 : .as
+  rts
+
+; ======================================================================
+;  rm_draw: the lobby's lines (RM_LOBH), from RM_COPY:
+;    0  "<Room code:>  K 7 P 3 Q X" (green)
+;    2  what the room is at (rm_state_lbl); linked, in a room that goes no further
+;       (RMKF_USER): "<Connected to> name"
+;    3  "<Player:> name  (what it plays on)", or alone: "<The room expires in> M:SS";
+;       RMKF_USER: that no game runs (LR_F_NOGAME), or the time
+;    4  "<Path:> direct  <Delay:> 23 ms"; through the relay, yellow, and the number alone
+;    5  a link cable room: with LR_F_ALTERN, the warning of a round trip above RM_SLOWMS (yellow,
+;       rm_slow), in STARTING too
+;    6  the keys (none in STARTING)
+; ======================================================================
+rm_draw:
+  .as : .xl
+  lda #$01
+  sta !RM_DRAWN
+  lda !RM_COPY+LR_CODE
+  bne rm_draw_code
+  lda #$00
+  jsr cl_blank
+  jmp rm_draw_st
+rm_draw_code:
+  .as : .xl
+  ldx #$0000
+  ldy #!text_link_rm_code
+  jsr rm_lcat
+  lda #$20
+  jsr rm_ch
+  ldy #$0000
+rm_draw_cl:
+  .as : .xl
+  lda !RM_COPY+LR_CODE, y
+  beq rm_draw_ce
+  lda #$20
+  jsr rm_ch
+  lda !RM_COPY+LR_CODE, y
+  jsr rm_chp
+  iny
+  cpy #WQ_GBL_CODE_LEN-1
+  bcc rm_draw_cl
+rm_draw_ce:
+  .as : .xl
+  lda #$02                  ; green
+  sta !LK_PAL
+  lda #$00
+  jsr rm_put
+rm_draw_st:
+  .as : .xl
+  lda #$01
+  jsr cl_blank
+  jsr rm_state_lbl
+  cpx #!text_link_gbl_s3    ; "Connected": with the other side's name when there is one
+  bne rm_draw_s2
+  lda !RM_COPY+LR_PEER
+  beq rm_draw_s2
+  ldx #$0000
+  ldy #!text_link_gbl_conn
+  jsr rm_lcat
+  lda #$20
+  jsr rm_ch
+  ldy #!RM_COPY+LR_PEER
+  lda #RM_NAMECAP
+  jsr rm_raw
+  lda #$02
+  jsr rm_put
+  bra rm_draw_l3
+rm_draw_s2:
+  .as : .xl
+  jsr c4_str
+  lda #$02
+  jsr cl_put
+rm_draw_l3:                 ; line 3: the other player, or the time the room still has
+  .as : .xl
+  lda !RM_KD+RMK_FLAGS
+  and #RMKF_USER
+  beq rm_draw_pl
+  lda !RM_COPY+LR_FLAGS     ; the room is there and the game is not: said before anything else
+  and #LR_F_NOGAME
+  beq rm_draw_exp
+  ldx #!text_link_rm_nogame
+  jsr c4_str
+  lda #$03
+  jsr cl_put
+  bra rm_draw_path
+rm_draw_pl:
+  .as : .xl
+  lda !RM_COPY+LR_PEER
+  beq rm_draw_exp
+  ldx #$0000
+  ldy #!text_link_rm_peer
+  jsr rm_lcat
+  lda #$20
+  jsr rm_ch
+  ldy #!RM_COPY+LR_PEER
+  lda #RM_NAMECAP
+  jsr rm_raw
+  lda !RM_COPY+LR_PEERHW
+  beq rm_draw_p3
+  lda #$20
+  jsr rm_ch
+  lda #$20
+  jsr rm_ch
+  lda #$28                  ; '('
+  jsr rm_ch
+  ldy #!RM_COPY+LR_PEERHW
+  lda #19
+  jsr rm_raw
+  lda #$29                  ; ')'
+  jsr rm_ch
+rm_draw_p3:
+  .as : .xl
+  lda #$03
+  jsr rm_put
+  bra rm_draw_path
+rm_draw_exp:
+  .as : .xl
+  lda !RM_ST
+  cmp #WQ_GBL_ST_WAIT
+  bne rm_draw_b3
+  rep #$20 : .al
+  lda !RM_EXP
+  sta !RM_NUM
+  sep #$20 : .as
+  beq rm_draw_b3
+  ldx #$0000
+  ldy #!text_link_rm_exp
+  jsr rm_lcat
+  lda #$20
+  jsr rm_ch
+  jsr rm_mmss
+  lda #$03
+  jsr rm_put
+  bra rm_draw_path
+rm_draw_b3:
+  .as : .xl
+  lda #$03
+  jsr cl_blank
+rm_draw_path:
+  .as : .xl
+  lda !RM_COPY+LR_PATHK
+  beq rm_draw_b4
+  cmp #WQ_RM_PATH_RELAY+1
+  bcs rm_draw_b4
+  ldx #$0000
+  ldy #!text_link_rm_path
+  jsr rm_lcat
+  lda #$20
+  jsr rm_ch
+  ldy #!text_link_rm_pl
+  lda !RM_COPY+LR_PATHK
+  cmp #WQ_RM_PATH_LAN
+  beq rm_draw_pk
+  ldy #!text_link_rm_pd
+  cmp #WQ_RM_PATH_WAN
+  beq rm_draw_pk
+  ldy #!text_link_rm_pr
+rm_draw_pk:
+  .as : .xl
+  jsr rm_lcat
+  rep #$20 : .al
+  lda !RM_COPY+LR_RTT
+  sta !RM_NUM
+  sep #$20 : .as
+  beq rm_draw_p4            ; not measured
+  lda #$20
+  jsr rm_ch
+  lda #$20
+  jsr rm_ch
+  lda !RM_COPY+LR_PATHK
+  cmp #WQ_RM_PATH_RELAY
+  beq rm_draw_ms
+  ldy #!text_link_rm_rtt
+  jsr rm_lcat
+  lda #$20
+  jsr rm_ch
+rm_draw_ms:
+  .as : .xl
+  jsr rm_dec
+  ldy #!text_link_rm_ms
+  jsr rm_lcat
+rm_draw_p4:
+  .as : .xl
+  lda !RM_COPY+LR_PATHK
+  cmp #WQ_RM_PATH_RELAY
+  bne rm_draw_p4w
+  lda #$01                  ; yellow: through the relay
+  sta !LK_PAL
+rm_draw_p4w:
+  .as : .xl
+  lda #$04
+  jsr rm_put
+  bra rm_draw_slow
+rm_draw_b4:
+  .as : .xl
+  lda #$04
+  jsr cl_blank
+rm_draw_slow:
+  .as : .xl
+  jsr rm_slow
+  bcc rm_draw_b5
+  ldx #!text_link_rm_slow
+  jsr c4_str
+  lda #$01                  ; yellow
+  sta !LK_PAL
+  lda #$05
+  jsr cl_put
+  bra rm_draw_keys
+rm_draw_b5:
+  .as : .xl
+  lda #$05
+  jsr cl_blank
+rm_draw_keys:
+  .as : .xl
+  lda !RM_ST
+  cmp #WQ_RM_ST_STARTING
+  bne rm_draw_k6
+  lda #RM_LOBH-1
+  jmp cl_blank
+rm_draw_k6:
+  .as : .xl
+  ldx !RM_KD+RMK_KEYS
+  jsr c4_str
+  lda #RM_LOBH-1
+  jmp cl_put
+
+; rm_slow: carry SET when the lobby warns of a slow game: a link cable room (Settings' or a Game
+; Boy game's, kind 0), a game whose two sides take turns as the link's master (LR_F_ALTERN: a Link
+; that does not say it gets no warning) and a round trip above RM_SLOWMS.  Line 5 of the lobby, in
+; every state, STARTING too (rm_draw).
+rm_slow:
+  .as : .xl
+  lda !RM_KD+RMK_KIND
+  bne rm_slow_n
+  lda !RM_COPY+LR_FLAGS
+  and #LR_F_ALTERN
+  beq rm_slow_n
+  rep #$20 : .al
+  lda !RM_COPY+LR_RTT
+  cmp #RM_SLOWMS+1
+  sep #$20 : .as
+  rts
+rm_slow_n:
+  .as : .xl
+  clc
+  rts
+
+; rm_state_lbl: X = the label of what the room is at.  The Link's finer step first (LR_PHASE,
+; only the values this menu knows: 5 and 6 on its way to the other side, 7 to 9 measuring and
+; agreeing, 10 the start, 11 the session), then the state: starting, the other player there
+; (linked, where the room goes no further: RMKF_USER; on its way otherwise), joining, or
+; waiting in the room (the kind's text).
+rm_state_lbl:
+  .as : .xl
+  ldx #!text_link_rm_go
+  lda !RM_COPY+LR_STATE
+  cmp #WQ_RM_ST_STARTING
+  beq rm_state_lbl_o
+  lda !RM_COPY+LR_PHASE
+  cmp #10
+  beq rm_state_lbl_o
+  ldx #!text_link_gbl_s3
+  cmp #11
+  beq rm_state_lbl_o
+  ldx #!text_link_rm_meas
+  cmp #7
+  bcc rm_state_lbl_lo
+  cmp #10
+  bcc rm_state_lbl_o
+rm_state_lbl_lo:
+  .as : .xl
+  ldx #!text_link_rm_conn
+  cmp #5
+  bcc rm_state_lbl_st
+  cmp #7
+  bcc rm_state_lbl_o
+rm_state_lbl_st:
+  .as : .xl
+  lda !RM_KD+RMK_FLAGS
+  and #RMKF_USER
+  beq rm_state_lbl_lp
+  ldx #!text_link_gbl_s3
+  lda !RM_COPY+LR_STATE
+  cmp #WQ_GBL_ST_LINKED
+  beq rm_state_lbl_o
+  bra rm_state_lbl_w
+rm_state_lbl_lp:
+  .as : .xl
+  lda !RM_COPY+LR_STATE
+  cmp #WQ_GBL_ST_LINKED
+  beq rm_state_lbl_o
+  lda !RM_COPY+LR_MODE
+  cmp #WQ_GBL_MODE_RJOIN
+  beq rm_state_lbl_o
+rm_state_lbl_w:
+  .as : .xl
+  ldx !RM_KD+RMK_WAIT
+rm_state_lbl_o:
+  .as : .xl
+  rts
+
+; ======================================================================
+;  Composing a line in RM_LINE (CLW_TW columns at most, X = its length so far; every one
+;  leaves X past what it wrote, a NUL there, and keeps Y but rm_lcat / rm_cat / rm_raw).
+; ======================================================================
+; rm_lcat: label Y of this bank appended.  rm_cat: [print_src] appended.
+rm_lcat:
+  .as : .xl
+  phx
+  tyx
+  jsr c4_str
+  plx
+rm_cat:
+  .as : .xl
+  rep #$20 : .al
+  lda print_src
+  sta print_ptr
+  sep #$20 : .as
+  lda print_bank
+  sta print_ptr+2
+  ldy #$0000
+rm_cat_l:
+  .as : .xl
+  cpx #CLW_TW
+  bcs rm_cat_e
+  lda [print_ptr], y
+  cmp #$02                  ; 0 and 1 end a string
+  bcc rm_cat_e
+  sta !RM_LINE, x
+  inx
+  iny
+  bra rm_cat_l
+rm_cat_e:
+  .as : .xl
+  stz !RM_LINE, x
+  rts
+; rm_chp: A appended, '?' for what the font cannot show as one cell.  rm_ch: A appended.
+rm_chp:
+  .as : .xl
+  cmp #$20
+  bcc rm_chp_q
+  cmp #$7f
+  bcc rm_ch
+rm_chp_q:
+  .as : .xl
+  lda #$3f
+rm_ch:
+  .as : .xl
+  cpx #CLW_TW
+  bcs rm_ch_o
+  sta !RM_LINE, x
+  inx
+  stz !RM_LINE, x
+rm_ch_o:
+  .as : .xl
+  rts
+; rm_raw: the text at $7E:Y appended, A bytes at most, up to its NUL, made printable
+rm_raw:
+  .as : .xl
+  sta !RM_T2
+rm_raw_l:
+  .as : .xl
+  lda !RM_T2
+  beq rm_raw_o
+  lda !$0000, y
+  beq rm_raw_o
+  jsr rm_chp
+  iny
+  dec !RM_T2
+  bra rm_raw_l
+rm_raw_o:
+  .as : .xl
+  rts
+; rm_put: RM_LINE as line A of the window (cl_put: centred, palette LK_PAL)
+rm_put:
+  .as : .xl
+  ldx #!RM_LINE
+  stx print_src
+  pha
+  lda #$7e
+  sta print_bank
+  pla
+  jmp cl_put
+
+; rm_dec: RM_NUM (16 bits) appended in decimal, no leading zeros.  RM_NUM is used up.
+rm_dec:
+  .as : .xl
+  stz !RM_T
+  rep #$20 : .al
+  lda #10000
+  jsr rm_dig
+  .al
+  lda #1000
+  jsr rm_dig
+  .al
+  lda #100
+  jsr rm_dig
+  .al
+  lda #10
+  jsr rm_dig
+  .al
+  sep #$20 : .as
+  lda !RM_NUM
+  clc
+  adc #$30
+  jmp rm_ch
+; rm_dig: the digit of the power of ten A (16 bits).  .al in and out.
+rm_dig:
+  .al : .xl
+  sta !RM_DV
+  sep #$20 : .as
+  lda #$30
+  sta !RM_T2
+  rep #$20 : .al
+rm_dig_s:
+  .al : .xl
+  lda !RM_NUM
+  cmp !RM_DV
+  bcc rm_dig_e
+  sbc !RM_DV
+  sta !RM_NUM
+  sep #$20 : .as
+  inc !RM_T2
+  rep #$20 : .al
+  bra rm_dig_s
+rm_dig_e:
+  .al : .xl
+  sep #$20 : .as
+  lda !RM_T2
+  cmp #$30
+  bne rm_dig_p
+  bit !RM_T                 ; a zero before any digit: not shown
+  bpl rm_dig_o
+rm_dig_p:
+  .as : .xl
+  jsr rm_ch
+  lda #$80
+  sta !RM_T
+rm_dig_o:
+  .as : .xl
+  rep #$20 : .al
+  rts
+
+; rm_mmss: RM_NUM seconds appended as M:SS
+rm_mmss:
+  .as : .xl
+  rep #$20 : .al
+  lda !RM_NUM
+  ldy #$0000
+rm_mmss_m:
+  .al : .xl
+  cmp #60
+  bcc rm_mmss_s
+  sbc #60
+  iny
+  bra rm_mmss_m
+rm_mmss_s:
+  .al : .xl
+  pha                       ; the seconds left over
+  sty !RM_NUM
+  sep #$20 : .as
+  jsr rm_dec
+  lda #$3a                  ; ':'
+  jsr rm_ch
+  rep #$20 : .al
+  pla
+  sep #$20 : .as
+  ldy #$0000
+rm_mmss_t:
+  .as : .xl
+  cmp #10
+  bcc rm_mmss_u
+  sbc #10
+  iny
+  bra rm_mmss_t
+rm_mmss_u:
+  .as : .xl
+  pha
+  tya
+  clc
+  adc #$30
+  jsr rm_ch
+  pla
+  clc
+  adc #$30
+  jmp rm_ch
+
+; ======================================================================
+;  rm_boot_pop: the coldboot's popup of the Link Play session that ended (rm_boot_gate, bank
+;  $C1, when LR_RES_GEN is not LR_SEEN and the banks are the menu's; any widths / DBR / DP in,
+;  kept).  "Match over" and how it ended, or how long it lasted when a player stopped it.
+;  Once per result: LR_SEEN takes the LR_RES_GEN shown, so the menu's warm resets, which come
+;  back through the coldboot, say nothing more.  Without the Link's block nothing is shown
+;  and LR_SEEN stays, for the block of a Link that comes back.
+; ======================================================================
+rm_boot_pop:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  jsr rm_take
+  bcc rm_boot_pop_o
+  lda !RM_COPY+LR_RES_GEN
+  beq rm_boot_pop_o
+  cmp @LROOM+LR_SEEN
+  beq rm_boot_pop_o
+  sta @LROOM+LR_SEEN
+  lda !RM_COPY+LR_RES_KIND
+  cmp #WQ_RM_KIND_LINKPLAY
+  bne rm_boot_pop_o
+  ldx #!rm_k_lp
+  jsr rm_kind
+  ldx #!RM_SAVE
+  jsr lk_keep
+  lda !RM_COPY+LR_RES_REASON
+  beq rm_boot_pop_d
+  cmp #WQ_RM_R_STOP
+  beq rm_boot_pop_d
+  jsr rm_reason_lbl
+  jsr c4_str
+  bra rm_boot_pop_s
+rm_boot_pop_d:
+  .as : .xl
+  ldx #$0000
+  ldy #!text_link_rm_dur
+  jsr rm_lcat
+  lda #$20
+  jsr rm_ch
+  rep #$20 : .al
+  lda !RM_COPY+LR_RES_SECS
+  sta !RM_NUM
+  sep #$20 : .as
+  jsr rm_mmss
+  ldx #!RM_LINE
+  stx print_src
+  lda #$7e
+  sta print_bank
+rm_boot_pop_s:
+  .as : .xl
+  jsr rm_p2_src
+  ldx #!text_link_rm_ended
+  jsr rm_pop2
+  ldx #!RM_SAVE
+  jsr lk_back
+rm_boot_pop_o:
+  .as : .xl
+  pld
+  plb
+  plp
+  rtl
+
+; ======================================================================
+;  The kinds' descriptors (RMK_*)
+; ======================================================================
+rm_k_lp:
+ .byt  WQ_RM_KIND_LINKPLAY
+ .byt  WQ_RM_KINDS_LINKPLAY
+ .byt  RMKF_GAME
+ .byt  LR_CLASS_SNES
+ .word !text_link_rm_title
+ .word !text_link_rm_k_lp
+ .word !text_link_rm_r12
+ .word !text_link_rm_busy_lp
+ .word !text_link_gbl_s2
+ .word 0
+rm_k_gbl:
+ .byt  WQ_RM_KIND_GBLINK
+ .byt  WQ_RM_KINDS_GBLINK
+ .byt  RMKF_BSTAYS+RMKF_USER
+ .byt  LR_CLASS_GB
+ .word !mtext_link_gbl
+ .word !text_link_rm_k_gb
+ .word !text_link_gbl_r12
+ .word !text_link_rm_busy_gb
+ .word !text_link_gbl_s2
+ .word 0
+; the link cable from a Game Boy game's context menu: the room is for that file, which the Link
+; starts once the other player is in it, so the lobby is Link Play's (B leaves the room)
+rm_k_gbg:
+ .byt  WQ_RM_KIND_GBLINK
+ .byt  WQ_RM_KINDS_GBLINK
+ .byt  RMKF_GAME
+ .byt  LR_CLASS_GB
+ .word !mtext_link_gbl
+ .word !text_link_rm_k_lp
+ .word !text_link_gbl_r12
+ .word !text_link_rm_busy_gb
+ .word !text_link_gbl_s2
+ .word 0
+
+; the reasons' labels, WQ_GBL_R_* / WQ_RM_R_* 0..WQ_RM_R_LAST: 0 = this menu has no text for it (12
+; and 15 are the descriptor's, 14 the Link's plain failure, 31 no popup at all); one past the table is
+; "not available" (rm_reason_lbl)
+rm_t_reasons:
+ .word 0
+ .word !text_link_gbl_pair
+ .word !text_link_gbl_r2
+ .word !text_link_gbl_r3
+ .word !text_link_gbl_r4
+ .word !text_link_gbl_r5
+ .word !text_link_gbl_r6
+ .word !text_link_gbl_r7
+ .word !text_link_gbl_r8
+ .word !text_link_gbl_r9
+ .word !text_link_gbl_r10
+ .word !text_link_gbl_r11
+ .word 0
+ .word !text_link_gbl_r13
+ .word 0
+ .word 0
+ .word !text_link_rm_r16
+ .word !text_link_rm_r17
+ .word !text_link_rm_r18
+ .word !text_link_rm_r19
+ .word !text_link_rm_r20
+ .word !text_link_rm_r21
+ .word !text_link_rm_r22
+ .word !text_link_rm_r23
+ .word !text_link_rm_r24
+ .word !text_link_rm_r25
+ .word !text_link_rm_r26
+ .word !text_link_rm_r27
+ .word !text_link_rm_r28
+ .word !text_link_rm_r29
+ .word 0
+ .word 0
+ .word !text_link_rm_r32
+ .word !text_link_rm_r33
+
+; ======================================================================
+;  The templates (copied to WRAM, then resolved: link.a65 lk_fix)
+; ======================================================================
+; the context menu's row; its handler is written by rm_ctx_row
+rm_t_ctxrow:
+ .byt  MTYPE_FUNC
+ .word !mtext_link_rm_ctx
+ .byt  ^mtext_link_rm_ctx
+ .word 0
+ .byt  ^rm_h_browser
+ .byt  0
+ .byt  0,0,0
+ .word !mdesc_link_rm_ctx
+ .byt  ^mdesc_link_rm_ctx
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+
+; the same row, grey (rm_fp_grey): its handler is rm_h_nolp
+rm_t_ctxgrey:
+ .byt  MTYPE_FUNC
+ .word !mtext_link_rm_ctx
+ .byt  ^mtext_link_rm_ctx
+ .word 0
+ .byt  ^rm_h_nolp
+ .byt  0
+ .byt  0,0,0
+ .word !mdesc_link_rm_ctx
+ .byt  ^mdesc_link_rm_ctx
+ .byt  0,0,0
+ .byt  0,0,0
+ .word !(rm_grey_yes-1)
+ .byt  ^(rm_grey_yes-1)
+
+; the same row on a Game Boy game (rm_ctx_row writes its handler too)
+rm_t_gbrow:
+ .byt  MTYPE_FUNC
+ .word !mtext_link_gblx
+ .byt  ^mtext_link_gblx
+ .word 0
+ .byt  ^rm_h_gbb
+ .byt  0
+ .byt  0,0,0
+ .word !mdesc_link_rm_ctx
+ .byt  ^mdesc_link_rm_ctx
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+
+; RM_TAB (its title is the kind's) and, right after it, the Connection row's value table (RM_T_KV)
+rm_t_tab:
+ .byt  1
+ .word 0
+ .byt  $c4
+ .byt  MTYPE_FUNC_CLOSE
+ .word !mtext_link_rm_create
+ .byt  ^mtext_link_rm_create
+ .word !rm_pk_create-1
+ .byt  ^rm_pk_create
+ .byt  0
+ .byt  0,0,0
+ .word !mdesc_link_rm_create
+ .byt  ^mdesc_link_rm_create
+ .byt  0,0,0
+ .byt  0,0,0
+ .word !(rm_grey_pair-1)
+ .byt  ^(rm_grey_pair-1)
+ .byt  MTYPE_FUNC_CLOSE
+ .word !mtext_link_rm_join
+ .byt  ^mtext_link_rm_join
+ .word !rm_pk_join-1
+ .byt  ^rm_pk_join
+ .byt  0
+ .byt  0,0,0
+ .word !mdesc_link_rm_join
+ .byt  ^mdesc_link_rm_join
+ .byt  0,0,0
+ .byt  0,0,0
+ .word !(rm_grey_pair-1)
+ .byt  ^(rm_grey_pair-1)
+rm_t_polrow:                ; (the row a menu of another table takes with rm_kv)
+ .byt  MTYPE_VALUE
+ .word !mtext_link_rm_pol
+ .byt  ^mtext_link_rm_pol
+ .word !RM_TAB+RM_T_KV
+ .byt  $7e
+ .byt  OPTTYPE_KVBYTE
+ .word !LROOM+LR_POLICY
+ .byt  ^LROOM
+ .word !mdesc_link_rm_pol
+ .byt  ^mdesc_link_rm_pol
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0
+ .word WQ_RM_POL_AUTO, !text_link_rm_p0
+ .byt  ^text_link_rm_p0
+ .word WQ_RM_POL_DIRECT, !text_link_rm_p1
+ .byt  ^text_link_rm_p1
+ .word WQ_RM_POL_RELAY, !text_link_rm_p2
+ .byt  ^text_link_rm_p2
+ .word $ffff

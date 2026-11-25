@@ -1,7 +1,8 @@
 ; ======================================================================
-;  The saves screen's entry points (saves.a65 lives in bank $C3, which the game info
-;  screen's guide viewer borrows): each one has fm_bank_ok put the bank back before it
-;  jumps in, or answers with the error blip when the bank cannot be had.  Same contract as
+;  The saves screen's entry points (saves.a65 lives in bank $C4, reached through the stubs
+;  of savesstub.a65 in $C3; the game info screen's guide viewer borrows both): each one has
+;  fm_bank_ok put $C3 back before it jumps in, or answers with the error blip when the bank
+;  cannot be had.  Same contract as
 ;  the entries they stand for: the three context rows are show_menu FUNCs, saves_from_gi is
 ;  a jsl from gameinfo.a65; every one rtl's back from saves.a65.
 ; ======================================================================

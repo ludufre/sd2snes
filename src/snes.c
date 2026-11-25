@@ -167,11 +167,17 @@ void prepare_reset() {
   snes_wait_reset_release();   /* every save below comes after this: see above */
   snes_reset(1);
   delay_ms(SNES_RESET_PULSELEN_MS);
-  if(romprops.sramsize_bytes && fpga_test() == FPGA_TEST_TOKEN) {
+  /* Link Play (netblk.h, LPARM): nothing of the session reaches the card, whatever the cart --
+     but the session's save RAM when its host shared one (LP_F_KEEP), and only that */
+  uint8_t lp = linkplay_on;
+  if(lp && linkplay_keep_due()) linkplay_on = 0;   /* save_srm's own guard (it writes the Link Play save,
+                                                      the load's live slot); the next load decides again */
+  if(romprops.sramsize_bytes && fpga_test() == FPGA_TEST_TOKEN && !linkplay_on) {
     writeled(1);
     save_srm(file_lfn, romprops.ramsize_bytes, SRAM_SAVE_ADDR);
     writeled(0);
   }
+  if(lp) goto saved;
   /* the Memory Pack -- slotted .mpk, or the BS-X base unit's (.sfc city) writable pack with
      the over-the-air downloads -- only when the card misses something: no 1MB write of an
      unchanged pack on every reset (savetrack.h).  Read raw: the SNES is in reset, and
@@ -186,7 +192,7 @@ void prepare_reset() {
       savetrack_reset_written_nocrc(&bs_pack, save_mpk(file_lfn, addr));
       writeled(0);
     } else {
-      uint32_t crc = calc_sram_crc_raw(addr, BS_PACK_SIZE);
+      uint32_t crc = calc_sram_crc_raw(addr, BS_PACK_SIZE, 0);
       if(savetrack_reset_dirty(&bs_pack, crc)) {
         writeled(1);
         savetrack_reset_written(&bs_pack, crc, save_mpk(file_lfn, addr));
@@ -201,6 +207,7 @@ void prepare_reset() {
   nesave_flush_inreset(file_lfn);
   /* the savestate slot picked in the game; LAST, since ss_base rereads file_lfn */
   savestate_slot_persist();
+saved:
   // don't save SGB RTC since we are in reset and it may be undefined
   rdyled(1);
   readled(1);
@@ -238,6 +245,7 @@ void bsx_reset_mapping(void) {
 void snes_reset_held(void) {
   bsx_reset_mapping();
   savestate_reset_abort();
+  linkplay_reset();            /* Link Play: the session's save RAM, from the host's window (netblk.h, LP_APPLY) */
 }
 
 void snes_reset_pulse() {
@@ -407,6 +415,10 @@ uint8_t sram_valid = 0;
 uint8_t snes_main_loop() {
   recalculate_sram_range();
 
+  /* Link Play (netblk.h, LPARM): the session writes nothing to the card.  The scans below stop
+     with CFG.enable_autosave, which the mode turned off for this game. */
+  if(linkplay_on) goto scans;
+
   /* save the GB RTC if enabled */
   sgb_gtc_save(file_lfn);
 
@@ -422,6 +434,7 @@ uint8_t snes_main_loop() {
   /* NES battery PRG-RAM (the core's own PSRAM window; no-op without a battery .nes) */
   nesave_tick(file_lfn);
 
+scans:
   /* BS-X base unit (.sfc city): the in-game SRAM autosave (calc_sram_crc / sram_reliable /
      save_srm below) reads the SAVERAM through the FPGA every loop; during a download
      RECEPTION that MCU<->FPGA traffic contends with the Town's bus + the flash-write of the
@@ -571,6 +584,10 @@ uint8_t snes_main_loop() {
  */
 /* noinline: ovl/ovlreach.py checks the overlay rules from this function as a root */
 uint8_t __attribute__((noinline)) game_cmd_serve(uint8_t cmd) {
+  /* Link Play (netblk.h, LPARM): no savestate, saved or loaded (savestate_program).  The
+     handler that issues these is not installed in the mode; a command that still comes (the
+     USB, a stale request) is answered without touching the card or the console. */
+  if(linkplay_on && (cmd == SNES_CMD_SAVESTATE || cmd == SNES_CMD_LOADSTATE)) return 1;
 #ifdef CONFIG_RA_SNAP
   /* RetroAchievements hardcore (cheat.c): the handler and the menu that issue these
      are gone, this only makes sure nothing slips through */
@@ -1126,6 +1143,18 @@ void recalculate_sram_range() {
   static uint32_t crc = 0;
   static uint32_t cur_addr = 0;
   static uint32_t end_addr = 0;
+
+  /* Only a game that SramOffsetTable can match is worth the hash: the table lists SA-1 and
+     Super FX titles only, all with SaveRAM, and the result only moves the autosave's CRC
+     window, which a Link Play session (no autosave) never scans.  The hash reads the whole
+     ROM, 64 KB per snes_main_loop pass with the USB server waiting: ~110 ms of every
+     ~270 ms on the Mk.II, for ~11 s after loading a 2.5 MB ROM.  An entry for another
+     chip needs this test widened. */
+  if (!sram_crc_valid
+      && (linkplay_on || !romprops.sramsize_bytes || !(romprops.has_sa1 || romprops.has_gsu))) {
+    sram_crc_valid = 1;
+    return;
+  }
 
   if (!sram_crc_valid && sram_valid) {
     /*

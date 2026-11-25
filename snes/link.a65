@@ -80,7 +80,7 @@ c4s_plain:
 ; ======================================================================
 ;  The Link's Settings rows: "Link" (Settings' row, in front of the tour's), a submenu with
 ;  "Wi-Fi" (wifi.a65's screen) and "RetroAchievements", a submenu with "Enabled", "Mode",
-;  "Unlock sound" and "Account" (then, from the Link's answer, the LED row, the cloud account row, Radio, Satellaview and the clock).  Built in WRAM (LINK_TAB, RA_TAB, RA_KV, memmap.i65) from the templates below:
+;  "Unlock sound" and "Account" (then, from the Link's answer, the LED row, the cloud account row, Radio, Satellaview, the link cable, Link Play and the clock).  Built in WRAM (LINK_TAB, RA_TAB, RA_KV, memmap.i65) from the templates below:
 ;  each row's text and description are labels of this bank's pool, resolved here (lk_fix) in
 ;  the menu language, so show_menu's own resolve_str leaves them alone.  The values are
 ;  CFG bytes: show_menu edits them and sends SAVE_CFG, the firmware writes config.yml.
@@ -882,6 +882,11 @@ lho_dev:
   jsr lk_led_at             ; no LED row unless the answer brings one
   lda #$00
   sta !$0000, y
+  jsr gbl_probe             ; a Link with the Game Boy link cable? (gblink.a65: its own request)
+  bcs lho_st
+  jmp lho_back
+lho_st:
+  .as : .xl
   ldx #!text_ra_asking
   lda #WIFI_OP_STATUS
   ldy #480                  ; 8 s, the Wi-Fi status's own
@@ -900,6 +905,8 @@ lho_ans:
   jsr lk_cl_row
   jsr rd_row
   jsr bx_row
+  jsr gbl_row               ; the link cable (gblink.a65)
+  jsr lpg_row               ; Link Play, its games (lpgames.a65)
   jsr ck_row
   jsl @fw_row_far           ; Firmware updates (fwdl.a65, bank $C3)
 lho_open:

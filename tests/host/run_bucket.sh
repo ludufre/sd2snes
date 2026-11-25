@@ -24,10 +24,10 @@ if ! grep -q "^int path_asset" build/bucket_under_test.c; then
 fi
 printf '#include <string.h>\n' | cat - build/bucket_under_test.c > build/.t && mv build/.t build/bucket_under_test.c
 # the save slots' names (memory.c): srm_slot_ext() and saves_path(), pure string functions over
-# path_asset, extracted the same way, with the three constants they name
+# path_asset, extracted the same way, with the four constants they name
 {
   printf '#include <stdint.h>\n#include <stddef.h>\n#include <string.h>\n'
-  grep -E '^#define (SAVE_BASEDIR|SAVES_KIND_SRM) ' ../../src/memory.h
+  grep -E '^#define (SAVE_BASEDIR|SAVES_KIND_SRM|SRM_SLOT_LP) ' ../../src/memory.h
   grep -E '^#define SS_BASEDIR ' ../../src/savestate.h
   echo 'int path_asset(char *buf, int buflen, const char *root, const char *src, const char *ext);'
   awk '/^void srm_slot_ext\(/{p=1} p{print} p&&/^}/{p=0}' ../../src/memory.c

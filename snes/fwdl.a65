@@ -132,7 +132,7 @@ fwr_fw:
   sta !$0001, x
   stz !$0002, x
   jsr fwr_end
-  bcs fwr_out               ; LINK_TAB is full (10 rows): no row
+  bcs fwr_out               ; LINK_TAB is full (11 rows): no row
   ldx #!lk_fwrow
   jsr fw_addrow
   lda #$00
@@ -156,7 +156,7 @@ fwq_loop:
   adc #MENU_ENTRY_SIZE
   tay
   sep #$20 : .as
-  cpy #!LINK_TAB+4+9*MENU_ENTRY_SIZE
+  cpy #!LINK_TAB+4+11*MENU_ENTRY_SIZE
   bcc fwq_loop
 fwq_out:
   .as : .xl

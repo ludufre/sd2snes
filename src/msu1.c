@@ -63,13 +63,15 @@ static void save_during_msu_shortreset(void) {
   snes_wait_reset_release();   /* no save inside a power cut (snes.c) */
   snes_reset(1);
   delay_ms(1);
-  if(romprops.ramsize_bytes && fpga_test() == FPGA_TEST_TOKEN) {
-    writeled(1);
-    save_srm(file_lfn, romprops.ramsize_bytes, SRAM_SAVE_ADDR);
-    if(!file_res) saveinfo_stage(file_lfn);  /* keep the in-game SAVES tab block fresh */
-    writeled(0);
+  if(!linkplay_on) {   /* Link Play (netblk.h, LPARM): the session writes nothing to the card */
+    if(romprops.ramsize_bytes && fpga_test() == FPGA_TEST_TOKEN) {
+      writeled(1);
+      save_srm(file_lfn, romprops.ramsize_bytes, SRAM_SAVE_ADDR);
+      if(!file_res) saveinfo_stage(file_lfn);  /* keep the in-game SAVES tab block fresh */
+      writeled(0);
+    }
+    nesave_flush_inreset(file_lfn);
   }
-  nesave_flush_inreset(file_lfn);
   snes_reset(0);
 }
 
@@ -105,6 +107,8 @@ static int is_msu_free_to_save(void) {
  */
 static void msu_savecheck(int immediate) {
   uint32_t currentcrc;
+  /* Link Play (netblk.h, LPARM): the session writes nothing to the card, as in the other loop */
+  if(linkplay_on) return;
   /* Serve the game's session module here too (the SPC7110 RTC-4513 backup).  msu1_loop
      is the second game loop and the switch(cmd) of the normal one never runs for an
      MSU-1 title, so anything that only lives there is silently dead in these games.
@@ -503,8 +507,23 @@ int msu1_loop() {
        already in the game loop", consumed here like the main loop does. */
     if(!cmd) {
       cmd = usbint_handler();
-      if(cmd == SNES_CMD_GAMELOOP) cmd = 0;
+      /* GAMELOOP: a USB BOOT loaded another game under this loop (it left this one first,
+         usbinterface.c).  Its streaming state is gone with the load, and the new game may
+         have no MSU-1 at all: out, for main.c to start the game it finds. */
+      if(cmd == SNES_CMD_GAMELOOP) {
+        msu_loop_active = 0;
+        dac_pause();
+        msu_audio_usage = MSU_IDLE;
+        msu_data_usage = MSU_IDLE;
+        return 2;
+      }
     }
+#ifndef CONFIG_MK2
+    /* the normal loop's: a host gone quiet lets go of the Game Boy link port (netblk.c).  A Game
+       Boy game with an MSU-1 pack runs here on the sgb/gbc core of a Mk.III; the Mk.II takes its
+       MSU-1 build of the sgb core, which has no register path (NB_GF_GBCORE stays clear) */
+    netblk_gblink_watch();
+#endif
     /* A USB-driven boot/reset drives the reset line itself while usbint_handler works.
        Skip the rest of the pass like the main loop does -- and note this HAS to come
        before get_snes_reset_state(), which would otherwise read the line the server is
@@ -513,6 +532,9 @@ int msu1_loop() {
     /* the RetroAchievements unlock sound (netblk.h RA_SFX): this loop only answers, the game owns
        the DAC -- the one call of the normal loop, so the two cannot drift */
     netblk_ra_sfx_poll();
+    /* Link Play (netblk.h, LPARM): the same call as the normal loop's; its "leave the game"
+       is the reset to the menu */
+    if(linkplay_poll()) cmd = SNES_CMD_RESET_TO_MENU;
     /* Console reset sensed mid-game: re-arm the SRTC.  This loop only did it on the way
        out, so an SRTC game that was reset during play kept running on the stale state. */
     if(reset_changed) {

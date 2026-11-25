@@ -40,6 +40,10 @@
 // it is the only text channel the core has.
 `define SGB_SERIAL
 
+// Virtual link port: debug-only registers at FF78-FF7D that let a host on the
+// MCU side stand in for the link cable.  Needs SGB_SERIAL and SGB_MCU_ACCESS.
+`define SGB_LINKPORT
+
 // MBC1M/HuC3/camera decode in sgb.v.
 `define SGB_EXTRA_MAPPERS
 

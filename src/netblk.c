@@ -23,6 +23,7 @@
 #include "cfg.h"
 #include "memory.h"
 #include "smc.h"
+#include "sgb.h"
 #include "fpga.h"
 #include "util.h"
 #include "cheat.h"
@@ -33,14 +34,35 @@
 #include "radio.h"
 #include "msu1.h"
 #include "fpga_spi.h"
+#include "crc32.h"
+#include "linkplay.h"
 
 extern cfg_t CFG;
 extern snes_romprops_t romprops;
+extern uint32_t sram_crc_romsize;
 
 #define NB(off) (SRAM_NETBLK_ADDR + (off))
+#define LP(off) (SRAM_LPARM_ADDR + (off))
 
 static uint32_t nb_seq;
 static uint8_t  nb_mode;
+
+/* Link Play (netblk.h, LPARM; the rules are linkplay.h's) */
+uint8_t linkplay_on;
+static struct {
+  uint32_t key;                       /* the image the two below are of (lp_image_key), 0 = none */
+  uint32_t off;                       /* its bytes summed so far */
+  uint32_t crc;                       /* the running value; its CRC32 once all of them are */
+  tick_t   t;                         /* the last look at the block */
+  uint32_t fill_left;                 /* bytes of the host's fill request still to write, 0 = none */
+  uint8_t  want;                      /* LP_F_CRC at that look */
+  uint8_t  fill_req, fill_val;        /* the LP_FILL_REQ being served, and its LP_FILL */
+  uint8_t  save;                      /* the load's block asked for its save staged (LP_F_SAVE) */
+  uint8_t  applied;                   /* an LP_APPLY was carried out in this load: only then a KEEP is latched */
+  uint8_t  backup;                    /* LP_F_BACKUP latched with it: answered LP_BK_OWN */
+  uint8_t  keep;                      /* LP_F_KEEP latched: the RAM goes to the card at the end, */
+  uint32_t keep_crc;                  /* ... if its CRC32 is no longer this one (LP_KEEP_CRC) */
+} lp;
 
 /* +0..+23 of a fresh block: mode boot, no flags, seq 0, no CRC */
 static const uint8_t nb_hdr[24] = {
@@ -81,7 +103,10 @@ void netblk_init(void) {
   sram_memset(NB(0), NETBLK_SIZE, 0);
   sram_writeblock((void *)nb_hdr, NB(0), sizeof(nb_hdr));
   nb_fixed();
-  sram_memset(SRAM_RA_SFX_ADDR, RA_SFX_SIZE, 0);
+  /* LPARM, RA_SFX and the free bytes between them */
+  sram_memset(SRAM_LPARM_ADDR, SRAM_RA_SFX_ADDR + RA_SFX_SIZE - SRAM_LPARM_ADDR, 0);
+  _Static_assert(SRAM_LROOM_ADDR + LROOM_SIZE == SRAM_LPFP_ADDR, "one memset clears LROOM and LPFP");
+  sram_memset(SRAM_LROOM_ADDR, LROOM_SIZE + LPFP_SIZE, 0);   /* the rooms block, whole, and the host's fingerprints (netblk.h) */
   radio_init();
 }
 
@@ -113,9 +138,31 @@ void netblk_set_flag(uint8_t flag) {
   sram_writebyte(sram_readbyte(NB(NB_H_GFLAGS)) | flag, NB(NB_H_GFLAGS));
 }
 
-/* A game is running: path, flags and (no) CRC, then the mode and the event. */
+extern sgb_romprops_t sgb_romprops;
+
+/* The bytes of the running game's ROM image (linkplay.h): load_rom leaves the file's size
+   without the copier header in sram_crc_romsize. */
+static uint32_t lp_size(void) {
+  /* a Game Boy game: its ROM is the file at PSRAM 0, what load_rom sized is the SNES BIOS */
+  if(sgb_romprops.has_sgb) return sgb_gb_filesize;
+  return lp_image_size(sram_crc_romsize, romprops.romsize_bytes);
+}
+
+/* A game is running: path, flags and the CRC when it is the image of before, then the mode and
+   the event. */
 void netblk_game(const uint8_t *path) {
   uint8_t f = 0;
+  uint32_t size = lp_size();
+  uint32_t key = lp_image_key(path, size);
+  if(lp_crc_reuse(lp.key, lp.off, key, size, current_ips_srm_source[0] != 0)) {
+    f = NB_GF_CRC;
+  } else {
+    lp.key = current_ips_srm_source[0] ? 0 : key;
+    lp.off = 0;
+    lp.crc = crc32_init();
+  }
+  lp.fill_left = 0;   /* a fill the game before left half done is not this game's */
+  if(linkplay_on) f |= NB_GF_LINKPLAY;
   nb_str((const char *)path, NB_PATH, NB_PATH_LEN);
   if(current_ips_srm_source[0]) f |= NB_GF_PATCHED;
 #ifdef CONFIG_RA_SNAP
@@ -129,8 +176,16 @@ void netblk_game(const uint8_t *path) {
   if(ra_hardcore) f |= NB_GF_HARDCORE;
   if(ra_off) f |= NB_GF_RA_OFF;
 #endif
+  /* the MSU-1 build of the Mk.II SGB core has no register path: its 0x80FFxx is plain PSRAM.
+     The Mk.II has no Game Boy Color core (gbc.c): there the SGB one is all there is. */
+#ifdef CONFIG_MK2
+  if(sgb_romprops.has_sgb && romprops.fpga_conf == FPGA_SGB)
+#else
+  if(sgb_romprops.has_sgb && (romprops.fpga_conf == FPGA_SGB || romprops.fpga_conf == FPGA_GBC))
+#endif
+    f |= NB_GF_GBCORE;
   sram_writebyte(f, NB(NB_H_GFLAGS));
-  sram_writelong(0, NB(NB_H_CRC));
+  sram_writelong(f & NB_GF_CRC ? lp.crc : 0, NB(NB_H_CRC));
   sram_writeshort(0, SRAM_RALIST_ADDR);   /* the list of the game before (netblk.h, RALIST) */
   netblk_ra_sfx_game();
   netblk_mode(NB_MODE_GAME, NB_EV_GAME_START, f);
@@ -146,12 +201,13 @@ static void nb_caps(void) {
      menu has no use for the bit otherwise; every game load takes it away (menu_sfx_shutdown). */
   if(CFG.ra_sound && !(current_features & FEAT_MSU1))
     fpga_set_features(current_features | FEAT_MSU1);
-  sram_writebyte(NB_CAP_RADIO | NB_CAP_RADIO_TOWN | NB_CAP_RA_SFX | NB_CAP_RA_LIST
+  sram_writeshort(NB_CAP_RADIO | NB_CAP_RADIO_TOWN | NB_CAP_RA_SFX | NB_CAP_RA_LIST | NB_CAP_LINKPLAY | NB_CAP_ROOM
 #ifdef CONFIG_RA_SNAP
-                 | (menu_cap_feat() & MENU_CAP_FEAT_RA ? NB_CAP_RA_CFG : 0)
+                  | (menu_cap_feat() & MENU_CAP_FEAT_RA ? NB_CAP_RA_CFG : 0)
 #endif
-                 | (CFG.link_clock ? 0 : NB_CAP_CLOCK_MANUAL)
-                 , NB(NB_H_CAPS));
+                  | (CFG.link_clock ? 0 : NB_CAP_CLOCK_MANUAL)
+                  | NB_CAP2_LPSAVE << 8                    /* +25, CAPS2 */
+                  , NB(NB_H_CAPS));
 }
 
 /* Every menu load, right before the menu loop: the caps from the image just loaded, then
@@ -180,14 +236,166 @@ void netblk_host_watch(void) {
   /* signed: the stamp is the tick | 1, up to a tick ahead of getticks() */
   if(!t || t == judged || usbint_cmd_pending() || (int)(getticks() - t) < MS_TO_TICKS(NB_HOST_SILENT_MS)) return;
   judged = t;
+  sram_memset(LP(0), LPARM_SIZE, 0);   /* its Link Play block too: the next game loads as any other */
+  sram_memset(SRAM_LROOM_ADDR, LR_HOST_LEN, 0);   /* and its part of the rooms block: no room without it */
+  sram_writeshort(0, SRAM_LPFP_ADDR);   /* and its fingerprints: another host may come, with another list */
   if(sram_readshort(NB(NB_HOST + NB_HS_MAGIC)) != ('H' | 'S' << 8)) return;
   sram_memset(NB(NB_HOST), NB_HOST_LEN, 0);
   printf("netblk: the USB host went quiet, its area cleared\n");
 }
 
+/* The Game Boy link port's hold bit (0xFF79 bit 0 on the core's register path) belongs to the USB
+   host: one that went away with the bit set would leave a transfer the game started waiting for
+   good.  Cleared here, the core ends that transfer by itself, as with no cable.  Game loop only,
+   and only where the game flag says the register path exists (NB_GF_GBCORE): anywhere else the
+   address is plain memory.  One look per silence, as netblk_host_watch. */
+void netblk_gblink_watch(void) {
+  static tick_t judged;
+  tick_t t = usbint_last_heard();
+  if(!t || t == judged || usbint_cmd_pending() || (int)(getticks() - t) < MS_TO_TICKS(NB_HOST_SILENT_MS)) return;
+  judged = t;
+  if(sram_readbyte(NB(NB_H_GFLAGS)) & NB_GF_GBCORE) sram_writebyte(0, 0x80FF79L);
+}
+
 void netblk_saved(uint8_t kind, uint8_t slot, const char *path) {
   nb_str(path_leaf(path), NB_LASTSAVE, NB_LASTSAVE_LEN);
   netblk_event(NB_EV_SAVE_WRITTEN, kind | (uint32_t)slot << 8);
+}
+
+/* ---- Link Play (netblk.h, LPARM) ---- */
+
+/* load_rom, at every load, right after the game's own options went over CFG's globals
+   (gameopt_apply): the three fields are among those, so the next load's gameopt_restore puts
+   the globals back and config.yml never sees the mode.  The hook goes first of all: on most
+   chip cores the host's service lives in the cells of its code.  The autosave's scans stop
+   with their setting; what else could write the card asks linkplay_on. */
+__attribute__((noinline)) void linkplay_load(uint8_t is_menu) {
+  uint8_t b[LPARM_SIZE], f;
+  sram_readblock(b, LP(0), sizeof(b));
+  f = lp_flags(b);
+  linkplay_on = !is_menu && (f & LP_F_ARM);
+  lp.save = linkplay_on && (f & LP_F_SAVE);
+  lp.keep = lp.applied = 0;           /* a KEEP is a session's, never the next game's */
+  if(linkplay_on) {
+    CFG.enable_ingame_hook = 0;
+    CFG.enable_autosave = 0;
+    CFG.enable_autosave_msu1 = 0;
+    linkplay_staged(LP_SV_NONE, 0, 0);   /* this load's own answer, before its game runs */
+    /* a KEEP or an LP_APPLY in the block now is a session's before this load (a host that armed it
+       anew wrote them as 0): gone, so neither reaches this game */
+    sram_memset(LP(LP_KEEP_CRC), LP_HOST_V2_END - LP_KEEP_CRC, 0);
+    if(f & LP_F_KEEP) sram_writebyte(b[LP_FLAGS] & ~LP_F_KEEP, LP(LP_FLAGS));
+  }
+}
+
+/* The firmware's bytes of the block (v2), all at once: what the load did of LP_F_SAVE; the KEEP
+   and the last LP_APPLY cleared.  A host of the first layout never reads past +7. */
+void linkplay_staged(uint8_t res, uint32_t len, uint32_t crc) {
+  uint8_t a[LPARM_SIZE - LP_FW_V2];
+  memset(a, 0, sizeof(a));
+  a[LP_SV_RES - LP_FW_V2] = res;
+  memcpy(a + LP_SV_LEN - LP_FW_V2, &len, 4);
+  memcpy(a + LP_SV_CRC - LP_FW_V2, &crc, 4);
+  sram_writeblock(a, LP(LP_FW_V2), sizeof(a));
+}
+
+uint8_t linkplay_stage_wanted(void) {
+  return lp.save;
+}
+
+/* snes_reset_held, the console held: the window its host filled (or the console's own staged
+   save) becomes the save RAM before the program starts again, so nothing the game did before
+   the reset is in it (netblk.h, LP_APPLY).  The copy is checked by reading the RAM back. */
+void linkplay_reset(void) {
+  uint8_t b[LPARM_SIZE], buf[128];
+  uint32_t n = romprops.ramsize_bytes, crc;
+  if(!linkplay_on) return;
+  sram_readblock(b, LP(0), sizeof(b));
+  if(!lp_apply_due(b, lp.keep)) return;
+  if(!lp_stageable(romprops.sramsize_bytes, n, romprops.has_sufami)) n = 0;
+  for(uint32_t at = 0; at < n; at += sizeof(buf)) {
+    uint16_t k = n - at < sizeof(buf) ? n - at : sizeof(buf);
+    sram_readblock(buf, SRAM_LP_SAVE_ADDR + at, k);
+    sram_writeblock(buf, SRAM_SAVE_ADDR + at, k);
+  }
+  crc = crc32_finalize(calc_sram_crc_raw(SRAM_SAVE_ADDR, n, crc32_init()));
+  sram_writelong(crc, LP(LP_APPLY_CRC));
+  sram_writebyte(b[LP_APPLY], LP(LP_APPLY_DONE));
+  lp.applied = n != 0;
+}
+
+/* prepare_reset, a game in the mode, the console held: the session's RAM goes to the game's Link
+   Play save (the load's live slot, SRM_SLOT_LP) when the host latched a KEEP and the session
+   changed the RAM since (netblk.h).  No other file is touched: to a host that asked for
+   LP_F_BACKUP that is LP_BK_OWN. */
+uint8_t linkplay_keep_due(void) {
+  uint32_t n = romprops.ramsize_bytes;
+  if(!romprops.sramsize_bytes || !lp.keep
+     || !lp_keep_due(lp.keep, lp.keep_crc, crc32_finalize(calc_sram_crc_raw(SRAM_SAVE_ADDR, n, crc32_init()))))
+    return 0;
+  if(lp.backup) sram_writebyte(LP_BK_OWN, LP(LP_BACKUP));
+  return 1;
+}
+
+/* The cart's RAM as the mode's games start with it, at the load, instead of the save file:
+   whole, with the console in reset.  What the host asks for while the game runs goes a slice
+   per turn instead (lp_fill_slice). */
+void linkplay_fill(void) {
+  sram_memset(SRAM_SAVE_ADDR, romprops.ramsize_bytes, sram_readbyte(LP(LP_FILL)));
+}
+
+/* The next slice of the fill the host asked for, from the end down; with the last one (or with
+   no RAM at all), its answer.  A slice as long as the CRC32's: a fill of the whole RAM in one
+   turn (256 KB is about a third of a second) would hold the USB host and an MSU-1 track's
+   DAC, whose buffer lasts 11.6 ms, for all of it. */
+static void lp_fill_slice(void) {
+  uint32_t n = lp_slice(lp.fill_left);
+  lp.fill_left -= n;
+  sram_memset(SRAM_SAVE_ADDR + lp.fill_left, n, lp.fill_val);
+  if(!lp.fill_left) sram_writebyte(lp.fill_req, LP(LP_FILL_DONE));
+}
+
+/* Both game loops, at every turn; 1 = the game is to be left for the menu (netblk.h).  A slice
+   of the ROM's CRC32 while a host wants it and one of the fill it asked for, then, about every
+   100 ms, a look at the block. */
+uint8_t linkplay_poll(void) {
+  uint8_t b[LPARM_SIZE], f, gone;
+  uint32_t size = lp_size();
+  if(lp.fill_left) lp_fill_slice();
+  if(lp.want && lp.off < size) {
+    uint32_t n = lp_crc_slice(size, lp.off);
+    lp.crc = calc_sram_crc_raw(SRAM_ROM_ADDR + lp.off, n, lp.crc);
+    if((lp.off += n) >= size) {
+      lp.crc = crc32_finalize(lp.crc);
+      sram_writelong(lp.crc, NB(NB_H_CRC));
+      netblk_set_flag(NB_GF_CRC);
+    }
+  }
+  if(getticks() - lp.t < MS_TO_TICKS(100)) return 0;
+  lp.t = getticks();
+  sram_readblock(b, LP(0), sizeof(b));
+  f = lp_flags(b);
+  lp.want = f & LP_F_CRC;
+  if(!linkplay_on) return 0;
+  gone = lp_host_gone(usbint_last_heard(), lp.t, MS_TO_TICKS(NB_HOST_SILENT_MS));
+  if(lp_must_leave(f, gone)) {
+    if(gone) sram_memset(LP(0), LPARM_SIZE, 0);
+    return 1;
+  }
+  /* a request that moved: (again) from the top, with its byte; the answer only once it is all */
+  if(lp_fill_start(b, lp.fill_left, lp.fill_req)) {
+    lp.fill_req = b[LP_FILL_REQ];
+    lp.fill_val = b[LP_FILL];
+    lp.fill_left = romprops.ramsize_bytes;
+    lp_fill_slice();
+  }
+  /* the end's save (LP_F_KEEP): latched from an armed block once this load's RAM came from the window
+     (LP_APPLY), kept as it is when the block is not armed */
+  lp.keep = (f & LP_F_KEEP) && lp.applied;
+  lp.backup = (f & LP_F_BACKUP) != 0;
+  lp.keep_crc = lp_get32(b + LP_KEEP_CRC);
+  sram_writebyte(lp.keep, LP(LP_KEEP_ON));
+  return 0;
 }
 
 /* SNES_CMD_WIFI_*: the menu's request is in WIFI_BLK; number it for the host.  The
@@ -273,7 +481,8 @@ void ra_sfx_preview_end(void) {
    base core reaches (memmap.h): a larger one would be overwritten, and is told apart all the same. */
 static uint8_t rs_play(void) {
   int first;
-  if(!CFG.ra_sound) return RS_R_OFF;
+  /* Link Play: the effect window is the shared save's (memmap.h, SRAM_LP_SAVE_ADDR) */
+  if(!CFG.ra_sound || linkplay_on) return RS_R_OFF;
   if(romprops.has_msu1) return RS_R_MSU1;
   if(radio_active()) return RS_R_RADIO;
   if((romprops.fpga_conf && romprops.fpga_conf != FPGA_BASE)

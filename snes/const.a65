@@ -488,7 +488,7 @@ mdesc_mm_last                     .byt "Show up to 10 most recently played games
 mdesc_mm_favorites                .byt "Show up to 20 favorite games", 0
 mdesc_mm_cfg                      .byt "Configure the sd2snes", 0
 mdesc_mm_sysinfo                  .byt "Info about FW version, SD Card, SNES, CIC", 127, 128, 0
-mdesc_mm_memtest                  .byt "Checks the FPGA-RAM wiring, then every memory cell (60 s). Resets the console.", 0
+mdesc_mm_memtest                  .byt "Checks RAM wiring and every cell (60 s). Resets the console.", 0
 mdesc_mm_language                 .byt "Set the menu/firmware language", 0
 mdesc_cfg_time                    .byt "Set the date and time", 0
 mdesc_cfg_ask_clock               .byt "Ask for the time at startup while the clock is unset", 0
@@ -696,7 +696,8 @@ text_si_updatefw  .byt "*** Please update the firmware ***", 0
 ; The chip names (U501/U502/U511) are board silkscreen and stay untranslated; they
 ; live in memtest.a65, not here.  A fragment is followed by the line NUMBER, so it
 ; must end where that number belongs -- "check data line D" + "3".
-; text_mtl_cellfail ends the same way, but with a six-digit hex ADDRESS after it.
+; text_mtl_cellfail ends the same way, but with a six-digit hex ADDRESS after it, and
+; follows the same "U511: " chip prefix: 28 columns at most.
 ; The prompt is two lines (keys, then what A costs) so each translation has room --
 ; and note build_const.py measures the TRANSLATIONS only, never the English
 ; below, so an over-long line here is clipped on screen with no build error.
@@ -710,8 +711,8 @@ text_mtl_nocore   .byt "/sd2snes/fpga_test missing or bad.", 0
 text_mtl_nomod    .byt "/sd2snes/memtest.bin missing or bad.", 0
 text_mtl_more     .byt "(more faults not shown)", 0
 text_mtl_cellpass .byt "All cells verified.", 0
-text_mtl_cellfail .byt "First bad cell at 0x", 0
-text_mtl_cellskip .byt "Cell scan skipped: fix wiring first.", 0
+text_mtl_cellfail .byt "Bad cell at 0x", 0
+text_mtl_cellskip .byt "Cell scan skipped: fix wiring.", 0
 text_mt_data      .byt "check data line D", 0
 text_mt_addr      .byt "check address line A", 0
 text_mt_short     .byt "possible short A", 0
@@ -1170,7 +1171,7 @@ text_wifi_fw_eimg       .byt "The new version was refused", 0
 ; Settings > Link (the Wi-Fi row and the RetroAchievements submenu) and that submenu's rows;
 ; the account screen composes "<text_ra_as> <name>" in 40 columns.
 mtext_link_row          .byt "Link", 0
-mdesc_link_row          .byt "The sd2snes+ Link: Wi-Fi and RetroAchievements", 0
+mdesc_link_row          .byt "The sd2snes+ Link: Wi-Fi, cloud, RetroAchievements, radio, Satellaview, online play and updates", 0
 mtext_ra_row            .byt "RetroAchievements", 0
 mdesc_ra_row            .byt "RetroAchievements through the sd2snes+ Link: turn it on, pick the mode, sign in to the account", 0
 mtext_ra_enable         .byt "Enabled", 0
@@ -1282,3 +1283,130 @@ mtext_link_bsx_sch      .byt "Schedule", 0
 text_link_sch_card      .byt "No schedule for the card", 0
 text_link_sch_none      .byt "No schedule for today", 0
 text_link_sch_keys      .byt 241, 242, ":Scroll <>:Page L/R:Top/End B:Back", 0
+; The online rooms (room.a65, bank $C4): the game's context menu row, its submenu ("Create a room",
+; "Join with a code", "Connection": <value>), the lobby (48 columns, centred: "<Room code:>  K 7 P 3 Q X",
+; what the room is at, "<Player:> name  (console)" or "<The room expires in> 9:42", "<Path:> direct
+; <Delay:> 23 ms", the keys), the wait for the game's CRC32, the question on leaving, the popup of a
+; session that ended ("Match over" over the reason or "<Duration:> 12:34") and the reasons the Link
+; gives (text_link_rm_r16.. = WQ_RM_R_* 16..29 and 32; _r12 and _busy_lp are Link Play's wording of 12 and 15).
+; The Game Boy link cable's rooms use the same window: its keys (_k_gb: B shuts the window, Y leaves the
+; room), its wording of 15 (_busy_gb), "the room is there and no Game Boy game runs yet" (_nogame) and
+; the warning of a delay above 20 ms in a game whose two sides take turns as the link's master (_slow).
+; text_link_rm_title and text_link_rm_ms are the same in every language.  The rooms also use texts of
+; the Game Boy link cable's screen, below, under its names: alone in a room (text_link_gbl_s2), a reason
+; this menu has no text for (_na), the reasons WQ_GBL_R_* 2..13 (_r2..), the keyboard's title (_kcode)
+; and the popups _pair and _badfmt.
+text_link_rm_title      .byt "Link Play", 0
+text_link_rm_ms         .byt " ms", 0
+mtext_link_rm_ctx       .byt "Play online", 127, 128, 0
+mdesc_link_rm_ctx       .byt "Play with another console over the internet", 0
+mtext_link_rm_create    .byt "Create a room", 0
+mdesc_link_rm_create    .byt "Opens a room and shows its code for the other player", 0
+mtext_link_rm_join      .byt "Join with a code", 127, 128, 0
+mdesc_link_rm_join      .byt "Enters the room of the code the other player gives you", 0
+mtext_link_rm_pol       .byt "Connection", 0
+mdesc_link_rm_pol       .byt "Automatic goes directly when the two networks allow it, and through the server otherwise", 0
+text_link_rm_p0         .byt "Automatic", 0
+text_link_rm_p1         .byt "Direct", 0
+text_link_rm_p2         .byt "Via the server", 0
+text_link_rm_code       .byt "Room code:", 0
+text_link_rm_conn       .byt "Connecting", 0
+text_link_rm_meas       .byt "Measuring the connection", 0
+text_link_rm_go         .byt "Connected! Starting the game...", 0
+text_link_rm_exp        .byt "The room expires in", 0
+text_link_rm_peer       .byt "Player:", 0
+text_link_rm_path       .byt "Path:", 0
+text_link_rm_pd         .byt "direct", 0
+text_link_rm_pl         .byt "local network", 0
+text_link_rm_pr         .byt "through the server (more delay)", 0
+text_link_rm_rtt        .byt "Delay:", 0
+text_link_rm_k_lp       .byt "B: leave the room", 0
+text_link_rm_chk        .byt "Checking the game...", 0
+text_link_rm_leave      .byt "Leave the room?", 0
+text_link_rm_ended      .byt "Match over", 0
+text_link_rm_dur        .byt "Duration:", 0
+text_link_rm_patch      .byt "Link Play uses the game without the patch", 0
+text_link_rm_natdir     .byt "Try Connection: Automatic", 0
+text_link_rm_r12        .byt "Link Play is off on the Link", 0
+text_link_rm_busy_lp    .byt "Leave the Game Boy link cable room first", 0
+text_link_rm_k_gb       .byt "B: close (the room goes on)  Y: leave the room", 0
+text_link_rm_busy_gb    .byt "Leave the Link Play room first", 0
+text_link_rm_nogame     .byt "Room ready: load the Game Boy game", 0
+text_link_rm_slow       .byt "High delay: this game will run slow", 0
+text_link_rm_r16        .byt "This game has no Link Play support yet", 0
+text_link_rm_r17        .byt "The other console has a different game", 0
+text_link_rm_r18        .byt "This room is for another kind of play", 0
+text_link_rm_r19        .byt "Update the Link's firmware", 0
+text_link_rm_r20        .byt "Not available for this account yet", 0
+text_link_rm_r21        .byt "The networks do not allow a direct connection", 0
+text_link_rm_r22        .byt "The connection is too slow to play", 0
+text_link_rm_r23        .byt "The connection is losing too many packets", 0
+text_link_rm_r24        .byt "Connection lost", 0
+text_link_rm_r25        .byt "The games went out of sync", 0
+text_link_rm_r26        .byt "The cartridge could not start the match", 0
+text_link_rm_r27        .byt "Server full. Try again in a few minutes", 0
+text_link_rm_r28        .byt "Could not connect through the server", 0
+text_link_rm_r29        .byt "Nobody entered the room in 10 minutes", 0
+text_link_rm_r32        .byt "The game image arrived damaged.", 0
+text_link_rm_r32b       .byt "Try again.", 0
+text_link_rm_r33        .byt "The save could not be shared.", 0
+text_link_rm_r33b       .byt "Nothing was changed. Try again.", 0
+; Settings > Link > Link Play (lpgames.a65): the row (its text the same in every language) and its
+; description, and the popup of a list with no game.  The window's title is text_link_rm_title, the
+; list's rows and descriptions the Link's names (and "CRC32", which no language changes).
+mtext_link_lpg          .byt "Link Play", 127, 128, 0
+mdesc_link_lpg          .byt "The games two consoles can play together over the internet, as the server lists them", 0
+text_link_lpg_empty     .byt "No Link Play games on the server yet", 0
+; Settings > Link > Link cable, the Game Boy's (link.a65's row, gblink.a65: a Link 0.21.0 or later).  The
+; submenu's rows are "<label> <value>" in 40 columns: Mode (text_link_gbl_m0..m4, also the mode
+; list's rows), Address or Code, State (m0, s1..s3, "<conn> <name>", or the reason r1..r13 the Link
+; gives, WQ_GBL_R_* of src/netblk.h in that order; na for one the menu does not know).  The reasons
+; are also the popups of a mode the Link refused.  mdesc_link_gbl_room: the Code and State rows of a
+; room that is there, where A opens the room's window.  mtext_link_gblx: the same name as the row of a
+; Game Boy game's context menu (room.a65), with the ellipsis; its description is mdesc_link_rm_ctx.
+mtext_link_gbl          .byt "Link cable", 0
+mtext_link_gblx         .byt "Link cable", 127, 128, 0
+mdesc_link_gbl          .byt "A Game Boy game's link cable over the network, through the sd2snes+ Link", 0
+text_link_gbl_mode      .byt "Mode:", 0
+mdesc_link_gbl_mode     .byt "How the Link finds the other player: on your network, or in a room on the internet", 0
+text_link_gbl_addr      .byt "Address:", 0
+mdesc_link_gbl_addr     .byt "The other side's name or address on your network (name:port for another port). A changes it", 0
+mdesc_link_gbl_myaddr   .byt "Type this address on the other side", 0
+text_link_gbl_code      .byt "Code:", 0
+mdesc_link_gbl_code     .byt "The code the other player's room shows. A types another one", 0
+mdesc_link_gbl_mycode   .byt "Give this code to the other player", 0
+mdesc_link_gbl_room     .byt "A opens the room: its code, the other player and the connection", 0
+text_link_gbl_st        .byt "State:", 0
+mdesc_link_gbl_st       .byt "What the Link's link cable is doing. The link starts with a Game Boy game. A asks again", 0
+text_link_gbl_m0        .byt "Off", 0
+text_link_gbl_m1        .byt "Local: host", 0
+text_link_gbl_m2        .byt "Local: connect", 0
+text_link_gbl_m3        .byt "Room: create", 0
+text_link_gbl_m4        .byt "Room: join", 0
+mdesc_link_gbl_m0       .byt "The link cable stays unplugged", 0
+mdesc_link_gbl_m1       .byt "The Link waits on your network for an emulator or another Link to connect", 0
+mdesc_link_gbl_m2       .byt "The Link connects to an emulator or another Link on your network", 0
+mdesc_link_gbl_m3       .byt "Opens a room on the internet and shows its code for the other player. Needs a paired Link", 0
+mdesc_link_gbl_m4       .byt "Enters the room of the code the other player gives you. Needs a paired Link", 0
+text_link_gbl_s1        .byt "Waiting for a Game Boy game", 0
+text_link_gbl_s2        .byt "Waiting for the other player", 0
+text_link_gbl_s3        .byt "Connected", 0
+text_link_gbl_conn      .byt "Connected to", 0
+text_link_gbl_na        .byt "Not available", 0
+text_link_gbl_r1        .byt "Link not paired", 0
+text_link_gbl_r2        .byt "No internet", 0
+text_link_gbl_r3        .byt "Rooms are switched off", 0
+text_link_gbl_r4        .byt "Invalid or expired code", 0
+text_link_gbl_r5        .byt "The room is full", 0
+text_link_gbl_r6        .byt "Room closed for inactivity", 0
+text_link_gbl_r7        .byt "The other player left", 0
+text_link_gbl_r8        .byt "The room was closed", 0
+text_link_gbl_r9        .byt "Too many rooms, try again later", 0
+text_link_gbl_r10       .byt "No address set", 0
+text_link_gbl_r11       .byt "Not on a network", 0
+text_link_gbl_r12       .byt "Link cable is off on the Link", 0
+text_link_gbl_r13       .byt "The other side did not answer", 0
+text_link_gbl_pair      .byt "Pair the Link with your account first", 0
+text_link_gbl_badfmt    .byt "Code: 6 letters or digits, no I O 0 1", 0
+text_link_gbl_kaddr     .byt "Address of the other side", 0
+text_link_gbl_kcode     .byt "Room code", 0

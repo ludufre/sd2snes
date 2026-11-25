@@ -910,6 +910,10 @@ int usbint_handler_cmd(void) {
     if (server_info.opcode == USBINT_SERVER_OPCODE_BOOT) {
         // manually control reset in case we want to patch
         if (!(server_info.flags & USBINT_SERVER_FLAGS_ONLYRESET)) {
+            /* a game is running: it is left as a reset to the menu leaves it (its saves, the
+               GAME_EXIT) before file_lfn names another -- the load below would otherwise put
+               the new game's save over RAM the card never got */
+            if (netblk_current_mode() == NB_MODE_GAME) prepare_reset();
             strncpy ((char *)file_lfn, (char *)stringParam, 256);
             cfg_add_listed_game(LAST_FILE, file_lfn, true);
             // assert reset before loading

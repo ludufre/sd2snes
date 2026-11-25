@@ -37,6 +37,7 @@
   `define SGB_MCU_ACCESS
   `define SGB_SAVE_STATES
   `define SGB_SERIAL
+  `define SGB_LINKPORT_MIN // the full SGB_LINKPORT doesn't fit.  never define both
   `define SGB_EXTRA_MAPPERS
 `endif
 
@@ -47,6 +48,7 @@
   //`define BRIGHTNESS_LIMIT
   //`define SGB_DEBUG
   //`define SGB_SPR_INCREASE
+  //`define SGB_LINKPORT
 `else
   `define MSU_AUDIO
   `define MSU_DATA
@@ -55,6 +57,7 @@
   `define SGB_MCU_ACCESS
   `define SGB_SAVE_STATES
   `define SGB_SERIAL
+  `define SGB_LINKPORT
   //`define SGB_SERIAL_OVER_DBG
   `define SGB_DEBUG
   `define SGB_SPR_INCREASE

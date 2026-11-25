@@ -221,10 +221,10 @@
 #define RA_USER                     $7ED3C0    /* 33 B: a name from an answer */
 #define FMX_PRE                     $7ED3E8    /* 3 B: a resolved string (word, bank): fm_str's label X = 0 */
 #define C4X_STRT                    $7ED3EC    /* word: c4_str's own scratch (link.a65) */
-#define C4_SCR                      $7ED3F0    /* scratch of bank $C4's code, up to $7ED6FF */
-#define LINK_TAB                    $7ED700    /* 256 B: the Link submenu (4 + 9 x 23 + 1 = 212 B: Wi-Fi, RetroAchievements, the LED, the cloud account, Radio, Satellaview, the clock, the LED's legend, the firmware updates; fwdl.a65 fwr_end stops at these 9 rows, the buffer has room for 10) */
-#define NET_ICON                    $7ED800    /* 1 = the internet icon is on the statusbar (wifi.a65 net_icon) */
-/* $7ED900-$7ED97F: free (LINK_TAB lived at $7ED900 until it outgrew 160 B) */
+#define C4_SCR                      $7ED3F0    /* scratch of bank $C4's code, up to $7ED6FF (link.a65 uses +0..+507; +512..+639 are RM_COPY, RM_KD, RM_CODE and RM_CRC, below) */
+#define LINK_TAB                    $7ED700    /* 512 B: the Link submenu (4 + 11 x 23 + 1 = 258 B: Wi-Fi, RetroAchievements, the LED, the cloud account, Radio, Satellaview, the link cable, Link Play, the clock, the LED's legend, the firmware updates; fwdl.a65 fwr_end stops at these 11 rows) */
+#define RM_TAB                      $7ED900    /* 96 B: the online room's submenu (room.a65: 4 + 3 x 23 + 1 = 74 B: Create, Join, Connection) and, at +74, the Connection row's value table (3 x 5 + 2 = 17 B); $7ED960-$7ED97E is free */
+#define NET_ICON                    $7ED97F    /* 1 = the internet icon is on the statusbar (wifi.a65 net_icon); it sat at $7ED800 until LINK_TAB took 11 rows */
 /* Settings > Link > Satellaview (link.a65): its table, the source list, the rows' texts and the schedule */
 #define SV_TAB                      $7ED980    /* 160 B: the submenu (4 + 6 x 23 + 1 = 143 B) */
 #define SV_PICK                     $7EDA20    /* 224 B: the source list (4 + 9 x 23 + 1 = 212 B) */
@@ -271,7 +271,25 @@
 #define RLM_VARS                    $7EE540    /* 64 B (ralistm.a65: the core's ra_* words, then RLM_*) */
 #define RLM_RB                      $7EE580    /* 64 B: a row, one byte a column */
 #define RLM_PAL                     $7EE5C0    /* word: the row's palette, as the core names it */
-/* $7EE394-$7EE39F, $7EE3C0-$7EE3FF, $7EE5C2-$7EE7FF: free */
+/* Settings > Link > Game Boy link cable (gblink.a65): its table, the mode list, the rows' texts and the state */
+#define GL_TAB                      $7EE5D0    /* 104 B: the submenu (4 + 4 x 23 + 1 = 97 B: Mode, Address or Code, Connection, State) */
+#define GL_PICK                     $7EE638    /* 120 B: the mode list (4 + 5 x 23 + 1 = 120 B) */
+#define GL_MDTXT                    $7EE6B0    /* 48 B: the Mode row, "<text_link_gbl_mode> <value>" */
+#define GL_VLTXT                    $7EE6E0    /* 48 B: the Address or the Code row */
+#define GL_STTXT                    $7EE710    /* 64 B: the State row */
+#define GL_ROWTXT                   $7EE750    /* 32 B: the Link submenu's row and the ellipsis */
+#define GL_VARS                     $7EE770    /* 32 B: the state (link.a65 GL_*) */
+#define GL_HOST                     $7EE790    /* 64 B: the address of the answer (WQ_A_GBL_HOST), and of a local-connect request (room.a65 RM_HOST) */
+/* The online rooms (room.a65): the submenu's table, a line being composed, the state.  The copy of the
+   Link's part of LROOM, the kind's descriptor and the texts the requests carry sit at the end of
+   bank $C4's scratch (C4_SCR+512..+639). */
+#define RM_LINE                     $7EE3C0    /* 64 B: a line of the room's window being composed (49 used) */
+#define RM_VARS                     $7EE7D0    /* 48 B: the state (room.a65 RM_*) */
+#define RM_COPY                     C4_SCR+512 /* 96 B: LROOM +0..+95 (LR_HOST_LEN) as read last, taken with one LR_GEN */
+#define RM_KD                       C4_SCR+608 /* 16 B: the descriptor of the kind the engine works for (room.a65 RMK_*) */
+#define RM_CODE                     C4_SCR+624 /* 7 B: the room code typed */
+#define RM_CRC                      C4_SCR+631 /* 9 B: the game's CRC32, GI_CRC's 8 digits and a NUL */
+/* $7EE394-$7EE39F, $7EE5C2-$7EE5CF: free */
 
 /* Scrolling background (menubg.a65). The text of rows 8..29 is composed into ONE layer, BG2:
    each cell (two columns) shows a PAIR of glyphs, a tile pair that a cache of pairs keeps in
@@ -604,6 +622,7 @@
 #define MT_CI_RAM1                  $02 /* bit1: the first bad byte was in RAM1 (U511), so MT_CELL_ADDR is a RAM1 offset; clear means RAM0 */
 #define MT_CI_TIMEOUT               $04 /* bit2: the sweep gave up waiting on the FPGA. The counts are partial and say nothing about the rest */
 #define MT_CI_SKIPPED               $08 /* bit3: the wiring walk had already failed, so sweeping was pointless -- one open address line makes every aliased cell "bad" */
+/* bits 4-5 of MT_CELL_INFO: MT_CHIP_* of the first bad byte (MEMTEST_CELL_CHIP_SHIFT in src/memtest.h) */
 #define MT_SIZE                     64
 /* Written to MCU_PARAM+7 with the command.  Current firmware ignores it and always runs
  * the full test; a firmware that still had a walk-only mode read it, and $5a was its
@@ -1075,7 +1094,7 @@
 #define SVOP_COPY                   2
 #define SVOP_DELETE                 3
 #define SVOP_CLOUDPATH              4   /* the slot's card path into WIFI_BLK+WQ_REQ (the cloud copy's delete); SVB_RESULT 1 = too long */
-#define SAVES_BLK                   $FF4E90 /* 264 B: header + 4 battery saves + 4 savestates, layout SAVES_* in src/memory.h. Lockstep with SRAM_SAVES_ADDR in src/memmap.h */
+#define SAVES_BLK                   $FF4E90 /* 296 B: header + 4 battery saves + 4 savestates + the Link Play save, layout SAVES_* in src/memory.h. Lockstep with SRAM_SAVES_ADDR in src/memmap.h */
 #define SVB_VERSION                 2   /* 2 = the entries' SVE_CLOUD / FDATE / FTIME, the header's SVF_CLOUD */
 #define SVB_RESULT                  3   /* SVRES_* of the last action */
 #define SVB_SRM_SEL                 4   /* battery-save slot the game starts with, 0..3 */
@@ -1085,7 +1104,8 @@
 #define SVF_SS_SLOTS                $02
 #define SVF_STATES                  $04
 #define SVF_CLOUD                   $08 /* SVE_CLOUD holds what the Link's CLOUDIDX says (v2) */
-#define SVB_ENTRY0                  8   /* entries of 32 B: 4 battery saves then 4 savestates */
+#define SVF_LP                      $10 /* the Link Play save's entry (the 9th): the file is there, a "Link Play" row */
+#define SVB_ENTRY0                  8   /* entries of 32 B: 4 battery saves, 4 savestates, the Link Play save */
 #define SVB_ENTRY_SIZE              32
 #define SVE_FLAGS                   0   /* bit0 = the file exists */
 #define SVE_DATE                    1   /* 16 chars + NUL, the menu language's date order */
@@ -1099,7 +1119,8 @@
 #define SVC_PEND                    3   /* in the cloud, an older copy: an upload to come */
 #define SVC_ONLY                    4   /* no file on the card, a copy in the cloud */
 #define SVC_UNK                     5   /* the cloud could not be asked: the Link has no list */
-/* $FF4FA0, 32 B after SAVES_BLK: SRAM_SAVES_FSIZE_ADDR, the MCU's own (the exact size of each slot's file), reserved */
+/* $FF4FC0, 36 B after SAVES_BLK: SRAM_SAVES_FSIZE_ADDR, the MCU's own (the exact size of each slot's file), reserved */
+#define SV_SLOT_LP                  4   /* SAVES_SLOT_LP: kind << 4 | slot of the Link Play save (a battery save) */
 #define CMD_GAMEOPT                 $51 /* per-game settings (src/gameopt.h): MCU_PARAM+8 = SVW_* (menu only; +0..7 as for that family's other commands), +9 = GOOP_*, +10 = option, +11 = value. In game it acts on the running game and the value takes effect at once (only an option with the live bit). The answer is GAMEOPT_BLK. Lockstep with SNES_CMD_GAMEOPT in src/snes.h. */
 #define GOOP_INFO                   0
 #define GOOP_SET                    1
@@ -1190,6 +1211,38 @@
 #define WQ_A_RG_TICK                62   /* moves at every BUSY answer of a lookup still going on (the Link hashes the ROM): the wait's limit counts from the last move */
 #define WQ_RG_OK                    1
 #define WQ_RG_LINE                  $FF40E4   /* = WIFI_BLK + WQ_ANS + 63 (WQ_A_RG_TEXT): the line, 24 columns + NUL, made by the Link */
+#define WIFI_OP_GBL_STATUS          24   /* the Game Boy link cable (a Link that answers it with the 'L'): the mode and the state; also the probe before the Link submenu opens */
+#define WIFI_OP_GBL_SET             25   /* choose its mode (WQ_REQ_GBL_*): BUSY, then OK or FAIL with WQ_A_GBL_REASON */
+#define WQ_REQ_GBL_MODE             2    /* WQ_GBL_MODE_* */
+#define WQ_REQ_GBL_CODE             3    /* room-join: char[7] NUL, the room's code */
+#define WQ_GBL_CODE_LEN             7
+#define WQ_REQ_GBL_HOST             99   /* local-connect: char[63] NUL; empty = the address the Link has stored */
+#define WQ_GBL_HOST_LEN             63
+#define WQ_A_GBL_MAGIC              52   /* 'L' */
+#define WQ_A_GBL_MODE               53   /* WQ_GBL_MODE_* */
+#define WQ_A_GBL_STATE              54   /* WQ_GBL_ST_* */
+#define WQ_A_GBL_REASON             55   /* WQ_GBL_R_*: why there is no link, or why a GBL_SET failed */
+#define WQ_A_GBL_PORT               56   /* the last Game Boy core's link port (not shown) */
+#define WQ_A_GBL_FLAGS              57   /* WQ_GBLF_* */
+#define WQ_A_GBL_CODE               58   /* char[7] NUL: the room's code */
+#define WQ_A_GBL_HOST               88   /* char[63] NUL: the address of the mode in force */
+#define WQ_A_GBL_PEER               151  /* char[33] NUL: the other side's name while linked */
+#define WQ_GBL_MODE_OFF             0
+#define WQ_GBL_MODE_LHOST           1
+#define WQ_GBL_MODE_LCONN           2
+#define WQ_GBL_MODE_RHOST           3
+#define WQ_GBL_MODE_RJOIN           4
+#define WQ_GBL_ST_OFF               0
+#define WQ_GBL_ST_IDLE              1
+#define WQ_GBL_ST_WAIT              2
+#define WQ_GBL_ST_LINKED            3
+#define WQ_GBL_ST_ERROR             4
+#define WQ_GBL_R_NOTPAIRED          1
+#define WQ_GBL_R_RATE               9    /* too many requests: try later */
+#define WQ_GBL_R_NOHOST             10
+#define WQ_GBL_R_BADARG             14
+#define WQ_GBL_R_LAST               14
+#define WQ_GBLF_PAIRED              $01
 #define WQ_LANG_MARK                $A0  /* a STATUS request's first payload byte (WQ_REQ): this | the menu's language */
 #define WQ_A_LG_DESC                53   /* a STATUS answer: char[35] NUL, the legend row's description (the menu font's codes) */
 #define WQ_A_LG_DESC_LEN            35
@@ -1329,6 +1382,7 @@
 #define NB_H_CAPS                   24   /* v2: NB_CAP_*, rewritten at every menu load */
 #define NB_CAP_RADIO                $02  /* this firmware serves internet radio (RADIO_BLK) */
 #define NB_HS_F_RADIO               $80  /* host flag: the Link plays internet radio */
+#define NB_CAP_ROOM                 $40  /* this firmware keeps LROOM and serves CMD_LINK_GAME */
 #define NB_CAP_RA_CFG               $01  /* the RetroAchievements mode comes from CFG_RA_* (this menu has MENU_CAP_FEAT_RA) */
 #define NB_GF_RA_OFF                $10  /* game flag (+6): RetroAchievements off for this game */
 #define NB_HS_F_RA                  $10  /* host flag: the Link's RetroAchievements module is on, its account connected */
@@ -1362,9 +1416,173 @@
 #define LINKTXT                     $FF4580
 #define LT_BSXSPD_ROW               0    /* 48 B: the Satellaview submenu's download speed row, value padded */
 #define LT_BSXSPD_DESC              48   /* 144 B: its description */
+/* $FF4640..$FF47FF: LROOM, 448 B (src/netblk.h "Rooms", the contract; SRAM_LROOM_ADDR in src/memmap.h): the
+   online room as it is now, for the two kinds a Link plays through a room (the Game Boy link cable and Link
+   Play).  The Link writes +0..+95, LR_GEN last: copy the range and take the copy only when LR_GEN is the same
+   before and after.  The menu owns LR_SEEN and LR_POLICY, and writes LR_G_PENDING in LR_G_RES (the rest of
+   +104..+127 zero) before CMD_LINK_GAME; the firmware answers there and in LR_PATH. */
+#define LROOM                       $FF4640
+#define LROOM_VERSION               1
+#define LR_MAGIC                    0    /* 'L','R': a Link that knows the rooms (it writes the block only with NB_CAP_ROOM) */
+#define LR_VER                      2
+#define LR_KINDS                    3    /* WQ_RM_KINDS_*: the kinds the Link has */
+#define LR_GEN                      4    /* +1 at every publication, written last */
+#define LR_KIND                     5    /* WQ_RM_KIND_*: whose room the fields below are of; WQ_RM_KIND_NONE = no room */
+#define LR_MODE                     6    /* WQ_GBL_MODE_* */
+#define LR_STATE                    7    /* WQ_GBL_ST_*, WQ_RM_ST_* */
+#define LR_REASON                   8    /* WQ_GBL_R_*, WQ_RM_R_* */
+#define LR_PHASE                    9    /* the Link's own finer step inside the state; 0 = nothing to say */
+#define LR_PATHK                    10   /* WQ_RM_PATH_* */
+#define LR_FLAGS                    11   /* LR_F_* */
+#define LR_RTT                      12   /* u16, ms; 0 = not measured */
+#define LR_DELAY                    14   /* Link Play: the frames of delay */
+#define LR_SEAT                     15
+#define LR_EXPIRES                  16   /* u16, seconds until a room nobody entered closes */
+#define LR_POLICY_NOW               18   /* WQ_RM_POL_*: the policy in force */
+#define LR_HCAPS                    19   /* LR_HC_*: what the Link does on top of the rooms (0 = an older Link) */
+#define LR_CODE                     20   /* char[7] NUL: the room's code */
+#define LR_PEER                     27   /* char[33] NUL: the other side's name */
+#define LR_PEERHW                   60   /* char[20] NUL: what the other side plays on */
+#define LR_RES_GEN                  80   /* +1 for every session that ended */
+#define LR_RES_REASON               81   /* how the last one ended, WQ_RM_R_* */
+#define LR_RES_SECS                 82   /* u16: how long it lasted */
+#define LR_RES_KIND                 84
+#define LR_HOST_LEN                 96   /* +0..+95: the Link's */
+#define LR_SEEN                     96   /* MENU: the LR_RES_GEN already shown */
+#define LR_POLICY                   97   /* MENU: WQ_RM_POL_*, the connection row's byte */
+#define LR_G_RES                    104  /* CMD_LINK_GAME: LR_G_PENDING before it; the firmware writes LR_G_OK or LR_G_FAIL */
+#define LR_G_CLASS                  105  /* LR_CLASS_* of the selected file */
+#define LR_G_FLAGS                  106  /* LR_GF_* */
+#define LR_G_LEN                    24   /* +104..+127 */
+#define LR_FP_RES                   107  /* CMD_LINK_FP: LR_G_PENDING before it; the firmware writes LR_G_OK or LR_G_FAIL */
+#define LR_FP_CLASS                 108  /* LR_CLASS_* of the ROM (a list entry's ROM part) */
+#define LR_FP_HDRS                  109  /* the header classes read, bit n-1 = LF_HDR n */
+#define LR_FP_SIZE                  110  /* 4 B: the ROM's size without a copier header */
+#define LR_FP_BYTES                 114  /* 3 x 4 B: the bytes at each class's offset, class 1 first */
+#define LR_PATH                     128  /* char[256] NUL: the selected file's whole path, what the Link starts */
+#define LR_F_PAIRED                 $01
+#define LR_F_NOGAME                 $02  /* no Game Boy game runs */
+#define LR_F_ALTERN                 $04  /* the link cable: the game's two sides take turns as the link's master (a delay shows) */
+#define LR_HC_LPGAMES               $01  /* LR_HCAPS: the Link answers WIFI_OP_LP_GAMES (Settings > Link > Link Play) */
+#define LR_HC_GBBOOT                $02  /* ... it starts LR_PATH for a link cable room asked with WQ_RM_RF_PATH (a Game Boy game's context row) */
+#define LR_G_OK                     1
+#define LR_G_FAIL                   2
+#define LR_G_PENDING                $ff
+#define LR_CLASS_SNES               0
+#define LR_CLASS_GB                 1
+#define LR_CLASS_OTHER              2    /* no room for this file */
+#define LR_GF_PATCH                 $01  /* the list entry carries a patch (path and CRC are the ROM's own) */
+#define CMD_LINK_GAME               $59  /* the game an online room is for: MCU_PARAM+8 = SVW_* (+0..7 as for that family's other commands). The firmware fills LR_G_*, LR_PATH and starts the CRC32 job (GI_CRC; any command ends it, so none is sent until GI_CRC+9 is past pending). Wait for the $55, then read LR_G_RES: still LR_G_PENDING = an older firmware. Lockstep with SNES_CMD_LINK_GAME in src/snes.h. */
+#define CMD_LINK_FP                 $5a  /* the fingerprint of the game a context menu opens on: MCU_PARAM+8 = SVW_* (+0..7 as for that family's other commands), +9 = the header classes to read (bit n-1 = LF_HDR n). The firmware fills LR_FP_* (one f_open, a few bytes, no job). Wait for the $55, then read LR_FP_RES: still LR_G_PENDING = an older firmware. Lockstep with SNES_CMD_LINK_FP in src/snes.h. */
+/* $FF4800..$FF48FF: LPFP, 256 B (src/netblk.h "Rooms", the contract; SRAM_LPFP_ADDR in src/memmap.h): the
+   fingerprints of the games the Link can play in a Link Play room, written by the Link only.  Taken only
+   with 'L','F', a version it knows, LF_F_PARTIAL clear and the same nonzero LF_GEN before and after the
+   entries are read; none = no fingerprints (the row as it always was). */
+#define LPFP                        $FF4800
+#define LPFP_VERSION                1
+#define LF_MAGIC                    0    /* 'L','F' */
+#define LF_VER                      2
+#define LF_N                        3    /* entries */
+#define LF_GEN                      4    /* written last; 0 = being written */
+#define LF_FLAGS                    5    /* LF_F_* */
+#define LF_HDR_LEN                  8
+#define LF_ENT                      8
+#define LF_E_SIZE                   0    /* 3 B: the ROM's size without a copier header */
+#define LF_E_HDR                    3    /* LF_HDR_* */
+#define LF_E_BYTES                  4    /* 4 B */
+#define LF_MAX                      31
+#define LF_F_PARTIAL                $01
+#define LF_HDR_LOROM                1    /* ROM offset $7FDC */
+#define LF_HDR_HIROM                2    /* $FFDC */
+#define LF_HDR_EXHIROM              3    /* $40FFDC */
+/* the room ops (src/netblk.h "Rooms"): the link cable's two, with a kind; WQ_REQ_RM_* are offsets in the block,
+   WQ_A_RM_* in the answer's payload */
+#define WIFI_OP_ROOM_STATUS         24   /* = WIFI_OP_GBL_STATUS */
+#define WIFI_OP_ROOM_SET            25   /* = WIFI_OP_GBL_SET */
+/* Settings > Link > Link Play (lpgames.a65): the games' list as show_menu shows it, built by the menu in PSRAM
+   bank $FB, the in-game trainer's snapshot of WRAM $7E (game time only: menu time it is free, and $F0-$FF are
+   the banks the menu writes).  The table (its header, LPG_MAX rows of MENU_ENTRY_SIZE, the end), then a record of
+   LPG_RECSZ B per game: +0 the row's text (LPG_W columns at most and the NUL), +48 its description (the name, two
+   blanks, "CRC32" and the 8 digits, the NUL).  Lockstep with SRAM_LPGAMES_ADDR in src/memmap.h (a reservation). */
+#define LPG_TAB                     $FB0000
+#define LPG_REC                     $FB1000
+#define LPG_RECSZ                   128
+#define LPG_DESC                    48   /* the record's description */
+#define LPG_MAX                     120  /* games the menu shows: 4 + 120 x 23 + 1 B of table below LPG_REC, 120 records to $FB4C00 */
+#define WIFI_OP_LP_GAMES            26   /* a page of the games the Link can play in a Link Play room: asked as WIFI_OP_BSX_SCHED (+0 the page, +1 fetch first) */
+#define WQ_REQ_LPG_PAGE             2    /* WIFI_OP_LP_GAMES: the page (offsets in the block) */
+#define WQ_REQ_LPG_FETCH            3    /* 1 = the Link fetches the list from the GameDB first */
+#define WQ_A_LPG_MAGIC              52   /* 'P', in an OK and in a FAIL (a FAIL without it: a Link that does not know the op) */
+#define WQ_A_LPG_REASON             53   /* 0, or with FAIL a WQ_GBL_R_* / WQ_RM_R_* */
+#define WQ_A_LPG_N                  54   /* games in the whole list */
+#define WQ_A_LPG_PAGE               55
+#define WQ_A_LPG_GEN                56   /* the Link's copy's generation: every page with page 0's */
+#define WQ_A_LPG_FLAGS              57
+#define WQ_A_LPG_LIST               58   /* WQ_LPG_PER entries of WQ_LPG_ENT B */
+#define WQ_LPG_PER                  3
+#define WQ_LPG_ENT                  68
+#define WQ_LPG_E_CRC                0    /* 8 hex digits in capitals, no NUL */
+#define WQ_LPG_CRC_LEN              8
+#define WQ_LPG_E_NAME               8    /* char[60] NUL, ASCII */
+#define WQ_LPG_NAME_LEN             60
+#define WQ_REQ_RM_KIND              10   /* WQ_RM_KIND_* */
+#define WQ_REQ_RM_POLICY            11   /* WQ_RM_POL_* */
+#define WQ_REQ_RM_CRC               12   /* Link Play: char[9] NUL, GI_CRC's 8 digits */
+#define WQ_REQ_RM_FLAGS             21   /* WQ_RM_RF_* */
+#define WQ_RM_RF_PATH               $01  /* LR_PATH names the file to start (Link Play; the link cable: a Game Boy file, LR_HC_GBBOOT) */
+#define WQ_RM_KIND_GBLINK           0
+#define WQ_RM_KIND_LINKPLAY         1
+#define WQ_RM_KIND_NONE             $ff
+#define WQ_RM_KINDS_GBLINK          $01
+#define WQ_RM_KINDS_LINKPLAY        $02
+#define WQ_RM_POL_AUTO              0
+#define WQ_RM_POL_DIRECT            1
+#define WQ_RM_POL_RELAY             2
+#define WQ_A_RM_KIND                65   /* the kind answered: take the answer only with the kind asked for */
+#define WQ_A_RM_PHASE               66
+#define WQ_A_RM_PATH                67   /* WQ_RM_PATH_* */
+#define WQ_A_RM_RTT                 68   /* u16, ms */
+#define WQ_A_RM_DELAY               70
+#define WQ_A_RM_SEAT                71
+#define WQ_A_RM_EXPIRES             72   /* u16, seconds */
+#define WQ_A_RM_POLICY              74
+#define WQ_A_RM_KINDS               75
+#define WQ_A_RM_PEERHW              184  /* char[20] NUL */
+#define WQ_RM_PATH_NONE             0
+#define WQ_RM_PATH_LAN              1
+#define WQ_RM_PATH_WAN              2
+#define WQ_RM_PATH_RELAY            3
+#define WQ_GBLF_NOGAME              $02  /* WQ_A_GBL_FLAGS: no Game Boy game runs */
+#define WQ_GBLF_ALTERN              $04  /* WQ_A_GBL_FLAGS: = LR_F_ALTERN */
+#define WQ_RM_ST_STARTING           5    /* agreed, the game is about to start (Link Play, and a link cable room asked with WQ_RM_RF_PATH) */
+#define WQ_RM_ST_ENDED              6    /* the Link Play kind only: the session is over */
+#define WQ_RM_R_BUSY                15   /* the transport is taken by the other kind's room */
+#define WQ_RM_R_UNSUPPORTED         16
+#define WQ_RM_R_MISMATCH            17
+#define WQ_RM_R_KIND                18
+#define WQ_RM_R_OLDLINK             19
+#define WQ_RM_R_NOTALLOWED          20
+#define WQ_RM_R_NAT                 21
+#define WQ_RM_R_SLOW                22
+#define WQ_RM_R_UNSTABLE            23
+#define WQ_RM_R_LOST                24
+#define WQ_RM_R_DESYNC              25
+#define WQ_RM_R_CART                26
+#define WQ_RM_R_RELAYFULL           27
+#define WQ_RM_R_RELAYFAIL           28
+#define WQ_RM_R_EXPIRED             29
+#define WQ_RM_R_NOGBGAME            30
+#define WQ_RM_R_STOP                31
+#define WQ_RM_R_DAMAGED             32   /* the game's image came damaged from the cloud */
+#define WQ_RM_R_SAVE                33   /* the shared save did not go through: nothing was changed */
+#define WQ_RM_R_LAST                33
+#define WQ_RM_R_UNKNOWN             255  /* = WQ_GBL_R_UNKNOWN: a reason the Link has no code for */
 /* $FF43F8..$FF43FF: RA_SFX (src/netblk.h), the RetroAchievements unlock sound's mailbox between the Link and
    the firmware; the menu never touches it.  Lockstep with SRAM_RA_SFX_ADDR in src/memmap.h (a reservation). */
 #define RA_SFX                      $FF43F8
+/* $FF43C0..$FF43DF: LPARM (src/netblk.h), the Link Play block between the Link and the firmware; the menu
+   never touches it.  Lockstep with SRAM_LPARM_ADDR in src/memmap.h (a reservation). */
+#define LPARM                       $FF43C0
 /* $DE0000-$DEFFFF, PSRAM: RALIST (src/netblk.h), the RetroAchievements list of the game running, written by the
    Link while a game runs and read by the in-game menu alone (the menu itself never sees it: in menu mode the
    bank is the tail of the directory's string table).  Lockstep with SRAM_RALIST_ADDR in src/memmap.h and with

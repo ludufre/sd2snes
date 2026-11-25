@@ -202,7 +202,8 @@ fm_menu_hook:
   jsl @fm_bank_ok
   bcc fmh_out
   plp
-  jmp @fm_ctx_build         ; rtl straight back into show_menu
+  jsl @fm_ctx_build         ; DBR:X = the table in WRAM, for show_menu
+  bra fmh_room
 ; Unarmed: the Recents / Favorites context menus get the game options row (gameopt.a65),
 ; recognised by their table (DBR:X, both the plain and the game info variant).
 fmh_lists:
@@ -275,7 +276,15 @@ fmh_list:
   jsl @fm_bank_ok           ; keeps A
   bcc fmh_out
   plp
-  jmp @gopt_list_build      ; gameopt.a65, rtl straight back into show_menu
+  jsl @gopt_list_build      ; gameopt.a65: DBR:X = the table in WRAM, for show_menu
+; A table in WRAM: a game's own gets the online room's row (room.a65, bank $C4, which keeps
+; DBR and X), when banks $C4 and $C5 are the menu's: a look at their magics, no more.
+fmh_room:
+  php
+  sep #$20 : .as
+  jsr gira_gate
+  bcc fmh_out
+  jsl @rm_ctx_row
 fmh_out:
   plp
   rtl

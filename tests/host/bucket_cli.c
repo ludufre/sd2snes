@@ -143,6 +143,23 @@ int main(void) {
     }
     n += m;
   }
+  /* The game's Link Play save (slot index 4, SRM_SLOT_LP): <stem>.lp.srm beside the slots, keyed
+     like them.  Not in the Manager's SLOT_PATH_CASES yet: it lists the file among a game's
+     extras when it learns it. */
+  { static const struct { const char *rom; const char *path; } LP_CASES[] = {
+      {"Super Mario World (USA).sfc", "/sd2snes/saves/SU/Super Mario World (USA).lp.srm"},
+      {"A.sfc",                       "/sd2snes/saves/A_/A.lp.srm"},
+      {"Zelda - PT-BR.ips",           "/sd2snes/saves/ZE/Zelda - PT-BR.lp.srm"},
+    };
+    char p[256]; int m = (int)(sizeof(LP_CASES)/sizeof(LP_CASES[0]));
+    for(i = 0; i < m; i++) {
+      if(saves_path(p, sizeof p, LP_CASES[i].rom, 0, 4) < 0 || strcmp(p, LP_CASES[i].path)) {
+        printf("FAIL lp %s got %s want %s\n", LP_CASES[i].rom, p, LP_CASES[i].path);
+        bad++;
+      }
+    }
+    n += m;
+  }
   printf("%d/%d bucket cases OK%s\n", n - bad, n, bad ? " (WITH FAILURES)" : "");
   return bad ? 1 : 0;
 }

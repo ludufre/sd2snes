@@ -48,7 +48,8 @@
      +20   2  offset of the last save's file name = 96                           firmware
      +22   2  offset of the host area = 448                                      firmware
      +24   1  caps                       NB_CAP_* (v2), rewritten at every menu load  firmware
-     +25   7  reserved, 0
+     +25   1  caps2                      NB_CAP2_* (v2; 0 from an older firmware), with +24  firmware
+     +26   6  reserved, 0
      +32  64  event queue: NB_EV_N entries of 8 B                                firmware
      +96  64  last save written: the file's name (leaf), NUL-terminated          firmware
      +160 32  firmware version (CONFIG_VERSION), NUL-terminated                  firmware
@@ -97,16 +98,21 @@
                             flags and CRC first, then mode game; arg = the game flags  main.c
      NB_EV_GAME_EXIT        leaving the game (prepare_reset, after its saves); mode boot
      NB_EV_SAVE_WRITTEN     a save reached the card; arg = NB_SAVE_* | slot << 8 (1..4
-                            for .srm and savestates, 0 otherwise); last save = its leaf
+                            for .srm and savestates, 5 for the game's Link Play save
+                            <stem>.lp.srm, 0 otherwise); last save = its leaf
      NB_EV_CFG_CHANGED      the menu's SNES_CMD_SAVE_CFG wrote config.yml
      NB_EV_WIFI_REQ         the menu queued a request in WIFI_BLK; arg = op | seq << 8
      NB_EV_BSX_LOAD         a Satellaview cart (mapper 3) is loading from the menu and the host
                             area says NB_HS_F_BSX; arg = the load's number 1..255   memory.c
-   The ROM CRC32 is not computed at load (the info screen's background job is the only one,
-   and its cache does not survive the Recents write of the launch), so NB_GF_CRC stays off
-   and +12 holds 0: the field is reserved for when a load gets the CRC for free, and until
-   then the host hashes the file itself.  NB_GF_HARDCORE and NB_GF_RA_OFF are decided at the
-   load (ra_snap_reset, cheat.c) and go out with the GAME_START's flags.
+   The ROM CRC32 is not computed at load (a load streams the file from the card straight into
+   PSRAM, and reading it back costs seconds): +12 holds 0 and NB_GF_CRC is off at the
+   GAME_START, and the firmware computes it only for a host that asks (LP_F_CRC, "Link Play"
+   below), a slice per turn of the game loop, while the game runs.  NB_GF_CRC is then set in
+   +6 with no event of its own: a host that asked reads the header until it shows.  A game
+   loaded again from the same file (same path, same size, no patch) once its CRC was known
+   starts with the value and NB_GF_CRC already in its GAME_START.  NB_GF_HARDCORE,
+   NB_GF_RA_OFF and NB_GF_LINKPLAY are decided at the load (ra_snap_reset, cheat.c;
+   linkplay_load) and go out with the GAME_START's flags.
 
    CAPS (+24, v2).  NB_CAP_RA_CFG: the menu image this firmware loaded last advertises
    MENU_CAP_FEAT_RA ($C0FF05, memmap.h), so the user picks the RetroAchievements mode on the
@@ -118,6 +124,12 @@
    Link), so the host leaves the cartridge's clock alone instead of setting it from the
    network's time; without it (on, or an older firmware) the host sets it as it always did.
    Written at every menu load and again at every SNES_CMD_SAVE_CFG (netblk_cfg).
+
+   NB_CAP_LINKPLAY: this firmware has the Link Play mode (LPARM, "Link Play" below).
+   NB_CAP_ROOM: this firmware keeps LROOM and serves SNES_CMD_LINK_GAME ("Rooms" below).
+   CAPS2 (+25, the second byte; +24's eight bits are all taken, and an older firmware leaves the
+   reserved byte 0).  NB_CAP2_LPSAVE: the Link Play mode shares a save (LPARM v2: LP_F_SAVE,
+   LP_F_KEEP, "Link Play" below).  Written with +24, at every menu load and SNES_CMD_SAVE_CFG.
 
    RetroAchievements, with CONFIG_RA_SNAP (the rule lives in ra_snap_reset, cheat.c):
      NB_CAP_RA_CFG set     off (no capture, NB_GF_RA_OFF) unless the game's CFG.ra_enable;
@@ -143,6 +155,127 @@
    card's bsxpage.bin, or nothing), as before.  bsxpage.bin is optional either way.  Then the
    download mailbox (bsx_dl.h) is wiped by the load, so the host arms the receiver only once the
    Town runs (its status mailbox is published).
+
+   Link Play.  LPARM, SRAM_LPARM_ADDR ($FF43C0), LPARM_SIZE (32) B, BSRAM: how a host that plays
+   a game over the network in lockstep (two consoles fed the same pads, frame by frame, by a
+   service the host installs in the game's NMI) asks the cartridge to get out of the way.  A
+   firmware that reads it says so with NB_CAP_LINKPLAY.  Two writers, by byte:
+     +0    2  'L','P'       host: magic
+     +2    1  LPARM_VERSION (2); a later layout only appends, and counts up.  The firmware takes
+                            a block of version 1 (the first 8 bytes, a host before the shared
+                            save) and reads the bytes from +8 only in one of version 2 or later
+     +3    1  flags         host: LP_F_*
+     +4    1  LP_FILL       host: the byte the game's save RAM is filled with in the mode
+     +5    1  LP_FILL_REQ   host: +1 = fill the save RAM again now (the mode only)
+     +6    1  LP_RESULT     host: how its last session ended, for a menu to show; the firmware
+                            never reads it
+     +7    1  LP_FILL_DONE  firmware: the LP_FILL_REQ it handled last
+     +8    4  LP_KEEP_CRC   host (v2): with LP_F_KEEP, the CRC32 of the save RAM as the session
+                            started with it
+     +12   1  LP_APPLY      host (v2): a request number (never 0): at the console's next reset
+                            the window goes to the save RAM first (below)
+     +13   3  reserved, 0   host
+     +16   1  LP_SV_RES     firmware (v2): what this load did of LP_F_SAVE, LP_SV_*
+     +17   1  LP_KEEP_ON    firmware (v2): 1 = the session's save RAM goes to the card at the end
+     +18   1  LP_APPLY_DONE firmware (v2): the LP_APPLY it carried out last (0 at every load)
+     +19   1  LP_BACKUP     firmware (v2): where the save file the session's RAM replaced was kept
+                            (LP_F_BACKUP, LP_BK_*; 0 = no such write yet; LP_BK_OWN from a
+                            firmware that keeps the session's save in a file of its own)
+     +20   4  LP_SV_LEN     firmware (v2): the game's save RAM in bytes (romprops' RAM size), 0
+                            for a game without a battery
+     +24   4  LP_SV_CRC     firmware (v2): with LP_SV_STAGED or LP_SV_NOFILE, the CRC32 of the
+                            LP_SV_LEN bytes at SRAM_LP_SAVE_ADDR as the load left them
+     +28   4  LP_APPLY_CRC  firmware (v2): the CRC32 of the save RAM right after LP_APPLY_DONE's copy
+   The firmware writes +16..+31 at every load in the mode, before the game runs (all of them 0
+   but LP_SV_LEN out of LP_F_SAVE), and the host never writes them.  A host that arms the block
+   for a new load writes its own bytes of v2 (+8..+15) as 0 with the rest.  CRC32: the usual one
+   (crc32_init, finalize), over the bytes as they are.
+   LP_F_ARM: THE MODE.  Decided at every game load (linkplay_load, load_rom), from the menu, a
+   list, autoboot or a USB BOOT alike, and it lasts until the next load: with the block armed
+   the game is loaded in Link Play mode and its GAME_START says NB_GF_LINKPLAY.  In the mode,
+   and only for that game (CFG holds the game's values as with its game options, so
+   config.yml and the next game never see any of it):
+     - the in-game hook is off (NB_GF_HOOK clear), whatever EnableIngameHook says, and with it
+       savestates, the in-game menu, the gestures and the WRAM cheats; the user's ROM cheats are
+       not programmed either.  On a core whose SNESCMD BRAM is 512 bytes the host's service
+       takes the cells of the hook's code, so the host installs only after it read the flags;
+     - RetroAchievements is off for it (NB_GF_RA_OFF): no capture, no forced hook;
+     - the save RAM is NOT read from the card: the cart's RAM is filled with LP_FILL, and again
+       whenever LP_FILL_REQ moves (the firmware knows the RAM's size; the host then writes
+       whatever else its game wants there).  Nothing the game does to it is ever written to
+       the card: no autosave, no save on a reset, on the way back to the menu or on a USB
+       BOOT, no Memory Pack, Slot B, NES battery or clock file either.  The user's own save
+       file is as it was when the mode began -- unless the host shares a save (LP_F_SAVE,
+       LP_F_KEEP below);
+     - the mode ends with the game.  The host ends it by clearing LP_F_ARM (or the block): the
+       firmware then leaves the game for the menu on its own, as a reset to the menu does
+       (GAME_EXIT, MENU_READY), since a game left running would look like a normal one and
+       save nothing.  The same when the host goes away: with no USB command at all for
+       NB_HOST_SILENT_MS the firmware zeroes the block and leaves the game.  A host that
+       wants the menu and its block kept (a rematch) sends MENU_RESET instead.
+   The block is looked at about every 100 ms in both game loops (linkplay_poll: one body).
+   In the menu a host gone quiet loses the block with its area (netblk_host_watch); the
+   firmware zeroes it at every boot.
+   A game that already runs enters the mode by being loaded again: the host arms the block and
+   sends a USB BOOT of NETBLK's path.  A BOOT that finds a game running first leaves it as a
+   reset to the menu does (its save RAM written if it changed, GAME_EXIT), then loads, and the
+   new game gets its own GAME_START.
+   LP_F_CRC: the host wants NB_GF_CRC / +12 for the game that runs, in the mode or not (above).
+   The bytes summed are the ROM image as the load left it in PSRAM, from 0, the file's size
+   (of a Game Boy game: the Game Boy ROM file, not the SNES BIOS that runs it)
+   without a copier header: the file's own CRC32 unless a patch was applied (NB_GF_PATCHED) or
+   something wrote into the image since (ROM cheat codes of a game not in the mode, the host's
+   own patches: a host asks before it installs).
+   THE SHARED SAVE (v2, NB_CAP2_LPSAVE): the two consoles of a session start from the save of
+   ONE card (the room's master's) and the session's save RAM goes back to BOTH cards at the end.
+   The firmware does the two ends of it on its own card; the copy between the consoles, and the
+   decision to share at all, are the hosts'.
+     THE LINK PLAY SAVE: a game's shared save lives in a file of its own on each card,
+       <stem>.lp.srm beside the game's battery-save slots (same folder, same key, patch-aware),
+       and never in one of the four slots: Link Play never reads a slot but to start that file,
+       and never writes one.
+     LP_F_SAVE (read at the load, with LP_F_ARM): the game's Link Play save -- or, while the
+       card has none, the save of the game's active slot, as a load out of the mode would read
+       it (its name, slot and patch): the first session starts from the player's own -- is
+       loaded, over a fresh RAM (LP_SV_LEN bytes of $FF, of $00 on the GSU core), into the
+       staging window SRAM_LP_SAVE_ADDR instead of the cart's RAM, which gets LP_FILL as above;
+       the card itself is only read (a save still at its old place next to the ROM, from a
+       firmware of long ago, is not moved: that is LP_SV_ERROR, below).  The game never sees the
+       window, and nothing but the host reads or writes it.  LP_SV_RES says what came of it:
+       LP_SV_STAGED (a file was there), LP_SV_NOFILE (neither file: the window holds the fresh
+       RAM), LP_SV_NOSAVE (nothing staged: no battery RAM, a Sufami Turbo cart, or more RAM than
+       LP_SAVE_MAX), LP_SV_ERROR (the card failed, the file was shorter than it said, or the save
+       sits at its old place: never taken for "no save").  Firmware from before the Link Play
+       save staged the active slot's file and wrote the session's RAM back over it (with
+       LP_F_BACKUP below); the bytes a host sees and sends are the same either way.
+     LP_APPLY (with LP_F_ARM): the window -- the console's own staged save, or what its host
+       wrote there (another console's) -- goes to the save RAM, LP_SV_LEN bytes, at the
+       console's next reset, while it is held (snes_reset_held: the USB RESET, a short reset),
+       so the game starts from it and nothing of the game before can write over it; then
+       LP_APPLY_CRC, then LP_APPLY_DONE = LP_APPLY.  Once per request -- and again at every
+       reset until the KEEP is latched, so a reset of the console before the host's own (the
+       button) cannot leave the game's writes in.  Every load in the mode clears the host's
+       bytes of v2 and the KEEP flag in the block: they can only be a session's before it.
+     So the two hosts of a session: the master's reads its window (LP_SV_CRC), the other's
+     writes the same bytes into its own window; both ask LP_APPLY and reset their consoles,
+     and both find LP_APPLY_CRC = the window's CRC32 before the session's first tick (the two
+     RAMs are then the same, bit for bit).  LP_F_KEEP comes only once the session runs: a
+     session that never starts writes nothing anywhere.
+     LP_F_KEEP (looked at about every 100 ms, with LP_F_ARM; latched): the cart's RAM now holds
+       the session's save; when the game is left, by ANY way out (the host clearing LP_F_ARM,
+       the host gone silent, a reset to the menu, MENU_RESET, a USB BOOT), the firmware writes
+       it to the game's Link Play save as a normal game's reset does its own -- if its CRC32 is no longer
+       LP_KEEP_CRC, i.e. if the session changed it.  Only that file: nothing else the mode
+       keeps off the card is written.  A look with LP_F_ARM and no LP_F_KEEP takes it back; a
+       look at a block without LP_F_ARM (the host ending the session, or gone) keeps what was
+       latched.  It is latched only once an LP_APPLY was carried out in this load (the RAM is
+       the window's).
+     LP_F_BACKUP (latched with LP_F_KEEP; the console whose save the session's replaces, the
+       guest's): with the Link Play save there is nothing to keep -- no slot is written -- and
+       LP_BACKUP says LP_BK_OWN.  A firmware from before it moved the active slot's file to the
+       lowest free slot (LP_BK_SLOT1..), else to "<file>.bak" (LP_BK_BAK), and wrote nothing when
+       that failed (LP_BK_FAIL).  LP_KEEP_ON echoes the latch; every load clears it.  The KEEP is latched only
+       on a look, so a host that sets it waits for LP_KEEP_ON before it counts on it.
 
    VERSION RULE (as for SYSINFO_BLK): fields are only ever APPENDED inside the reserved bytes
    or after the host area's end, never moved; a reader gates a new field on +2.
@@ -351,6 +484,85 @@
                                   one is the version text at +262)
      +112  32  WQ_A_FW_FILE       while the cartridge's install writes: the file, after "/sd2snes/"
      +144 118  0
+   The Game Boy link cable (a host that answers WIFI_OP_GBL_STATUS with the 'L' at +52; one that
+   does not know the op answers FAIL at once with an ordinary status payload, whose +52 is never
+   'L').  The host plays a Game Boy game's link cable over the network (the game runs on the
+   cartridge's SGB or GBC core and the host reaches its link port over USB); this is where the menu
+   chooses how.  The menu asks WIFI_OP_GBL_STATUS before it opens its Link submenu, and the 'L' in
+   an OK answer is all that puts the link cable's row there: no version of the host is looked at.
+   The request's fields are given here as OFFSETS IN THE BLOCK, the values of their defines (the
+   payload starts at block +2, WQ_REQ):
+     WIFI_OP_GBL_STATUS  what the host's link cable module is set to and how far it got.  No
+                         payload (the menu zeroes it).  Answers OK at once.
+     WIFI_OP_GBL_SET     choose the mode: block +2 (WQ_REQ_GBL_MODE) WQ_GBL_MODE_*, and with it
+                           WQ_GBL_MODE_OFF      nothing else.
+                           WQ_GBL_MODE_LHOST    nothing else: the host listens on the local network
+                                                (for an emulator that speaks the same link protocol,
+                                                or another host in WQ_GBL_MODE_LCONN).
+                           WQ_GBL_MODE_LCONN    block +99 (WQ_REQ_GBL_HOST) char[63]: the other
+                                                side's name or address, optionally ":" and a port,
+                                                ASCII, NUL-terminated.  Empty = the address the host
+                                                has stored (FAIL with WQ_GBL_R_NOHOST when it has
+                                                none).
+                           WQ_GBL_MODE_RHOST    nothing else: the host asks the relay for a room.
+                           WQ_GBL_MODE_RJOIN    block +3 (WQ_REQ_GBL_CODE) char[7]: the room's code,
+                                                6 characters of WQ_GBL_CODE_ALPHABET (the menu sends
+                                                capitals and nothing else) and a NUL.
+                         Every other payload byte is 0.  BUSY at once, then, with the same seq, OK
+                         (the mode is in force and stored; the answer says the state, and a
+                         room-host's answer brings the room's code) or FAIL with WQ_A_GBL_REASON
+                         saying why.  The host answers within 20 s.
+                         A SET of a mode other than off also turns the host's link cable module on,
+                         so WQ_GBL_R_MODOFF is never the answer to a SET (it is a state's reason).
+                         A room mode needs the host paired with a cloud account (WQ_GBLF_PAIRED):
+                         FAIL with WQ_GBL_R_NOTPAIRED otherwise.
+                         After a FAIL the answer's other fields are the state as it is NOW: the
+                         mode of before when that was off or a local one (nothing changed); off
+                         when it was a room mode (the host leaves the room to try the new one, and
+                         its code is gone).
+                         A room is CREATED at the SET (its code comes with the OK) but ENTERED when
+                         a Game Boy game starts: a room-join's code is only tried then, so a wrong
+                         code typed with no game running gets OK and state IDLE, and the refusal
+                         (WQ_GBL_R_BADCODE, WQ_GBL_R_FULL, ...) shows in the state once a game runs.
+                         The host keeps the mode and the address across its restarts; a room's code
+                         is of the session only (a host that lost it reports the mode with an empty
+                         code and says why in WQ_A_GBL_REASON).
+                         The request's fields sit outside block +35..+98 (WQ_REQ_PASS, which the
+                         menu wipes after every request): a request the user gave up on is still
+                         read whole.
+   Their answers (like a scan's) do not carry the LED and cloud fields.  Offsets in the answer's
+   payload (WQ_ANS + ..., as every WQ_A_* define), from +51 on:
+     +51    1  0
+     +52    1  'L' (WQ_A_GBL_MAGIC)
+     +53    1  WQ_A_GBL_MODE      WQ_GBL_MODE_*: the mode in force
+     +54    1  WQ_A_GBL_STATE     WQ_GBL_ST_*: OFF (mode off), IDLE (a mode is set and no Game Boy
+                                  game runs: the link starts with the game), WAIT (waiting for the
+                                  other side: listening, connecting, alone in the room), LINKED,
+                                  ERROR (it stopped: the reason says why)
+     +55    1  WQ_A_GBL_REASON    WQ_GBL_R_*: why there is no link, or why a GBL_SET failed;
+                                  WQ_GBL_R_NONE (0) = nothing to say, which is also what the host
+                                  sends for a condition this list has no code for (a guest waiting
+                                  for the room's host, a core without a link port); WQ_GBL_R_UNKNOWN
+                                  (255) = a reason the host has no code for at all.  With a state
+                                  other than ERROR it is a passing condition (the other side left
+                                  and may come back, the relay is being tried again).  A reader
+                                  shows the reason when there is one and the state otherwise; 255
+                                  and any value it does not know read as "not available".
+     +56    1  WQ_A_GBL_PORT      the link port of the Game Boy core that runs: WQ_GBL_PORT_*;
+                                  WQ_GBL_PORT_UNKNOWN outside a game (the menu never shows it)
+     +57    1  WQ_A_GBL_FLAGS     WQ_GBLF_PAIRED: the host is paired, the room modes can be asked for
+     +58    7  WQ_A_GBL_CODE      the room's code (the room modes), NUL-terminated; empty = none
+     +65   23  0
+     +88   63  WQ_A_GBL_HOST      the address of the mode in force, ASCII, NUL-terminated, as the
+                                  menu shows it and hands it back: WQ_GBL_MODE_LCONN the other side's
+                                  as stored, with ":" and the port only when that is not 8765;
+                                  WQ_GBL_MODE_LHOST this host's own address, always with ":" and its
+                                  port, what the other side connects to (empty while it is not on a
+                                  network); empty in the other modes
+     +151  33  WQ_A_GBL_PEER      the other side's name while linked (a room's player, as the relay
+                                  names it), ASCII ('?' for what is not), NUL-terminated; empty = not
+                                  known (a local link has none)
+     +184  78  0
    The legend of the host's LED (a host that names the row, below):
      WIFI_OP_LED_LEGEND  what each color of the host's LED means, as lines of text for the
                          schedule's screen: the request and the answer are WIFI_OP_BSX_SCHED's
@@ -391,6 +603,226 @@
    boot one), DONE (installed), RESTART (the host restarts now), ERROR (the last look or install
    failed).
 
+   Rooms.  Two things a host plays over the network go through a room two players share by a
+   code: the Game Boy link cable above (kind WQ_RM_KIND_GBLINK) and Link Play (kind
+   WQ_RM_KIND_LINKPLAY: LPARM, above).  Both take the menu's requests through the link cable's two
+   ops, which are the room ops (WIFI_OP_ROOM_STATUS = WIFI_OP_GBL_STATUS, WIFI_OP_ROOM_SET =
+   WIFI_OP_GBL_SET): the same modes, the same code and alphabet, the same answer.  What a room adds
+   sits in bytes those ops left zero, so a menu or a host that knows only the link cable goes on
+   as it was.  A firmware that keeps LROOM (below) and serves SNES_CMD_LINK_GAME says so with
+   NB_CAP_ROOM in NETBLK +24; a host that knows the rooms says so by publishing LROOM, which it
+   does only with that bit.
+   The request's new fields, OFFSETS IN THE BLOCK like the link cable's:
+     +10    1  WQ_REQ_RM_KIND     WQ_RM_KIND_*: whose room.  0, which is what a menu that zeroes
+                                  the payload sends, is the link cable.
+     +11    1  WQ_REQ_RM_POLICY   WQ_RM_POL_*: how the two sides may reach each other (automatic:
+                                  directly when the two networks allow it, through the relay
+                                  otherwise; only directly; only through the relay)
+     +12    9  WQ_REQ_RM_CRC      Link Play: the CRC32 of the ROM to play, 8 hex digits and a NUL,
+                                  GI_CRC's text as SNES_CMD_LINK_GAME left it (the file's bytes
+                                  without a copier header).  The host picks the game by it and
+                                  answers WQ_RM_R_UNSUPPORTED for one it cannot play.
+     +21    1  WQ_REQ_RM_FLAGS    WQ_RM_RF_PATH: LROOM's LR_PATH names the file to start (Link Play;
+                                  and the link cable, below: a Game Boy file the host starts once
+                                  the other player is in the room)
+   They all sit below block +35 (WQ_REQ_PASS), like the code.  WIFI_OP_ROOM_STATUS reads +10 alone
+   (the state of that kind's room; also how a menu asks whether the host has the kind).  The local
+   modes (WQ_GBL_MODE_LHOST, WQ_GBL_MODE_LCONN) are the link cable's only: with another kind they
+   are WQ_GBL_R_BADARG.  A Link Play room is created (WQ_GBL_MODE_RHOST) and entered
+   (WQ_GBL_MODE_RJOIN) AT THE SET, in the menu, with no game running: once the two sides agree the
+   host arms LPARM and starts LR_PATH with a USB BOOT on both consoles, and when the session ends
+   the cartridge is back in the menu on its own (LPARM).
+   The answer's new fields, offsets in the payload (the link cable's "+65 23 0" and "+184 78 0"):
+     +54        WQ_A_GBL_STATE    two more states: WQ_RM_ST_STARTING (the two sides agreed, the host
+                                  is about to start the game; of the Link Play kind, and of a link
+                                  cable room asked for with WQ_RM_RF_PATH, below) and
+                                  WQ_RM_ST_ENDED (the session is over: the reason says how; of the
+                                  Link Play kind only).  For the link cable the state is
+                                  the ROOM's (WAIT alone in it, LINKED with the other side there)
+                                  whether a Game Boy game runs or not, and IDLE is a mode set with
+                                  no room; that no game runs is said by WQ_GBLF_NOGAME.
+     +55        WQ_A_GBL_REASON   more reasons, WQ_RM_R_* (15..WQ_RM_R_LAST), of both kinds; a menu shows
+                                  its generic "not available" for one past what it knows
+     +57        WQ_A_GBL_FLAGS    one more flag, WQ_GBLF_NOGAME: no Game Boy game runs (the link
+                                  cable: the room is there and the cable is not plugged yet)
+     +65    1  WQ_A_RM_KIND       the kind this answer is about: the request's +10 again.  A host
+                                  from before the rooms leaves 0 here whatever was asked, so a menu
+                                  takes an answer only when this is the kind it asked for.
+     +66    1  WQ_A_RM_PHASE      the host's own finer step inside the state, 0 = nothing to say; a
+                                  menu shows a text of its own only for the values it knows
+     +67    1  WQ_A_RM_PATH       WQ_RM_PATH_*: how the two sides reach each other
+     +68    2  WQ_A_RM_RTT        the round trip between them, ms; 0 = not measured
+     +70    1  WQ_A_RM_DELAY      Link Play: the frames of delay the session runs with
+     +71    1  WQ_A_RM_SEAT       which player this console is (0 = the one that created the room)
+     +72    2  WQ_A_RM_EXPIRES    seconds until a room nobody entered closes; 0 = no limit running
+     +74    1  WQ_A_RM_POLICY     WQ_RM_POL_*: the policy in force
+     +75    1  WQ_A_RM_KINDS      WQ_RM_KINDS_*: the kinds this host has
+     +76   12  0
+     +184  20  WQ_A_RM_PEERHW     what the other side plays on ("sd2snes Mk.III"), ASCII,
+                                  NUL-terminated; empty = not known
+     +204  58  0
+   WQ_RM_R_BUSY: the host has one transport for both kinds, and the room of the OTHER kind holds
+   it; the user leaves that room first.
+   A link cable room asked for from a Game Boy game's context menu (a host with LR_HC_GBBOOT,
+   below) is the link cable's ROOM_SET (kind 0, RHOST or RJOIN) with two fields more: +12 the
+   Game Boy ROM's CRC32 (GI_CRC's 8 digits; the host may send it, in small letters, as the room's
+   game.rom_crc32, a label the cloud never compares) and +21 WQ_RM_RF_PATH: LR_PATH names the
+   .gb / .gbc file the host starts.  The SET is served as ever; the host copies LR_PATH as it
+   takes it (a path that is empty or not a .gb / .gbc one: FAIL with WQ_GBL_R_BADARG, no room).
+   The first time the room is LINKED after that SET the host publishes WQ_RM_ST_STARTING with
+   LR_KIND 0, waits 1.5 s at least (the menu puts its screen out) and starts the file with a USB
+   BOOT, as Link Play does.  The path counts once: after the BOOT, or when the room ends or is
+   left before it, the host forgets it and the room goes on as any link cable room (WAIT /
+   LINKED, NB_GF_GBCORE, Settings > Link).  The other player leaving before the BOOT puts the
+   room back to WAIT and the path stays pending.  A BOOT that fails, or no GAME_START with
+   NB_GF_GBCORE in 30 s: the room as it is, published, and the path forgotten.  A later SET
+   replaces the pending path; OFF drops it.  Without WQ_RM_RF_PATH nothing of this happens.
+     WIFI_OP_LP_GAMES    the games the host can play in a Link Play room, as the GameDB lists them
+                         (GET /api/link-cloud/v1/play/games), a page of WQ_LPG_PER at a time.  A
+                         host that has it says so with LR_HC_LPGAMES in LROOM's LR_HCAPS.
+                         Request (offsets in the block, the BSX_SCHED's layout): +2
+                         (WQ_REQ_LPG_PAGE) the page, games page * WQ_LPG_PER on; +3
+                         (WQ_REQ_LPG_FETCH) = 1: fetch the list from the GameDB first (BUSY, then
+                         the answer with the same seq, within 20 s), replacing the host's copy;
+                         0: the page of the copy, at once (no copy -- none fetched yet, or the last
+                         fetch failed -- does as 1).  The rest of the payload is 0.  The menu asks
+                         page 0 with 1 and the next ones, in order, with 0.  Answered OK with a
+                         list (which may be empty) or FAIL with the reason, and like the BSX ops
+                         without the LED and cloud fields.  From +51 on:
+                           +51    1  0
+                           +52    1  'P' (WQ_A_LPG_MAGIC), in an OK and in a FAIL alike: a FAIL without
+                                     it is a host that does not know the op
+                           +53    1  WQ_A_LPG_REASON: 0 with OK; with FAIL, WQ_GBL_R_NONET (no network),
+                                     WQ_GBL_R_NOTPAIRED (no device token, or 401), WQ_RM_R_NOTALLOWED
+                                     (403 not_allowed, 503 play_disabled), WQ_GBL_R_RATE (429),
+                                     WQ_GBL_R_NOINET (no answer, a timeout, TLS, 5xx, not the list) or
+                                     WQ_RM_R_UNKNOWN.  A 404 not_found (a GameDB from before the list)
+                                     is an empty list, OK
+                           +54    1  WQ_A_LPG_N: games in the whole list, 0..WQ_LPG_MAX
+                           +55    1  WQ_A_LPG_PAGE: the page these are
+                           +56    1  WQ_A_LPG_GEN: the copy's generation, 1..255: +1 at every fetch that
+                                     worked, 0 skipped (a reader of several pages takes them only with
+                                     page 0's)
+                           +57    1  WQ_A_LPG_FLAGS: WQ_LPGF_PARTIAL = the GameDB had more games than
+                                     WQ_LPG_MAX (the copy has the first ones of the order below)
+                           +58  204  WQ_A_LPG_LIST: WQ_LPG_PER entries of WQ_LPG_ENT (68) B, zero past the
+                                     list's end: +0 the game's crc, 8 hex digits in CAPITALS (as GI_CRC
+                                     shows a CRC32), no NUL; +8 its name, char[60], NUL-terminated, 59
+                                     characters at most, zero-padded
+                         The copy is sorted by name (ASCII, small and capital letters alike), a tie
+                         by the crc.  The name is the GameDB's, made ASCII by the host: $20..$7E as
+                         they are, a Latin letter with a mark as its base letter (e acute -> e,
+                         sharp s -> ss, ae / oe ligatures -> ae / oe), the usual typography as its
+                         ASCII (quotes, dashes, the ellipsis -> "...", TM), anything else '?', cut
+                         at 59 bytes after that; an empty name is the game's key.  The menu shows
+                         any byte outside $20..$7E as '?' all the same.
+   LROOM.  SRAM_LROOM_ADDR ($FF4640), LROOM_SIZE (448) B, BSRAM: the room as it is NOW, so a menu
+   follows it by reading memory instead of asking, and what the menu and the firmware hand the
+   host for it.  Three writers, by range:
+     +0    2  'L','R'          host: magic
+     +2    1  LROOM_VERSION (1); a later layout only appends, and counts up
+     +3    1  LR_KINDS         host: WQ_RM_KINDS_*, the kinds it has
+     +4    1  LR_GEN           host: +1 at every publication, written LAST
+     +5    1  LR_KIND          host: whose room the fields below are of; WQ_RM_KIND_NONE = none
+     +6    1  LR_MODE          host: WQ_GBL_MODE_*
+     +7    1  LR_STATE         host: WQ_GBL_ST_* / WQ_RM_ST_*
+     +8    1  LR_REASON        host: WQ_GBL_R_* / WQ_RM_R_*
+     +9    1  LR_PHASE         host: as WQ_A_RM_PHASE
+     +10   1  LR_PATHK         host: WQ_RM_PATH_*
+     +11   1  LR_FLAGS         host: LR_F_PAIRED, LR_F_NOGAME, LR_F_ALTERN (WQ_GBLF_*'s bits)
+     +12   2  LR_RTT           host: ms; 0 = not measured
+     +14   1  LR_DELAY         host
+     +15   1  LR_SEAT          host
+     +16   2  LR_EXPIRES       host: seconds
+     +18   1  LR_POLICY_NOW    host: WQ_RM_POL_*, the policy in force
+     +19   1  LR_HCAPS         host: LR_HC_*, what this host does on top of the rooms (an older one
+                               leaves 0): LR_HC_LPGAMES it answers WIFI_OP_LP_GAMES, LR_HC_GBBOOT
+                               it starts LR_PATH for a link cable room asked with WQ_RM_RF_PATH
+     +20   7  LR_CODE          host: the room's code, NUL-terminated
+     +27  33  LR_PEER          host: the other side's name
+     +60  20  LR_PEERHW        host: what the other side plays on
+     +80   1  LR_RES_GEN       host: +1 for every session that ended (never 0 once one did)
+     +81   1  LR_RES_REASON    host: how the last one ended, WQ_RM_R_*
+     +82   2  LR_RES_SECS      host: how long it lasted, seconds
+     +84   1  LR_RES_KIND      host: its kind
+     +85  11  0
+     +96   1  LR_SEEN          menu: the LR_RES_GEN it has shown the user
+     +97   1  LR_POLICY        menu: the policy the user chose (the row's own byte)
+     +98   6  0
+     +104  1  LR_G_RES         SNES_CMD_LINK_GAME: the menu writes LR_G_PENDING, the firmware
+                               LR_G_OK or LR_G_FAIL (an older firmware leaves it as it was)
+     +105  1  LR_G_CLASS       firmware: LR_CLASS_* of the file, by its name
+     +106  1  LR_G_FLAGS       firmware: LR_GF_PATCH = the list entry the user picked carries a
+                               patch (the path and the CRC are the ROM's own all the same)
+     +107 19  LR_FP_*          firmware: what SNES_CMD_LINK_FP found (below)
+     +126  2  0
+     +128 256 LR_PATH          firmware: the selected file's whole path on the card,
+                               NUL-terminated: what the host starts with its USB BOOT
+     +384 64  0
+   The host owns +0..+95 (LR_HOST_LEN) and writes it in one VPUT whose last range is LR_GEN: a
+   reader copies the range and takes the copy only when LR_GEN is the same before and after.  It
+   publishes at every change of state; once a second only while a room waits with no game running
+   (the time left moves); and while a Game Boy game's cable is linked only when the link begins
+   and when it ends, so the round trip a menu shows is the one of the state published last.  The
+   firmware never reads the host's part: it zeroes the whole block once per boot (netblk_init)
+   and +0..+95 when the host goes quiet in the menu (netblk_host_watch), and it does NOT at a game
+   load -- a link cable room lasts across it, and the result of a Link Play session has to be
+   there when the menu is back.
+   SNES_CMD_LINK_GAME (snes.h): MCU_PARAM as the other commands of a selected game take it, +8 =
+   where the game is (0 browser, 1 recents, 2 favorites).  The firmware writes LR_G_CLASS,
+   LR_G_FLAGS and LR_PATH, starts the game info screen's CRC32 job on that file (GI_CRC: pending,
+   or ready at once from its cache; the job runs between the menu's commands and ANY command ends
+   it, so the menu sends none until GI_CRC says ready or failed) and then writes LR_G_RES with
+   the other two.  LR_G_FAIL = no file by that selection (or a path that does not fit): nothing
+   else was written and no job runs.  A file that cannot be read shows as GI_CRC's "failed".
+   SNES_CMD_LINK_FP (snes.h): the fingerprint of the game a context menu opens on, for the menu to
+   compare with LPFP (below) before it shows "Play online...".  MCU_PARAM as SNES_CMD_LINK_GAME takes
+   it (+8 = where the game is), +9 = the header classes to read, bit n-1 for LF_HDR n.  The firmware
+   takes the file as SNES_CMD_LINK_GAME does (a list entry's ROM part, never its patch), opens it only
+   when it is of LR_CLASS_SNES, and reads at most 4 bytes per class asked: one f_open and a sector or
+   two, no CRC32, no job, no SD-DMA.  The answer is one write, done before the $55:
+     +107  1  LR_FP_RES        the menu writes LR_G_PENDING; the firmware LR_G_OK, or LR_G_FAIL = no
+                               file by that selection, or a SNES one that would not open
+     +108  1  LR_FP_CLASS      LR_CLASS_* of the ROM, by its name
+     +109  1  LR_FP_HDRS       the classes read (bit n-1 = LF_HDR n): one asked for that the file is
+                               too short for is left out; 0 for a file not of LR_CLASS_SNES
+     +110  4  LR_FP_SIZE       the ROM's size in bytes without a copier header (LE)
+     +114 12  LR_FP_BYTES      the 4 bytes at each class's offset (LF_HDR_OFF), class 1 first
+   The copier header is the CRC32's rule (GI_CRC): 512 bytes when the file's size % 1024 == 512.  An
+   older firmware ACKs the command as unknown: LR_FP_RES stays LR_G_PENDING, and the menu shows the
+   row as it would with no fingerprints at all.
+   LPFP.  SRAM_LPFP_ADDR ($FF4800), LPFP_SIZE (256) B, BSRAM: the fingerprints of the games the host can
+   play in a Link Play room, so the menu can grey the context row "Play online..." of a SNES game
+   that is none of them without a CRC32 or a question to the network.  It is a filter, never the
+   identity: a room request still carries the CRC32 and the GameDB still decides.  A game's
+   fingerprint is the ROM's size without a copier header and the 4 bytes of its internal header at
+   "checksum complement, checksum" ($xFDC) of one header class; the GameDB serves it with the list
+   (GET /api/link-cloud/v1/play/games, "fp", taken from the game image, where the bytes are a check
+   at that offset), so a file whose CRC32 is the game's matches it by construction.  One writer,
+   the host:
+     +0    2  'L','F'          magic
+     +2    1  LPFP_VERSION (1)
+     +3    1  LF_N             entries, 0..LF_MAX
+     +4    1  LF_GEN           +1 at every publication (0 skipped), written LAST
+     +5    1  LF_FLAGS         LF_F_PARTIAL: the list has games this block does not hold (more than
+                               LF_MAX, or one the GameDB has no fingerprint for): the menu greys
+                               nothing by the block then
+     +6    2  0
+     +8   248 LF_N entries of LF_ENT (8) B, any order:
+               +0  3  LF_E_SIZE   the ROM's size in bytes, without a copier header (LE)
+               +3  1  LF_E_HDR    LF_HDR_LOROM (1: ROM offset $7FDC), LF_HDR_HIROM (2: $FFDC) or
+                                  LF_HDR_EXHIROM (3: $40FFDC)
+               +4  4  LF_E_BYTES  the ROM's 4 bytes there, in their order
+   The host publishes the copy of the list it holds: when it reaches the cart (its host area), when
+   the copy changes, and again whenever it finds the block not its own (the firmware zeroed it); it
+   zeroes LF_GEN first (a VPUT of its own), then writes the entries and +0..+7 last.  A reader takes
+   the block only with the magic, a version it knows, LF_F_PARTIAL clear and the same nonzero LF_GEN
+   before and after it read the entries.  No block (none published yet, a host without the list, a
+   list the host could not fetch, a Link from before this block) = no fingerprints: the menu shows
+   the row as it always did.  An empty list published (LF_N 0) = no game is supported.  The host
+   never writes the block while a session runs (Link Play or the link cable).  The firmware zeroes
+   it at boot (netblk_init) and when the host goes quiet in the menu (netblk_host_watch, with LROOM's
+   host part), never at a game load.
    RA_SFX.  SRAM_RA_SFX_ADDR ($FF43F8), RA_SFX_SIZE (8) B, BSRAM: the sound the console plays
    when the host saw a RetroAchievements unlock.  The host notices the unlock (it evaluates the
    game's frames); the cartridge plays a short sound through the DAC of the MSU-1 (the menu's
@@ -544,6 +976,7 @@
 #define NB_H_SAVE_OFF       20
 #define NB_H_HOST_OFF       22
 #define NB_H_CAPS           24        /* v2 */
+#define NB_H_CAPS2          25        /* v2: 0 from a firmware before it */
 #define NB_EVQ              32
 #define NB_EV_SIZE          8
 #define NB_LASTSAVE         96
@@ -588,6 +1021,8 @@
 #define NB_GF_NOWRAM        0x04      /* the core has no WRAM mirror (only base and DSP have one) */
 #define NB_GF_HARDCORE      0x08      /* RetroAchievements hardcore is in force */
 #define NB_GF_RA_OFF        0x10      /* RetroAchievements is off for this game: no capture runs */
+#define NB_GF_LINKPLAY      0x20      /* the game was loaded in Link Play mode (LPARM) */
+#define NB_GF_GBCORE        0x40      /* a Game Boy core runs (SGB or GBC) and the host reaches its registers at 0x80FF00-0x80FFFF */
 #define NB_GF_CRC           0x80      /* +12 holds the ROM's CRC32 */
 
 #define NB_CAP_RA_CFG       0x01      /* the RetroAchievements mode comes from the cartridge's CFG */
@@ -595,7 +1030,10 @@
 #define NB_CAP_RADIO_TOWN   0x04      /* ... and opens a session in the BS-X Town on the host's RH_REQ (radio.h) */
 #define NB_CAP_RA_SFX       0x08      /* this firmware plays the unlock sound the host asks for in RA_SFX */
 #define NB_CAP_RA_LIST      0x10      /* this firmware keeps RALIST's bank for the host's achievement list */
+#define NB_CAP_LINKPLAY     0x20      /* this firmware has the Link Play mode and the CRC on request (LPARM) */
+#define NB_CAP_ROOM         0x40      /* this firmware keeps LROOM for the host's rooms and serves SNES_CMD_LINK_GAME */
 #define NB_CAP_CLOCK_MANUAL 0x80      /* the user turned "Set clock via Link" off: do not set the cart's clock */
+#define NB_CAP2_LPSAVE      0x01      /* CAPS2: the Link Play mode shares a save (LPARM v2: LP_F_SAVE, LP_F_KEEP) */
 
 #define NB_EV_MENU_READY    1
 #define NB_EV_GAME_START    2
@@ -608,7 +1046,7 @@
 #define NB_BSX_WAIT_MS      1500      /* how long a BS-X load waits for the host's ack */
 #define NB_HOST_SILENT_MS   10000     /* no USB command for this long in the menu: the host area is cleared */
 
-#define NB_SAVE_SRM         1         /* battery save, slot 1..4 */
+#define NB_SAVE_SRM         1         /* battery save, slot 1..4; 5 = the Link Play save (<stem>.lp.srm) */
 #define NB_SAVE_STATE       2         /* savestate, slot 1..4 */
 #define NB_SAVE_MPK         3         /* BS-X Memory Pack */
 #define NB_SAVE_SLOTB       4         /* Sufami Turbo Slot B battery */
@@ -795,6 +1233,56 @@ _Static_assert(WQ_A_RG_CRC + 8 == WQ_A_RG_TICK && WQ_A_RG_TICK < WQ_A_RG_TEXT, "
 #define WQ_FWE_WRITE        6         /* the card refused a file */
 #define WQ_FWE_IMAGE        7         /* the new version was refused (its check failed) */
 #define WQ_FWE_OTHER        8
+/* the Game Boy link cable ops (a host that answers GBL_STATUS with WQ_A_GBL_MAGIC) */
+#define WQ_REQ_GBL_MODE     2         /* GBL_SET: WQ_GBL_MODE_* */
+#define WQ_REQ_GBL_CODE     3         /* room-join: char[7] NUL, 6 characters of WQ_GBL_CODE_ALPHABET */
+#define WQ_GBL_CODE_LEN     7         /* with its NUL */
+#define WQ_REQ_GBL_HOST     99        /* local-connect: char[63] NUL, "name" or "name:port"; empty = the stored one */
+#define WQ_GBL_HOST_LEN     63        /* with its NUL */
+#define WQ_GBL_CODE_ALPHABET "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+#define WQ_A_GBL_MAGIC      52        /* 'L' */
+#define WQ_A_GBL_MODE       53        /* WQ_GBL_MODE_* */
+#define WQ_A_GBL_STATE      54        /* WQ_GBL_ST_* */
+#define WQ_A_GBL_REASON     55        /* WQ_GBL_R_* */
+#define WQ_A_GBL_PORT       56        /* WQ_GBL_PORT_* */
+#define WQ_A_GBL_FLAGS      57        /* WQ_GBLF_* */
+#define WQ_A_GBL_CODE       58        /* char[WQ_GBL_CODE_LEN] */
+#define WQ_A_GBL_HOST       88        /* char[WQ_GBL_HOST_LEN] */
+#define WQ_A_GBL_PEER       151       /* char[WQ_A_GBL_PEER_LEN] */
+#define WQ_A_GBL_PEER_LEN   33
+#define WQ_GBL_MODE_OFF     0         /* WQ_REQ_GBL_MODE, WQ_A_GBL_MODE */
+#define WQ_GBL_MODE_LHOST   1         /* local network: wait for the other side to connect */
+#define WQ_GBL_MODE_LCONN   2         /* local network: connect to WQ_REQ_GBL_HOST */
+#define WQ_GBL_MODE_RHOST   3         /* a room on the relay: create it (the answer brings its code) */
+#define WQ_GBL_MODE_RJOIN   4         /* a room on the relay: enter the one WQ_REQ_GBL_CODE names */
+#define WQ_GBL_MODE_LAST    4
+#define WQ_GBL_ST_OFF       0         /* WQ_A_GBL_STATE: the mode is off */
+#define WQ_GBL_ST_IDLE      1         /* a mode is set; no Game Boy game runs */
+#define WQ_GBL_ST_WAIT      2         /* waiting for the other side */
+#define WQ_GBL_ST_LINKED    3         /* linked (WQ_A_GBL_PEER names the other side when known) */
+#define WQ_GBL_ST_ERROR     4         /* stopped: WQ_A_GBL_REASON says why */
+#define WQ_GBL_R_NONE       0         /* WQ_A_GBL_REASON */
+#define WQ_GBL_R_NOTPAIRED  1         /* a room mode, and the host is not paired (or its token was refused) */
+#define WQ_GBL_R_NOINET     2         /* the relay cannot be reached: no internet */
+#define WQ_GBL_R_RELAYOFF   3         /* the relay is switched off */
+#define WQ_GBL_R_BADCODE    4         /* no room by that code, or the code expired */
+#define WQ_GBL_R_FULL       5         /* two are in the room already */
+#define WQ_GBL_R_IDLE       6         /* the room was closed for lack of traffic */
+#define WQ_GBL_R_PEERLEFT   7         /* the other side left */
+#define WQ_GBL_R_CLOSED     8         /* the room ended (replaced, its time limit) */
+#define WQ_GBL_R_RATE       9         /* too many rooms created: try later */
+#define WQ_GBL_R_NOHOST     10        /* local-connect without an address */
+#define WQ_GBL_R_NONET      11        /* the host is not on a network */
+#define WQ_GBL_R_MODOFF     12        /* the host's link cable module is switched off (its own page turns it on) */
+#define WQ_GBL_R_UNREACH    13        /* local-connect: the other side did not answer, or speaks another protocol version */
+#define WQ_GBL_R_BADARG     14        /* GBL_SET: a mode, an address or a code the host does not take */
+#define WQ_GBL_R_LAST       14
+#define WQ_GBL_R_UNKNOWN    255       /* a reason the host has no code for: "not available" */
+#define WQ_GBL_PORT_UNKNOWN 0         /* WQ_A_GBL_PORT: no Game Boy game runs */
+#define WQ_GBL_PORT_NONE    1         /* the core that runs has no link port */
+#define WQ_GBL_PORT_FULL    2         /* the full port */
+#define WQ_GBL_PORT_MIN     3         /* the minimal port (the Mk.II's SGB core) */
+#define WQ_GBLF_PAIRED      0x01      /* WQ_A_GBL_FLAGS: the host is paired with a cloud account */
 _Static_assert(WQ_A_FW_FILE + WQ_A_FW_FILELEN <= WQ_A_VER, "the update fields must end before the version text");
 _Static_assert(WQ_A_FW_CLAT + WQ_A_FW_VERLEN <= WQ_A_FW_HLAT && WQ_A_FW_HLAT + WQ_A_FW_HLATLEN <= WQ_A_FW_FILE, "the update fields overlap");
 _Static_assert(WQ_A_BSX_LIST + WQ_A_BSX_NMAX * WQ_A_BSX_ENT <= WQ_A_VER, "the BSX list must end before the version text");
@@ -806,6 +1294,11 @@ _Static_assert(WQ_SC_E_TEXT + WQ_SC_TEXT_LEN == WQ_SC_ENT, "a legend line fills 
 _Static_assert(WQ_A_LG_DESC + WQ_A_LG_DESC_LEN <= WQ_A_LED, "the legend row's description must end before the LED");
 _Static_assert(WQ_A_QR_BITS + WQ_A_QR_BITS_LEN <= WQ_A_LG_LABEL && WQ_A_LG_LABEL + WQ_A_LG_LABEL_LEN <= WQ_A_VER,
                "the legend row's text sits between the QR code and the version text");
+_Static_assert(WQ_REQ_GBL_CODE + WQ_GBL_CODE_LEN <= WQ_REQ_PASS && WQ_REQ_GBL_HOST >= WQ_REQ_PASS + 64
+               && WQ_REQ_GBL_HOST + WQ_GBL_HOST_LEN <= WQ_REQ + WQ_REQ_LEN,
+               "the link cable request's fields stay out of the password field, which the menu wipes");
+_Static_assert(WQ_A_GBL_CODE + WQ_GBL_CODE_LEN <= WQ_A_GBL_HOST && WQ_A_GBL_HOST + WQ_GBL_HOST_LEN <= WQ_A_GBL_PEER
+               && WQ_A_GBL_PEER + WQ_A_GBL_PEER_LEN <= WQ_A_VER, "the link cable answer's fields overlap");
 
 #define WIFI_OP_NONE        0
 #define WIFI_OP_SCAN        1
@@ -829,6 +1322,8 @@ _Static_assert(WQ_A_QR_BITS + WQ_A_QR_BITS_LEN <= WQ_A_LG_LABEL && WQ_A_LG_LABEL
 #define WIFI_OP_FW_INSTALL  21        /* install one (WQ_REQ_FW_WHAT) */
 #define WIFI_OP_LED_LEGEND  22        /* a page of the LED's legend, as WIFI_OP_BSX_SCHED answers */
 #define WIFI_OP_RA_GAME     23        /* the game sheet's RetroAchievements line for the ROM whose CRC32 is at WQ_REQ */
+#define WIFI_OP_GBL_STATUS  24        /* the Game Boy link cable: the mode and the state */
+#define WIFI_OP_GBL_SET     25        /* choose its mode (WQ_REQ_GBL_*) */
 
 #define WIFI_ST_NONE        0         /* nothing answered yet */
 #define WIFI_ST_BUSY        1
@@ -867,6 +1362,228 @@ _Static_assert(WQ_A_QR_BITS + WQ_A_QR_BITS_LEN <= WQ_A_LG_LABEL && WQ_A_LG_LABEL
 #define RS_R_MUTE           6
 #define RS_R_NOFILE         7
 
+/* LPARM (SRAM_LPARM_ADDR) */
+#define LPARM_SIZE          32
+#define LPARM_VERSION       2         /* the layout a host writes */
+#define LPARM_VERSION_MIN   1         /* ... and the oldest the firmware takes (its first 8 bytes) */
+#define LP_MAGIC            0
+#define LP_VER              2
+#define LP_FLAGS            3
+#define LP_FILL             4
+#define LP_FILL_REQ         5
+#define LP_RESULT           6
+#define LP_FILL_DONE        7
+#define LP_KEEP_CRC         8         /* v2, u32, host */
+#define LP_APPLY            12        /* v2, host: a request number, never 0 */
+#define LP_HOST_V2_END      16        /* the host's bytes of v2: +8..+15 */
+#define LP_SV_RES           16        /* v2, firmware: LP_SV_* */
+#define LP_KEEP_ON          17        /* v2, firmware */
+#define LP_APPLY_DONE       18        /* v2, firmware */
+#define LP_BACKUP           19        /* v2, firmware: LP_BK_* */
+#define LP_SV_LEN           20        /* v2, u32, firmware */
+#define LP_SV_CRC           24        /* v2, u32, firmware */
+#define LP_APPLY_CRC        28        /* v2, u32, firmware */
+#define LP_FW_V2            LP_SV_RES /* the firmware's bytes of v2: +16..+31, written together at a load */
+#define LP_F_ARM            0x01      /* load the next game in Link Play mode; cleared = leave it */
+#define LP_F_CRC            0x02      /* compute the running ROM's CRC32 (NB_GF_CRC) */
+#define LP_F_SAVE           0x04      /* v2: stage the game's save file at the load (SRAM_LP_SAVE_ADDR) */
+#define LP_F_KEEP           0x08      /* v2: the RAM is the session's save: written to the card at the end if it changed */
+#define LP_F_BACKUP         0x10      /* v2, with LP_F_KEEP: the save file replaced is kept first (LP_BK_OWN: none is) */
+#define LP_BK_SLOT1         1         /* LP_BACKUP 1..4: kept as save slot 1..4 of the game (the slot numbers users see) */
+#define LP_BK_BAK           0x0B      /* ... as "<file>.bak" (no slot free) */
+#define LP_BK_OWN           0x0C      /* nothing to keep: the session's save went to the game's Link Play save */
+#define LP_BK_NOFILE        0x0E      /* there was no save file to keep */
+#define LP_BK_FAIL          0x0F      /* it could not be kept: the session's RAM was not written */
+#define LP_SV_NONE          0         /* not asked (no LP_F_SAVE), or a firmware before the shared save */
+#define LP_SV_STAGED        1         /* the save file is in the window, LP_SV_CRC */
+#define LP_SV_NOFILE        2         /* the game has no save file on this card: the window holds the fresh RAM */
+#define LP_SV_NOSAVE        3         /* nothing staged: no battery RAM, a Sufami Turbo cart, more than LP_SAVE_MAX */
+#define LP_SV_ERROR         4         /* the card failed reading the save, or it sits at its old place: nothing to share */
+#define LP_SAVE_MAX         0x20000UL /* the most save RAM staged (128 KB) */
+_Static_assert(LP_FILL_DONE == 7 && LP_KEEP_CRC == 8 && LP_APPLY_CRC + 4 == LPARM_SIZE,
+               "LPARM v2 only appends to v1's 8 bytes");
+
+/* Rooms: the room ops are the link cable's (WQ_REQ_GBL_*, WQ_A_GBL_*, WQ_GBL_*), and these come
+   on top.  WQ_REQ_RM_* are offsets in the block, WQ_A_RM_* in the answer's payload. */
+#define WIFI_OP_ROOM_STATUS WIFI_OP_GBL_STATUS
+#define WIFI_OP_ROOM_SET    WIFI_OP_GBL_SET
+#define WIFI_OP_LP_GAMES    26        /* a page of the games the host can play in a Link Play room (WQ_REQ_LPG_*) */
+#define WQ_REQ_RM_KIND      10        /* WQ_RM_KIND_* */
+#define WQ_REQ_RM_POLICY    11        /* WQ_RM_POL_* */
+#define WQ_REQ_RM_CRC       12        /* Link Play: char[WQ_RM_CRC_LEN], the ROM's CRC32 as GI_CRC's text */
+#define WQ_RM_CRC_LEN       9         /* 8 hex digits and the NUL */
+#define WQ_REQ_RM_FLAGS     21        /* WQ_RM_RF_* */
+#define WQ_RM_RF_PATH       0x01      /* LROOM's LR_PATH names the file to start (Link Play; the link cable: a Game Boy file) */
+#define WQ_RM_KIND_GBLINK   0         /* WQ_REQ_RM_KIND, WQ_A_RM_KIND, LR_KIND, LR_RES_KIND */
+#define WQ_RM_KIND_LINKPLAY 1
+#define WQ_RM_KIND_NONE     0xFF      /* LR_KIND: no room */
+#define WQ_RM_KINDS_GBLINK  0x01      /* WQ_A_RM_KINDS, LR_KINDS: 1 << kind */
+#define WQ_RM_KINDS_LINKPLAY 0x02
+#define WQ_RM_POL_AUTO      0         /* WQ_REQ_RM_POLICY, WQ_A_RM_POLICY, LR_POLICY, LR_POLICY_NOW */
+#define WQ_RM_POL_DIRECT    1
+#define WQ_RM_POL_RELAY     2
+#define WQ_RM_POL_LAST      2
+#define WQ_A_RM_KIND        65        /* the kind answered: a menu takes the answer only with the one it asked for */
+#define WQ_A_RM_PHASE       66
+#define WQ_A_RM_PATH        67        /* WQ_RM_PATH_* */
+#define WQ_A_RM_RTT         68        /* u16, ms; 0 = not measured */
+#define WQ_A_RM_DELAY       70
+#define WQ_A_RM_SEAT        71
+#define WQ_A_RM_EXPIRES     72        /* u16, seconds */
+#define WQ_A_RM_POLICY      74        /* WQ_RM_POL_* */
+#define WQ_A_RM_KINDS       75        /* WQ_RM_KINDS_* */
+#define WQ_A_RM_PEERHW      184       /* char[WQ_RM_PEERHW_LEN] */
+#define WQ_RM_PEERHW_LEN    20        /* with its NUL */
+#define WQ_RM_PATH_NONE     0         /* WQ_A_RM_PATH, LR_PATHK: not connected */
+#define WQ_RM_PATH_LAN      1         /* directly, on the same local network */
+#define WQ_RM_PATH_WAN      2         /* directly, across the internet */
+#define WQ_RM_PATH_RELAY    3         /* through the relay */
+#define WQ_GBLF_NOGAME      0x02      /* WQ_A_GBL_FLAGS: no Game Boy game runs (the link cable's room goes by its own state) */
+#define WQ_GBLF_ALTERN      0x04      /* WQ_A_GBL_FLAGS: the game played in the room takes turns as the master of the link */
+#define WQ_RM_ST_STARTING   5         /* WQ_A_GBL_STATE, LR_STATE: agreed, the game is about to start (Link Play, and a link
+                                         cable room asked with WQ_RM_RF_PATH) */
+#define WQ_RM_ST_ENDED      6         /* ... the session is over (the reason says how; Link Play only) */
+#define WQ_RM_ST_LAST       6
+#define WQ_RM_R_BUSY        15        /* WQ_A_GBL_REASON, LR_REASON, LR_RES_REASON: the transport is taken by the other kind's room */
+#define WQ_RM_R_UNSUPPORTED 16        /* Link Play: the host cannot play this ROM */
+#define WQ_RM_R_MISMATCH    17        /* the other console's game is not this one */
+#define WQ_RM_R_KIND        18        /* the room is of the other kind */
+#define WQ_RM_R_OLDLINK     19        /* the host's firmware is too old for the room */
+#define WQ_RM_R_NOTALLOWED  20        /* the account may not play yet */
+#define WQ_RM_R_NAT         21        /* the two networks allow no direct connection */
+#define WQ_RM_R_SLOW        22        /* the connection is too slow to play */
+#define WQ_RM_R_UNSTABLE    23        /* the connection loses too many packets */
+#define WQ_RM_R_LOST        24        /* the connection was lost */
+#define WQ_RM_R_DESYNC      25        /* the two games went out of step */
+#define WQ_RM_R_CART        26        /* the cartridge could not start the session */
+#define WQ_RM_R_RELAYFULL   27        /* the relay is full: try in a few minutes */
+#define WQ_RM_R_RELAYFAIL   28        /* the relay could not be used */
+#define WQ_RM_R_EXPIRED     29        /* nobody entered the room in time */
+#define WQ_RM_R_NOGBGAME    30        /* the link cable waits for a Game Boy game (a state's reason, not a failure) */
+#define WQ_RM_R_STOP        31        /* the session ended because a player ended it, or the game did */
+#define WQ_RM_R_DAMAGED     32        /* Link Play: the game's image came damaged from the cloud (its SHA-256 is not the one
+                                         the cloud gave): trying again may do */
+#define WQ_RM_R_SAVE        33        /* Link Play: the shared save did not go through (or did not reach the console's RAM):
+                                         the session did not start, nothing was changed on either card */
+#define WQ_RM_R_LAST        33
+#define WQ_RM_R_UNKNOWN     WQ_GBL_R_UNKNOWN   /* 255: a reason the host has no code for */
+_Static_assert(WQ_REQ_GBL_CODE + WQ_GBL_CODE_LEN <= WQ_REQ_RM_KIND && WQ_REQ_RM_POLICY < WQ_REQ_RM_CRC
+               && WQ_REQ_RM_CRC + WQ_RM_CRC_LEN <= WQ_REQ_RM_FLAGS && WQ_REQ_RM_FLAGS < WQ_REQ_PASS,
+               "a room request's fields follow the code and end before the password field, which the menu wipes");
+_Static_assert(WQ_A_GBL_CODE + WQ_GBL_CODE_LEN <= WQ_A_RM_KIND && WQ_A_RM_KINDS < WQ_A_GBL_HOST
+               && WQ_A_GBL_PEER + WQ_A_GBL_PEER_LEN <= WQ_A_RM_PEERHW && WQ_A_RM_PEERHW + WQ_RM_PEERHW_LEN <= WQ_A_VER,
+               "a room answer's fields fill the link cable answer's zeroes");
+_Static_assert(WQ_RM_R_BUSY == WQ_GBL_R_LAST + 1 && WQ_RM_ST_STARTING == WQ_GBL_ST_ERROR + 1,
+               "the room's reasons and states go on where the link cable's end");
+/* WIFI_OP_LP_GAMES: the request's fields are offsets in the block (the BSX_SCHED's), the answer's in its payload */
+#define WQ_REQ_LPG_PAGE     2         /* the page asked */
+#define WQ_REQ_LPG_FETCH    3         /* 1 = fetch the list from the GameDB first */
+#define WQ_A_LPG_MAGIC      52        /* 'P', in an OK and in a FAIL */
+#define WQ_A_LPG_REASON     53        /* 0, or with FAIL a WQ_GBL_R_* / WQ_RM_R_* */
+#define WQ_A_LPG_N          54        /* games in the whole list */
+#define WQ_A_LPG_PAGE       55        /* the page these are */
+#define WQ_A_LPG_GEN        56        /* the copy's generation, 1..255 */
+#define WQ_A_LPG_FLAGS      57        /* WQ_LPGF_* */
+#define WQ_A_LPG_LIST       58        /* WQ_LPG_PER entries of WQ_LPG_ENT B */
+#define WQ_LPG_PER          3         /* games a page */
+#define WQ_LPG_ENT          68
+#define WQ_LPG_E_CRC        0         /* 8 hex digits in capitals, no NUL */
+#define WQ_LPG_CRC_LEN      8
+#define WQ_LPG_E_NAME       8         /* char[WQ_LPG_NAME_LEN], ASCII, NUL-terminated */
+#define WQ_LPG_NAME_LEN     60        /* with its NUL */
+#define WQ_LPG_MAX          255       /* games the list holds at most */
+#define WQ_LPGF_PARTIAL     0x01      /* the GameDB had more games than WQ_LPG_MAX */
+_Static_assert(WQ_LPG_E_NAME + WQ_LPG_NAME_LEN == WQ_LPG_ENT && WQ_LPG_E_CRC + WQ_LPG_CRC_LEN == WQ_LPG_E_NAME,
+               "a game entry is its crc and its name");
+_Static_assert(WQ_A_LPG_LIST + WQ_LPG_PER * WQ_LPG_ENT <= WQ_A_VER, "a page of games must end before the version text");
+_Static_assert(WQ_REQ_LPG_FETCH + 1 <= WQ_REQ_PASS, "the games' request sits below the password field");
+
+/* LROOM (SRAM_LROOM_ADDR) */
+#define LROOM_SIZE          448
+#define LROOM_VERSION       1
+#define LR_MAGIC            0         /* 'L','R' */
+#define LR_VER              2
+#define LR_KINDS            3         /* WQ_RM_KINDS_* */
+#define LR_GEN              4         /* +1 at every publication, written last */
+#define LR_KIND             5         /* WQ_RM_KIND_* */
+#define LR_MODE             6         /* WQ_GBL_MODE_* */
+#define LR_STATE            7         /* WQ_GBL_ST_*, WQ_RM_ST_* */
+#define LR_REASON           8         /* WQ_GBL_R_*, WQ_RM_R_* */
+#define LR_PHASE            9
+#define LR_PATHK            10        /* WQ_RM_PATH_* */
+#define LR_FLAGS            11        /* LR_F_* */
+#define LR_RTT              12        /* u16 */
+#define LR_DELAY            14
+#define LR_SEAT             15
+#define LR_EXPIRES          16        /* u16 */
+#define LR_POLICY_NOW       18        /* WQ_RM_POL_* */
+#define LR_HCAPS            19        /* LR_HC_*: what the host does on top of the rooms (0 = an older host) */
+#define LR_CODE             20        /* char[WQ_GBL_CODE_LEN] */
+#define LR_PEER             27        /* char[WQ_A_GBL_PEER_LEN] */
+#define LR_PEERHW           60        /* char[WQ_RM_PEERHW_LEN] */
+#define LR_RES_GEN          80
+#define LR_RES_REASON       81
+#define LR_RES_SECS         82        /* u16 */
+#define LR_RES_KIND         84
+#define LR_HOST_LEN         96        /* +0..+95: the host's */
+#define LR_SEEN             96        /* the menu's */
+#define LR_POLICY           97        /* WQ_RM_POL_* */
+#define LR_G_RES            104       /* LR_G_* */
+#define LR_G_CLASS          105       /* LR_CLASS_* */
+#define LR_G_FLAGS          106       /* LR_GF_* */
+#define LR_G_LEN            24        /* +104..+127: what the menu zeroes before SNES_CMD_LINK_GAME */
+#define LR_FP_RES           107       /* SNES_CMD_LINK_FP: LR_G_* */
+#define LR_FP_CLASS         108       /* LR_CLASS_* */
+#define LR_FP_HDRS          109       /* the classes read, bit n-1 = LF_HDR n */
+#define LR_FP_SIZE          110       /* u32: the ROM's size without a copier header */
+#define LR_FP_BYTES         114       /* 3 x 4 B: the bytes at LF_HDR_OFF(1..3) */
+#define LR_FP_LEN           19        /* +107..+125 */
+#define LR_PATH             128
+#define LR_PATH_LEN         256       /* with its NUL */
+#define LR_F_PAIRED         0x01      /* = WQ_GBLF_PAIRED */
+#define LR_F_NOGAME         0x02      /* = WQ_GBLF_NOGAME */
+#define LR_F_ALTERN         0x04      /* = WQ_GBLF_ALTERN */
+#define LR_HC_LPGAMES       0x01      /* LR_HCAPS: the host answers WIFI_OP_LP_GAMES */
+#define LR_HC_GBBOOT        0x02      /* ... it starts LR_PATH for a link cable room asked with WQ_RM_RF_PATH */
+#define LR_G_OK             1
+#define LR_G_FAIL           2
+#define LR_G_PENDING        0xFF      /* what the menu writes before the command */
+#define LR_CLASS_SNES       0         /* a Super NES ROM image */
+#define LR_CLASS_GB         1         /* a Game Boy one (.gb, .gbc) */
+#define LR_CLASS_OTHER      2         /* anything else: no room for it */
+#define LR_GF_PATCH         0x01      /* the list entry carries a patch */
+_Static_assert(LR_POLICY_NOW + 1 == LR_HCAPS && LR_HCAPS + 1 == LR_CODE, "LROOM's host capabilities sit between the policy and the code");
+_Static_assert(LR_CODE + WQ_GBL_CODE_LEN == LR_PEER && LR_PEER + WQ_A_GBL_PEER_LEN == LR_PEERHW
+               && LR_PEERHW + WQ_RM_PEERHW_LEN == LR_RES_GEN && LR_RES_KIND < LR_HOST_LEN && LR_SEEN == LR_HOST_LEN
+               && LR_POLICY < LR_G_RES && LR_G_RES + LR_G_LEN == LR_PATH && LR_PATH + LR_PATH_LEN <= LROOM_SIZE,
+               "LROOM's fields overlap");
+_Static_assert(LR_F_PAIRED == WQ_GBLF_PAIRED && LR_F_NOGAME == WQ_GBLF_NOGAME && LR_F_ALTERN == WQ_GBLF_ALTERN,
+               "LROOM's flags are the answer's");
+_Static_assert(LR_G_FLAGS < LR_FP_RES && LR_FP_RES + 1 == LR_FP_CLASS && LR_FP_CLASS + 1 == LR_FP_HDRS
+               && LR_FP_HDRS + 1 == LR_FP_SIZE && LR_FP_SIZE + 4 == LR_FP_BYTES && LR_FP_BYTES + 12 == LR_FP_RES + LR_FP_LEN
+               && LR_FP_RES + LR_FP_LEN <= LR_G_RES + LR_G_LEN, "SNES_CMD_LINK_FP's answer sits in LROOM's firmware part, before LR_PATH");
+
+/* LPFP (SRAM_LPFP_ADDR) */
+#define LPFP_SIZE           256
+#define LPFP_VERSION        1
+#define LF_MAGIC            0         /* 'L','F' */
+#define LF_VER              2
+#define LF_N                3         /* entries */
+#define LF_GEN              4         /* +1 at every publication (0 skipped), written last */
+#define LF_FLAGS            5         /* LF_F_* */
+#define LF_HDR_LEN          8
+#define LF_ENT              8
+#define LF_E_SIZE           0         /* 3 B LE: the ROM's size without a copier header */
+#define LF_E_HDR            3         /* LF_HDR_* */
+#define LF_E_BYTES          4         /* 4 B: the ROM's bytes at LF_HDR_OFF(LF_E_HDR) */
+#define LF_MAX              ((LPFP_SIZE - LF_HDR_LEN) / LF_ENT)   /* 31 */
+#define LF_F_PARTIAL        0x01      /* the list has games the block does not hold: grey nothing by it */
+#define LF_HDR_LOROM        1         /* the internal header's checksum complement + checksum at ROM offset $7FDC */
+#define LF_HDR_HIROM        2         /* ... at $FFDC */
+#define LF_HDR_EXHIROM      3         /* ... at $40FFDC */
+#define LF_HDR_OFF(n)       ((n) == LF_HDR_LOROM ? 0x7FDCUL : (n) == LF_HDR_HIROM ? 0xFFDCUL : 0x40FFDCUL)
+_Static_assert(LF_HDR_LEN + LF_MAX * LF_ENT == LPFP_SIZE && LF_E_BYTES + 4 == LF_ENT, "LPFP's entries fill the block");
+
 /* CLOUDIDX (SRAM_CLOUDIDX_ADDR) */
 /* RALIST (SRAM_RALIST_ADDR) */
 #define RALIST_SIZE         0x10000
@@ -903,10 +1620,21 @@ void netblk_wifi_req(void);
 void netblk_menu(void);
 void netblk_bsx_wait(void);                                   /* BS-X: the host's page window, bounded */
 void netblk_host_watch(void);                                 /* menu loop: clears the area of a host gone quiet */
+void netblk_gblink_watch(void);                               /* game loop: a host gone quiet lets go of the Game Boy link port */
 void netblk_cfg(void);                                        /* SNES_CMD_SAVE_CFG: the caps again, NB_EV_CFG_CHANGED */
 void netblk_ra_sfx_game(void);                                /* RA_SFX: a game starts, older requests done */
 void netblk_ra_sfx_poll(void);                                /* RA_SFX: both game loops, every turn (~100 ms gate) */
 void netblk_ra_sfx_reset(void);                               /* RA_SFX: the console's reset line moved */
+
+/* Link Play (LPARM) */
+extern uint8_t linkplay_on;                                   /* the game running was loaded in the mode */
+void linkplay_load(uint8_t is_menu);                          /* load_rom: decides the mode, CFG's part of it */
+void linkplay_fill(void);                                     /* the cart's RAM filled with LP_FILL */
+uint8_t linkplay_poll(void);                                  /* both game loops, every turn: 1 = leave the game */
+uint8_t linkplay_stage_wanted(void);                          /* the load's block asked for the save staged (LP_F_SAVE) */
+void linkplay_staged(uint8_t res, uint32_t len, uint32_t crc);  /* ... and what came of it (LP_SV_*) */
+uint8_t linkplay_keep_due(void);                              /* prepare_reset: the session's RAM goes to the Link Play save (LP_F_KEEP) */
+void linkplay_reset(void);                                    /* snes_reset_held: the window to the RAM (LP_APPLY) */
 
 #define netblk_exit()  netblk_mode(NB_MODE_BOOT, NB_EV_GAME_EXIT, 0)
 

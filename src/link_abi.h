@@ -30,9 +30,9 @@
    link_abi.h: the addresses of the cartridge's map that a host on the USB port uses
 
    The host (the sd2snes+ Link, or any program on the other end of the USB cable) reads and
-   writes these blocks with VGET/VPUT, space SNES.  Their layouts are in netblk.h and radio.h;
-   the rest of the map, and the guards that keep these regions clear of their neighbours,
-   are in memmap.h, which includes this file.  Lockstep with snes/memmap.i65.
+   writes these blocks with VGET/VPUT, space SNES.  Their layouts are in netblk.h, radio.h and
+   linkplay.h; the rest of the map, and the guards that keep these regions clear of their
+   neighbours, are in memmap.h, which includes this file.  Lockstep with snes/memmap.i65.
 
    Macros only -- no storage, no includes.
 */
@@ -41,10 +41,14 @@
 #define LINK_ABI_H
 
 #define SRAM_WIFI_ADDR         (0xFF4000L) /* WIFI_BLK, the menu's requests to the host and its answers (WQ_* in netblk.h) */
+#define SRAM_LPARM_ADDR        (0xFF43C0L) /* LPARM, the Link Play arming block (netblk.h, linkplay.h) */
 #define SRAM_RA_SFX_ADDR       (0xFF43F8L) /* RA_SFX, the RetroAchievements unlock sound's mailbox (netblk.h) */
 #define SRAM_RADIO_ADDR        (0xFF4400L) /* RADIO_BLK, the internet radio (radio.h) */
 #define SRAM_RADIO_DIAG_ADDR   (0xFF4540L) /* RADIO_DIAG, the radio's diagnostics (radio.h) */
+#define SRAM_LROOM_ADDR        (0xFF4640L) /* LROOM, the rooms of Link Play and the link cable (netblk.h) */
+#define SRAM_LPFP_ADDR         (0xFF4800L) /* LPFP, the Link Play image's fingerprint (netblk.h) */
 #define SRAM_GIFILE_ADDR       (0xFF5E00L) /* GIFILE, the file whose CRC32 the info screen shows (netblk.h) */
+#define SRAM_LP_SAVE_ADDR      (0xCC0000L) /* the Link Play session's shared save, 128 KB at most (netblk.h, LP_F_SAVE) */
 #define SRAM_RALIST_ADDR       (0xDE0000L) /* RALIST, the RetroAchievements list, one bank (netblk.h) */
 #define SRAM_CLOUDIDX_ADDR     (0xEC0000L) /* CLOUDIDX, the cloud's save index, 32 KB (netblk.h) */
 #define SRAM_RALOOK_ADDR       (0xEE0000L) /* RALOOK, the RetroAchievements lookup, one bank (netblk.h) */

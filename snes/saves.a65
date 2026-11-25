@@ -11,7 +11,11 @@
 ;  with a block per kind (a blue header naming the kind and the Date / Size columns, one row
 ;  per slot, green on the slot the game starts with, like the in-game menu), the buttons'
 ;  hint at the bottom, and a list loop of its own (sv_loop) whose bar skips the header,
-;  blank and hint lines.  With the sd2snes+ Link paired, a "Cloud" column after the size says
+;  blank and hint lines.  Under the battery saves, a "Link Play" row is the game's Link Play
+;  save (<stem>.lp.srm, the shared save of its sessions, SVF_LP: once the file is there; its
+;  name is the rooms' title, text_link_rm_title, the same in every language): it
+;  duplicates to and from the slots and deletes like one, and no game starts with it
+;  (kind << 4 | slot = SV_SLOT_LP).  With the sd2snes+ Link paired, a "Cloud" column after the size says
 ;  whether each slot has its copy in the cloud (the firmware compares the slots with the
 ;  Link's index: SVF_CLOUD, SVE_CLOUD; the texts are bank $C4's, link.a65 cloud_*), and a slot
 ;  with a copy there gets "Delete from the cloud".  Without the flag the screen is the same as
@@ -26,19 +30,22 @@
 ;
 ;  Runs with DBR = 0 and DP = 0 (the menu's variables are reached by long addressing, or
 ;  absolute through the low-RAM mirror; the pointers print_src and longptr through the
-;  direct page).  Bank $C3, entered only through the fm_bank_ok gates of savesgate.a65 (a
-;  guide on the game info screen borrows the bank); the $C0 routines are reached through the ui_call_* / gi_call_*
-;  trampolines.
+;  direct page).  Bank $C4, entered only through the fm_bank_ok gates of savesgate.a65 and
+;  then the c4_bank_ok stubs of savesstub.a65 in $C3 (a guide on the game info screen borrows
+;  both banks); the $C0 routines are reached through the ui_call_* / gi_call_* trampolines.
 ; ======================================================================
-.link page $c3
+.link page $c4
 #include "memmap.i65"
-; memmap.i65 re-asserts '.link page $c0' on include; re-declare $c1 AFTER it (the last
-; '.link page' wins and they emit no bytes) so every byte lands in bank $C1.
-.link page $c3
+; memmap.i65 re-asserts '.link page $c0' on include; re-declare $c4 AFTER it (the last
+; '.link page' wins and they emit no bytes) so every byte lands in bank $C4.
+.link page $c4
 
 ; WRAM scratch: $7E9000-$7E93FF, the unused end of the iris block (memmap.i65), which only
 ; setup_gfx zeroes.  The screen is modal: nothing else runs while it is open.
 #define SV_LINES    $7E9000     ; 16 B: the window's lines: row index, or SVL_*
+#define SV_ROWMAP   $7E9030     ; 16 B: row -> kind << 4 | slot (up to 9 rows)
+#define SV_LPON     $7E9010     ; SVF_LP as the screen opened: the row stays while it is open (a
+                                ;   deleted Link Play save shows "(empty)", the window keeps its size)
 #define SV_NL       $7E9040     ; lines in SV_LINES
 #define SV_DCOL     $7E9041     ; column of the date
 #define SV_W        $7E9042     ; width of every line
@@ -52,44 +59,30 @@
 #define SVL_LEGEND  $82         ; the buttons' hint (text_saves_keys)
 #define SV_ACT      $7E9080     ; a row's actions (up to 4)
 #define SV_DSTT     $7E90E8     ; "duplicate to": the other three slots
-#define SV_LBL      $7E9160     ; the rows' text, SV_LBLW bytes each
+#define SV_LBL      $7E9160     ; the rows' text, SV_LBLW bytes each (9 rows, to $7E9357)
 #define SV_LBLW     56
-#define SV_WHERE    $7E9320     ; SVW_*: where the game is
-#define SV_KS       $7E9321     ; the row acted on: kind << 4 | slot
-#define SV_DST      $7E9322     ; a copy's destination slot
-#define SV_ROW      $7E9323     ; the row acted on
-#define SV_N        $7E9324     ; entries written into the table being built
-#define SV_PAD      $7E9326     ; scratch byte
-#define SV_CROW     $7E9327     ; the row whose text a confirm box shows
-#define SV_ROWMAP   $7E9328     ; 8 B: row -> kind << 4 | slot
-#define SV_DSTMAP   $7E9330     ; 4 B: destination row -> slot
+#define SV_WHERE    $7E9358     ; SVW_*: where the game is
+#define SV_KS       $7E9359     ; the row acted on: kind << 4 | slot
+#define SV_DST      $7E935A     ; a copy's destination slot
+#define SV_ROW      $7E935B     ; the row acted on
+#define SV_N        $7E935C     ; entries written into the table being built
+#define SV_PAD      $7E935E     ; scratch byte
+#define SV_CROW     $7E935F     ; the row whose text a confirm box shows
+#define SV_DSTMAP   $7E9360     ; 4 B: destination row -> slot
 #define SV_PBAK     GI_PBAK      ; 4 B: MCU_PARAM[0..3] across the screen (game info screen, memmap.i65)
-#define SV_SAVE     $7E9338     ; 4 levels x SV_SAVEW: the caller's window/list state
+#define SV_SAVE     $7E9364     ; 4 levels x SV_SAVEW: the caller's window/list state
 #define SV_SAVEW    11
-#define SV_E        $7E9370     ; the entry being written, as it goes into a table (23 B)
-#define SV_T        $7E9388     ; scratch word
-#define SV_CNAME    $7E9390     ; the confirm box's "Slot N - <date>" (up to 40 B, to $7E93B7)
+#define SV_E        $7E9390     ; the entry being written, as it goes into a table (23 B)
+#define SV_T        $7E93A8     ; scratch word
+#define SV_CNAME    $7E93AA     ; the confirm box's "Slot N - <date>" (up to 40 B, to $7E93D1)
 
 ; ======================================================================
-;  Entry points.  Any DBR/DP in, rtl out.
+;  Entry points, from the stubs of savesstub.a65.  Any DBR/DP in, rtl out.
 ;  The context menus' "Saves..." rows (MTYPE_FUNC_CLOSE): MCU_PARAM already holds the game,
-;  the browser selection or the Recents/Favorites index, as for the rows around them.
+;  the browser selection or the Recents/Favorites index, as for the rows around them.  The
+;  stub pushed P and left A = SVW_* (.as).
 ; ======================================================================
-saves_ctx_browser_c3:
-  php
-  sep #$20 : .as
-  lda #SVW_BROWSER
-  bra sv_ctx
-saves_ctx_recent_c3:
-  php
-  sep #$20 : .as
-  lda #SVW_RECENT
-  bra sv_ctx
-saves_ctx_fav_c3:
-  php
-  sep #$20 : .as
-  lda #SVW_FAV
-sv_ctx:
+saves_ctx_c4:
   .as
   phb
   phd
@@ -131,7 +124,7 @@ sv_env:
 ;  context menu, and the info screen is queried and rebuilt on the way back.  MCU_PARAM
 ;  [0..3] is kept across (for Recents/Favorites its low byte IS the index the query needs).
 ; ----------------------------------------------------------------------
-saves_from_gi_c3:
+saves_from_gi_c4:
   php
   phb
   phd
@@ -217,6 +210,9 @@ saves_screen:
   lda @SAVES_BLK
   cmp #$53                                  ; 'S': a firmware without this command just ACKs
   bne ss_nofw
+  lda @SAVES_BLK+SVB_FLAGS
+  and #SVF_LP
+  sta @SV_LPON
   jsr sv_build
   ldx #!text_filesel_context_saves           ; the title: the row that opened the screen
   stx window_taddr
@@ -492,8 +488,16 @@ svc_end:
   pla
   rts
 
-; sv_slotname: "Slot N" (the slot in SV_KS) to $7E:X.
+; sv_slotname: "Slot N" (the slot in SV_KS), or "Link Play", to $7E:X.
 sv_slotname:
+  .as
+  lda @SV_KS
+  cmp #SV_SLOT_LP
+  bne svs_slot
+  ldy #!text_link_rm_title
+  lda #^text_link_rm_title
+  jmp sv_cps
+svs_slot:
   .as
   ldy #!text_saves_slot
   lda #^text_saves_slot
@@ -680,8 +684,8 @@ sv_nested:
 ; ======================================================================
 
 ; sv_build: the lines, the row texts and the window geometry from SAVES_BLK.  .as/.xl.
-;   line 0 pad, the battery saves' header, their rows (4, or 1 with slots off); when the
-;   game has savestates a blank, their header and rows; a blank and the buttons' hint.
+;   line 0 pad, the battery saves' header, their rows (4, or 1 with slots off) and the Link
+;   Play save's (SVF_LP); when the game has savestates a blank, their header and rows; a blank and the buttons' hint.
 sv_build:
   .as
   jsr sv_geom
@@ -699,6 +703,13 @@ svb_srm:
   lda #SVF_SRM_SLOTS
   jsr svb_more
   bcc svb_srm
+  lda @SV_LPON                               ; the Link Play save, under the battery saves
+  beq svb_nolp
+  lda #SV_SLOT_LP
+  sta @SV_KS
+  jsr sv_add_row
+svb_nolp:
+  .as
   lda @SAVES_BLK+SVB_FLAGS
   and #SVF_STATES
   beq svb_legend
@@ -722,7 +733,8 @@ svb_legend:
   jsr sv_line
 svb_geo:
   .as
-  ; w = SV_W + 4, centred on an even column; h = lines + 3, centred in text rows 9..25.
+  ; w = SV_W + 4, centred on an even column; h = lines + 3, centred in text rows 9..25 (18
+  ; with every row, the Link Play save's too: from row 9).
   ; Even, because under the scrolling background a map word of the composed layer covers
   ; two columns (an even one and the odd one after it) with ONE palette, the left one's
   ; when it is not blank: a left border on an odd column took the grey of the context
@@ -744,6 +756,10 @@ svb_geo:
   eor #$ff
   sec
   adc #17                                   ; 17 - h
+  bpl svb_ytop                              ; the Link Play row makes it 18 high, one more than
+  lda #$00                                  ;   rows 9..25: from row 9, the dimmed area's own
+svb_ytop:                                   ;   height (sfg_backdrop), not from 9 + $7F
+  .as
   lsr
   clc
   adc #$09
@@ -803,6 +819,12 @@ sv_geom:
   clc
   adc #$04                                   ; "  " + the word + " N"
   jsr svg_max
+  ldy #!text_link_rm_title
+  lda #^text_link_rm_title
+  jsr svg_len
+  inc
+  inc                                        ; "  Link Play"
+  jsr svg_max
   lda @SV_DCOL
   clc
   adc #$04
@@ -823,15 +845,11 @@ svg_sw:
   lda #$00
   sta @SV_CCOL
   ; fall through
-; sv_cloud_geom: the cloud column (link.a65 cloud_geom: SV_CCOL and the wider SV_W), when bank
-; $C4 is there.  Without it SV_W and the rows are what they always were.
+; sv_cloud_geom: the cloud column (link.a65 cloud_geom: SV_CCOL and the wider SV_W; this code
+; runs in bank $C4, so link.a65 is there).
 sv_cloud_geom:
   .as
-  jsr c4_bank_ok
-  bcc scg_out
   jsl @cloud_geom
-scg_out:
-  .as
   rts
 svg_max:
   .as
@@ -965,6 +983,8 @@ scl_end:
 sv_is_sel:
   .as
   lda @SV_KS
+  cmp #SV_SLOT_LP                            ; no game starts with the Link Play save
+  beq sis_no
   and #$10
   bne sis_state
   lda @SAVES_BLK+SVB_FLAGS
@@ -994,8 +1014,8 @@ sis_yes:
   sec
   rts
 
-; sv_entry_ptr: longptr = SAVES_BLK entry of the slot in SV_KS, A = its flags (bit0 = the
-; file exists).  .as/.xl, keeps X.
+; sv_entry_ptr: longptr = SAVES_BLK entry of the slot in SV_KS (the Link Play save's is the
+; last), A = its flags (bit0 = the file exists).  .as/.xl, keeps X.
 sv_entry_ptr:
   .as
   lda @SV_KS
@@ -1004,9 +1024,14 @@ sv_entry_ptr:
   lsr                                       ; kind * 4
   sta @SV_PAD
   lda @SV_KS
+  and #$04
+  asl                                       ; the Link Play save ($04): entry 8
+  ora @SV_PAD
+  sta @SV_PAD
+  lda @SV_KS
   and #$03
   clc
-  adc @SV_PAD                               ; entry index 0..7
+  adc @SV_PAD                               ; entry index 0..8
   rep #$20 : .al
   and #$00ff
   asl
@@ -1134,8 +1159,9 @@ sea_done:
 ;  A on a slot (sv_loop): the slot's actions, a show_menu next to the row, titled with the
 ;  slot.  Back from the actions, the rows are rebuilt from the block the firmware
 ;  republished and reprinted.  .as/.xl, DBR = 0.
-;    Start the game with this slot -- when its kind has slots
-;    Duplicate to...               -- when the file exists and its kind has slots
+;    Start the game with this slot -- when its kind has slots (not the Link Play save)
+;    Duplicate to...               -- when the file exists and there is another slot of its
+;                                     kind (or, for a battery save, the Link Play save)
 ;    Delete                        -- when the file exists
 ;    Delete from the cloud         -- when the cloud column says the cloud has a copy
 ; ======================================================================
@@ -1163,6 +1189,9 @@ saves_row:
   sta @SV_E
   jsr sv_kind_slots
   beq sr_copy
+  lda @SV_KS
+  cmp #SV_SLOT_LP
+  beq sr_copy
   ldx #!text_saves_use
   lda #^text_saves_use
   ldy #!saves_act_use-1
@@ -1172,7 +1201,7 @@ sr_copy:
   jsr sv_entry_ptr
   and #$01
   beq sr_cloud
-  jsr sv_kind_slots
+  jsr sv_can_copy
   beq sr_del
   ldx #!text_saves_copy
   lda #^text_saves_copy
@@ -1265,6 +1294,21 @@ sks_test:
   and @SAVES_BLK+SVB_FLAGS
   rts
 
+; sv_can_copy: A (Z clear) = nonzero when the slot in SV_KS has somewhere to be duplicated to:
+; another slot of its kind, or, for a battery save, the Link Play save (and back).  .as.
+sv_can_copy:
+  .as
+  lda @SV_KS
+  and #$10
+  bne sv_kind_slots
+  lda @SV_LPON
+  bne scc_out
+  lda @SAVES_BLK+SVB_FLAGS
+  and #SVF_SRM_SLOTS
+scc_out:
+  .as
+  rts
+
 ; ----------------------------------------------------------------------
 ;  The actions (MTYPE_FUNC_CLOSE of SV_ACT).  Called by show_menu, rtl out.
 ; ----------------------------------------------------------------------
@@ -1335,7 +1379,9 @@ sacd_out:
   plp
   rtl
 
-; saves_act_copy: the other slots of the same kind; the destination's own row does the copy.
+; saves_act_copy: the other slots of the same kind (slot 1 alone when its kind has no slots) and,
+; between a battery save and the Link Play save, the other one; the destination's own row does
+; the copy.
 saves_act_copy:
   php
   phb
@@ -1360,9 +1406,46 @@ saves_act_copy:
 sac_loop:
   .as
   lda @SV_KS
-  and #$03
+  and #$07                                  ; the Link Play save ($04) is no slot
   cmp @SV_DST
   beq sac_next                              ; not onto itself
+  lda @SV_DST
+  beq sac_one                               ; slot 1 is there with the slots off too
+  jsr sv_kind_slots
+  beq sac_next
+sac_one:
+  .as
+  jsr sac_put
+sac_next:
+  .as
+  lda @SV_DST
+  inc
+  sta @SV_DST
+  cmp #SV_SLOT_LP
+  bcc sac_loop
+  lda @SV_KS                                ; SV_DST = SV_SLOT_LP: the Link Play save, for a
+  cmp #SV_SLOT_LP                           ;   battery save that is not it
+  beq sac_end
+  and #$10
+  bne sac_end
+  lda @SV_LPON
+  beq sac_end
+  jsr sac_put
+sac_end:
+  .as
+  ldx #!SV_DSTT
+  jsr sv_end
+  ldx #SV_SAVEW*2
+  ldy #!SV_DSTT
+  jsr sv_nested
+  pld
+  plb
+  plp
+  rtl
+
+; sac_put: destination SV_DST (its row's text as the label) into SV_DSTT.  .as/.xl.
+sac_put:
+  .as
   rep #$20 : .al
   lda @SV_N
   and #$00ff
@@ -1377,47 +1460,43 @@ sac_loop:
   sta @SV_E+1
   sep #$20 : .as
   ldx #!SV_DSTT
-  jsr sv_put
-sac_next:
-  .as
-  lda @SV_DST
-  inc
-  sta @SV_DST
-  cmp #$04
-  bcc sac_loop
-  ldx #!SV_DSTT
-  jsr sv_end
-  ldx #SV_SAVEW*2
-  ldy #!SV_DSTT
-  jsr sv_nested
-  pld
-  plb
-  plp
-  rtl
+  jmp sv_put
 
 ; the row of slot SV_DST of the kind in SV_KS: the battery saves come first (4 rows when
-; their slots are on, else 1), then the savestates.  .as.
+; their slots are on, else 1), then the Link Play save's (SVF_LP), then the savestates.  .as.
 sv_row_of:
   .as
   lda @SV_KS
   and #$10
-  beq sro_srm
+  bne sro_state
+  lda @SV_DST
+  cmp #SV_SLOT_LP
+  beq sro_srmrows                           ; the Link Play save: right after the battery saves
+  rts
+sro_state:
+  .as
+  lda @SV_LPON
+  beq sro_nolp
+  lda #$01
+sro_nolp:
+  .as
+  clc
+  adc @SV_DST
+  sta @SV_PAD
+  jsr sro_srmrows
+  clc
+  adc @SV_PAD
+  rts
+sro_srmrows:
+  .as
   lda @SAVES_BLK+SVB_FLAGS
   and #SVF_SRM_SLOTS
   beq sro_one
   lda #$04
-  bra sro_add
+  rts
 sro_one:
   .as
   lda #$01
-sro_add:
-  .as
-  clc
-  adc @SV_DST
-  rts
-sro_srm:
-  .as
-  lda @SV_DST
   rts
 
 ; A on a destination (MTYPE_FUNC_CLOSE of SV_DSTT): confirm over a save, then copy.

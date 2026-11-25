@@ -230,14 +230,20 @@ void savestate_program() {
                       || dsp_ok || sa1_ok || gsu_ok || obc1_ok || sdd1_ok || cx4_ok);
   int overlay_only = !savestate_ok
                   && CFG.enable_ingame_hook && CFG.enable_cheat_overlay;
+  /* Link Play (netblk.h, LPARM): no states either.  A state is one console's: loading it on
+     one side of a lockstep session leaves the other console in another game for good.  The
+     mode turns the hook off (linkplay_load), which already keeps the handler from running;
+     not installing it also skips the 320 KB read of the slot's state at the load. */
+  uint8_t locked = linkplay_on;
 #ifdef CONFIG_RA_SNAP
   /* RetroAchievements hardcore: no states, and no in-game menu either (its cheat
      list, trainer and cheat editor are all forbidden there) */
-  if(ra_hardcore) {
+  locked |= ra_hardcore;
+#endif
+  if(locked) {
     savestate_ok = overlay_only = 0;
     sram_writebyte(0, SS_CTRL_ADDR);   /* the handler is off too; this only keeps the flag honest */
   }
-#endif
 
   savestate_enable_handler(savestate_ok || overlay_only);
   if(savestate_ok) {
