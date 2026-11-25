@@ -64,6 +64,12 @@
 #define IPS_DLGMODE_OFFSET 1
 #define IPS_DLGMODE_PATCH  0
 #define IPS_DLGMODE_SLOTB  1
+#define IPS_DLGMODE_MSU    2   /* the MSU-1 pack of a game that has more than one (msupack.c) */
+/* Byte +2: the rows of the MSU-1 pack list the same query made (msupack.c), past its row 0;
+   0 = none.  The menu zeroes it before the query (an older firmware never writes it) and,
+   after the patch dialog, turns the dialog over to that list.  Lockstep with IPS_MSUPACKS
+   in snes/memmap.i65. */
+#define IPS_MSUPACKS_OFFSET 2
 
 #define IPS_FLAGS_BASE   16
 /* Byte offset of the first display slot within the text half */

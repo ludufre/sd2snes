@@ -348,7 +348,11 @@ extern uint8_t cfg_load_err;     /* why the last cfg_load could not run (OVL_ERR
 
 int cfg_validity_check_listed_games(const uint8_t *listfilename);
 int cfg_add_listed_game(const uint8_t *listfilename, uint8_t *fn, bool evict_oldest);
-int cfg_add_listed_game_patched(const uint8_t *listfilename, uint8_t *fn, const char *patch_basename, bool evict_oldest);
+/* "<rom>[\t<patch_basename>[\t<pack>]]": either tag may be NULL/empty (a pack with no patch
+   is "<rom>\t\t<pack>").  <pack> is the MSU-1 pack's "<folder>/<msu stem>", relative to the
+   ROM's directory (msupack.c). */
+int cfg_add_listed_game_patched(const uint8_t *listfilename, uint8_t *fn, const char *patch_basename,
+                                const char *pack, bool evict_oldest);
 int cfg_remove_listed_game(const uint8_t *listfilename, uint8_t index_to_remove);
 /* Map an on-screen list index back to the favorites.cfg file index.  Favorites are
    sorted at display time only (the file keeps insertion order, so the toggle is
@@ -358,6 +362,10 @@ uint8_t listed_game_resolve_index(const uint8_t *listfile, uint8_t menu_idx);
 int cfg_get_listed_game(const uint8_t *listfilename, uint8_t *fn, uint8_t index);
 int cfg_get_listed_game_raw(const uint8_t *listfilename, uint8_t *fn, uint8_t index);
 int cfg_parse_patch_entry(char *entry, char *patchpath, int size);
+/* The "<folder>/<msu stem>" MSU-1 pack tag of a raw list entry (its third field), or NULL.
+   Ask BEFORE cfg_parse_patch_entry cuts the entry; the pointer stays good after the cut,
+   which only ends the ROM part. */
+const char *cfg_entry_pack(const char *entry);
 uint8_t cfg_dump_listed_games_for_snes(const uint8_t *listfilename, uint32_t address, uint8_t write_lastdir);
 
 uint8_t cfg_is_autoboot_enabled(void);

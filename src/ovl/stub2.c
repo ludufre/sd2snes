@@ -1,6 +1,6 @@
 /* Resident veneers of card overlay 2 (src/ovl/ovl2.mk): patchui.c, patchmeta.c,
    patchexp.c, savesop.c, cloudidx.c,
-   menuovl.c, cfglist.c, linkmenu.c.  Macros: stub.h. */
+   menuovl.c, cfglist.c, linkmenu.c, msupack.c.  Macros: stub.h. */
 #include "config.h"
 #include "stub.h"
 #include "patchmeta.h"
@@ -9,6 +9,8 @@
 #include "snes.h"
 #include "menuovl.h"
 #include "linkmenu.h"
+#include "msupack.h"
+#include "fileops.h"
 #include <string.h>
 
 /* no overlay: an empty list, so the dialog opens on "no patch" */
@@ -18,6 +20,7 @@ void query_ips_patches(void)
   current_ips_srm_source[0] = 0;
   current_ips_flags = 0;
   ips_scan_count = 0;
+  msupack_count = 0;     /* and no MSU-1 pack list: the menu zeroed IPS_MSUPACKS */
   sram_writebyte(0, SRAM_IPS_LIST_ADDR);
   sram_writebyte(IPS_DLGMODE_PATCH, SRAM_IPS_LIST_ADDR + IPS_DLGMODE_OFFSET);
 }
@@ -67,3 +70,10 @@ void menuovl_cmd(uint8_t c)
    says so in a popup, a context menu keeps its "Play online..." row as it ever was) */
 void link_game_from(void)        { V(M2, 9, fv_t); }
 void link_fp_from(uint8_t w)     { V(M2, 10, void (*)(uint8_t), w); }
+
+/* no overlay: no pick to make (the query that offered one ran in the overlay) */
+void msupack_pick(uint8_t i)
+{
+  file_buf[0] = 0;
+  V(M2, 11, void (*)(uint8_t), i);
+}

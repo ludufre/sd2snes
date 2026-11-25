@@ -1748,6 +1748,14 @@
 #define IPS_DLGMODE                 $FF5001
 #define IPS_DLGMODE_PATCH           $00
 #define IPS_DLGMODE_SLOTB           $01
+#define IPS_DLGMODE_MSU             $02   /* the MSU-1 pack list (src/msupack.c): no flags bytes, rows at MSUPACK_NAMES */
+#define IPS_MSUPACKS                $FF5002  /* rows of the MSU-1 pack list the patch query made, past its row 0 (0 = none); the menu zeroes it before the query. Lockstep with IPS_MSUPACKS_OFFSET in src/patch.h */
+/* The MSU-1 pack list (src/msupack.c, SRAM_MSUPACK_LIST_ADDR + MSUPACK_* in src/msupack.h):
+   the dialog's title, its row 0 (the ROM's own pack) and its rows, IPS_NAME_LEN (64) each.
+   Bank $DA, SNES read-only like IPS_TEXT. */
+#define MSUPACK_TITLE               $DA8000
+#define MSUPACK_ROW0                $DA8040
+#define MSUPACK_NAMES               $DA8100
 
 #define IPS_LIST                    $FF5000  /* count + flags, SNES-writable */
 /* $FF5E00-$FF5F0F: GIFILE, the firmware's and the Link's (SRAM_GIFILE_ADDR, src/memmap.h): the menu never touches it */

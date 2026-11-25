@@ -435,22 +435,38 @@ uint8_t listed_game_resolve_index(const uint8_t *listfile, uint8_t menu_idx) {
 /* The on-screen display name of a list entry, written to out (>= 256 bytes).
    Mirrors what cfg_dump_listed_games_for_snes shows: a patch-aware
    "<rom>\t<patch>" entry displays the patch basename without extension; a plain
-   entry displays the ROM basename.  Used both for the SNES dump and to derive
-   the sort key, so the two never diverge. */
+   entry displays the ROM basename.  An entry that carries an MSU-1 pack
+   ("<rom>\t<patch>\t<folder>/<stem>", the patch possibly empty) adds the pack's
+   label in brackets -- what its folder has past the ROM stem, as in the pack list --
+   so the same game with two packs is two rows the user can tell apart.  Used both
+   for the SNES dump and to derive the sort key, so the two never diverge. */
 static void listed_game_display_key(const TCHAR *entry, TCHAR *out) {
   TCHAR tmp[256];
   strlcpy_nul(tmp, entry, sizeof(tmp));
   char *tab = strchr(tmp, '\t');
+  char *pack = tab ? strchr(tab + 1, '\t') : NULL;
   char *disp;
-  if(tab) {
+  if(pack) *pack++ = 0;
+  if(tab) *tab = 0;
+  if(tab && tab[1]) {
     disp = tab + 1;
     char *dot = strrchr(disp, '.');
     if(dot) *dot = 0;
   } else {
-    char *slash = strrchr(tmp, '/');
-    disp = slash ? slash + 1 : tmp;
+    disp = (char*)path_leaf(tmp);
   }
   strlcpy_nul(out, disp, 256);
+  if(pack) {
+    char *slash = strchr(pack, '/');
+    size_t n = strlen(out);
+    if(slash) *slash = 0;              /* the folder: the stem inside it says nothing */
+    pack = (char*)msupack_label(pack, name_stem_len(path_leaf(tmp)));
+    if(n + 3 + strlen(pack) < 256) {
+      strcpy(out + n, " [");
+      strcat(out, pack);
+      strcat(out, "]");
+    }
+  }
 }
 
 /* The recent/favorite list functions below are STREAMING: they process one
@@ -538,7 +554,7 @@ int cfg_validity_check_listed_games(const uint8_t *listfilename) {
 }
 
 int cfg_add_listed_game_patched(const uint8_t *listfilename, uint8_t *fn,
-                                const char *patch_basename, bool evict_oldest) {
+                                const char *patch_basename, const char *pack, bool evict_oldest) {
   int cap = listed_game_cap(listfilename);
   int count = 0, found = 0, written = 0;
   TCHAR fqfn[256];
@@ -554,11 +570,25 @@ int cfg_add_listed_game_patched(const uint8_t *listfilename, uint8_t *fn,
      (graceful degrade to base-only otherwise; bounded strncat, never snprintf —
      keeps -Werror=format-truncation happy).  The dedup/write below operate on the
      whole fqfn, so a patched entry stays distinct from the plain ROM. */
-  if(patch_basename && patch_basename[0]) {
+  {
+    /* The MSU-1 pack goes in a third field ("<rom>\t\t<pack>" without a patch).  If both
+       tags do not fit, the pack is dropped first: the patch is what the saves are filed
+       under. */
     size_t cur = strlen(fqfn);
-    if(cur + 1 + strlen(patch_basename) < 255) {
-      strncat(fqfn, "\t", 256 - cur - 1);
-      strncat(fqfn, patch_basename, 256 - strlen(fqfn) - 1);
+    size_t plen = patch_basename ? strlen(patch_basename) : 0;
+    size_t klen = pack && *pack ? strlen(pack) + 1 : 0;
+    if(cur + 1 + plen + klen >= 255) klen = 0;
+    if((plen || klen) && cur + 1 + plen + klen < 255) {
+      char *d = fqfn + cur;
+      *d++ = '\t';
+      if(plen) memcpy(d, patch_basename, plen);
+      d += plen;
+      if(klen) {
+        *d++ = '\t';
+        memcpy(d, pack, klen - 1);
+        d += klen - 1;
+      }
+      *d = 0;
     }
   }
   /* Pass 1: count valid entries + detect an existing copy (dedup), streaming one
@@ -608,7 +638,7 @@ int cfg_add_listed_game_patched(const uint8_t *listfilename, uint8_t *fn,
 }
 
 int cfg_add_listed_game(const uint8_t *listfilename, uint8_t *fn, bool evict_oldest) {
-  return cfg_add_listed_game_patched(listfilename, fn, NULL, evict_oldest);
+  return cfg_add_listed_game_patched(listfilename, fn, NULL, NULL, evict_oldest);
 }
 
 int cfg_get_listed_game_raw(const uint8_t *listfilename, uint8_t *fn, uint8_t index) {
@@ -634,19 +664,22 @@ int cfg_get_listed_game(const uint8_t *listfilename, uint8_t *fn, uint8_t index)
   return err;
 }
 
-/* Split a raw list entry of the form "<rom_path>\t<patch_basename>" in place.
-   Truncates `entry` at the tab so it becomes the bare base ROM path, and builds
+/* Split a raw list entry of the form "<rom_path>\t<patch_basename>[\t<pack>]" in place.
+   Truncates `entry` at the first tab so it becomes the bare base ROM path, and builds
    the patch's full SD path into `patchpath` (= the ROM's directory + the stored
    patch basename; patches always live alongside their ROM, see ips_find_patches).
-   Returns 1 when a patch tag was present, 0 otherwise (entry left untouched). */
+   Returns 1 when a patch tag was present, 0 otherwise -- an entry with only an MSU-1
+   pack ("<rom>\t\t<pack>") is cut to its ROM all the same, and its pack stays where
+   cfg_entry_pack finds it. */
 int cfg_parse_patch_entry(char *entry, char *patchpath, int size) {
   char *tab = strchr(entry, '\t');
+  if(size) patchpath[0] = 0;
   if(!tab) {
-    if(size) patchpath[0] = 0;
     return 0;
   }
   *tab = 0;                            /* entry -> base ROM path */
   const char *patch_basename = tab + 1;
+  if(*patch_basename == 0 || *patch_basename == '\t') return 0;
   int n = 0;
   char *slash = strrchr(entry, '/');
   if(slash) {
@@ -655,9 +688,15 @@ int cfg_parse_patch_entry(char *entry, char *patchpath, int size) {
   } else if(n < size - 1) {
     patchpath[n++] = '/';
   }
-  for(const char *p = patch_basename; *p && n < size - 1; p++) patchpath[n++] = *p;
+  for(const char *p = patch_basename; *p && *p != '\t' && n < size - 1; p++) patchpath[n++] = *p;
   patchpath[n] = 0;
   return 1;
+}
+
+const char *cfg_entry_pack(const char *entry) {
+  const char *t = strchr(entry, '\t');
+  if(t) t = strchr(t + 1, '\t');
+  return (t && t[1]) ? t + 1 : NULL;
 }
 
 /**

@@ -493,6 +493,8 @@ dlg_footer_addr .word 0    ; button legend; the Slot B one has no Y hint
 dlg_footer_bank .byt 0
 dlg_name_cnt    .byt 0     ; characters a name may print (Slot B has no badge column)
 dlg_badge       .byt 0     ; 1 = draw the IPS/BPS badge column
+dlg_names_addr  .word 0    ; the rows' name slots: IPS_NAMES, or MSUPACK_NAMES for the MSU-1 packs
+dlg_names_bank  .byt 0
 
 ;----------RAM connection test screen (snes/memtest.a65) ----------
 ; Own line buffer rather than si_linebuf's: the two screens never coexist, but sharing

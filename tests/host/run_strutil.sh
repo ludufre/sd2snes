@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Conformance test for strlcpy_nul()/path_leaf() (src/strutil.c), compiled against the REAL source.
+# Conformance test for strlcpy_nul()/path_leaf() and the MSU-1 pack name rules (src/strutil.c,
+# src/msupackname.c), compiled against the REAL source.
 # strutil_cli.c pins the result against an independent model and lets ASan own the bounds,
 # using exact-size heap allocations for dst.
 #
@@ -12,5 +13,5 @@ CC="${CC:-cc}"
 mkdir -p build
 
 $CC -O1 -Wall -Wextra -fsanitize=address,undefined -I ../../src \
-    strutil_cli.c ../../src/strutil.c -o build/strutil_cli || exit 1
+    strutil_cli.c ../../src/strutil.c ../../src/msupackname.c -o build/strutil_cli || exit 1
 exec ./build/strutil_cli

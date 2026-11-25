@@ -7,8 +7,8 @@
 ; ===========================================================================
 ; stdlg.a65 -- wording for the pre-boot selection dialog (snes/patch.a65).
 ;
-; The dialog picks an IPS/BPS patch normally, and the Slot B companion cart for a
-; Sufami Turbo minicart.  Both lists have the SAME shape -- a count plus name slots
+; The dialog picks an IPS/BPS patch normally, the Slot B companion cart for a
+; Sufami Turbo minicart, and then the MSU-1 pack of a game that has more than one.  Both lists have the SAME shape -- a count plus name slots
 ; at IPS_NAMES -- because the firmware publishes the minicarts through the patch
 ; contract (sufami_query_slotb in src/sufami.c), so only the words differ and that
 ; is all this file supplies.  Living in $C1 GIVES $C0 back: the caller loses its
@@ -23,9 +23,19 @@ st_dlg_strings:
     php
     sep #$20 : rep #$10 : .as : .xl
 
+    ; the rows' names: the patch list's slots, which the Slot B list shares
+    lda #^IPS_NAMES
+    sta dlg_names_bank
+    rep #$20 : .al
+    lda #!IPS_NAMES
+    sta dlg_names_addr
+    sep #$20 : .as
+
     lda @IPS_DLGMODE
     cmp #IPS_DLGMODE_SLOTB
     beq stdlg_slotb
+    cmp #IPS_DLGMODE_MSU
+    beq stdlg_msu
 
     ; ---- patch selection (the default) ----
     lda #^text_ips_header
@@ -50,26 +60,75 @@ st_dlg_strings:
     plp
     rtl
 
+stdlg_msu:
+    .as : .xl
+    ; ---- the MSU-1 pack (src/msupack.c) ----
+    ; Title, row 0 (the pack next to the ROM, by the ROM's name) and the rows all come
+    ; from the firmware's list in bank $DA: the title is "MSU-1", the format's name in
+    ; every language, so the dialog needs no string of its own here.
+    lda #^MSUPACK_NAMES
+    sta dlg_names_bank
+    sta window_tbank
+    sta dlg_row0_bank
+    rep #$20 : .al
+    lda #!MSUPACK_NAMES
+    sta dlg_names_addr
+    lda #!MSUPACK_TITLE
+    sta window_taddr
+    lda #!MSUPACK_ROW0
+    sta dlg_row0_addr
+    sep #$20 : .as
+    bra stdlg_plain
+
 stdlg_slotb:
+    .as : .xl
     ; ---- Sufami Turbo Slot B ----
     lda #^text_st_slotb_title
     sta window_tbank
     lda #^text_st_slotb_none
     sta dlg_row0_bank
-    lda #^text_st_slotb_footer
-    sta dlg_footer_bank
     rep #$20 : .al
     lda #!text_st_slotb_title
     sta window_taddr
     lda #!text_st_slotb_none
     sta dlg_row0_addr
+    sep #$20 : .as
+stdlg_plain:
+    .as : .xl
+    ; Slot B and the MSU-1 packs: a choice of files, nothing else to show or edit.  Their
+    ; legend is the same (A plays, B goes back, the paging keys).
+    lda #^text_st_slotb_footer
+    sta dlg_footer_bank
+    rep #$20 : .al
     lda #!text_st_slotb_footer
     sta dlg_footer_addr
     sep #$20 : .as
-    lda #$00                    ; nothing for Y to edit on a cart entry, so the legend
-    sta dlg_pickbutton          ; below drops the Y hint too
-    sta dlg_badge               ; every entry is a minicart: an "ST" column says nothing
+    lda #$00                    ; nothing for Y to edit on such an entry, so the legend
+    sta dlg_pickbutton          ; has no Y hint either
+    sta dlg_badge               ; one kind of entry: an "ST"/"MSU" column says nothing
     lda #PS_CNT_SLOTB           ; ...and the name gets that width back
     sta dlg_name_cnt
     plp
+    rtl
+
+; ===========================================================================
+; msupack_prep -- after the patch dialog (or without one): does the game have
+; MSU-1 packs to choose from?  The patch query made that list too (IPS_MSUPACKS
+; rows, src/msupack.c); when it has rows, the dialog is turned over to it -- its
+; count where the dialog reads one, and the MSU-1 wording.  Neither the patch
+; list's flags nor its paths are touched: LOADROM still reads the picked patch.
+; Called with jsl from bank $C0, .as/.xl.  Carry set = show the list.
+; ===========================================================================
+msupack_prep:
+    .as : .xl
+    lda @IPS_MSUPACKS
+    beq mpp_none
+    sta @IPS_LIST
+    lda #IPS_DLGMODE_MSU
+    sta @IPS_DLGMODE
+    sec
+    rtl
+mpp_none:
+    .as : .xl
+    clc
     rtl

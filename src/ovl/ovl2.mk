@@ -16,4 +16,8 @@ OVL2_RENAME += menuovl_cmd
 # fingerprint a context menu holds against the Link's Link Play list (SNES_CMD_LINK_FP)
 OVL2_SRC += linkmenu.c
 OVL2_RENAME += link_game_from link_fp_from
+# the MSU-1 pack list that follows the patch dialog (made by the patch query), and the pick
+# at LOADROM
+OVL2_SRC += msupack.c msupackname.c
+OVL2_RENAME += msupack_pick
 OVL2_BSS = 16

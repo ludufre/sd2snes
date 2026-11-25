@@ -14,6 +14,7 @@
 #include "patch.h"
 #include "patchmeta.h"
 #include "sufami.h"
+#include "msupack.h"
 #include "fontname.h"
 
 #include <stddef.h>
@@ -351,7 +352,8 @@ uint8_t ips_find_patches(const uint8_t *rom_path, uint32_t sram_addr) {
     return count;
 }
 
-/* Patch-aware Recents/Favorites: a list entry may be "<rom>\t<patch_basename>".
+/* Patch-aware Recents/Favorites: a list entry may be "<rom>\t<patch_basename>", and an
+   MSU-1 pack rides in a third field ("<rom>\t<patch>\t<pack>", the patch possibly empty).
    Given such a raw entry, recover the patch, stage it where load_rom() expects
    it and arm ips_pending_index so the relaunch re-applies the patch (reusing the
    same path as a normal LOADROM after ips_find_patches).  `entry` is truncated to
@@ -360,10 +362,15 @@ uint8_t ips_find_patches(const uint8_t *rom_path, uint32_t sram_addr) {
 void stage_patch_from_entry(char *entry) {
   char patchpath[256];
   const char *pbase;
+  /* asked before the cut, which leaves it where it is (the third field, cfg_entry_pack) */
+  const char *pack = cfg_entry_pack(entry);
+  int patched;
   ips_pending_index = 0;
   current_ips_srm_source[0] = '\0';
   current_ips_flags = 0;
-  if(!cfg_parse_patch_entry(entry, patchpath, sizeof(patchpath))) {
+  patched = cfg_parse_patch_entry(entry, patchpath, sizeof(patchpath));
+  if(pack) msupack_stage(entry, pack);     /* the MSU-1 pack it was played with */
+  if(!patched) {
     return; /* no patch tag -> plain base ROM */
   }
   FILINFO fno;
@@ -426,6 +433,7 @@ void query_ips_patches(void) {
   } else {
     ips_find_patches(qpath, SRAM_IPS_LIST_ADDR);
   }
+  msupack_scan(qpath);                 /* and the MSU-1 packs, shown after the patches */
 }
 
 void sufami_query_slotb(const uint8_t *rom_path) {

@@ -95,6 +95,28 @@ void msu_dac_release(void) {
 static uint8_t msu_intro_active = 0;     /* msu1_intro is streaming: the menu, no game to save */
 static const char *msu_audio_path = NULL; /* an MSU-1 track by name, not <rom>-<track>.pcm */
 
+/* The MSU-1 pack the next load of a ROM plays, when it is not the one next to the ROM
+   (msupack.c lists them): its .msu path without the extension waits in PSRAM at
+   SRAM_MSU_PACK_ADDR, and msu_pack_key is the hash of the path of the ROM it was picked
+   for (0 = none).  Keyed by the ROM path rather than armed for "the next load", so that
+   the reloads of the same game (a multicart slot switch, a patch recore) keep it while
+   a game started any other way -- USB, the Link -- can never inherit it.  msu_pack_live:
+   the game running now plays it (msu1_check decides, every track open follows). */
+uint32_t msu_pack_key;
+static uint8_t msu_pack_live;
+
+uint32_t msu_pack_hash(const char *path) {
+  uint32_t h = 2166136261u;                   /* FNV-1a */
+  while(*path) h = (h ^ (uint8_t)*path++) * 16777619u;
+  return h | 1;                               /* never 0, which means "no pack" */
+}
+
+/* file_buf = the live pack's base: what msu1_check and each track open append to */
+static void msu_pack_base(void) {
+  sram_readstrn(file_buf, SRAM_MSU_PACK_ADDR, MSU_PACK_BASE_MAX + 1);
+  file_buf[MSU_PACK_BASE_MAX] = 0;
+}
+
 static int is_msu_free_to_save(void) {
   return !msu_intro_active
     && (msu_audio_usage == MSU_IDLE)
@@ -203,8 +225,13 @@ static void prepare_audio_track(uint16_t msu_track, uint32_t audio_offset) {
     strcpy((char*)file_buf, msu_audio_path);
   } else {
     snprintf(suffix, sizeof(suffix), "-%d.pcm", msu_track);
-    strcpy((char*)file_buf, (char*)file_lfn);
-    strcpy(strrchr((char*)file_buf, (int)'.'), suffix);
+    if(msu_pack_live) {
+      msu_pack_base();
+      strcat((char*)file_buf, suffix);
+    } else {
+      strcpy((char*)file_buf, (char*)file_lfn);
+      strcpy(strrchr((char*)file_buf, (int)'.'), suffix);
+    }
   }
   DBG_MSU1 printf("filename: %s\n", file_buf);
   dac_reset(audio_sect_offset_sample);
@@ -339,9 +366,15 @@ static void prepare_data(uint32_t msu_offset) {
 }
 
 int msu1_check(uint8_t* filename) {
-/* open MSU file */
-  strcpy((char*)file_buf, (char*)filename);
-  strcpy(strrchr((char*)file_buf, (int)'.'), ".msu");
+/* open MSU file: the pack picked for this ROM, or the one next to it */
+  msu_pack_live = msu_pack_key && msu_pack_key == msu_pack_hash((const char*)filename);
+  if(msu_pack_live) {
+    msu_pack_base();
+    strcat((char*)file_buf, ".msu");
+  } else {
+    strcpy((char*)file_buf, (char*)filename);
+    strcpy(strrchr((char*)file_buf, (int)'.'), ".msu");
+  }
   printf("MSU datafile: %s\n", file_buf);
   if(f_open(&msudata, (const TCHAR*)file_buf, FA_READ) != FR_OK) {
     printf("MSU datafile not found\n");

@@ -36,6 +36,7 @@ ips_select_file:
     sta @MCU_PARAM+2            ; PARAM+2 = bank of FILESEL_CWD
     lda #$00
     sta @MCU_PARAM+3
+    sta @IPS_MSUPACKS           ; the query answers it; an older firmware leaves no pack list
 
     ; ---- Save the selected ROM's name pointer for the patch dialog's title row ----
     ; Same convention as the delete-confirm dialog (filesel.a65): the file name is at
@@ -94,14 +95,48 @@ ips_select_file:
     rep #$10 : .xl
     lda @IPS_LIST               ; byte 0 of IPS list = num_patches
     beq ips_sf_no_patch         ; zero → load ROM without a patch
+    jsr ips_sf_dialog           ; A = 0 (no patch) .. N (patch N), carry set = B (cancel)
+    bcs ips_sf_cancel_cover     ; B pressed → abort load entirely
 
-    ; ---- >= 1 patch: ips_patch_menu is drawn into the WRAM tile buffers and animated by the
+    ; Store selected IPS index into MCU_PARAM+7 (0 = no patch, 1..N = patch N)
+    sta @MCU_PARAM+7
+
+ips_sf_no_patch:
+    .as : .xl
+    ; ---- Then the MSU-1 pack, when the game has more than one ----
+    ; The same query listed them (src/msupack.c); msupack_prep ($C1) turns the dialog over
+    ; to that list.  The pick goes in MCU_PARAM+8 (0 = the pack next to the ROM), which the
+    ; query cleared.
+    jsl msupack_prep
+    bcc ips_sf_boot
+    jsr ips_sf_dialog
+    bcs ips_sf_cancel_cover
+    sta @MCU_PARAM+8
+
+ips_sf_boot:
+    .as : .xl
+    ; ---- Trigger CMD_LOADROM as usual ----
+    ; (Approach B: the copier is driven by the MCU inside load_rom with the SNES
+    ;  held in reset -- no menu prestep/drain needed.)
+    lda #CMD_LOADROM
+    jsr game_handshake          ; disables NMI, loads ROM, resets SNES
+    rts
+
+; ---------------------------------------------------------------------------
+; ips_sf_dialog -- show the selection dialog over the browser for the list in
+; IPS_LIST (the patches, or the MSU-1 packs after msupack_prep).
+; Returns A = 0 .. N, carry set = B (cancel).  .as/.xl in and out.
+; ---------------------------------------------------------------------------
+ips_sf_dialog:
+    .as : .xl
+    ; ---- ips_patch_menu is drawn into the WRAM tile buffers and animated by the
     ;      NMI, so it needs the VISIBLE menu pipeline (screen_dma_disable = 0). When the browser
     ;      PLAY happened over the game-info FICHA (Game Info on: gms_common left it up with
     ;      screen_dma_disable = 1), the IPS menu would be invisible and the user would be stuck.
     ;      Tear the ficha down and repaint the browser list first. Only the browser reaches here
     ;      (Recents/Favorites go straight to slfp_load/sffp_load). After the restore the follow-on
-    ;      game_handshake sees screen_dma_disable = 0 -> iris closes over the menu ($59). ----
+    ;      game_handshake sees screen_dma_disable = 0 -> iris closes over the menu ($59).
+    ;      The second dialog (the MSU-1 packs after the patches) finds it done already. ----
     lda @screen_dma_disable     ; low byte (0/1); long read, DB-independent
     beq ips_sf_have_menu
     jsr gi_dc_restore           ; drop ficha, rebuild menu, screen_dma_disable=0, reinstall WRAM rout.
@@ -111,6 +146,7 @@ ips_select_file:
     jsr gi_repaint_browser
     pld
 ips_sf_have_menu:
+    sep #$20 : .as
 
     ; ---- Hide the box-art cover behind the patch dialog ----
     ; The cover is OBJ sprites with priority over the BG window, so it floats on
@@ -121,7 +157,7 @@ ips_sf_have_menu:
     ; the SNES to the WRAM boot trampoline early and it hangs on "Loading".  That
     ; is the hazard show_error_msg documents at length in filesel.a65.  The cancel
     ; path below re-arms the reload itself, because it returns to the browser
-    ; instead of booting.
+    ; instead of booting.  (A no-op the second time: the cover is gone already.)
     ; DB=$00 is required: cover_hide's chain reaches $2100/$2102/$4200 (and its
     ; own WRAM vars, via the low-RAM mirror) with ABSOLUTE addressing.
     phb
@@ -131,22 +167,9 @@ ips_sf_have_menu:
     jsr cover_hide
     plb
 
-    ; ---- Show IPS selection menu ----
-    jsr ips_patch_menu          ; A = 0 (no patch) .. N (patch N), $FF = B cancel
-
-    cmp #$ff
-    beq ips_sf_cancel_cover     ; B pressed → abort load entirely
-
-    ; Store selected IPS index into MCU_PARAM+7 (0 = no patch, 1..N = patch N)
-    sta @MCU_PARAM+7
-
-ips_sf_no_patch:
-    ; ---- Trigger CMD_LOADROM as usual ----
-    ; (Approach B: the copier is driven by the MCU inside load_rom with the SNES
-    ;  held in reset -- no menu prestep/drain needed.)
-    sep #$20 : .as
-    lda #CMD_LOADROM
-    jsr game_handshake          ; disables NMI, loads ROM, resets SNES
+    ; ---- Show the selection menu ----
+    jsr ips_patch_menu          ; A = 0 (no pick) .. N (entry N), $FF = B cancel
+    cmp #$ff                    ; carry set only for $FF
     rts
 
 ips_sf_cancel_cover:
@@ -385,7 +408,7 @@ patchsel_slot_addr:
                                 ; would otherwise ride into the multiply below
     asl : asl : asl : asl : asl : asl   ; idx * IPS_NAME_LEN (64)
     clc
-    adc #!IPS_NAMES             ; = IPS_TEXT + IPS_NAME_BASE
+    adc dlg_names_addr          ; IPS_NAMES, or MSUPACK_NAMES (st_dlg_strings)
     tax
     sep #$20 : .as
     rts
@@ -425,7 +448,7 @@ psdrow_patch:
     dec                         ; A = 0-based patch index
     jsr patchsel_slot_addr      ; X = slot low word
     stx print_src
-    lda #^IPS_NAMES             ; the TEXT half ($D9), not IPS_LIST ($FF)
+    lda dlg_names_bank          ; the TEXT half ($D9) or the MSU-1 list ($DA), not IPS_LIST ($FF)
     sta print_bank
     lda #PS_COL_NAME
     sta print_x

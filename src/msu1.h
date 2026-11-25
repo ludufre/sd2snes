@@ -40,6 +40,13 @@
 #define MSU_PCM_OFFSET_LOOPPOINT (4L)
 
 int msu1_check(uint8_t*);
+/* The MSU-1 pack the next load of a ROM plays when it is not the one next to the ROM:
+   base path in PSRAM at SRAM_MSU_PACK_ADDR, msu_pack_key = msu_pack_hash(ROM path), 0 =
+   none (see msu1.c).  The base is at most MSU_PACK_BASE_MAX characters, which leaves room
+   for "-65535.pcm" in a 256-byte path. */
+#define MSU_PACK_BASE_MAX (240)
+extern uint32_t msu_pack_key;
+uint32_t msu_pack_hash(const char *path);
 int msu1_loop(void);
 void msu1_intro(void);   /* the menu's power-on intro (SNES_CMD_INTRO_MSU) */
 void msu1_audio_service(void);

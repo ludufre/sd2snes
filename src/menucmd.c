@@ -35,9 +35,13 @@
 #include "fileman.h"
 #include "gameopt.h"
 #include "ovl.h"      /* a patched list launch needs ovl2 (menucmd_launch_rom) */
+#include "msupack.h"  /* the MSU-1 pack the patch query listed and LOADROM picks */
 #include "util.h"
 #include "timer.h"    /* getticks: seed for the random menu-music draw */
 #include "rtc.h"      /* get_bcdtime: mixed into that seed when the RTC is valid */
+
+uint8_t msupack_count;   /* resident: the LOADROM after the query reads them (msupack.h) */
+uint32_t msupack_rom;
 
 extern volatile cfg_t CFG;
 extern volatile mcu_status_t STM;
@@ -413,9 +417,11 @@ uint32_t menucmd_launch_rom(uint8_t cmd) {
   uint8_t sufami_sel = SUFAMI_SEL_SIDECAR;
 
   /* Start from "no patch" on every path: autoboot relies on it when the stored entry
-     is empty; the other three overwrite it below. */
+     is empty; the other three overwrite it below.  Same for the MSU-1 pack: the one next
+     to the ROM unless this launch picks (or its list entry carries) another. */
   ips_pending_index = 0;
   current_ips_srm_source[0] = '\0';
+  msu_pack_key = 0;
 
   if(cmd == SNES_CMD_LOADROM) {
     /* Read the IPS patch index BEFORE get_selected_name so that the
@@ -430,6 +436,15 @@ uint32_t menucmd_launch_rom(uint8_t cmd) {
     if(path_is_st((const char*)file_lfn)) {
       sufami_sel = ips_pending_index;
       ips_pending_index = 0;
+    }
+    /* The MSU-1 pack list's pick (MCU_PARAM+8), when this selection had one: an older
+       menu never writes the byte, and it only counts up to what the query published. */
+    {
+      uint8_t pack = snescmd_readbyte(SNESCMD_MCU_PARAM + 8);
+      file_buf[0] = 0;
+      if(pack && pack <= msupack_count && msupack_rom == msu_pack_hash((const char*)file_lfn))
+        msupack_pick(pack);
+      msupack_count = 0;
     }
     printf("Selected name: %s (patch idx=%d)\n", file_lfn, ips_pending_index);
     /* Build the SRM-override path from the IPS file's full SD path. */
@@ -458,12 +473,11 @@ uint32_t menucmd_launch_rom(uint8_t cmd) {
        with bounded strncat and dedups on the whole string; cwd qualification
        still applies to the leading ROM part, and an over-long entry degrades
        to base-only inside the helper). */
-    if(current_ips_srm_source[0]) {
-      const char *pbase = path_leaf((const char*)current_ips_srm_source);
-      cfg_add_listed_game_patched(LAST_FILE, file_lfn, pbase, true);
-    } else {
-      cfg_add_listed_game(LAST_FILE, file_lfn, true);
-    }
+    /* ... and an MSU-1 pack's tag, left in file_buf by msupack_pick. */
+    cfg_add_listed_game_patched(LAST_FILE, file_lfn,
+                                current_ips_srm_source[0]
+                                  ? path_leaf((const char*)current_ips_srm_source) : NULL,
+                                (const char*)file_buf, true);
   } else {
     if(cmd == SNES_CMD_LOAD_AUTOBOOT) {
       cfg_get_autoboot_rom(file_lfn);

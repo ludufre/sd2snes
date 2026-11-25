@@ -75,6 +75,26 @@ static void t_leaf(const char *path, const char *want) {
   if(got < path || got > path + strlen(path)) fail("path_leaf", "result outside the input");
 }
 
+static void t_match(const char *dir, const char *rom, int want) {
+  char detail[256];
+  int got = msupack_dir_matches(dir, rom, name_stem_len(rom));
+  if(got != want) {
+    snprintf(detail, sizeof(detail), "dir \"%s\" rom \"%s\" -> %d, want %d", dir, rom, got, want);
+    fail("msupack_dir_matches", detail);
+  }
+}
+
+static void t_label(const char *name, const char *rom, const char *want) {
+  char detail[256];
+  const char *got = msupack_label(name, name_stem_len(rom));
+  if(strcmp(got, want)) {
+    snprintf(detail, sizeof(detail), "\"%s\" (rom \"%s\") -> \"%s\", want \"%s\"",
+             name, rom, got, want);
+    fail("msupack_label", detail);
+  }
+  if(got < name || got > name + strlen(name)) fail("msupack_label", "result outside the input");
+}
+
 int main(void) {
   static const char *srcs[] = { "", "a", "ab", "abc", "abcd", "abcde",
                                 "/sd2snes/saves/SU/Super Metroid (USA).srm" };
@@ -108,6 +128,33 @@ int main(void) {
   t_leaf("/a/b/c", "c");
   t_leaf("no/slash/at/end/x", "x");
   t_leaf(".hidden", ".hidden");
+
+  printf("name_stem_len\n");
+  if(name_stem_len("Zelda.sfc") != 5 || name_stem_len("Foo.v2.sfc") != 6
+     || name_stem_len("noext") != 5 || name_stem_len("") != 0 || name_stem_len(".sfc") != 0)
+    fail("name_stem_len", "wrong length");
+
+  printf("msupack_dir_matches\n");
+  t_match("Zelda - Orchestral", "Zelda.sfc", 1);
+  t_match("zelda (remix)", "Zelda.sfc", 1);      /* case-insensitive, like the patches */
+  t_match("ZELDA", "zelda.smc", 1);              /* exactly the stem: a folder still counts */
+  t_match("Zeld", "Zelda.sfc", 0);               /* shorter than the stem */
+  t_match("Metroid", "Zelda.sfc", 0);
+  t_match("A Zelda pack", "Zelda.sfc", 0);       /* the stem must be the PREFIX */
+  t_match(".Zelda", "Zelda.sfc", 0);             /* dot folders never */
+  t_match("Foo.v2 alt", "Foo.v2.sfc", 1);        /* the stem ends at the LAST dot */
+  t_match("Foo alt", "Foo.v2.sfc", 0);
+  t_match("anything", ".sfc", 0);                /* an empty stem matches nothing */
+  t_match("", "Zelda.sfc", 0);
+
+  printf("msupack_label\n");
+  t_label("Zelda - Orchestral", "Zelda.sfc", "Orchestral");
+  t_label("Zelda_(Remix)", "Zelda.sfc", "Remix)");   /* only the LEADING separators go */
+  t_label("Zelda.alt", "Zelda.sfc", "alt");
+  t_label("Zelda", "Zelda.sfc", "Zelda");            /* nothing after the stem: the whole name */
+  t_label("Zelda - ", "Zelda.sfc", "Zelda - ");      /* only separators after it: the same */
+  t_label("Zel", "Zelda.sfc", "Zel");                /* shorter than the stem: untouched */
+  t_label("Zelda Orchestral v1.2", "Zelda.sfc", "Orchestral v1.2");  /* no extension cut */
 
   if(fails) { printf("!! %d failure(s)\n", fails); return 1; }
   printf("OK\n");
