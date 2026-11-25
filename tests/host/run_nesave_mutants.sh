@@ -7,7 +7,7 @@ bash ./run_nesave.sh >/dev/null 2>&1 || { echo "baseline gate FAILS -- fix that 
 bad=0
 for m in nocap nodetach noflushdiff noflush nobaseline nostable noreliable noratelimit fullsize nolastchunk noautosaveoff retryfail nofpgacheck nowatchreset \
          m_didnot m_keepdiff m_unrel m_nobaseup m_flushbase m_didfail \
-         unbounded unbounded_setaddr unbounded_write unbounded_put unbounded_rel nodead noprobe noattachdisarm nowriteerr; do
+         unbounded unbounded_setaddr unbounded_write unbounded_put unbounded_rel nodead noprobe noattachdisarm nowriteerr truncfirst nocut; do
   out=$(NESAVE_MUTANT=$m bash ./run_nesave.sh 2>&1); rc=$?
   # "killed" = the test ran and reported a FAIL line; a mutant that does not build or does not
   # change the source proves nothing

@@ -11,6 +11,8 @@
 #include "memory.h"
 #include "fpga_spi.h"
 
+uint8_t bsx_dl_flags;
+
 void bsx_dl_service(void) {
   static uint8_t last_seq = 0;
   static uint8_t active = 0;
@@ -57,12 +59,13 @@ void bsx_dl_service(void) {
      know what the Town asked for before it arms anything (layout in bsx_dl.h) */
   uint8_t f[BSX_DL_FPGA_BYTES];
   fpga_bs_dl_status(f);                      /* FPGA_CMD_BSXDLSEQ */
+  bsx_dl_flags = f[3] & BS_DL_ST_F_MASK;
   uint8_t st[BSX_DL_STATUS_BYTES] = {
     'B', 'X', 'D', 'S',
     (uint8_t)(f[0] & 0x03),                  /* +4  dl_seq */
     ack,                                     /* +5  ack */
     f[1], (uint8_t)(f[2] & 0x03),            /* +6  tuned channel (LE) */
-    (uint8_t)(f[3] & BS_DL_ST_F_MASK),       /* +8  flags */
+    bsx_dl_flags,                            /* +8  flags */
     f[4], f[5], f[6], f[7], f[8],            /* +9  probe (mk3 only, zeros on the mk2) */
     (uint8_t)(applied & 0xff), (uint8_t)(applied >> 8),  /* +14 applied frames */
     f[9],                                    /* +16 fragment loads */

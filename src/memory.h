@@ -163,7 +163,13 @@ extern uint8_t current_ips_flags;
 extern uint8_t rom_export_active;
 extern uint32_t patch_export_size;
 extern uint8_t patch_last_ok;
-int  save_sram(uint8_t* filename, uint32_t sram_size, uint32_t base_addr);
+/* PSRAM -> file.  save_sram replaces the file (states, exports); save_battery writes a
+   battery save in place, so a power cut can never leave it at 0 bytes (memory.c). */
+#define SAVE_NEW      0x08   /* FA_CREATE_ALWAYS */
+#define SAVE_INPLACE  0x10   /* FA_OPEN_ALWAYS */
+int  save_sram_mode(uint8_t* filename, uint32_t sram_size, uint32_t base_addr, uint8_t mode);
+#define save_sram(f, s, b)     save_sram_mode((f), (s), (b), SAVE_NEW)
+#define save_battery(f, s, b)  save_sram_mode((f), (s), (b), SAVE_INPLACE)
 uint32_t calc_sram_crc(uint32_t base_addr, uint32_t size, uint32_t crc);
 uint16_t calc_sram_sum(uint32_t base_addr, uint32_t size);
 uint8_t sram_reliable(void);
@@ -171,9 +177,8 @@ void sram_memset(uint32_t base_addr, uint32_t len, uint8_t val);
 
 /* BS 8M Memory Pack (the BS_PACK_ADDR/BS_PACK_SIZE region lives in memmap.h). */
 uint8_t load_bs_pack(uint8_t* filename);  /* returns 1 if a real pack was loaded */
-void save_bs_pack(uint8_t* filename);
+int  save_mpk(uint8_t* filename, uint32_t addr); /* <rom>.mpk from addr; 1 = written */
 uint32_t calc_sram_crc_raw(uint32_t addr, uint32_t size); /* no reset bail: caller holds reset */
-uint32_t calc_pack_crc_inreset(void);     /* reset-tolerant pack CRC for prepare_reset */
 /* .srm path of the live slot for a game load (reads the slot sidecar), NO legacy migration:
    used by the NES battery (nesave.c), whose file must never be renamed out of the ROM folder. */
 int srm_path_for_load(char *buf, size_t buflen, uint8_t *filename);
@@ -181,6 +186,5 @@ int srm_path_for_save(char *buf, size_t buflen, uint8_t *filename); /* live slot
 /* BS-X base-unit (.sfc city) Memory Pack: persistent <sfc>.mpk at the WRITABLE
    SRAM_BSX_BASE_PACK_ADDR (memmap.h) */
 void load_bs_baseunit_pack(uint8_t* filename);
-void save_bs_baseunit_pack(uint8_t* filename);
 
 #endif

@@ -781,9 +781,18 @@ ss_probe_done:
 	; handler (so the cheat-overlay probe above can run) but sets CS_CTRL=0.  In that case
 	; skip ALL save/load/slot handling below -- the save/load inputs are unconfigured
 	; ($0000) and would otherwise match every frame.  CS_CTRL != 0 = savestates active.
+	;   Same skip when the pad is one of the hook commands (cheat.v maps the exact pad to
+	; NMI_CMD, which the stub has just echoed to the MCU): all that reach this handler hold
+	; L+R+Start, and the save/load gestures match MASKED, so Start+R started a save under
+	; the reset combo -- cut by the reset the MCU then pulses, or written over the slot
+	; when it won the race -- and under the cheat on/off combos.
 	sep #$20 : .as
+	lda @NMI_CMD
+	bne ss_actions_off
 	lda @CS_CTRL
 	bne ss_actions_on
+ss_actions_off:
+	.as                  ; both ways in come with A 8-bit
 	rep #$30 : .al : .xl
 	jmp ss_exit
 ss_actions_on:

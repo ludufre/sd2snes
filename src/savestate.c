@@ -64,8 +64,14 @@ void savestate_slot_status_stage(void) {
   file_res = FR_OK;
 }
 
+/* The in-game handler is installed for the game that is loaded now (savestate_program got past
+   the core gate).  0 from power-on until then: savestate_reset_abort must never touch the PSRAM
+   before the first FPGA configuration (the UART console's sreset reaches snes_reset_pulse there). */
+static uint8_t ss_armed;
+
 void savestate_program() {
   ss_slot_start = 0;
+  ss_armed = 0;
   /* Publish savestate slot occupancy for the STATES tab on EVERY game load, BEFORE the
      core gate below.  Placing it here (not after the early return) means occupancy stays
      fresh even on overlay-only / unsupported cores, and it never goes stale because
@@ -76,7 +82,7 @@ void savestate_program() {
      (the resume cooldown of a previous session) silently swallows every
      save/load combo until it happens to clear.  Pre-existing on all cores;
      first observed on CX4 after a mid-session power-cycle. */
-  sram_writebyte(0, 0xFE100CL);
+  sram_writebyte(0, SS_STATE_ADDR);
   /* Overlay scene gate.  The NMI/IRQ hook fires from the vector, which some engines
      take even when their frame loop is NOT running -- Super Mario RPG parks the S-CPU
      mid-RPC across a scene transition and runs a stub vblank handler there.  The
@@ -154,6 +160,7 @@ void savestate_program() {
     savestate_enable_handler(0);
     return;
   }
+  ss_armed = 1;
 
 /*
  * savestate code is run from bank C0 directly
@@ -248,6 +255,10 @@ void savestate_program() {
     sram_writebyte(cx4_ok ? 1 : 0, SS_CX4_GATE_ADDR);
     savestate_set_inputs();
     savestate_set_fixes();
+    /* Nothing of THIS game is resident yet: what $F00000 holds is the previous game's slot
+       (or what the PSRAM came up with), and a stale SS_STAGED_SLOT would make Start+L replay
+       it here without asking the card.  load_backup_state publishes the slot it stages. */
+    sram_writebyte(0, SRAM_SS_STAGED_SLOT_ADDR);
     load_backup_state();
   } else if(overlay_only) {
     /* Overlay-only: the handler is installed purely so the cheat-overlay probe can run.
@@ -519,6 +530,27 @@ void save_backup_state() {
   // clear the busy bit in the slot
   sram_writebyte(slot, SS_SLOTS_ADDR);
   savestate_slot_persist();
+}
+
+/* A console reset cuts a save or a load of the in-game handler wherever it happens to be
+   (the reset combo L+R+Select+Start carries the save gesture Start+R, so the handler starts
+   a save in the very frame the stub echoes the reset).  The handler's state lives in PSRAM
+   and the FPGA keeps forcing its entry across the reset, so the first NMI of the restarted
+   program lands in ss_irq_inc, which pops a nested interrupt frame that does not exist and
+   RTIs into whatever the program's stack holds (the BS-X Town stays black for good).
+   Called with the console held in reset: the handler starts idle, a cut save no longer
+   passes for the resident image of its slot, and a slot request the MCU never saw does
+   not keep the busy bit that shuts every later save/load out.  Only while the handler is
+   installed (ss_armed; Xeno Crisis never gets it, its soft CPU owns this PSRAM). */
+void savestate_reset_abort(void) {
+  if(!ss_armed || romprops.has_xc) return;
+  uint8_t st = sram_readbyte(SS_STATE_ADDR);
+  if(st) {
+    sram_writebyte(0, SS_STATE_ADDR);
+    if(st == 1) sram_writebyte(0, SRAM_SS_STAGED_SLOT_ADDR);
+  }
+  uint8_t slot = sram_readbyte(SS_SLOTS_ADDR);
+  if(slot & 0x80) sram_writebyte(slot & 0x7f, SS_SLOTS_ADDR);
 }
 
 /* The game's savestate slot, when it changed since the game started, to its per-game file:

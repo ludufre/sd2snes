@@ -60,6 +60,7 @@ int msu_audio_usage = MSU_IDLE;
 int msu_data_usage = MSU_IDLE;
 
 static void save_during_msu_shortreset(void) {
+  snes_wait_reset_release();   /* no save inside a power cut (snes.c) */
   snes_reset(1);
   delay_ms(1);
   if(romprops.ramsize_bytes && fpga_test() == FPGA_TEST_TOKEN) {
@@ -124,7 +125,9 @@ static void msu_savecheck(int immediate) {
   nesave_tick(file_lfn);
   if(immediate || (getticks() > msu_last_sram_check + MS_TO_TICKS(1000))) {
     currentcrc = calc_sram_crc(SRAM_SAVE_ADDR + romprops.srambase, romprops.sramsize_bytes, 0);
-    if(msu_last_crc != currentcrc) {
+    /* crc_valid: the CRC stops short when the reset line goes low (a reset, or the power
+       being cut), and that partial sum is not a change of the SaveRAM */
+    if(crc_valid && msu_last_crc != currentcrc) {
       writeled(1);
       save_srm(file_lfn, romprops.ramsize_bytes, SRAM_SAVE_ADDR);
       if(!file_res) saveinfo_stage(file_lfn);  /* keep the in-game SAVES tab block fresh */

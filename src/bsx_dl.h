@@ -87,4 +87,12 @@
  * BS-X cart runs (gate: romprops.mapper_id == 3).  NEVER hangs the MCU. */
 void bsx_dl_service(void);
 
+/* The status flags (+8) of the last bsx_dl_service pass.  BS_DL_ST_F_ONCHAN = the Town is
+ * tuned to the armed channel: it is receiving, or (dest 2/3) erasing and writing the program
+ * into its Memory Pack, which it does before it leaves the channel.  The pack autosave
+ * (snes_main_loop) keeps off the PSRAM and the card meanwhile.  Meaningful only while the
+ * Town runs (mapper 3): bsx_dl_service does not run otherwise. */
+extern uint8_t bsx_dl_flags;
+#define bsx_dl_receiving() (bsx_dl_flags & BS_DL_ST_F_ONCHAN)
+
 #endif

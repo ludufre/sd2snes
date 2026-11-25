@@ -47,6 +47,8 @@ case "${NESAVE_MUTANT:-}" in
   nodead)      sed -i.bak "s/    sv_dead = 1;//" "$M" ;;
   noprobe)     sed -i.bak '/^static void __attribute__((noinline)) sv_save_file/,/^}/{/^  sv_setaddr(NESAVE_WINDOW_ADDR);$/d;}' "$M" ;;
   noattachdisarm) sed -i.bak '/FPGA not answering, save disarmed/{n;s/    sv_size = 0;//;}' "$M" ;;
+  truncfirst)  sed -i.bak 's/file_open((uint8_t\*)path, FA_OPEN_ALWAYS | FA_WRITE);/file_open((uint8_t*)path, FA_CREATE_ALWAYS | FA_WRITE);/' "$M" ;;
+  nocut)       sed -i.bak 's/  else file_close_size(sv_size);/  else file_close();/' "$M" ;;
   nowriteerr)  sed -i.bak 's/sv_failed = (file_res || sv_hw_err) ? 1 : 0;/sv_failed = file_res ? 1 : 0;/' "$M" ;;
   *) echo "unknown mutant $NESAVE_MUTANT" >&2; exit 2 ;;
 esac

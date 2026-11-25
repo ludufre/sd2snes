@@ -33,6 +33,10 @@
 #define SPI_RNE SPI_SR_RXNE_Pos  // Receive FIFO not empty
 #define SPI_BSY SPI_SR_BSY_Pos   // Busy
 
+/* the data register and the status bits above can be driven directly for a byte stream
+   (memory.c psram_rd_*); a host build's spi.h shim does not define this */
+#define SPI_STREAM_RX
+
 /* Low speed 400kHz for init, fast speed <=20MHz (MMC limit) */
 typedef enum { SPI_SPEED_FAST, SPI_SPEED_SLOW, SPI_SPEED_FPGA_FAST, SPI_SPEED_FPGA_SLOW } spi_speed_t;
 

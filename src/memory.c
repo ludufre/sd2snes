@@ -76,6 +76,7 @@ memory.c: RAM operations
 #include "util.h"
 #include "dirindex.h"
 #include "ovl.h"
+#include "savetrack.h"
 char* hex = "0123456789ABCDEF";
 
 uint8_t current_ips_srm_source[256];
@@ -130,8 +131,7 @@ static uint32_t recore_rom_fingerprint(uint32_t rom_base, uint32_t rom_size) {
 
 extern snes_romprops_t romprops;
 extern uint32_t saveram_crc_old, saveram_crc, saveram_offset;
-extern uint32_t bs_pack_crc, bs_pack_crc_old, bs_pack_offset, bs_pack_diff, bs_pack_same,
-                bs_pack_didnotsave, bs_pack_save_failed;
+extern savetrack_t bs_pack;
 extern uint8_t bs_pack_erase_seq;
 static uint8_t rom_scan_bs_vendor(uint32_t size); /* BS slot auto-detect (defined below) */
 static uint8_t bs_pack_exists(uint8_t *filename);
@@ -760,9 +760,7 @@ static void load_bs_pack_slot(const load_ctx_t *c) {
     romprops.fpga_features |= FEAT_BSSLOT;
     /* seed the autosave baseline + reset scan state per game (globals, like
        saveram_offset) so an unchanged pack is not re-written */
-    bs_pack_crc_old = calc_sram_crc(BS_PACK_ADDR, BS_PACK_SIZE, 0);
-    bs_pack_crc = bs_pack_offset = bs_pack_diff = bs_pack_same = 0;
-    bs_pack_didnotsave = bs_pack_save_failed = 0;
+    savetrack_seed(&bs_pack, calc_sram_crc_raw(BS_PACK_ADDR, BS_PACK_SIZE));
     /* sync the erase seq to the FPGA's current value so a stale seq from a previous
        game doesn't trigger a spurious erase on the first poll */
     bs_pack_erase_seq = (fpga_status() >> 11) & 0x3;
@@ -888,9 +886,7 @@ static void load_stage_bios(uint8_t *filename, tick_t ticksstart) {
       /* a patch the user picked for this very file is the user's choice of BIOS */
       if(!ips_pending_index) load_bsx_translate(filename);
       load_bs_baseunit_pack(filename);
-      bs_pack_crc_old = calc_sram_crc(SRAM_BSX_BASE_PACK_ADDR, SRAM_BSX_BASE_PACK_SIZE, 0);
-      bs_pack_crc = bs_pack_offset = bs_pack_diff = bs_pack_same = 0;
-      bs_pack_didnotsave = bs_pack_save_failed = 0;
+      savetrack_seed(&bs_pack, calc_sram_crc_raw(SRAM_BSX_BASE_PACK_ADDR, SRAM_BSX_BASE_PACK_SIZE));
     } else {
       /* .bs pack game: the BIOS comes from the SD; the loaded .bs is the pack.  The .bs at
          0x000000 (ROM staging) is READ-ONLY, so the SNES can't save there -- copy it to the
@@ -2451,7 +2447,7 @@ void save_srm(uint8_t* filename, uint32_t sram_size, uint32_t base_addr) {
        and can never diverge. */
     if(append_srm_name(srmfile, sizeof(srmfile), filename, srm_slot) < 0) return;
     path_asset_mkdir(srmfile);                /* create only AFTER the name exists */
-    if(save_sram((uint8_t*)srmfile, sram_size, base_addr))
+    if(save_battery((uint8_t*)srmfile, sram_size, base_addr))   /* in place: never a 0-byte .srm */
       netblk_saved(NB_SAVE_SRM, srm_slot + 1, srmfile);
 }
 
@@ -2532,15 +2528,6 @@ __attribute__((noinline)) void load_bs_baseunit_pack(uint8_t* filename) {
   }
 }
 
-/* persist the base unit's writable Memory Pack back to <sfc>.mpk. */
-__attribute__((noinline)) void save_bs_baseunit_pack(uint8_t* filename) {
-  char mpk[256];
-  if(append_save_basename(mpk, sizeof(mpk), filename, ".mpk") < 0) return;
-  path_asset_mkdir(mpk);                      /* create only AFTER the name exists */
-  if(save_sram((uint8_t*)mpk, SRAM_BSX_BASE_PACK_SIZE, SRAM_BSX_BASE_PACK_ADDR))
-    netblk_saved(NB_SAVE_MPK, 0, mpk);
-}
-
 /* stage <rom>.mpk into PSRAM at BS_PACK_ADDR.  returns 1 if a pack loaded, 0 = empty
    slot (no file -> nothing mapped, game boots standalone).  .mpk not .bs (.bs is a
    bootable BS-X ROM type in the browser). */
@@ -2564,27 +2551,134 @@ uint8_t load_bs_pack(uint8_t* filename) {
   return 1;
 }
 
-void save_bs_pack(uint8_t* filename) {
-  char bsfile[256];
-  if(append_save_basename(bsfile, sizeof(bsfile), filename, ".mpk") < 0) return;
-  path_asset_mkdir(bsfile);                   /* create only AFTER the name exists */
-  if(save_sram((uint8_t*)bsfile, BS_PACK_SIZE, BS_PACK_ADDR))
-    netblk_saved(NB_SAVE_MPK, 0, bsfile);
+/* An auto-increment PSRAM read for the per-byte loops that only look at the bytes (the CRCs
+   of the autosave and of the reset flush, the .mpk compare).  FPGA_RX_BYTE() waits for the
+   SSP and empties its RX FIFO before clocking every byte; here the FIFO is emptied once, after
+   the command byte, and each byte is clocked and taken straight from the data register, which
+   keeps the FIFO balanced.  With the CRC update inlined, 256 KB of the BS-X Town's pack (SNES
+   held in reset, Mk.III) went from 514 to 376 ms: what is left is the FPGA's PSRAM access. */
+static __attribute__((noinline)) void psram_rd_open(uint32_t addr) {
+  set_mcu_addr(addr);
+  FPGA_SELECT();
+  FPGA_TX_BYTE(FPGA_CMD_READMEM | FPGA_MEM_AUTOINC);
+#ifdef SPI_STREAM_RX
+  while(BITBAND(SPI_REGS->SPI_SR, SPI_BSY));
+  while(BITBAND(SPI_REGS->SPI_SR, SPI_RNE)) (void)SPI_REGS->DR;
+#endif
 }
 
-/* Returns 1 on success, 0 on any failure.  The three legacy callers (.srm, .mpk,
-   .state) ignore the result and behave exactly as before; the patched-ROM export
-   needs it, because there a half-written multi-megabyte file must not be
-   presented to the user as a finished ROM. */
-int save_sram(uint8_t* filename, uint32_t sram_size, uint32_t base_addr) {
-  uint32_t remain = sram_size;
-  size_t copy;
+static inline __attribute__((always_inline)) uint8_t psram_rd_byte(void) {
+  FPGA_WAIT_RDY_INLINE();
+#ifdef SPI_STREAM_RX
+  SPI_REGS->DR = 0xff;
+  while(!BITBAND(SPI_REGS->SPI_SR, SPI_RNE));
+  return SPI_REGS->DR;
+#else
+  return FPGA_RX_BYTE();
+#endif
+}
+
+/* Which 64 KB flash blocks of the pack at `addr` differ from the open <rom>.mpk: a bit per
+   block, all of them when the file is not exactly a pack (absent, short) or does not read.
+   Sector by sector against the card itself, so nothing has to remember what was written; the
+   radio's pump runs between two sectors (a 1 MB compare outlasts its ring's seam pad). */
+#define MPK_BLOCK 0x10000UL
+#define MPK_ALL   ((uint16_t)((1UL << (BS_PACK_SIZE / MPK_BLOCK)) - 1))
+_Static_assert(BS_PACK_SIZE / MPK_BLOCK == 16, "a pack is 16 flash blocks");
+static int sram_to_file(uint32_t base_addr, uint32_t sram_size);
+static uint16_t mpk_dirty(uint32_t addr) {
+  uint16_t dirty = 0;
+  UINT br;
+  if(f_size(&file_handle) != BS_PACK_SIZE) return MPK_ALL;
+  for(uint32_t off = 0; off < BS_PACK_SIZE; off += sizeof(file_buf)) {
+    uint16_t bit = 1 << (off / MPK_BLOCK), j;
+    if(dirty & bit) continue;
+    ff_sd_offload = 0; sd_offload = 0;      /* a plain read into file_buf, never the FPGA SD DMA */
+    if((file_handle.fptr != off && f_lseek(&file_handle, off) != FR_OK)
+       || f_read(&file_handle, file_buf, sizeof(file_buf), &br) != FR_OK || br != sizeof(file_buf))
+      return MPK_ALL;
+    psram_rd_open(addr + off);
+    for(j = 0; j < sizeof(file_buf); j++) {
+      if(psram_rd_byte() != file_buf[j]) break;
+    }
+    FPGA_DESELECT();
+    if(j < sizeof(file_buf)) dirty |= bit;
+    radio_game_service();
+  }
+  return dirty;
+}
+
+/* persist a Memory Pack to <rom>.mpk: the slotted one (BS_PACK_ADDR), or the BS-X base
+   unit's writable pack (SRAM_BSX_BASE_PACK_ADDR, <sfc>.mpk).  1 = the card holds the pack
+   (written, or already the same), 0 = not.
+   IN PLACE, never truncated: the autosave writes while the user may switch the console off,
+   and FA_CREATE_ALWAYS cut the file to nothing before the 1 MB went back in -- a power cut in
+   those seconds lost the whole pack, where without the autosave the old file stayed.  An
+   existing pack-sized file is opened as it is and only the 64 KB blocks that differ are
+   written over it: the size and the cluster chain do not change (no FAT write, the directory
+   entry only gets its time at the close), so a cut leaves at most old and new sectors side by
+   side.  A missing or short file is written whole from offset 0 (a short one keeps its old
+   bytes until each is overwritten); a longer one is cut to the pack after the write.  The DAC
+   (the SoundLink in the Town) is held only around the writes. */
+_Static_assert(SRAM_BSX_BASE_PACK_SIZE == BS_PACK_SIZE, "both Memory Packs are written whole as BS_PACK_SIZE");
+__attribute__((noinline)) int save_mpk(uint8_t* filename, uint32_t addr) {
+  char bsfile[256];
+  uint16_t dirty;
+  uint8_t ok = 1;
+  if(append_save_basename(bsfile, sizeof(bsfile), filename, ".mpk") < 0) return 0;
+  path_asset_mkdir(bsfile);                   /* create only AFTER the name exists */
   FPGA_DESELECT();
-  file_open(filename, FA_CREATE_ALWAYS | FA_WRITE);
+  file_open((uint8_t*)bsfile, FA_OPEN_ALWAYS | FA_READ | FA_WRITE);
+  if(file_res) return 0;
+  dirty = mpk_dirty(addr);
+  if(dirty) {
+    msu_dac_hold();
+    for(uint8_t b = 0; ok && b < BS_PACK_SIZE / MPK_BLOCK; b++) {
+      if(!(dirty & (1 << b))) continue;
+      file_seek(b * MPK_BLOCK);
+      ok = !file_res && sram_to_file(addr + b * MPK_BLOCK, MPK_BLOCK);
+    }
+    if(ok && f_size(&file_handle) > BS_PACK_SIZE) {
+      file_seek(BS_PACK_SIZE);
+      ok = !file_res && f_truncate(&file_handle) == FR_OK;
+    }
+    msu_dac_release();
+  }
+  file_close();
+  if(!ok || file_res) return 0;
+  if(dirty) netblk_saved(NB_SAVE_MPK, 0, bsfile);
+  return 1;
+}
+
+/* Returns 1 on success, 0 on any failure (file_res then holds the first error).  The .srm
+   and .state callers ignore the result; the Slot B autosave needs it (a failed write keeps
+   the save dirty, savetrack.h), and so does the patched-ROM export, because there a
+   half-written multi-megabyte file must not be presented to the user as a finished ROM.
+   mode SAVE_NEW (save_sram) opens with FA_CREATE_ALWAYS, for states and exports.
+   mode SAVE_INPLACE (save_battery), for the battery saves: FA_CREATE_ALWAYS sets the entry
+   to 0 bytes and frees the old cluster chain within the first millisecond of the save, so
+   a power cut before the close left a 0-byte .srm.  Opened as it is, a file of the SRAM's
+   size is overwritten in its own clusters (no FAT write; the entry only gets its time at
+   the close) and a cut leaves old and new sectors side by side; a missing or shorter file
+   grows from offset 0, a longer one is cut to the SRAM after the write (file_close_size). */
+_Static_assert(SAVE_NEW == FA_CREATE_ALWAYS && SAVE_INPLACE == FA_OPEN_ALWAYS, "memory.h save modes");
+int save_sram_mode(uint8_t* filename, uint32_t sram_size, uint32_t base_addr, uint8_t mode) {
+  int ok;
+  FPGA_DESELECT();
+  file_open(filename, mode | FA_WRITE);
   if(file_res) {
     uart_putc(0x30+file_res);
     return 0;
   }
+  ok = sram_to_file(base_addr, sram_size);
+  file_close_size(sram_size);
+  return ok && file_res == FR_OK;
+}
+
+/* PSRAM -> the open file at its position, 512 B at a time.  1 = all written. */
+static int sram_to_file(uint32_t base_addr, uint32_t sram_size) {
+  uint32_t remain = sram_size;
+  size_t copy;
   set_mcu_addr(base_addr);
   FPGA_SELECT();
   FPGA_TX_BYTE(0x88); /* read */
@@ -2602,7 +2696,6 @@ int save_sram(uint8_t* filename, uint32_t sram_size, uint32_t base_addr) {
          guards against), and the leaked handle blocks the single global FIL. */
       uart_putc(0x30+file_res);
       FPGA_DESELECT();
-      file_close();
       return 0;
     }
     remain -= copy;
@@ -2616,35 +2709,29 @@ int save_sram(uint8_t* filename, uint32_t sram_size, uint32_t base_addr) {
     }
   }
   FPGA_DESELECT();
-  file_close();
-  return file_res == FR_OK;
+  return 1;
 }
 
 uint32_t calc_sram_crc(uint32_t base_addr, uint32_t size, uint32_t crc) {
   uint8_t data;
   uint32_t count;
   crc_valid=1;
-  set_mcu_addr(base_addr);
-  FPGA_SELECT();
-  FPGA_TX_BYTE(FPGA_CMD_READMEM | FPGA_MEM_AUTOINC);
+  psram_rd_open(base_addr);
   for(count=0; count<size; count++) {
     /* Xeno Crisis: the 32 KB CRC takes ~20 ms, longer than the MSU-1 DAC buffer */
     if(romprops.has_xc && count && !(count & 511)) {
       FPGA_DESELECT();
       xc_service();
-      set_mcu_addr(base_addr + count);
-      FPGA_SELECT();
-      FPGA_TX_BYTE(FPGA_CMD_READMEM | FPGA_MEM_AUTOINC);
+      psram_rd_open(base_addr + count);
     }
-    FPGA_WAIT_RDY_INLINE();
-    data = FPGA_RX_BYTE();
+    data = psram_rd_byte();
     if(get_snes_reset()) {
       crc_valid = 0;
       sram_crc_valid = romprops.has_combo ? 1 : 0;
       sram_crc_init = 1;
       break;
     }
-    crc = crc32_update(crc, data);
+    crc = crc32_update_inline(crc, data);
   }
   FPGA_DESELECT();
   return crc;
@@ -2655,20 +2742,10 @@ uint32_t calc_sram_crc(uint32_t base_addr, uint32_t size, uint32_t crc) {
    could only produce a bogus checksum. */
 uint32_t calc_sram_crc_raw(uint32_t addr, uint32_t size) {
   uint32_t crc = 0;
-  set_mcu_addr(addr);
-  FPGA_SELECT();
-  FPGA_TX_BYTE(FPGA_CMD_READMEM | FPGA_MEM_AUTOINC);
-  for(uint32_t i = 0; i < size; i++) {
-    FPGA_WAIT_RDY_INLINE();
-    crc = crc32_update(crc, FPGA_RX_BYTE());
-  }
+  psram_rd_open(addr);
+  for(uint32_t i = 0; i < size; i++) crc = crc32_update_inline(crc, psram_rd_byte());
   FPGA_DESELECT();
   return crc;
-}
-
-/* CRC the 1MB BS-X pack for prepare_reset. */
-uint32_t calc_pack_crc_inreset(void) {
-  return calc_sram_crc_raw(BS_PACK_ADDR, BS_PACK_SIZE);
 }
 
 uint8_t sram_reliable() {

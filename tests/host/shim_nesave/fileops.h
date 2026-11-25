@@ -8,6 +8,7 @@ extern BYTE    file_buf[512];
 extern FRESULT file_res;
 void file_open(uint8_t *filename, BYTE flags);
 void file_close(void);
+void file_close_size(uint32_t size);
 UINT file_read(void);
 UINT file_write(size_t len);
 #endif

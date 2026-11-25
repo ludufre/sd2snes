@@ -105,7 +105,7 @@ void file_open(uint8_t *filename, BYTE flags) {
   if(cur_writing) {
     attempts++;
     cur = card_find((const char*)filename, 1);
-    free(cur->data); cur->data = NULL; cur->len = 0;            /* FA_CREATE_ALWAYS truncates */
+    if(flags & FA_CREATE_ALWAYS) { free(cur->data); cur->data = NULL; cur->len = 0; }  /* FA_OPEN_ALWAYS: in place */
     if(hang_on_write_open) { hang_on_write_open = 0; hang_after = 40; }
     file_res = FR_OK;
     return;
@@ -116,13 +116,17 @@ void file_open(uint8_t *filename, BYTE flags) {
 UINT file_write(size_t n) {
   if(!cur || !cur_writing) { file_res = FR_DISK_ERR; return 0; }
   if(fail_saves) { fail_saves--; file_res = FR_DISK_ERR; cur_bad = 1; return 0; }
-  cur->data = realloc(cur->data, cur->len + n);
-  memcpy(cur->data + cur->len, file_buf, n); cur->len += (uint32_t)n;
+  if(cur_pos + n > cur->len) { cur->data = realloc(cur->data, cur_pos + n); cur->len = cur_pos + (uint32_t)n; }
+  memcpy(cur->data + cur_pos, file_buf, n); cur_pos += (uint32_t)n;
   return (UINT)n;
 }
 void file_close(void) {
   if(cur && cur_writing && !cur_bad && !file_res && !hung) {   /* a hang cut the file short: not a save */ cur->writes++; total_writes++; last_write_len = cur->len; }
   cur = NULL; cur_writing = 0;
+}
+void file_close_size(uint32_t size) {
+  if(cur && cur_writing && !file_res && cur->len > size) cur->len = size;   /* f_truncate */
+  file_close();
 }
 UINT file_read(void) {
   if(!cur) return 0;
@@ -377,7 +381,7 @@ int main(void) {
     CHECK(f && f->len == 8192 && f->data[1] == 1, "the completed save is not the whole window"); }
 
   /* 22. the line is gone right when the write starts: the old .srm survives, because the file is only
-         truncated after a probe of the FPGA (reset flush: the scan is 1 + 8192 waits, the probe is #8194) */
+         opened after a probe of the FPGA (reset flush: the scan is 1 + 8192 waits, the probe is #8194) */
   reset_world();
   { static uint8_t old[8192]; for(int i = 0; i < 8192; i++) old[i] = (uint8_t)(i ^ 0x3C);
     put_card("/saves/nes/Ze/Zelda.srm", old, sizeof(old));
@@ -396,6 +400,26 @@ int main(void) {
   psram[WIN + 1] = 1; hung = 1;
   nesave_flush_inreset(game);
   CHECK(total_writes == 0 && timeouts > 0, "flush on a hung line: %u writes, %lu timeouts", total_writes, timeouts);
+
+  /* 24. the save is written in place: a longer old file is cut to the window, and a card that stops
+         taking writes half way keeps the old file's size and its old bytes past the failure */
+  reset_world();
+  { static uint8_t old[16384]; for(int i = 0; i < 16384; i++) old[i] = (uint8_t)(i ^ 0x5A);
+    put_card("/saves/nes/Ze/Zelda.srm", old, sizeof(old));
+    nesave_attach(game, 1, 0, 0);
+    psram[WIN + 1] ^= 0xFF;
+    nesave_flush_inreset(game);
+    fakefile_t *f = card_find("/saves/nes/Ze/Zelda.srm", 0);
+    CHECK(f && f->len == 8192 && f->data[1] == psram[WIN + 1], "a 16 KB old save was not cut to the 8 KB window"); }
+  reset_world();
+  { static uint8_t old[8192]; for(int i = 0; i < 8192; i++) old[i] = (uint8_t)(i ^ 0x3C);
+    put_card("/saves/nes/Ze/Zelda.srm", old, sizeof(old));
+    nesave_attach(game, 1, 0, 0);
+    psram[WIN + 1] = 0x77;
+    fail_saves = 1000;                 /* every write fails: the first 512 B are never replaced */
+    nesave_flush_inreset(game);
+    fakefile_t *f = card_find("/saves/nes/Ze/Zelda.srm", 0);
+    CHECK(f && f->len == 8192 && !memcmp(f->data, old, 8192), "a failed in-place save changed the old file"); }
 
   if(fails) { printf("nesave: %d FAILED\n", fails); return 1; }
   printf("nesave: all checks passed\n");

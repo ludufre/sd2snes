@@ -12,6 +12,7 @@
 #define SS_REQ_ADDR         0xFE1000L
 #define SS_SAVE_INPUT_ADDR  0xFE1002L
 #define SS_LOAD_INPUT_ADDR  0xFE1004L
+#define SS_STATE_ADDR       0xFE100CL  /* CS_STATE: 0 idle, 1 save/load in flight, 2..15 cooldown */
 #define SS_DELAY_ADDR       0xFE100EL
 #define SS_SLOTS_ADDR       0xFE100FL
 #define SS_SLOTS_INPUT_ADDR 0xFE1010L
@@ -37,6 +38,7 @@ typedef struct __attribute__ ((__packed__)) _ssfix_record {
 } ssfix_record_t;
 
 void savestate_program(void);
+void savestate_reset_abort(void);
 void savestate_slot_persist(void);
 void savestate_set_inputs(void);
 void savestate_set_fixes(void);

@@ -87,6 +87,19 @@ void file_close() {
   file_res = f_close(&file_handle);
 }
 
+/* Close a file just written with `size` bytes from offset 0, first cutting off what an older,
+   longer copy left past them (a save written in place, FA_OPEN_ALWAYS).  An error from before
+   -- the writes, the cut -- stays in file_res; the close's only replaces an FR_OK. */
+void file_close_size(uint32_t size) {
+  FRESULT r = file_res;
+  if(!r && f_size(&file_handle) > size) {
+    r = f_lseek(&file_handle, size);
+    if(!r) r = f_truncate(&file_handle);
+  }
+  file_close();
+  if(r) file_res = r;
+}
+
 void file_seek(uint32_t offset) {
   file_res = f_lseek(&file_handle, (DWORD)offset);
 }

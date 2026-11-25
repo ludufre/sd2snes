@@ -48,6 +48,16 @@ static inline uint32_t crc32_init(void)
  *****************************************************************************/
 uint32_t crc32_update(uint32_t crc, const unsigned char data);
 
+/* the same update, inlined: for the per-byte PSRAM loops (calc_sram_crc*), where the call
+   was a measurable part of the cost per byte */
+extern const uint32_t crc32_table[16];
+static inline __attribute__((always_inline)) uint32_t crc32_update_inline(uint32_t crc, uint8_t data)
+{
+  crc = crc32_table[(crc ^ data) & 0x0f] ^ (crc >> 4);
+  crc = crc32_table[(crc ^ (data >> 4)) & 0x0f] ^ (crc >> 4);
+  return crc;
+}
+
 /**
  * Calculate the final crc value.
  *

@@ -61,13 +61,18 @@
 #include "radio.h"
 #include "wdiag.h"
 #include "bserase.h"
+#include "savetrack.h"
+#include "bsx_dl.h"
+
+/* the pack autosave's CRC piece: the radio's pump runs between two (snes_main_loop) */
+#define BS_PACK_CRC_PIECE 0x1000
+_Static_assert(SRAM_REGION_SIZE % BS_PACK_CRC_PIECE == 0 && BS_PACK_SIZE % SRAM_REGION_SIZE == 0,
+               "a pass is whole pieces");
 
 _Static_assert(BS_ERASE_PACK_SIZE == BS_PACK_SIZE, "bserase.h pack size");
 
 uint32_t saveram_crc, saveram_crc_old;
-uint32_t bs_pack_crc, bs_pack_crc_old; /* BS Memory Pack autosave */
-/* pack autosave scan state (globals so load_rom resets them per game) */
-uint32_t bs_pack_offset, bs_pack_diff, bs_pack_same, bs_pack_didnotsave, bs_pack_save_failed;
+savetrack_t bs_pack; /* BS Memory Pack autosave: slotted .mpk, or the BS-X base unit's pack */
 uint8_t bs_pack_erase_seq; /* last-seen FPGA flash-erase seq counter (status bits12-11) */
 uint8_t sram_crc_valid;
 uint8_t sram_crc_init;
@@ -130,11 +135,36 @@ const SramOffset SramOffsetTable[] = {
   { 0x186dddd3, 0x0100, 0x0C00 }  // marvelous 1.07 (us DackR)
 };
 
+/* Before any save written on a reset: wait for the CONSOLE to let go of its reset line.
+   Pulling the plug drops that line while the cartridge still runs for some milliseconds, and
+   a long reset (Reset to menu 1..3) is reported the moment the line goes low -- so the saves
+   below used to start inside the power cut, and a .srm opened with FA_CREATE_ALWAYS was left
+   at 0 bytes when the MCU died before the close.  Waiting here, the MCU dies in this loop and
+   the card keeps the old file.  Our own drive is released first, so the pin reads the
+   console's line and not ours; a reset issued by the cartridge (combo, USB MENU_RESET, the
+   in-game menu) finds the line already high and passes straight through, and a reset held
+   down by the user saves when the button is let go (the menu came up only then anyway: the
+   wait at the end of prepare_reset).  The line must read high for several samples in a row,
+   so a glitch while the console's power decays does not count as a release.  No time limit
+   on purpose: a limit would only matter in a power cut, where the MCU dies first, and
+   saving while the line is still low is exactly the bug.  The SNES runs for those few
+   microseconds before it is held again, as it already did between two passes of
+   get_snes_reset_state. */
+void snes_wait_reset_release(void) {
+  uint8_t high = 0;
+  snes_reset(0);
+  while(high < 8) {
+    delay_us(SNES_RELEASE_RESET_DELAY_US);
+    high = get_snes_reset() ? 0 : high + 1;
+  }
+}
+
 void prepare_reset() {
   /* The game is about to restart with freshly initialised WRAM, so a live search
      would be comparing against values that no longer mean anything. (A bare RESET
      button press does not come through here -- that case is documented.) */
   trainer_invalidate(TRAINER_NOTICE_RESET);
+  snes_wait_reset_release();   /* every save below comes after this: see above */
   snes_reset(1);
   delay_ms(SNES_RESET_PULSELEN_MS);
   if(romprops.sramsize_bytes && fpga_test() == FPGA_TEST_TOKEN) {
@@ -142,29 +172,26 @@ void prepare_reset() {
     save_srm(file_lfn, romprops.ramsize_bytes, SRAM_SAVE_ADDR);
     writeled(0);
   }
-  /* save the pack only if it changed (CRC vs the last-saved baseline) -- no 1MB write
-     of an unchanged pack on every reset.  calc_pack_crc_inreset reads raw since the
-     SNES is in reset (calc_sram_crc would bail). */
-  if((romprops.fpga_features & FEAT_BSSLOT) && fpga_test() == FPGA_TEST_TOKEN) {
-    uint32_t crc = calc_pack_crc_inreset();
-    if(crc != bs_pack_crc_old) {
+  /* the Memory Pack -- slotted .mpk, or the BS-X base unit's (.sfc city) writable pack with
+     the over-the-air downloads -- only when the card misses something: no 1MB write of an
+     unchanged pack on every reset (savetrack.h).  Read raw: the SNES is in reset, and
+     calc_sram_crc would bail.  A change the autosave's scans already saw needs no CRC to be
+     known: straight to the write, which compares with the card itself -- the CRC of the 1 MB
+     over the FPGA was most of the wait between leaving the Town and the menu. */
+  uint8_t slot = (romprops.fpga_features & FEAT_BSSLOT) ? 1 : 0;
+  if((slot || romprops.bsx_baseunit) && fpga_test() == FPGA_TEST_TOKEN) {
+    uint32_t addr = slot ? BS_PACK_ADDR : SRAM_BSX_BASE_PACK_ADDR;
+    if(savetrack_reset_known_dirty(&bs_pack)) {
       writeled(1);
-      save_bs_pack(file_lfn);
-      bs_pack_crc_old = crc;
-      bs_pack_diff = 0;
+      savetrack_reset_written_nocrc(&bs_pack, save_mpk(file_lfn, addr));
       writeled(0);
-    }
-  }
-  /* BS-X base unit (.sfc city): persist its WRITABLE Memory Pack to <sfc>.mpk when the city
-     changed it (a saved over-the-air download), so downloads survive a power cycle. */
-  if(romprops.bsx_baseunit && fpga_test() == FPGA_TEST_TOKEN) {
-    uint32_t crc = calc_sram_crc_raw(SRAM_BSX_BASE_PACK_ADDR, SRAM_BSX_BASE_PACK_SIZE);
-    if(crc != bs_pack_crc_old) {
-      writeled(1);
-      save_bs_baseunit_pack(file_lfn);
-      bs_pack_crc_old = crc;
-      bs_pack_diff = 0;
-      writeled(0);
+    } else {
+      uint32_t crc = calc_sram_crc_raw(addr, BS_PACK_SIZE);
+      if(savetrack_reset_dirty(&bs_pack, crc)) {
+        writeled(1);
+        savetrack_reset_written(&bs_pack, crc, save_mpk(file_lfn, addr));
+        writeled(0);
+      }
     }
   }
   /* Sufami Turbo Slot B: the companion minicart's own battery, flushed here beside the
@@ -206,9 +233,16 @@ void bsx_reset_mapping(void) {
   if(romprops.mapper_id == 3 && romprops.bsx_baseunit) set_bsx_regs(BSX_MMC_BOOT_SET, BSX_MMC_BOOT_RESET);
 }
 
+/* Everything that has to be put back while the console is held in reset, before the
+   program starts again (every caller holds it). */
+void snes_reset_held(void) {
+  bsx_reset_mapping();
+  savestate_reset_abort();
+}
+
 void snes_reset_pulse() {
   snes_reset(1);
-  bsx_reset_mapping();
+  snes_reset_held();
   delay_ms(SNES_RESET_PULSELEN_MS);
   snes_reset(0);
 }
@@ -476,55 +510,41 @@ uint8_t snes_main_loop() {
     }
   }
 
-  /* pack autosave: same chunked-CRC scan as SaveRAM above, over the 1MB pack.
-     bs_pack_crc_old is seeded at load so an unchanged pack isn't rewritten. */
-  if((romprops.fpga_features & FEAT_BSSLOT) && CFG.enable_autosave) {
-    uint32_t crc_bytes = min(BS_PACK_SIZE - bs_pack_offset, SRAM_REGION_SIZE);
-    bs_pack_crc = calc_sram_crc(BS_PACK_ADDR + bs_pack_offset, crc_bytes, bs_pack_crc);
-    bs_pack_offset += crc_bytes;
-    if(crc_valid && sram_reliable()) {
-      if(bs_pack_offset >= BS_PACK_SIZE) {
-        if(bs_pack_save_failed) bs_pack_didnotsave++;
-        if(bs_pack_crc != bs_pack_crc_old) {
-          bs_pack_diff = 1;          /* dirty since last save */
-          bs_pack_same = 0;
-          bs_pack_didnotsave++;
-        } else if(bs_pack_diff) {
-          bs_pack_same++;            /* dirty but stable this pass */
-        }
-        if(bs_pack_diff && bs_pack_same >= 5) {
-          printf("BS pack CRC: 0x%04lx; saving %s\n", bs_pack_crc, file_lfn);
-          writeled(1);
-          save_bs_pack(file_lfn);
-          bs_pack_save_failed = file_res ? 1 : 0;
-          if(!bs_pack_save_failed) { bs_pack_diff = 0; bs_pack_same = 0; }
-          bs_pack_didnotsave = bs_pack_save_failed ? 25 : 0;
-          writeled(0);
-        }
-        if(bs_pack_didnotsave > 50) {
-          printf("BS pack periodic save (pack keeps changing or a save failed)\n");
-          writeled(1);
-          save_bs_pack(file_lfn);
-          bs_pack_save_failed = file_res ? 1 : 0;
-          if(!bs_pack_save_failed) bs_pack_diff = 0;
-          bs_pack_didnotsave = bs_pack_save_failed ? 25 : 0;
-          writeled(0);
-        }
-        bs_pack_offset = 0;
-        bs_pack_crc_old = bs_pack_crc;
-        bs_pack_crc = 0;
+  /* pack autosave: chunked-CRC scan like SaveRAM above, over the 1MB pack -- the slotted
+     .mpk, or the BS-X base unit's (.sfc city) with the over-the-air downloads; the decisions
+     are in savetrack.h.  The baseline is seeded at load so an unchanged pack isn't
+     rewritten; with autosave off the scan stops but the baseline stays for prepare_reset.
+     The city, while it receives a program or writes it into the pack (the Town tuned to the
+     armed channel, bsx_dl.h), gets neither the scan's PSRAM reads nor the card write: the
+     scan starts over when it leaves, and the pack must then stay the same for
+     SAVETRACK_STABLE scans.  The 64 KB of a pass go in 4 KB pieces with the radio's pump
+     between them (a 64 KB read outlasts the 23 ms pad at the seam of its ring); save_mpk
+     writes only the blocks that changed, holding the DAC meanwhile (a clean pause, not a
+     stale ring). */
+  uint8_t slot = (romprops.fpga_features & FEAT_BSSLOT) ? 1 : 0;
+  if((slot || romprops.bsx_baseunit) && CFG.enable_autosave
+     && !(romprops.bsx_baseunit && bsx_dl_receiving())) {
+    uint32_t addr = slot ? BS_PACK_ADDR : SRAM_BSX_BASE_PACK_ADDR;
+    uint32_t crc_bytes = min(BS_PACK_SIZE - bs_pack.offset, SRAM_REGION_SIZE);
+    uint8_t valid = 1;
+    for(uint32_t n = 0; n < crc_bytes; n += BS_PACK_CRC_PIECE) {
+      bs_pack.crc = calc_sram_crc(addr + bs_pack.offset + n, BS_PACK_CRC_PIECE, bs_pack.crc);
+      valid &= crc_valid;
+      radio_game_service();
+    }
+    bs_pack.offset += crc_bytes;
+    if(valid && sram_reliable()) {
+      if(bs_pack.offset >= BS_PACK_SIZE && savetrack_scan_done(&bs_pack)) {
+        printf("BS pack CRC: 0x%04lx; saving %s\n", bs_pack.crc_old, file_lfn);
+        writeled(1);
+        savetrack_written(&bs_pack, save_mpk(file_lfn, addr));
+        writeled(0);
       }
     } else {
-      bs_pack_offset = 0;
-      bs_pack_crc = 0;
+      savetrack_restart(&bs_pack);
     }
   } else {
-    /* reset the scan, but keep bs_pack_crc_old: prepare_reset compares against it
-       (zeroing it, like SaveRAM does, would force a full flush every reset) */
-    bs_pack_offset = 0;
-    bs_pack_crc = 0;
-    bs_pack_same = 0;
-    bs_pack_didnotsave = 0;
+    savetrack_idle(&bs_pack);
   }
 
   WD_SITE(WD_SITE_GET_CMD);

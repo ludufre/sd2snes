@@ -195,12 +195,13 @@ static void __attribute__((noinline)) sv_save_file(uint8_t *filename) {
   uint32_t off = 0;
   uint16_t j, n;
   sv_hw_err = 0;
-  /* probe BEFORE the file is truncated: a core that is not answering must not cost the old save */
+  /* probe BEFORE the file is opened: a core that is not answering must not touch the old save */
   sv_setaddr(NESAVE_WINDOW_ADDR);
   if(sv_hw_err) return;
   if(srm_path_for_save(path, sizeof(path), filename) < 0) { file_res = FR_INVALID_NAME; return; }
   FPGA_DESELECT();
-  file_open((uint8_t*)path, FA_CREATE_ALWAYS | FA_WRITE);
+  /* in place, never truncated first: a power cut in the save keeps the size (save_battery, memory.c) */
+  file_open((uint8_t*)path, FA_OPEN_ALWAYS | FA_WRITE);
   if(file_res) return;
   while(off < sv_size) {
     n = (sv_size - off > 512) ? 512 : (uint16_t)(sv_size - off);
@@ -220,7 +221,8 @@ static void __attribute__((noinline)) sv_save_file(uint8_t *filename) {
     if(file_res) break;
     off += n;
   }
-  file_close();
+  if(sv_hw_err) file_close();               /* a cut-short window: no truncate over the old tail */
+  else file_close_size(sv_size);
   if(!file_res && !sv_hw_err && off >= sv_size) netblk_saved(NB_SAVE_NES, 0, path);
 }
 

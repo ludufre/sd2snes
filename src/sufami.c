@@ -35,6 +35,7 @@
 #include "snes.h"
 #include "sufami.h"
 #include "netblk.h"
+#include "savetrack.h"
 
 extern cfg_t CFG;
 extern uint8_t crc_valid;
@@ -46,9 +47,8 @@ uint32_t sufami_rom_mask_b;
    sufami_slotb_ramsize (plain .bss, zeroed at boot). Keeps 256 B out of the main SRAM. */
 char sufami_slotb_path[256] IN_AHBRAM;
 
-/* Chunked CRC over the region, then five stable passes before writing. */
-static uint32_t slotb_crc, slotb_crc_old, slotb_offset;
-static uint32_t slotb_diff, slotb_same, slotb_didnotsave, slotb_save_failed;
+/* Chunked CRC over the region, then five stable passes before writing (savetrack.h). */
+static savetrack_t slotb;
 
 /* The A+B pair sidecar: /sd2snes/saves/sft/<BB>/<stemA>.stb holds the full SD path of
    the Slot B cart.  Same root and the same one-shot shape as the .slot sidecar that
@@ -175,76 +175,47 @@ static int slotb_srm_name(char *buf, int buflen) {
   return path_asset(buf, buflen, SAVE_BASEDIR, sufami_slotb_path, ".srm");
 }
 
-static void slotb_write(void) {
+/* 1 = written */
+static uint8_t slotb_write(void) {
   char srmfile[256];
   if(slotb_srm_name(srmfile, sizeof(srmfile)) < 0) {
     DBG_SUFAMI printf("Sufami Slot B: save path too long, not saving\n");
-    slotb_save_failed = 1;
-    return;
+    return 0;
   }
   path_asset_mkdir(srmfile);          /* write path only, and only after the name */
-  if(save_sram((uint8_t*)srmfile, sufami_slotb_ramsize, SUFAMI_SLOTB_SAVE_ADDR))
-    netblk_saved(NB_SAVE_SLOTB, 0, srmfile);
-  slotb_save_failed = file_res ? 1 : 0;
+  if(!save_battery((uint8_t*)srmfile, sufami_slotb_ramsize, SUFAMI_SLOTB_SAVE_ADDR)) return 0;
+  netblk_saved(NB_SAVE_SLOTB, 0, srmfile);
+  return 1;
 }
 
 void sufami_slotb_crc_seed(void) {
-  slotb_crc = slotb_offset = slotb_diff = slotb_same = 0;
-  slotb_didnotsave = slotb_save_failed = 0;
-  if(!sufami_slotb_ramsize) { slotb_crc_old = 0; return; }
-  slotb_crc_old = calc_sram_crc(SUFAMI_SLOTB_SAVE_ADDR, sufami_slotb_ramsize, 0);
+  savetrack_seed(&slotb, sufami_slotb_ramsize
+                         ? calc_sram_crc_raw(SUFAMI_SLOTB_SAVE_ADDR, sufami_slotb_ramsize) : 0);
 }
 
 void sufami_slotb_autosave(void) {
   uint32_t crc_bytes;
 
   if(!sufami_slotb_ramsize || !CFG.enable_autosave) {
-    /* keep slotb_crc_old: the reset flush compares against it, and clearing it
+    /* keeps the baseline: the reset flush compares against it, and clearing it
        would force a pointless full rewrite on every return to the menu */
-    slotb_offset = 0;
-    slotb_crc = 0;
-    slotb_same = 0;
-    slotb_didnotsave = 0;
+    savetrack_idle(&slotb);
     return;
   }
 
-  crc_bytes = min(sufami_slotb_ramsize - slotb_offset, SRAM_REGION_SIZE);
-  slotb_crc = calc_sram_crc(SUFAMI_SLOTB_SAVE_ADDR + slotb_offset, crc_bytes, slotb_crc);
-  slotb_offset += crc_bytes;
+  crc_bytes = min(sufami_slotb_ramsize - slotb.offset, SRAM_REGION_SIZE);
+  slotb.crc = calc_sram_crc(SUFAMI_SLOTB_SAVE_ADDR + slotb.offset, crc_bytes, slotb.crc);
+  slotb.offset += crc_bytes;
 
   if(crc_valid && sram_reliable()) {
-    if(slotb_offset >= sufami_slotb_ramsize) {
-      if(slotb_save_failed) slotb_didnotsave++;
-      if(slotb_crc != slotb_crc_old) {
-        slotb_diff = 1;              /* dirty since the last write */
-        slotb_same = 0;
-        slotb_didnotsave++;
-      } else if(slotb_diff) {
-        slotb_same++;                /* dirty, but stable this pass */
-      }
-      if(slotb_diff && slotb_same >= 5) {
-        DBG_SUFAMI printf("Sufami Slot B CRC: 0x%04lx; saving\n", slotb_crc);
-        writeled(1);
-        slotb_write();
-        if(!slotb_save_failed) { slotb_diff = 0; slotb_same = 0; }
-        slotb_didnotsave = slotb_save_failed ? 25 : 0;
-        writeled(0);
-      }
-      if(slotb_didnotsave > 50) {
-        DBG_SUFAMI printf("Sufami Slot B periodic save\n");
-        writeled(1);
-        slotb_write();
-        if(!slotb_save_failed) slotb_diff = 0;
-        slotb_didnotsave = slotb_save_failed ? 25 : 0;
-        writeled(0);
-      }
-      slotb_offset = 0;
-      slotb_crc_old = slotb_crc;
-      slotb_crc = 0;
+    if(slotb.offset >= sufami_slotb_ramsize && savetrack_scan_done(&slotb)) {
+      DBG_SUFAMI printf("Sufami Slot B CRC: 0x%04lx; saving\n", slotb.crc_old);
+      writeled(1);
+      savetrack_written(&slotb, slotb_write());
+      writeled(0);
     }
   } else {
-    slotb_offset = 0;
-    slotb_crc = 0;
+    savetrack_restart(&slotb);
   }
 }
 
@@ -255,15 +226,13 @@ void sufami_slotb_flush_inreset(void) {
   if(fpga_test() != FPGA_TEST_TOKEN) return;
 
   /* calc_sram_crc gives up as soon as get_snes_reset() is true, and we are called
-     with the SNES already held in reset, so read raw here (same reason
-     calc_pack_crc_inreset exists for the BS-X pack). */
+     with the SNES already held in reset, so read raw here (as prepare_reset does for
+     the BS-X pack). */
   crc = calc_sram_crc_raw(SUFAMI_SLOTB_SAVE_ADDR, sufami_slotb_ramsize);
 
-  if(crc != slotb_crc_old) {
+  if(savetrack_reset_dirty(&slotb, crc)) {
     writeled(1);
-    slotb_write();
-    slotb_crc_old = crc;
-    slotb_diff = 0;
+    savetrack_reset_written(&slotb, crc, slotb_write());
     writeled(0);
   }
 }
@@ -272,6 +241,5 @@ void sufami_clear(void) {
   sufami_slotb_ramsize = 0;
   sufami_rom_mask_b = 0;
   sufami_slotb_path[0] = 0;
-  slotb_crc = slotb_crc_old = slotb_offset = 0;
-  slotb_diff = slotb_same = slotb_didnotsave = slotb_save_failed = 0;
+  savetrack_seed(&slotb, 0);
 }

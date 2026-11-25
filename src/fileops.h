@@ -49,6 +49,7 @@ void file_open(const uint8_t* filename, BYTE flags);
 FRESULT dir_open_by_filinfo(DIR* dir, FILINFO* fno_param);
 void file_open_by_filinfo(FILINFO* fno);
 void file_close(void);
+void file_close_size(uint32_t size);   /* close, cut to size if longer (saves written in place) */
 void file_seek(uint32_t offset);
 UINT file_read(void);
 UINT file_write(size_t len);
