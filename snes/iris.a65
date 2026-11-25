@@ -70,6 +70,10 @@
 ; iris_out -- entered by `jsl` from game_handshake; returns via `rtl`.
 ; Exits with the PPU DISARMED (no window, no HDMA, no colour math) and the black held by
 ; forced blank instead, so the booting ROM inherits a clean $21xx block (see iris_close).
+; With LaunchIris off (CFG_LAUNCH_IRIS = 0) there is no circle: the screen goes black at
+; the next vblank and the exit is the same one, so every caller (game_handshake, the
+; experimental-core warning's Start) gets the PPU exactly as after the effect.  Nothing
+; waits on the effect's time: game_handshake waits for the MCU's answer after this.
 ; -----------------------------------------------------------------------------
 iris_out:
   php
@@ -77,6 +81,12 @@ iris_out:
   sep #$20 : .as
   rep #$10 : .xl
   lda #$7e : pha : plb                  ; DB = $7E (abs access to the iris WRAM)
+  lda @CFG_LAUNCH_IRIS                  ; long: DP and DB are the caller's business
+  bne ir_animate
+  jsr iris_waitblank                    ; the cut lands between two frames, not across one
+  jmp ir_disarm
+ir_animate:
+  .as : .xl
 
   ; --- ch5 (the selection bar's, which the iris drops anyway): A->B transfer mode 1 (2 regs
   ;     x 1 byte) -> $2128 (WH2 L) + $2129 (WH3 R). ch6 stays the scrolling background's
@@ -186,6 +196,8 @@ iris_close:
   ;     everything and never noticed. Forced blank is safe: every boot path clears it (the SMS
   ;     player writes $8f then $0f in its first NMI), and it keeps the screen black across the
   ;     FPGA reconfig exactly like the window did. ---
+ir_disarm:
+  .as : .xl
   lda #$80 : sta @$002100               ; forced blank -- holds the black from here to the reset
   lda #$00 : sta @$00420c               ; HDMA off (drops ch6 and every menu channel)
   lda #$00 : sta @$002123               ; W12SEL   (no BG1/BG2 window)

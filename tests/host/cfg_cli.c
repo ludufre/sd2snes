@@ -463,6 +463,7 @@ static void cfg_make_allchanged(void) {
   CFG.link_clock = 0;                                /* the Link leaves the clock alone */
   CFG.ra_sound = 3;                                  /* another unlock sound */
   CFG.bsx_auto_translate = 0;                        /* the BS-X BIOS as the card has it */
+  CFG.launch_iris = 0;                               /* the game starts without the iris */
 }
 
 /* ---- the alternating-booleans config ------------------------------------

@@ -101,6 +101,7 @@
 #define CFG_LINK_CLOCK                   ("LinkClock")
 #define CFG_RA_SOUND                     ("RetroAchievementsSound")
 #define CFG_BSX_AUTO_TRANSLATE           ("BsxAutoTranslate")
+#define CFG_LAUNCH_IRIS                  ("LaunchIris")
 
 #define CFG_MENU_COMBO_MIN_BUTTONS       (3)
 
@@ -336,6 +337,9 @@ typedef struct __attribute__ ((__packed__)) _cfg_block {
      language) goes over the BIOS just staged, when the card has it and the BIOS is the image the
      patch was made from (bps_apply_staged, patch.c; load_bsx_translate, memory.c).  Default 1.
      YAML BsxAutoTranslate, no menu entry. */
+  uint8_t  launch_iris;             /* CFG @ $269: the iris that closes over the menu when a game starts
+     (snes/iris.a65, from the menu's game handshake): 0 = the game starts without it.  Only the menu
+     reads it.  Default 1.  YAML LaunchIris, no menu entry. */
 } cfg_t;
 
 int cfg_save(void);
