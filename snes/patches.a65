@@ -1,0 +1,3992 @@
+; ======================================================================
+;  Cloud patches (bank $C5, linked after c5code.a65): the romhacks and translations the sd2snes+ Link
+;  finds in the cloud for a ROM of the browser, and their install next to it (src/netblk.h "Cloud
+;  patches": WIFI_OP_PATCH_LIST / _PIC / _GET, the PATCHLIST and PATCHPIC blocks).
+;
+;  THE ROW.  "Cloud patches..." in the browser's menu of a game, right after "Game options"
+;  (px_ctx_row, from fmres.a65 fmh_room after the look at the banks' magics, like the online room's
+;  row): only with a Link on the port that publishes LROOM; grey with a Link that does not say
+;  LR_HC_PATCHES in LR_HCAPS (A then says to update it, px_h_old).  The row shuts the menu after it
+;  (MTYPE_FUNC_CLOSE): "Play now" boots the game from the browser's own path (gi_ctx_pending = 2,
+;  gameinfo.a65 gms_common), so the pre-boot patch dialog lists the new file.
+;
+;  THE STEPS (px_h_open).  The game's CRC32 first (CMD_LINK_GAME, as room.a65 rm_game: the firmware
+;  writes LR_PATH, which the Link's install reads, and starts the CRC job; nothing is sent until
+;  GI_CRC+9 is past pending, since any command ends that job).  Then PATCH_LIST (the wait box; the
+;  Link answers BUSY, then OK after it wrote PATCHLIST with this request's seq), the list (tabs All /
+;  Translations / Hacks on L / R, up to WQ_PX_MAX rows, a description box under it), an entry's
+;  details (A: a screen of their own with the entry's picture, asked of the Link as it opens, beside its
+;  fields; L/R the other pictures), and the install (A on the details:
+;  PATCH_GET, a progress window from its BUSY answers, B cancels while nothing is written yet), then
+;  "Saved next to the ROM" with A = play now, B = back (the browser reads the folder again).
+;
+;  Runs like bank $C4's screens: DP 0, DB $7E, .as/.xl; bank $C4's helpers through its far entries
+;  (room.a65 px4_*), $C3's (fmf_*), $C0's (ui_call_* / gi_call_*).  The state is in WRAM PX_VARS
+;  (memmap.i65); the rows of the filter shown and the lines being composed in PSRAM bank $FC
+;  (PXM_*: the trainer's snapshot of WRAM $7F, idle in the menu).  PATCHLIST and PATCHPIC are read
+;  only after the answer with this menu's own seq.  Every label here starts with px_.
+; ======================================================================
+.link page $c5
+#include "memmap.i65"
+#include "dma.i65"
+; memmap.i65 and dma.i65 re-assert '.link page $c0' on include; re-declare $c5 AFTER them.
+.link page $c5
+
+/* the answers' outcomes (wifi.a65's WFR_*) */
+#define WFR_OK      0
+#define WFR_FAIL    1
+#define WFR_NOANS   2
+#define WFR_CANCEL  3
+/* the windows: x, y, w, h (px_geo) */
+#define PXG_LIST    0
+#define PXG_DESC    1
+#define PXG_BOX     2
+#define PXG_DET     3
+#define PXG_PROG    4
+#define PXG_DONE    5
+#define PXG_POP     6
+/* the list (PXG_LIST: columns 4..59, rows 9..22; the rows above 9 are under the logo) */
+#define PXL_TABROW  10          /* L  All 50   Translations 16   Hacks 34  R */
+#define PXL_ROW0    12          /* the first row */
+#define PXL_VIS     10          /* rows on the screen */
+#define PXL_COL     6           /* PXM_LINE[0] on the screen */
+#define PXL_SBCOL   57          /* the scroll bar */
+#define PXL_KEYROW  22          /* the window's bottom border: the keys */
+#define PXD_ROW0    24          /* the description box (PXG_DESC): its two lines */
+#define PXD_COL     8
+#define PXD_W       48
+/* the install (PXG_PROG: columns 10..53, rows 12..18) */
+#define PXP_NROW    14          /* the file's name and the sizes */
+#define PXP_BROW    16          /* the bar */
+#define PXP_PROW    17          /* the phase */
+#define PXP_C0      12
+#define PXP_BW      40          /* the bar's cells */
+#define PXP_KEYROW  18
+#define PXP_STALE   3000        /* frames with no new answer (WQ_A_PX_TICK) before the Link counts as gone: in PREP
+                                   it may stay silent ~30 s (the cloud holds the download while the site fetches) */
+#define PXP_STALEW  3600        /* ... while it writes the card (silent ~15 s for each 6 MB file) */
+/* the waits */
+#define PX_CMDMAX   600         /* frames CMD_LINK_GAME may take */
+#define PX_CRCMAX   1800        /* frames the CRC32 may take */
+#define PX_LISTMAX  2700        /* frames PATCH_LIST may take: 45 s (the Link answers within 30 s, and a cancelled
+                                   install of a moment before may hold the cloud ~22 s more) */
+#define PX_PICMAX   2700        /* frames PATCH_PIC may take: 45 s (the Link's ~20 s a step, and that same wait) */
+
+/* the state (PX_VARS, memmap.i65: WRAM, which the details screen's setup_gfx zeroes and px_dt_off
+   copies back) */
+#define PX_SEQ      PX_VARS+0   /* the PATCH_LIST request's seq */
+#define PX_N        PX_VARS+1   /* records in PATCHLIST (255 at the most) */
+#define PX_TAB      PX_VARS+2   /* the filter: 0 all, 1 translations, 2 hacks */
+#define PX_CNT      PX_VARS+3   /* rows of the filter */
+#define PX_SEL      PX_VARS+4   /* the row under the bar */
+#define PX_TOP      PX_VARS+5   /* the first row on the screen */
+#define PX_REC      PX_VARS+6   /* the record under the bar */
+#define PX_T        PX_VARS+7   /* scratch */
+#define PX_TO       PX_VARS+8   /* word: frames left */
+#define PX_NA       PX_VARS+10  /* records of each filter */
+#define PX_NT       PX_VARS+11
+#define PX_NH       PX_VARS+12
+#define PX_OUT      PX_VARS+13  /* how the row ends: 0 back, 1 play the game, 2 read the folder again */
+#define PX_PBAK     PX_VARS+14  /* 8 B: MCU_PARAM as the context menu had it (the game) */
+#define PX_CRC      PX_VARS+22  /* 8 B: GI_CRC's digits */
+#define PX_PIC      PX_VARS+30  /* the picture shown */
+#define PX_GSEQ     PX_VARS+31  /* the PATCH_GET / PATCH_PIC request's seq */
+#define PX_PH       PX_VARS+32  /* the phase the install window shows (0 = none yet) */
+#define PX_PCT      PX_VARS+33  /* ... its percentage */
+#define PX_TICK     PX_VARS+34  /* ... the answer's tick */
+#define PX_CXL      PX_VARS+35  /* 1 = a cancel was sent */
+#define PX_SAVE     PX_VARS+36  /* 14 B: lk_keep / lk_back of the row's handler */
+#define PX_W        PX_VARS+50  /* word scratch */
+#define PX_W2       PX_VARS+52  /* word scratch */
+#define PX_COL      PX_VARS+54  /* px_print's column, row and palette */
+#define PX_ROW      PX_VARS+55
+#define PX_PAL      PX_VARS+56
+#define PX_I        PX_VARS+57
+#define PX_K        PX_VARS+58
+#define PX_LEN      PX_VARS+59
+#define PX_NUM      PX_VARS+60  /* 4 B: a number being written */
+#define PX_STRT     PX_VARS+64  /* word: px_str's scratch */
+#define PX_L        PX_VARS+66
+#define PX_GREY     PX_VARS+67  /* the row being drawn needs pairing */
+#define PX_POPN     PX_VARS+68  /* px_pop: its lines */
+#define PX_PL       PX_VARS+69  /* 9 B: their texts (word, bank) */
+#define PX_STALE    PX_VARS+78  /* word: frames since the install's last answer */
+#define PX_MODE     PX_VARS+80  /* the sizes' unit: 0 KB, 1 MB */
+#define PX_REASON   PX_VARS+81
+#define PX_IMG      PX_VARS+82  /* pictures of the entry shown */
+#define PX_SK       PX_VARS+83  /* px_wrap: the last blank's column ($ff none) */
+#define PX_ST       PX_VARS+84  /* word: px_wrap's start */
+#define PX_PSTAT    PX_VARS+86  /* the details' picture: 0 asked, 1 up, 2 none */
+#define PX_DLEN     PX_VARS+87
+/* PX_VARS+88: free */
+#define PX_CSEQ     PX_VARS+89  /* the install's cancel: its seq (PX_CXL = 1) */
+#define PX_WR       PX_VARS+90  /* the install: 1 = an answer showed WRITE or CHECK (B no longer cancels) */
+#define PX_SHOWN    PX_VARS+91  /* the details: 1 = a picture is up (its sprites) */
+#define PX_OPAL     PX_VARS+96  /* word: the .cov's palettes in PATCHPIC (bank $EC) */
+#define PX_OPLEN    PX_VARS+98  /* word: their bytes */
+#define PX_OBM      PX_VARS+100 /* word: its BLOCKMAP */
+#define PX_OTIL     PX_VARS+102 /* word: its tiles */
+
+; ======================================================================
+;  px_str: the string label X (this bank) in the menu language -> print_src / print_bank.  A label in
+;  [pxtab_lo, pxtab_hi) is a table of a word per language (build_const.py, const_lang_px.a65), the bank
+;  from pxpool_bank; any other label is the string itself.  .as/.xl, DB = $7E.
+; ======================================================================
+px_str:
+  .as : .xl
+  cpx #!pxtab_lo
+  bcc pxs_plain
+  cpx #!pxtab_hi
+  bcs pxs_plain
+  lda cur_lang
+  cmp @pxtab_nlang
+  bcc pxs_lang
+  lda #$00
+pxs_lang:
+  .as : .xl
+  rep #$20 : .al
+  and #$00ff
+  pha
+  asl
+  sta !PX_STRT
+  txa
+  clc
+  adc !PX_STRT
+  tax
+  lda @$c50000, x
+  sta print_src
+  plx
+  sep #$20 : .as
+  lda @pxpool_bank, x
+  sta print_bank
+  rts
+pxs_plain:
+  .as : .xl
+  stx print_src
+  lda #$c5
+  sta print_bank
+  rts
+
+; ======================================================================
+;  px_ctx_row: fm_menu_hook's (fmres.a65 fmh_room, after room.a65 rm_ctx_row), with a context table
+;  at DBR:X.  The browser's menu of a game (its "Game options" row, gopt_h_browser) gets the cloud
+;  patches' row right after that row, when a Link is on the port and publishes LROOM; grey when the
+;  Link does not say it has them.  An MSU-1 folder opened as its game gets none.  A menu that reaches
+;  MENU_VISMAX rows with it opens one row higher, as rm_ctx_row does.  .as in, X / DBR / DP kept.
+; ======================================================================
+px_ctx_row:
+  .as
+  php
+  sep #$20 : .as
+  rep #$10 : .xl
+  phd
+  pea $0000
+  pld
+  phx
+  phb                       ; (a table that is not in WRAM is not one of those)
+  pla
+  cmp #$7e
+  bne pxc_out
+  rep #$20 : .al
+  lda @NETBLK+NB_HOST_MAGIC
+  cmp #$5348                ; 'H','S'
+  bne pxc_out16
+  lda @LROOM+LR_MAGIC
+  cmp #$524c                ; 'L','R'
+  bne pxc_out16
+  sep #$20 : .as
+  lda @FM_ARMV              ; the browser's menu of an MSU-1 folder opened as its game
+  cmp #$02
+  beq pxc_out
+  inx
+  inx
+  inx
+  inx
+pxc_scan:
+  .as : .xl
+  lda !$0000, x
+  beq pxc_out
+  lda !$0006, x
+  cmp #^gopt_h_browser
+  bne pxc_next
+  rep #$20 : .al
+  lda !$0004, x
+  cmp #!gopt_h_browser-1
+  beq pxc_hit16
+  sep #$20 : .as
+pxc_next:
+  .as : .xl
+  rep #$20 : .al
+  txa
+  clc
+  adc #MENU_ENTRY_SIZE
+  tax
+  sep #$20 : .as
+  bra pxc_scan
+pxc_out16:
+  .al : .xl
+  sep #$20 : .as
+pxc_out:
+  .as : .xl
+  plx
+  pld
+  plp
+  rtl
+pxc_hit16:
+  .al : .xl
+  txa
+  clc
+  adc #MENU_ENTRY_SIZE
+  sta !PX_W                 ; the row's place: after Game options
+  tax
+  sep #$20 : .as
+pxc_end:
+  .as : .xl
+  lda !$0000, x
+  beq pxc_mv
+  rep #$20 : .al
+  txa
+  clc
+  adc #MENU_ENTRY_SIZE
+  tax
+  sep #$20 : .as
+  bra pxc_end
+pxc_mv:                     ; X = the table's end: the rows from there down to the new one move up
+  .as : .xl
+  lda !$0000, x
+  sta !MENU_ENTRY_SIZE, x
+  cpx !PX_W
+  beq pxc_put
+  dex
+  bra pxc_mv
+pxc_put:
+  .as : .xl
+  ldy #MENU_ENTRY_SIZE-1    ; the row zeroed, then filled
+  lda #$00
+pxc_z:
+  .as : .xl
+  sta !$0000, x
+  inx
+  dey
+  bpl pxc_z
+  ldx !PX_W
+  lda @LROOM+LR_HCAPS
+  and #LR_HC_PATCHES
+  beq pxc_old
+  lda #MTYPE_FUNC_CLOSE
+  sta !$0000, x
+  rep #$20 : .al
+  lda #!px_h_open-1
+  sta !$0004, x
+  sep #$20 : .as
+  lda #^px_h_open
+  sta !$0006, x
+  bra pxc_txt
+pxc_old:                    ; a Link without them: grey, and A says to update it
+  .as : .xl
+  lda #MTYPE_FUNC
+  sta !$0000, x
+  rep #$20 : .al
+  lda #!px_h_old-1
+  sta !$0004, x
+  lda #!(px_grey_yes-1)
+  sta !$0014, x
+  sep #$20 : .as
+  lda #^px_h_old
+  sta !$0006, x
+  lda #^(px_grey_yes-1)
+  sta !$0016, x
+pxc_txt:
+  .as : .xl
+  ldx #!mtext_px_ctx
+  jsr px_str
+  ldx !PX_W
+  rep #$20 : .al
+  lda print_src
+  sta !$0001, x
+  sep #$20 : .as
+  lda print_bank
+  sta !$0003, x
+  ldx #!mdesc_px_ctx
+  jsr px_str
+  ldx !PX_W
+  rep #$20 : .al
+  lda print_src
+  sta !$000b, x
+  sep #$20 : .as
+  lda print_bank
+  sta !$000d, x
+  rep #$20 : .al            ; a menu that reaches MENU_VISMAX rows with this one: one row up
+  lda 1, s
+  clc
+  adc #$0004
+  tax
+  sep #$20 : .as
+  ldy #$0000
+pxc_cnt:
+  .as : .xl
+  lda !$0000, x
+  beq pxc_cnt_e
+  iny
+  rep #$20 : .al
+  txa
+  clc
+  adc #MENU_ENTRY_SIZE
+  tax
+  sep #$20 : .as
+  bra pxc_cnt
+pxc_cnt_e:
+  .as : .xl
+  cpy #MENU_VISMAX
+  bcc pxc_cnt_o
+  lda window_y
+  cmp #11
+  bcc pxc_cnt_o
+  dec window_y
+pxc_cnt_o:
+  .as : .xl
+  jmp pxc_out
+
+; the grey row's predicate (show_menu rtl's to the address the row holds + 1)
+px_grey_yes:
+  .as
+  sec
+  rtl
+
+; the grey row's handler (show_menu MTYPE_FUNC, any DBR/DP in, rtl out): "update the Link"
+px_h_old:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  ldx #!PX_SAVE
+  jsl @px4_keep
+  .as : .xl
+  lda #WQ_RM_R_OLDLINK
+  jsl @px4_reason
+  .as : .xl
+  ldx #!PX_SAVE
+  jsl @px4_back
+  pld
+  plb
+  plp
+  rtl
+
+; ======================================================================
+;  px_h_open: the row's handler (show_menu MTYPE_FUNC_CLOSE, any DBR/DP in, rtl out; MCU_PARAM
+;  holds the game, as for the rows around it).  The menu shuts after it.
+; ======================================================================
+px_h_open:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  ldx #!PX_SAVE
+  jsl @px4_keep
+  .as : .xl
+  ldx #$0007
+pho_p:
+  .as : .xl
+  lda @MCU_PARAM, x
+  sta !PX_PBAK, x
+  dex
+  bpl pho_p
+  stz !PX_OUT
+  jsr px_game
+  bcc pho_back
+  jsr px_fetch
+  bcc pho_back
+  jsr px_list
+pho_back:
+  .as : .xl
+  ldx #$0007
+pho_r:
+  .as : .xl
+  lda !PX_PBAK, x
+  sta @MCU_PARAM, x
+  dex
+  bpl pho_r
+  ldx #!PX_SAVE
+  jsl @px4_back
+  .as : .xl
+  lda !PX_OUT
+  cmp #$01
+  bne pho_rel
+  lda #$02                  ; the game boots once the context menu is shut (gameinfo.a65)
+  sta @gi_ctx_pending
+  bra pho_out
+pho_rel:
+  .as : .xl
+  cmp #$02
+  bne pho_out
+  jsl @ui_call_relist       ; the new file in the browser's list
+  jsl @fmf_env
+  .as : .xl
+  lda #$01
+  sta filesel_dirty
+pho_out:
+  .as : .xl
+  pld
+  plb
+  plp
+  rtl
+
+; ======================================================================
+;  The frame, the windows, the boxes and the popups
+; ======================================================================
+; px_frame: one frame of a loop of these screens: bgx_loop_gate while it waits, the clock, the pad.
+px_frame:
+  .as : .xl
+  jsl @bgx_loop_gate
+  lda isr_done
+  beq px_frame
+  stz isr_done
+  jsl @ui_call_time
+  jsl @ui_call_pad
+  jsl @fmf_env
+  .as : .xl
+  rts
+
+; px_geom: window_x/y/w/h of window A (PXG_*).  Keeps nothing.
+px_geom:
+  .as : .xl
+  rep #$20 : .al
+  and #$00ff
+  asl
+  asl
+  tax
+  sep #$20 : .as
+  lda @px_geo, x
+  sta window_x
+  lda @px_geo+1, x
+  sta window_y
+  lda @px_geo+2, x
+  sta window_w
+  lda @px_geo+3, x
+  sta window_h
+  rts
+px_geo:
+  .byt 4, 9, 56, 14         ; PXG_LIST
+  .byt 6, 23, 52, 4         ; PXG_DESC
+  .byt 8, 13, 48, 3         ; PXG_BOX
+  .byt 4, 9, 56, 18         ; PXG_DET
+  .byt 10, 12, 44, 7        ; PXG_PROG
+  .byt 8, 12, 48, 9         ; PXG_DONE
+  .byt 6, 13, 52, 3         ; PXG_POP (3 + its lines - 1)
+
+; px_wopen: the window A (PXG_*) pushed and drawn, titled by the string at print_src / print_bank, or
+; with a closed top border when Y = 0.  The bar goes off the screen (its owner puts it back).
+px_wopen:
+  .as : .xl
+  phy
+  pha
+  lda #$ff
+  sta bar_xl
+  sta bar_yl
+  sta bar_wl
+  pla
+  jsr px_geom
+  ply
+  bne pwo_t
+  lda #^zero
+  sta window_tbank
+  ldx #!zero
+  stx window_taddr
+  bra pwo_go
+pwo_t:
+  .as : .xl
+  ldx print_src
+  stx window_taddr
+  lda print_bank
+  sta window_tbank
+pwo_go:
+  .as : .xl
+  jsl @ui_call_wopen
+  jsl @fmf_env
+  .as : .xl
+  rts
+; px_wclose: the window A (PXG_*) popped
+px_wclose:
+  .as : .xl
+  jsr px_geom
+  jsl @ui_call_wclose
+  jsl @fmf_env
+  .as : .xl
+  rts
+
+; px_print: the string at print_src / print_bank, A columns at most, at PX_COL / PX_ROW in palette
+; PX_PAL.  px_pline: PXM_LINE from its byte X, A columns.
+px_pline:
+  .as : .xl
+  pha
+  rep #$20 : .al
+  txa
+  clc
+  adc #!PXM_LINE
+  sta print_src
+  sep #$20 : .as
+  lda #^PXM_LINE
+  sta print_bank
+  pla
+px_print:
+  .as : .xl
+  sta print_count
+  stz print_count+1
+  lda !PX_COL
+  sta print_x
+  stz print_x+1
+  lda !PX_ROW
+  sta print_y
+  stz print_y+1
+  lda !PX_PAL
+  sta print_pal
+  stz print_pal+1
+  jsl @gi_call_hiprint
+  jsl @fmf_env
+  .as : .xl
+  rts
+
+; px_lfill: PXM_LINE blank (80 spaces, then the end)
+px_lfill:
+  .as : .xl
+  ldx #$004f
+  lda #$20
+plf_l:
+  .as : .xl
+  sta @PXM_LINE, x
+  dex
+  bpl plf_l
+  lda #$00
+  sta @PXM_LINE+80
+  rts
+
+; px_lstr: the string at print_src / print_bank into PXM_LINE from its byte X, A columns at most (a
+; Chinese or Japanese glyph, two bytes, is never cut in two).  X past it.
+px_lstr:
+  .as : .xl
+  sta !PX_LEN
+  rep #$20 : .al
+  lda print_src
+  sta print_ptr
+  sep #$20 : .as
+  lda print_bank
+  sta print_ptr+2
+  ldy #$0000
+pls_l:
+  .as : .xl
+  lda !PX_LEN
+  beq pls_e
+  lda [print_ptr], y
+  cmp #$02                  ; 0 and 1 end a string
+  bcc pls_e
+  cmp #CJK_LEAD0
+  bcc pls_one
+  lda !PX_LEN
+  cmp #$02
+  bcc pls_e
+  lda [print_ptr], y
+  sta @PXM_LINE, x
+  inx
+  iny
+  dec !PX_LEN
+  lda [print_ptr], y
+pls_one:
+  .as : .xl
+  sta @PXM_LINE, x
+  inx
+  iny
+  dec !PX_LEN
+  bra pls_l
+pls_e:
+  .as : .xl
+  rts
+; px_llbl: label X of this bank into PXM_LINE from its byte Y, A columns at most.  X past it.
+px_llbl:
+  .as : .xl
+  pha
+  phy
+  jsr px_str
+  plx
+  pla
+  jmp px_lstr
+
+; px_lrec: the record's field at its byte Y (longptr: px_recptr) into PXM_LINE from its byte X, A
+; columns at most, up to its NUL; what the font cannot show as one cell is a '?'.  X past it.
+px_lrec:
+  .as : .xl
+  sta !PX_LEN
+plr_l:
+  .as : .xl
+  lda !PX_LEN
+  beq plr_e
+  lda [longptr], y
+  beq plr_e
+  jsr px_glyph
+  sta @PXM_LINE, x
+  inx
+  iny
+  dec !PX_LEN
+  bra plr_l
+plr_e:
+  .as : .xl
+  rts
+; px_lrece: px_lrec, and a text the columns cut ends in the font's ellipsis (its two glyphs)
+px_lrece:
+  .as : .xl
+  jsr px_lrec
+  lda !PX_LEN
+  bne ple_o                 ; it ended by itself
+  lda [longptr], y
+  beq ple_o
+px_lell:                    ; (the last two columns before X become the ellipsis)
+  .as : .xl
+  dex
+  dex
+  lda #$7f
+  sta @PXM_LINE, x
+  inx
+  lda #$80
+  sta @PXM_LINE, x
+  inx
+ple_o:
+  .as : .xl
+  rts
+
+; px_glyph: A = a byte of the Link's text as the menu shows it ($20..$F0 its own: the Link writes the
+; font's codes with NB_CAP2_FONTTXT; $F1 and up are icons and CJK leads)
+px_glyph:
+  .as
+  cmp #$20
+  bcc pgl_q
+  cmp #$f1
+  bcc pgl_o
+pgl_q:
+  .as
+  lda #$3f                  ; '?'
+pgl_o:
+  .as
+  rts
+
+; px_rlen: A = the length of the record's field at its byte Y, A at the most
+px_rlen:
+  .as : .xl
+  sta !PX_LEN
+  stz !PX_K
+prl_l:
+  .as : .xl
+  lda !PX_K
+  cmp !PX_LEN
+  bcs prl_e
+  lda [longptr], y
+  beq prl_e
+  iny
+  inc !PX_K
+  bra prl_l
+prl_e:
+  .as : .xl
+  lda !PX_K
+  rts
+
+; px_recptr: longptr = record A of PATCHLIST (PXL_RECS + A * PX_REC: $ED0100 + A * 256)
+px_recptr:
+  .as : .xl
+  inc
+  sta longptr+1
+  stz longptr
+  lda #^PATCHLIST
+  sta longptr+2
+  rts
+
+; px_dec: the decimal digits of PX_NUM (word) into PXM_LINE from its byte X.  X past them.
+px_dec:
+  .as : .xl
+  ldy #$0000
+  rep #$20 : .al
+  lda !PX_NUM
+  sta !PX_W
+pdc_div:
+  .al : .xl
+  lda !PX_W
+  sta @$004204
+  sep #$20 : .as
+  lda #$0a
+  sta @$004206
+  nop                       ; 16 cycles before $4214 / $4216
+  nop
+  nop
+  nop
+  nop
+  nop
+  nop
+  nop
+  rep #$20 : .al
+  lda @$004214
+  sta !PX_W
+  lda @$004216
+  sep #$20 : .as
+  clc
+  adc #$30
+  pha
+  iny
+  rep #$20 : .al
+  lda !PX_W
+  bne pdc_div
+  sep #$20 : .as
+pdc_out:
+  .as : .xl
+  pla
+  sta @PXM_LINE, x
+  inx
+  dey
+  bne pdc_out
+  rts
+
+; px_kb: PX_W2 = PX_NUM (u32, bytes) in KB, rounded up, 65535 at the most
+px_kb:
+  .as : .xl
+  lda !PX_NUM+3
+  cmp #$04
+  bcs pkb_max
+  rep #$20 : .al
+  lda !PX_NUM+1
+  lsr
+  lsr
+  sta !PX_W2
+  lda !PX_NUM+3
+  and #$0003
+  xba
+  asl
+  asl
+  asl
+  asl
+  asl
+  asl
+  ora !PX_W2
+  sta !PX_W2
+  lda !PX_NUM               ; a part of a KB left: one more
+  and #$03ff
+  beq pkb_out
+  lda !PX_W2
+  inc
+  beq pkb_max16
+  sta !PX_W2
+pkb_out:
+  .al : .xl
+  sep #$20 : .as
+  rts
+pkb_max16:
+  .al : .xl
+  sep #$20 : .as
+pkb_max:
+  .as : .xl
+  rep #$20 : .al
+  lda #$ffff
+  sta !PX_W2
+  sep #$20 : .as
+  rts
+
+; px_size: the size PX_W2 (KB) into PXM_LINE from its byte X, in KB (PX_MODE 0) or in MB with one
+; decimal (PX_MODE 1), without the unit.  X past it.
+px_size:
+  .as : .xl
+  lda !PX_MODE
+  bne psz_mb
+  rep #$20 : .al
+  lda !PX_W2
+  sta !PX_NUM
+  sep #$20 : .as
+  jmp px_dec
+psz_mb:
+  .as : .xl
+  rep #$20 : .al
+  lda !PX_W2
+  xba
+  lsr
+  lsr
+  and #$003f                ; KB / 1024
+  sta !PX_NUM
+  sep #$20 : .as
+  jsr px_dec
+  lda cur_lang              ; the decimal mark: a point in English, Japanese and Chinese
+  beq psz_pt
+  cmp #$08
+  bcs psz_pt
+  lda #$2c                  ; ','
+  bra psz_sep
+psz_pt:
+  .as : .xl
+  lda #$2e                  ; '.'
+psz_sep:
+  .as : .xl
+  sta @PXM_LINE, x
+  inx
+  rep #$20 : .al
+  lda !PX_W2
+  and #$03ff
+  sta !PX_NUM
+  asl
+  asl
+  clc
+  adc !PX_NUM
+  asl                       ; the KB left x 10
+  xba
+  lsr
+  lsr
+  and #$000f                ; / 1024: tenths of a MB
+  sta !PX_NUM
+  sep #$20 : .as
+  jmp px_dec
+; px_unit: " KB" or " MB" (PX_MODE) into PXM_LINE from its byte X.  X past it.
+px_unit:
+  .as : .xl
+  lda #$20
+  sta @PXM_LINE, x
+  inx
+  lda !PX_MODE
+  beq pun_k
+  lda #$4d                  ; 'M'
+  bra pun_p
+pun_k:
+  .as : .xl
+  lda #$4b                  ; 'K'
+pun_p:
+  .as : .xl
+  sta @PXM_LINE, x
+  inx
+  lda #$42                  ; 'B'
+  sta @PXM_LINE, x
+  inx
+  rts
+; px_mode: PX_MODE for a total of PX_W2 KB: MB from 1 MB up
+px_mode:
+  .as : .xl
+  stz !PX_MODE
+  rep #$20 : .al
+  lda !PX_W2
+  cmp #1024
+  sep #$20 : .as
+  bcc pmo_o
+  inc !PX_MODE
+pmo_o:
+  .as : .xl
+  rts
+
+; px_centre: the string at print_src / print_bank on row A, centred in the window window_x/w, in
+; PX_PAL (A columns at most: the window less its borders), the rest of the row's inside blank.
+; px_centre_b: the same on a border (the keys): only the string's own columns.
+px_centre:
+  .as : .xl
+  ldy #$0001
+  bra pce_go
+px_centre_b:
+  .as : .xl
+  ldy #$0000
+pce_go:
+  .as : .xl
+  sta !PX_ROW
+  phy
+  jsr px_lfill
+  ldx #$0000
+  lda window_w
+  sec
+  sbc #$04
+  jsr px_lstr
+  stx !PX_W                 ; its length
+  ply
+  bne pce_pad
+  lda window_w
+  sec
+  sbc !PX_W
+  lsr
+  clc
+  adc window_x
+  sta !PX_COL
+  ldx #$0000
+  lda !PX_W
+  jmp px_pline
+pce_pad:                    ; moved right in PXM_LINE by the blanks in front, then the whole inside
+  .as : .xl
+  lda window_w
+  sec
+  sbc #$04
+  sec
+  sbc !PX_W
+  lsr
+  sta !PX_L                 ; the blanks in front
+  rep #$20 : .al
+  lda !PX_W
+  and #$00ff
+  tax
+  sep #$20 : .as
+pce_mv:
+  .as : .xl
+  cpx #$0000
+  beq pce_mvd
+  dex
+  lda @PXM_LINE, x
+  pha
+  lda #$20
+  sta @PXM_LINE, x
+  rep #$20 : .al
+  txa
+  clc
+  adc !PX_L
+  and #$00ff
+  tax
+  sep #$20 : .as
+  pla
+  sta @PXM_LINE, x
+  rep #$20 : .al
+  txa
+  sec
+  sbc !PX_L
+  and #$00ff
+  tax
+  sep #$20 : .as
+  bra pce_mv
+pce_mvd:
+  .as : .xl
+  lda window_x
+  clc
+  adc #$02
+  sta !PX_COL
+  ldx #$0000
+  lda window_w
+  sec
+  sbc #$04
+  jmp px_pline
+
+; px_keys: label X of this bank on the window's bottom border (row A), centred, the keys in green
+; (manhost.a65 hint_keys)
+px_keys:
+  .as : .xl
+  pha
+  jsr px_str
+  stz !PX_PAL
+  pla
+  jsr px_centre_b
+  jsl @hint_keys
+  jsl @fmf_env
+  .as : .xl
+  rts
+
+; px_box: the wait box with the string at print_src / print_bank.  px_box_close: it goes.
+px_box:
+  .as : .xl
+  rep #$20 : .al
+  lda print_src
+  pha
+  sep #$20 : .as
+  lda print_bank
+  pha
+  ldy #$0000
+  lda #PXG_BOX
+  jsr px_wopen
+  pla
+  sta print_bank
+  rep #$20 : .al
+  pla
+  sta print_src
+  sep #$20 : .as
+  stz !PX_PAL
+  lda #14
+  jmp px_centre
+px_box_close:
+  .as : .xl
+  lda #PXG_BOX
+  jmp px_wclose
+
+; px_pop: a popup of PX_POPN lines (their texts in PX_PL, word and bank each), until A, B or START.
+; px_pop1: one line, the string at print_src / print_bank.  px_poplbl: one line, label X of this
+; bank.  The caller sends the blip.
+px_poplbl:
+  .as : .xl
+  jsr px_str
+px_pop1:
+  .as : .xl
+  lda #$01
+  sta !PX_POPN
+  jsr px_pl0
+px_pop:
+  .as : .xl
+  lda #PXG_POP
+  jsr px_geom
+  lda window_h
+  clc
+  adc !PX_POPN
+  dec
+  sta window_h
+  lda #$ff
+  sta bar_xl
+  sta bar_yl
+  sta bar_wl
+  lda #^zero
+  sta window_tbank
+  ldx #!zero
+  stx window_taddr
+  jsl @ui_call_wopen
+  jsl @fmf_env
+  .as : .xl
+  stz !PX_I
+ppo_l:
+  .as : .xl
+  lda !PX_I
+  cmp !PX_POPN
+  bcs ppo_w
+  asl
+  clc
+  adc !PX_I                 ; 3 B a line
+  rep #$20 : .al
+  and #$00ff
+  tax
+  lda !PX_PL, x
+  sta print_src
+  sep #$20 : .as
+  lda !PX_PL+2, x
+  sta print_bank
+  lda !PX_I
+  cmp #$01                  ; the first line white, the others yellow
+  lda #$00
+  bcc ppo_p
+  lda #$01
+ppo_p:
+  .as : .xl
+  sta !PX_PAL
+  lda window_y
+  inc
+  clc
+  adc !PX_I
+  jsr px_centre
+  inc !PX_I
+  bra ppo_l
+ppo_w:
+  .as : .xl
+  jsr px_frame
+  lda pad_a
+  ora pad_b
+  ora pad_start
+  beq ppo_w
+  lda #PXG_POP
+  jsr px_geom
+  lda window_h
+  clc
+  adc !PX_POPN
+  dec
+  sta window_h
+  jsl @ui_call_wclose
+  jsl @fmf_env
+  .as : .xl
+  rts
+; px_pl0 / px_pl1 / px_pl2: print_src / print_bank as the popup's line 0 / 1 / 2
+px_pl0:
+  .as : .xl
+  ldx #$0000
+  bra ppl_s
+px_pl1:
+  .as : .xl
+  ldx #$0003
+  bra ppl_s
+px_pl2:
+  .as : .xl
+  ldx #$0006
+ppl_s:
+  .as : .xl
+  rep #$20 : .al
+  lda print_src
+  sta !PX_PL, x
+  sep #$20 : .as
+  lda print_bank
+  sta !PX_PL+2, x
+  rts
+
+; px_err: the error blip
+px_err:
+  .as : .xl
+  lda #$04
+  sta @SFX_MAILBOX
+  rts
+; px_noans: "The sd2snes+ Link did not answer" (wifi.a65's text, bank $C3), with the blip
+px_noans:
+  .as : .xl
+  ldx #!text_wifi_noans
+  bra pxf_go
+; px_fail: "The Link could not do it" (bank $C3), with the blip
+px_fail:
+  .as : .xl
+  ldx #!text_wifi_fail
+pxf_go:
+  .as : .xl
+  jsr px_err
+  jsl @fmf_str
+  .as : .xl
+  jsl @fmf_env
+  .as : .xl
+  jmp px_pop1
+
+; ======================================================================
+;  px_reason: a FAIL's reason A (WQ_PX_R_*) in a popup with the error blip: nothing for 0 and for a
+;  cancel; with a limit of the cloud (RATE / QUOTA / BUSY), "Try again in N min" when the Link said
+;  when, and "Pair the Link to download more" when pairing lifts it.
+; ======================================================================
+px_reason:
+  .as : .xl
+  cmp #$00
+  beq prs_out
+  cmp #WQ_PX_R_CANCEL
+  beq prs_out
+  sta !PX_REASON
+  cmp #WQ_PX_R_NOPIC+1
+  bcs prs_gen
+  rep #$20 : .al
+  and #$00ff
+  asl
+  tax
+  lda @px_rtab, x
+  tax
+  sep #$20 : .as
+  cpx #$0000
+  beq prs_gen
+  jsr px_str
+  bra prs_l1
+prs_gen:
+  .as : .xl
+  jmp px_fail
+prs_l1:
+  .as : .xl
+  jsr px_pl0
+  lda #$01
+  sta !PX_POPN
+  lda !PX_REASON
+  cmp #WQ_PX_R_RATE
+  bcc prs_go
+  cmp #WQ_PX_R_BUSY+1
+  bcs prs_go
+  rep #$20 : .al
+  lda @WIFI_BLK+WQ_ANS+WQ_A_PX_RETRY
+  sta !PX_NUM
+  sep #$20 : .as
+  beq prs_pair16
+  jsr px_lfill              ; "Try again in N min", in PXM_TEXT
+  ldx #!text_px_retry
+  ldy #$0000
+  lda #$28
+  jsr px_llbl
+  lda #$20
+  sta @PXM_LINE, x
+  inx
+  jsr px_dec
+  lda #$20
+  sta @PXM_LINE, x
+  inx
+  phx
+  ldx #!text_px_min
+  jsr px_str
+  plx
+  lda #$04
+  jsr px_lstr
+  lda #$00
+  sta @PXM_LINE, x
+  ldx #$0040
+prs_cp:
+  .as : .xl
+  lda @PXM_LINE, x
+  sta @PXM_TEXT, x
+  dex
+  bpl prs_cp
+  ldx #!PXM_TEXT
+  stx print_src
+  lda #^PXM_TEXT
+  sta print_bank
+  jsr px_pl1
+  inc !PX_POPN
+  bra prs_pair
+prs_pair16:
+  .as : .xl
+prs_pair:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS+WQ_A_PX_PAIRHELPS
+  cmp #$01
+  bne prs_go
+  ldx #!text_px_more
+  jsr px_str
+  lda !PX_POPN
+  cmp #$02
+  bcs prs_p2
+  jsr px_pl1
+  bra prs_pn
+prs_p2:
+  .as : .xl
+  jsr px_pl2
+prs_pn:
+  .as : .xl
+  inc !PX_POPN
+prs_go:
+  .as : .xl
+  jsr px_err
+  jmp px_pop
+prs_out:
+  .as : .xl
+  rts
+px_rtab:
+  .word 0, !text_px_r1, !text_px_r2, !text_px_r3, !text_px_r4, !text_px_r5, !text_px_r6, !text_px_pair
+  .word !text_px_r8, !text_px_r9, !text_px_r10, !text_px_r11, !text_px_r12, !text_px_r13, 0, 0
+  .word 0, !text_px_r17, !text_px_r18
+
+; px_answer: the final answer of a request of these screens (WIFI_BLK).  Carry SET = OK; CLEAR =
+; a popup said why: an older Link (a FAIL without the 'X'), the queue's own failure, or the reason.
+px_answer:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS+WQ_A_PX_MAGIC
+  cmp #$58                  ; 'X'
+  beq pan_x
+  lda @WIFI_BLK+WQ_ANS_STATUS
+  cmp #WIFI_ST_FAIL+1
+  bcc pan_old
+  jsr px_fail
+  clc
+  rts
+pan_old:
+  .as : .xl
+  lda #WQ_RM_R_OLDLINK      ; "update the Link's firmware"
+  jsl @px4_reason
+  .as : .xl
+  clc
+  rts
+pan_x:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS_STATUS
+  cmp #WIFI_ST_OK
+  bne pan_f
+  sec
+  rts
+pan_f:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS+WQ_A_PX_REASON
+  bne pan_r
+  lda #$ff                  ; a failure with nothing said: the plain one
+pan_r:
+  .as : .xl
+  jsr px_reason
+  clc
+  rts
+
+; ======================================================================
+;  Requests
+; ======================================================================
+; px_wipe: the request's payload zeroed (+2..+161)
+px_wipe:
+  .as : .xl
+  ldx #WQ_REQ_LEN-1
+  lda #$00
+pwp_l:
+  .as : .xl
+  sta @WIFI_BLK+WQ_REQ, x
+  dex
+  bpl pwp_l
+  rts
+
+; px_send: request A (WIFI_OP_*) sent, with what the caller wrote in the block.  Carry SET = the
+; firmware numbered it, A = its seq; CLEAR = it did not ($aa, or no ready in ~3 s: nothing was asked,
+; and WQ_SEQ is an older request's).  MCU_CMD cleared either way.
+px_send:
+  .as : .xl
+  sta @WIFI_BLK+WQ_OP
+  lda #$00
+  sta @SNES_CMD
+  lda #CMD_WIFI_GET
+  sta @MCU_CMD
+  ldx #$0010
+psd_o:
+  .as : .xl
+  ldy #$0000
+psd_i:
+  .as : .xl
+  lda @SNES_CMD             ; ready again = the firmware numbered the request
+  cmp #CMD_MCU_RDY
+  beq psd_ok
+  cmp #$aa
+  beq psd_no
+  dey
+  bne psd_i
+  dex
+  bne psd_o
+psd_no:
+  .as : .xl
+  lda #$00
+  sta @MCU_CMD
+  clc
+  rts
+psd_ok:
+  .as : .xl
+  lda #$00                  ; #$00, never #$55: the firmware would run a $55 as a command
+  sta @MCU_CMD
+  lda @WIFI_BLK+WQ_SEQ
+  sec
+  rts
+
+; px_wait: the final answer (OK or a failure; BUSY is not one) of the request whose seq is A, Y
+; frames at the most; B gives up.  A = WFR_*.
+px_wait:
+  .as : .xl
+  sta !PX_T
+  sty !PX_TO
+pwt_l:
+  .as : .xl
+  jsr px_frame
+  lda pad_b
+  bne pwt_cancel
+  lda @WIFI_BLK+WQ_ANS_SEQ
+  cmp !PX_T
+  bne pwt_tick
+  lda @WIFI_BLK+WQ_ANS_STATUS
+  cmp #WIFI_ST_OK
+  beq pwt_ok
+  bcs pwt_fail              ; >= WIFI_ST_FAIL; NONE / BUSY: not yet
+pwt_tick:
+  .as : .xl
+  rep #$20 : .al
+  dec !PX_TO
+  sep #$20 : .as
+  bne pwt_l
+  lda #WFR_NOANS
+  rts
+pwt_cancel:
+  .as : .xl
+  lda #$03                  ; back blip
+  sta @SFX_MAILBOX
+  lda #WFR_CANCEL
+  rts
+pwt_fail:
+  .as : .xl
+  lda #WFR_FAIL
+  rts
+pwt_ok:
+  .as : .xl
+  lda #WFR_OK
+  rts
+
+; ======================================================================
+;  px_game: CMD_LINK_GAME for the game the context menu was opened on (PX_PBAK), then the wait for
+;  its CRC32 with no command sent (B gives up).  Carry SET = PX_CRC holds it; CLEAR = said why, or B.
+;  (room.a65 rm_game, without the kind's class: any file the browser offers this menu for.)
+; ======================================================================
+px_game:
+  .as : .xl
+  ldx #$0007
+pgm_p:
+  .as : .xl
+  lda !PX_PBAK, x
+  sta @MCU_PARAM, x
+  dex
+  bpl pgm_p
+  ldx #LR_G_LEN-1
+  lda #$00
+pgm_z:
+  .as : .xl
+  sta @LROOM+LR_G_RES, x
+  dex
+  bpl pgm_z
+  lda #LR_G_PENDING         ; a firmware without the command leaves this as it is
+  sta @LROOM+LR_G_RES
+  phb                       ; a cover request in flight answers $55 too (DB 0 for its DMA)
+  lda #$00
+  pha
+  plb
+  jsl @ui_call_coversync
+  plb
+  jsl @fmf_env
+  .as : .xl
+  lda #SVW_BROWSER
+  sta @MCU_PARAM+8
+  lda #$00
+  sta @SNES_CMD
+  lda #CMD_LINK_GAME
+  sta @MCU_CMD
+  ldy #PX_CMDMAX
+pgm_w:
+  .as : .xl
+  lda @SNES_CMD             ; ready again = the handler is done (the echo comes first)
+  cmp #CMD_MCU_RDY
+  beq pgm_a
+  cmp #$aa
+  beq pgm_a
+  phy
+  jsr px_frame
+  ply
+  dey
+  bne pgm_w
+pgm_a:
+  .as : .xl
+  lda #$00                  ; #$00, never #$55
+  sta @MCU_CMD
+  lda @LROOM+LR_G_RES
+  cmp #LR_G_PENDING
+  bne pgm_new
+  ldx #!text_si_updatefw    ; an older firmware (the menu alone was updated): bank $C1's text
+  stx print_src
+  lda #^text_si_updatefw
+  sta print_bank
+  jsl @ui_call_resolve
+  jsl @fmf_env
+  .as : .xl
+  jsr px_err
+  jsr px_pop1
+  clc
+  rts
+pgm_new:
+  .as : .xl
+  cmp #LR_G_OK
+  beq pgm_ok
+pgm_cart:
+  .as : .xl
+  lda #WQ_RM_R_CART         ; "the game could not be read"
+  jsl @px4_reason
+  .as : .xl
+  clc
+  rts
+pgm_ok:
+  .as : .xl
+  ldx #!text_link_rm_chk    ; "Checking the game..."
+  jsl @px4_str
+  .as : .xl
+  jsr px_box
+  rep #$20 : .al
+  stz !PX_TO
+  sep #$20 : .as
+pgm_c:
+  .as : .xl
+  jsr px_frame
+  lda pad_b
+  beq pgm_cn
+  lda #$03                  ; back blip
+  sta @SFX_MAILBOX
+  jsr px_box_close
+  clc
+  rts
+pgm_cn:
+  .as : .xl
+  lda @GI_CRC+9
+  cmp #$02
+  beq pgm_rdy
+  cmp #$03                  ; the file could not be read
+  beq pgm_bad
+  rep #$20 : .al
+  inc !PX_TO
+  lda !PX_TO
+  cmp #PX_CRCMAX
+  sep #$20 : .as
+  bcc pgm_c
+pgm_bad:
+  .as : .xl
+  jsr px_box_close
+  bra pgm_cart
+pgm_rdy:
+  .as : .xl
+  ldx #$0007
+pgm_d:
+  .as : .xl
+  lda @GI_CRC, x
+  sta !PX_CRC, x
+  dex
+  bpl pgm_d
+  jsr px_box_close
+  sec
+  rts
+
+; ======================================================================
+;  px_fetch: PATCH_LIST for PX_CRC, under the wait box.  Carry SET = PATCHLIST holds PX_N records
+;  (one or more) for this request; CLEAR = a popup said why (or that there is none), or B.
+; ======================================================================
+px_fetch:
+  .as : .xl
+  jsr px_wipe
+  ldx #$0007
+pft_c:
+  .as : .xl
+  lda !PX_CRC, x
+  sta @WIFI_BLK+WQ_REQ_PX_CRC, x
+  dex
+  bpl pft_c
+  lda #$01                  ; the cloud first
+  sta @WIFI_BLK+WQ_REQ_PX_FETCH
+  lda cur_lang
+  ora #WQ_LANG_MARK
+  sta @WIFI_BLK+WQ_REQ_PX_LANG
+  ldx #!text_ra_asking      ; "Asking the Link..."
+  jsl @px4_str
+  .as : .xl
+  jsr px_box
+  lda #WIFI_OP_PATCH_LIST
+  jsr px_send
+  bcs pft_sent
+  jsr px_box_close          ; the firmware did not take it
+  jsr px_fail
+  clc
+  rts
+pft_sent:
+  .as : .xl
+  sta !PX_SEQ
+  ldy #PX_LISTMAX
+  jsr px_wait
+  pha
+  jsr px_box_close
+  pla
+  cmp #WFR_CANCEL
+  bne pft_nc
+  clc
+  rts
+pft_nc:
+  .as : .xl
+  cmp #WFR_NOANS
+  bne pft_ans
+  jsr px_noans
+  clc
+  rts
+pft_ans:
+  .as : .xl
+  jsr px_answer
+  bcs pft_ok
+  rts
+pft_ok:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS+WQ_A_PX_N+1
+  bne pft_255
+  lda @WIFI_BLK+WQ_ANS+WQ_A_PX_N
+  bne pft_some
+  ldx #!text_px_empty       ; none: said so, with no error blip (nothing failed)
+  jsr px_poplbl
+  clc
+  rts
+pft_255:
+  .as : .xl
+  lda #WQ_PX_MAX
+pft_some:
+  .as : .xl
+  sta !PX_N
+  rep #$20 : .al            ; the block of this very request, or nothing
+  lda @PATCHLIST
+  cmp #$5850                ; 'P','X'
+  sep #$20 : .as
+  bne pft_bad
+  lda @PATCHLIST+PXL_SEQ
+  cmp !PX_SEQ
+  bne pft_bad
+  lda @PATCHLIST+PXL_N+1
+  bne pft_n
+  lda @PATCHLIST+PXL_N
+  beq pft_bad
+  cmp !PX_N
+  bcs pft_n
+  sta !PX_N
+pft_n:
+  .as : .xl
+  sec
+  rts
+pft_bad:
+  .as : .xl
+  jsr px_fail
+  clc
+  rts
+
+; ======================================================================
+;  The list
+; ======================================================================
+; px_counts: PX_NA / PX_NT / PX_NH, the records of each filter
+px_counts:
+  .as : .xl
+  lda !PX_N
+  sta !PX_NA
+  stz !PX_NT
+  stz !PX_NH
+  stz !PX_I
+pcn_l:
+  .as : .xl
+  lda !PX_I
+  cmp !PX_N
+  bcs pcn_e
+  jsr px_recptr
+  ldy #PXR_TYPE
+  lda [longptr], y
+  cmp #WQ_PX_T_TRANS
+  bne pcn_h
+  inc !PX_NT
+  bra pcn_n
+pcn_h:
+  .as : .xl
+  inc !PX_NH
+pcn_n:
+  .as : .xl
+  inc !PX_I
+  bra pcn_l
+pcn_e:
+  .as : .xl
+  rts
+
+; px_filter: PXM_ROWS = the records of the filter PX_TAB, PX_CNT of them; the bar on the first
+px_filter:
+  .as : .xl
+  stz !PX_CNT
+  stz !PX_SEL
+  stz !PX_TOP
+  stz !PX_I
+pfl_l:
+  .as : .xl
+  lda !PX_I
+  cmp !PX_N
+  bcs pfl_e
+  lda !PX_TAB
+  beq pfl_take
+  lda !PX_I
+  jsr px_recptr
+  ldy #PXR_TYPE
+  lda [longptr], y
+  cmp #WQ_PX_T_TRANS
+  bne pfl_hack
+  lda !PX_TAB
+  cmp #$01
+  beq pfl_take
+  bra pfl_next
+pfl_hack:
+  .as : .xl
+  lda !PX_TAB
+  cmp #$02
+  bne pfl_next
+pfl_take:
+  .as : .xl
+  rep #$20 : .al
+  lda !PX_CNT
+  and #$00ff
+  tax
+  sep #$20 : .as
+  lda !PX_I
+  sta @PXM_ROWS, x
+  inc !PX_CNT
+pfl_next:
+  .as : .xl
+  inc !PX_I
+  bra pfl_l
+pfl_e:
+  .as : .xl
+  rts
+
+; px_rec: A = the record of the filter's row A
+px_rec:
+  .as : .xl
+  rep #$20 : .al
+  and #$00ff
+  tax
+  sep #$20 : .as
+  lda @PXM_ROWS, x
+  rts
+
+; px_title: PXM_TITLE = the ROM's name (LR_PATH, after its last '/', without its extension), 46
+; columns at most, made printable
+px_title:
+  .as : .xl
+  ldx #$0000                ; the name starts after the last '/'
+  stx !PX_W2
+ptl_s:
+  .as : .xl
+  lda @LROOM+LR_PATH, x
+  beq ptl_f
+  cmp #$2f
+  bne ptl_sn
+  inx
+  stx !PX_W2
+  dex
+ptl_sn:
+  .as : .xl
+  inx
+  cpx #$00ff
+  bcc ptl_s
+ptl_f:
+  .as : .xl
+  stx !PX_W                 ; the end; the last '.' after the start ends the name
+  stx !PX_ST
+  ldx !PX_W2
+ptl_d:
+  .as : .xl
+  cpx !PX_W
+  bcs ptl_c
+  lda @LROOM+LR_PATH, x
+  cmp #$2e
+  bne ptl_dn
+  stx !PX_ST
+ptl_dn:
+  .as : .xl
+  inx
+  bra ptl_d
+ptl_c:
+  .as : .xl
+  rep #$20 : .al            ; a name that is all extension (".sfc"): the whole of it
+  lda !PX_ST
+  cmp !PX_W2
+  bne ptl_cut
+  lda !PX_W
+  sta !PX_ST
+ptl_cut:
+  .al : .xl
+  sep #$20 : .as
+  ldx !PX_W2
+  ldy #$0000
+ptl_cp:
+  .as : .xl
+  cpx !PX_ST
+  bcs ptl_e
+  cpy #46
+  bcs ptl_el
+  lda @LROOM+LR_PATH, x
+  jsr px_glyph
+  phx
+  tyx
+  sta @PXM_TITLE, x
+  plx
+  inx
+  iny
+  bra ptl_cp
+ptl_e:
+  .as : .xl
+  tyx
+  lda #$00
+  sta @PXM_TITLE, x
+  rts
+ptl_el:                     ; cut: the font's ellipsis in its last two columns
+  .as : .xl
+  tyx
+  dex
+  dex
+  lda #$7f
+  sta @PXM_TITLE, x
+  inx
+  lda #$80
+  sta @PXM_TITLE, x
+  inx
+  lda #$00
+  sta @PXM_TITLE, x
+  rts
+
+; ======================================================================
+;  px_list: the list window and its description box, until B, or the end of an install (PX_OUT)
+; ======================================================================
+px_list:
+  .as : .xl
+  jsr px_counts
+  stz !PX_TAB
+  jsr px_filter
+  jsr px_title
+  ldx #!PXM_TITLE
+  stx print_src
+  lda #^PXM_TITLE
+  sta print_bank
+  ldy #$0001
+  lda #PXG_LIST
+  jsr px_wopen
+  ldy #$0000
+  lda #PXG_DESC
+  jsr px_wopen
+  jsr px_lall
+pli_loop:
+  .as : .xl
+  jsr px_frame
+  lda pad_up
+  bne pli_up
+  lda pad_down
+  bne pli_down
+  lda pad_l
+  bne pli_l
+  lda pad_r
+  bne pli_r
+  lda pad_a
+  bne pli_a
+  lda pad_b
+  beq pli_loop
+  lda #$03                  ; back blip
+  sta @SFX_MAILBOX
+pli_out:
+  .as : .xl
+  lda #PXG_DESC
+  jsr px_wclose
+  lda #PXG_LIST
+  jmp px_wclose
+pli_up:
+  .as : .xl
+  lda !PX_SEL
+  beq pli_loop
+  dec !PX_SEL
+  lda !PX_SEL
+  cmp !PX_TOP
+  bcs pli_mv
+  sta !PX_TOP
+  bra pli_scr
+pli_down:
+  .as : .xl
+  lda !PX_SEL
+  inc
+  cmp !PX_CNT
+  bcs pli_loop
+  sta !PX_SEL
+  sec
+  sbc !PX_TOP
+  cmp #PXL_VIS
+  bcc pli_mv
+  inc !PX_TOP
+pli_scr:
+  .as : .xl
+  lda #$01                  ; cursor blip
+  sta @SFX_MAILBOX
+  jsr px_lrows
+  jsr px_lsb
+  bra pli_mvd
+pli_mv:
+  .as : .xl
+  lda #$01
+  sta @SFX_MAILBOX
+pli_mvd:
+  .as : .xl
+  jsr px_lbar
+  jsr px_ldesc
+  jmp pli_loop
+pli_l:
+  .as : .xl
+  lda !PX_TAB
+  bne pli_ld
+  lda #$03
+pli_ld:
+  .as : .xl
+  dec
+  bra pli_tab
+pli_r:
+  .as : .xl
+  lda !PX_TAB
+  inc
+  cmp #$03
+  bcc pli_tab
+  lda #$00
+pli_tab:
+  .as : .xl
+  sta !PX_TAB
+  lda #$01
+  sta @SFX_MAILBOX
+  jsr px_filter
+  jsr px_lall
+  jmp pli_loop
+pli_a:
+  .as : .xl
+  lda !PX_CNT
+  bne pli_det
+  jsr px_err
+  jmp pli_loop
+pli_det:
+  .as : .xl
+  lda #$02                  ; confirm blip
+  sta @SFX_MAILBOX
+  lda !PX_SEL
+  jsr px_rec
+  sta !PX_REC
+  jsr px_detail
+  lda !PX_OUT
+  beq pli_back
+  jmp pli_out
+pli_back:
+  .as : .xl
+  lda #PXG_LIST             ; the list's window is the one its rows are drawn in again
+  jsr px_geom
+  jsr px_lbar
+  jmp pli_loop
+
+; px_lall: the list window's content: the filters, the rows, the scroll bar, the bar, the box, the keys
+px_lall:
+  .as : .xl
+  lda #PXG_LIST
+  jsr px_geom
+  jsr px_ltabs
+  jsr px_lrows
+  jsr px_lsb
+  lda #PXL_KEYROW
+  ldx #!text_px_keys
+  jsr px_keys
+  lda #PXG_LIST
+  jsr px_geom
+  jsr px_lbar
+  jmp px_ldesc
+
+; px_ltabs: "L  All 50   Translations 16   Hacks 34  R", the filter shown in yellow
+px_ltabs:
+  .as : .xl
+  lda #PXL_TABROW
+  sta !PX_ROW
+  jsr px_lfill              ; the row blank first
+  lda #PXL_COL-1
+  sta !PX_COL
+  stz !PX_PAL
+  ldx #$0000
+  lda #50
+  jsr px_pline
+  lda #PXL_COL
+  sta !PX_COL
+  lda #$02                  ; green
+  sta !PX_PAL
+  lda #$4c                  ; 'L'
+  jsr px_lchar
+  inc !PX_COL
+  inc !PX_COL
+  stz !PX_I
+pltb_l:
+  .as : .xl
+  jsr px_lfill
+  lda !PX_I
+  asl
+  rep #$20 : .al
+  and #$00ff
+  tax
+  lda @px_tablbl, x
+  tax
+  sep #$20 : .as
+  ldy #$0000
+  lda #20
+  jsr px_llbl
+  lda #$20
+  sta @PXM_LINE, x
+  inx
+  phx
+  rep #$20 : .al
+  lda !PX_I
+  and #$00ff
+  tax
+  sep #$20 : .as
+  lda !PX_NA, x
+  sta !PX_NUM
+  stz !PX_NUM+1
+  plx
+  jsr px_dec
+  stx !PX_W
+  lda #$06                  ; grey, the filter shown yellow
+  sta !PX_PAL
+  lda !PX_I
+  cmp !PX_TAB
+  bne pltb_p
+  lda #$01
+  sta !PX_PAL
+pltb_p:
+  .as : .xl
+  ldx #$0000
+  lda !PX_W
+  jsr px_pline
+  lda !PX_COL
+  clc
+  adc !PX_W
+  adc #$03
+  sta !PX_COL
+  inc !PX_I
+  lda !PX_I
+  cmp #$03
+  bcc pltb_l
+  dec !PX_COL
+  lda #$02
+  sta !PX_PAL
+  lda #$52                  ; 'R'
+px_lchar:                   ; the character A at PX_COL / PX_ROW in PX_PAL
+  .as : .xl
+  sta @PXM_LINE+80
+  lda #$00
+  sta @PXM_LINE+81
+  ldx #80
+  lda #$01
+  jmp px_pline
+px_tablbl:
+  .word !text_px_all, !text_px_trans, !text_px_hacks
+
+; px_lrows: the rows on the screen
+px_lrows:
+  .as : .xl
+  stz !PX_DLEN
+plrs_l:
+  .as : .xl
+  lda !PX_DLEN
+  jsr px_lrow
+  inc !PX_DLEN
+  lda !PX_DLEN
+  cmp #PXL_VIS
+  bcc plrs_l
+  rts
+
+; px_lrow: row A of the screen (PX_TOP + A of the filter): the language in yellow (a translation) or
+; an "H" in green (a hack), the title and the version in white, the source in cyan; all grey for an
+; entry that needs a paired Link.  Keeps PX_DLEN.
+px_lrow:
+  .as : .xl
+  pha
+  clc
+  adc #PXL_ROW0
+  sta !PX_ROW
+  jsr px_lfill
+  pla
+  clc
+  adc !PX_TOP
+  cmp !PX_CNT
+  bcc plw_rec
+  lda #PXL_COL              ; past the end: blank
+  sta !PX_COL
+  stz !PX_PAL
+  ldx #$0000
+  lda #49
+  jmp px_pline
+plw_rec:
+  .as : .xl
+  jsr px_rec
+  jsr px_recptr
+  ldy #PXR_FLAGS
+  lda [longptr], y
+  and #WQ_PXF_R_PAIR
+  sta !PX_GREY
+  ldy #PXR_TYPE
+  lda [longptr], y
+  cmp #WQ_PX_T_TRANS
+  bne plw_h
+  ldx #$0000
+  ldy #PXR_LANG
+  lda #$02
+  jsr px_lrec
+  lda #$01                  ; yellow
+  bra plw_c
+plw_h:
+  .as : .xl
+  lda #$48                  ; 'H'
+  sta @PXM_LINE
+  lda #$02                  ; green
+plw_c:
+  .as : .xl
+  sta !PX_PAL
+  ldx #$0003                ; the title: 28 columns
+  ldy #PXR_TITLE
+  lda #28
+  jsr px_lrece
+  ldy #PXR_VER              ; the version, its end on byte 42
+  lda #11
+  jsr px_rlen
+  sta !PX_L
+  lda #43
+  sec
+  sbc !PX_L
+  rep #$20 : .al
+  and #$00ff
+  tax
+  sep #$20 : .as
+  ldy #PXR_VER
+  lda #11
+  jsr px_lrec
+  ldy #PXR_SRC              ; the source, bytes 45..48
+  lda [longptr], y
+  ldx #$0000
+  cmp #WQ_PX_SRC_RHP
+  bne plw_s
+  ldx #$0004
+plw_s:
+  .as : .xl
+  lda @px_srctag, x
+  sta @PXM_LINE+45
+  lda @px_srctag+1, x
+  sta @PXM_LINE+46
+  lda @px_srctag+2, x
+  sta @PXM_LINE+47
+  lda @px_srctag+3, x
+  sta @PXM_LINE+48
+  lda #PXL_COL
+  sta !PX_COL
+  lda !PX_GREY
+  beq plw_p0
+  lda #$06
+  sta !PX_PAL
+plw_p0:
+  .as : .xl
+  ldx #$0000
+  lda #$02
+  jsr px_pline
+  lda #PXL_COL+2
+  sta !PX_COL
+  stz !PX_PAL
+  lda !PX_GREY
+  beq plw_p1
+  lda #$06
+  sta !PX_PAL
+plw_p1:
+  .as : .xl
+  ldx #$0002
+  lda #43
+  jsr px_pline
+  lda #PXL_COL+45
+  sta !PX_COL
+  lda #$03                  ; cyan
+  sta !PX_PAL
+  lda !PX_GREY
+  beq plw_p2
+  lda #$06
+  sta !PX_PAL
+plw_p2:
+  .as : .xl
+  ldx #45
+  lda #$04
+  jmp px_pline
+px_srctag:
+  .byt "RHDN", " RHP"
+
+; px_lsb: the scroll bar (a track with its thumb), blank when the filter fits
+px_lsb:
+  .as : .xl
+  lda #PXL_SBCOL
+  sta !PX_COL
+  stz !PX_I
+  lda !PX_CNT
+  cmp #PXL_VIS+1
+  bcc psb_draw
+  sec
+  sbc #PXL_VIS              ; the thumb's row: PX_TOP * (VIS-1) / (CNT-VIS)
+  sta !PX_T
+  lda !PX_TOP
+  sta @$004202
+  lda #PXL_VIS-1
+  sta @$004203
+  nop
+  nop
+  nop
+  nop
+  rep #$20 : .al
+  lda @$004216
+  sta @$004204
+  sep #$20 : .as
+  lda !PX_T
+  sta @$004206
+  nop
+  nop
+  nop
+  nop
+  nop
+  nop
+  nop
+  nop
+  lda @$004214
+  inc
+  sta !PX_I                 ; 1 + the thumb's row; 0 = no bar
+psb_draw:
+  .as : .xl
+  stz !PX_K
+psb_l:
+  .as : .xl
+  lda !PX_K
+  clc
+  adc #PXL_ROW0
+  sta !PX_ROW
+  lda #$06
+  sta !PX_PAL
+  lda !PX_I
+  beq psb_sp
+  lda !PX_K
+  inc
+  cmp !PX_I
+  beq psb_th
+  lda #$10                  ; the track
+  bra psb_c
+psb_th:
+  .as : .xl
+  stz !PX_PAL
+  lda #$11                  ; the thumb
+  bra psb_c
+psb_sp:
+  .as : .xl
+  lda #$20
+psb_c:
+  .as : .xl
+  jsr px_lchar
+  inc !PX_K
+  lda !PX_K
+  cmp #PXL_VIS
+  bcc psb_l
+  rts
+
+; px_lbar: the bar on the row PX_SEL (window_* = the list's), off with an empty filter
+px_lbar:
+  .as : .xl
+  lda !PX_CNT
+  bne plb_on
+  lda #$ff
+  sta bar_xl
+  sta bar_yl
+  sta bar_wl
+  rts
+plb_on:
+  .as : .xl
+  lda window_x
+  inc
+  sta bar_xl
+  lda window_w
+  sec
+  sbc #$04
+  sta bar_wl
+  lda !PX_SEL
+  sec
+  sbc !PX_TOP
+  clc
+  adc #PXL_ROW0-1           ; (bar_yl is the row above the text's)
+  sta bar_yl
+  rts
+
+; px_ldesc: the description box: the entry's summary on two lines; or that it needs a paired Link
+; (orange); or, without a summary, its format and size; or that the filter is empty
+px_ldesc:
+  .as : .xl
+  lda #PXD_ROW0+1           ; the second line blank
+  sta !PX_ROW
+  lda #PXD_COL
+  sta !PX_COL
+  stz !PX_PAL
+  jsr px_lfill
+  ldx #$0000
+  lda #PXD_W
+  jsr px_pline
+  lda #PXD_ROW0
+  sta !PX_ROW
+  lda !PX_CNT
+  bne pld_rec
+  jsr px_lfill
+  ldy #$0000
+  ldx #!text_px_none
+  lda #PXD_W
+  jsr px_llbl
+  bra pld_p0
+pld_rec:
+  .as : .xl
+  lda !PX_SEL
+  jsr px_rec
+  jsr px_recptr
+  ldy #PXR_FLAGS
+  lda [longptr], y
+  and #WQ_PXF_R_PAIR
+  beq pld_sum
+  jsr px_lfill
+  ldy #$0000
+  ldx #!text_px_pair
+  lda #PXD_W
+  jsr px_llbl
+  lda #$07                  ; orange
+  sta !PX_PAL
+  bra pld_p0
+pld_sum:
+  .as : .xl
+  ldy #PXR_SUM
+  lda [longptr], y
+  beq pld_fmt
+  lda #PXD_W
+  jsr px_wrap
+  phy
+  ldx #$0000
+  lda #PXD_W
+  jsr px_pline
+  lda !PX_SEL
+  jsr px_rec
+  jsr px_recptr
+  ply
+  inc !PX_ROW
+  lda #PXD_W
+  jsr px_wrap
+pld_p0:
+  .as : .xl
+  ldx #$0000
+  lda #PXD_W
+  jmp px_pline
+pld_fmt:
+  .as : .xl
+  jsr px_lfill
+  ldx #$0000
+  jsr px_fmts
+  jmp pld_p0
+
+; px_fmts: the record's formats and size ("IPS, 3.9 MB") into PXM_LINE from its byte X.  X past it.
+px_fmts:
+  .as : .xl
+  ldy #PXR_FMTS
+  lda [longptr], y
+  sta !PX_T
+  lsr !PX_T
+  bcc pfm_b
+  lda #$49                  ; 'I'
+  jsr pfm_tag
+  lda !PX_T
+  beq pfm_sz
+  lda #$2c
+  sta @PXM_LINE, x
+  inx
+  lda #$20
+  sta @PXM_LINE, x
+  inx
+pfm_b:
+  .as : .xl
+  lsr !PX_T
+  bcc pfm_sz
+  lda #$42                  ; 'B'
+  jsr pfm_tag
+pfm_sz:
+  .as : .xl
+  ldy #PXR_SIZE
+  lda [longptr], y
+  sta !PX_NUM
+  iny
+  lda [longptr], y
+  sta !PX_NUM+1
+  iny
+  lda [longptr], y
+  sta !PX_NUM+2
+  iny
+  lda [longptr], y
+  sta !PX_NUM+3
+  ora !PX_NUM+2
+  ora !PX_NUM+1
+  ora !PX_NUM
+  beq pfm_o
+  cpx #$0000
+  beq pfm_n
+  lda #$2c
+  sta @PXM_LINE, x
+  inx
+  lda #$20
+  sta @PXM_LINE, x
+  inx
+pfm_n:
+  .as : .xl
+  jsr px_kb
+  jsr px_mode
+  jsr px_size
+  jsr px_unit
+pfm_o:
+  .as : .xl
+  rts
+pfm_tag:                    ; "IPS" (A = 'I') or "BPS" (A = 'B') at X
+  .as : .xl
+  sta @PXM_LINE, x
+  inx
+  lda #$50                  ; 'P'
+  sta @PXM_LINE, x
+  inx
+  lda #$53                  ; 'S'
+  sta @PXM_LINE, x
+  inx
+  rts
+
+; px_wrap: PXM_LINE = the next line, A columns at the most, of the record's summary from its byte Y
+; (longptr), cut at a blank when the text goes on; Y = where the line after it starts
+px_wrap:
+  .as : .xl
+  sta !PX_LEN
+  jsr px_lfill
+pwr_sk:                     ; the blanks in front
+  .as : .xl
+  cpy #PXR_SUM+PXR_SUM_LEN
+  bcs pwr_none
+  lda [longptr], y
+  cmp #$20
+  bne pwr_go
+  iny
+  bra pwr_sk
+pwr_none:
+  .as : .xl
+  rts
+pwr_go:
+  .as : .xl
+  sty !PX_ST
+  stz !PX_K                 ; the columns taken
+  lda #$ff
+  sta !PX_SK
+pwr_sc:
+  .as : .xl
+  lda !PX_K
+  cmp !PX_LEN
+  bcs pwr_full
+  cpy #PXR_SUM+PXR_SUM_LEN
+  bcs pwr_take
+  lda [longptr], y
+  beq pwr_take
+  cmp #$20
+  bne pwr_ns
+  lda !PX_K
+  sta !PX_SK
+pwr_ns:
+  .as : .xl
+  iny
+  inc !PX_K
+  bra pwr_sc
+pwr_full:                   ; the line is full: the text goes on with a blank or ends here
+  .as : .xl
+  cpy #PXR_SUM+PXR_SUM_LEN
+  bcs pwr_take
+  lda [longptr], y
+  beq pwr_take
+  cmp #$20
+  beq pwr_take
+  lda !PX_SK                ; in the middle of a word: back to the last blank, if any
+  cmp #$ff
+  beq pwr_take
+  sta !PX_K
+pwr_take:
+  .as : .xl
+  ldy !PX_ST
+  ldx #$0000
+pwr_cp:
+  .as : .xl
+  txa
+  cmp !PX_K
+  bcs pwr_e
+  lda [longptr], y
+  jsr px_glyph
+  sta @PXM_LINE, x
+  inx
+  iny
+  bra pwr_cp
+pwr_e:
+  .as : .xl
+  rts
+
+; ======================================================================
+;  px_detail: the entry PX_REC in a menu window titled with its title (mode 5, the menu's own text):
+;  its picture at the left (16x16 OBJ sprites over the window, as the browser's cover art: a .cov the
+;  Link writes in PATCHPIC, asked as the window opens), its fields at the right (labels grey, values
+;  yellow), "L Pictures 1/5 R" under the picture, the summary under that, the keys on the border.  The
+;  picture's place says "..." until it comes and "No picture" when there is none (an older Link
+;  answers a .gss: none too).  L / R ask the other pictures (the one up stays until the next comes),
+;  A installs (the sprites go first: the install's windows draw over this one; after a failure or a
+;  cancel the picture comes back), B goes back to the list.  PX_OUT set = the install is over.
+; ======================================================================
+#define PXD_PX      7           /* the picture's place: text columns 7..30, rows 11..20 (96 x 80 px): a row */
+#define PXD_PY      11          /*   under the title's border, a column off the window's left border */
+#define PXD_LX      33          /* the fields: labels from column 33, values from 44 (15 columns) */
+#define PXD_VX      44
+#define PXD_LW      10
+#define PXD_VW      15
+#define PXD_NF      8           /* type, language, version, released, files, size, source, authors */
+#define PXD_PIC     21          /* "L Pictures 1/5 R" */
+#define PXD_SUM     22          /* the summary: 3 lines */
+#define PXD_SW      52
+#define PXD_PAIR    25
+#define PXD_KEYS    26          /* the window's bottom border */
+#define PXO_X       PXD_PX*4    /* the sprites: the picture's place in OBJ pixels (a text column = 4) */
+#define PXO_Y       PXD_PY*8-16 /* (a text row = 8 lines, the menu's text 15 lines up the screen, OBJ Y + 1) */
+px_detail:
+  .as : .xl
+  lda !PX_REC
+  jsr px_recptr
+  ldy #PXR_IMAGES
+  lda [longptr], y
+  sta !PX_IMG
+  stz !PX_PIC
+  stz !PX_SHOWN
+  jsr px_lfill              ; the window's title: the entry's
+  ldx #$0000
+  ldy #PXR_TITLE
+  lda #48
+  jsr px_lrece
+  lda #$00
+  sta @PXM_LINE, x
+pdt_t:
+  .as : .xl
+  lda @PXM_LINE, x
+  sta @PXM_TITLE, x
+  dex
+  bpl pdt_t
+  ldx #!PXM_TITLE
+  stx print_src
+  lda #^PXM_TITLE
+  sta print_bank
+  ldy #$0001
+  lda #PXG_DET
+  jsr px_wopen
+  lda #$02                  ; no pictures: the place says so from the start; else "..."
+  sta !PX_PSTAT
+  lda !PX_IMG
+  beq pdt_ps
+  stz !PX_PSTAT
+pdt_ps:
+  .as : .xl
+  jsr px_dall
+  jsr px_dt_ask
+pdt_loop:
+  .as : .xl
+  jsr px_frame
+  lda !PX_PSTAT
+  bne pdt_keys
+  jsr px_dt_poll
+pdt_keys:
+  .as : .xl
+  lda pad_b
+  bne pdt_b
+  lda pad_a
+  bne pdt_a
+  lda !PX_IMG
+  cmp #$02
+  bcc pdt_loop
+  lda pad_l
+  bne pdt_l
+  lda pad_r
+  beq pdt_loop
+  lda !PX_PIC
+  inc
+  cmp !PX_IMG
+  bcc pdt_set
+  lda #$00
+  bra pdt_set
+pdt_l:
+  .as : .xl
+  lda !PX_PIC
+  bne pdt_ld
+  lda !PX_IMG
+pdt_ld:
+  .as : .xl
+  dec
+pdt_set:
+  .as : .xl
+  sta !PX_PIC
+  lda #$01                  ; cursor blip
+  sta @SFX_MAILBOX
+  jsr px_dt_ask
+  jmp pdt_loop
+pdt_b:
+  .as : .xl
+  lda #$03
+  sta @SFX_MAILBOX
+  jsr px_obj_off
+  lda #PXG_DET
+  jmp px_wclose
+pdt_a:
+  .as : .xl
+  lda #$02
+  sta @SFX_MAILBOX
+  jsr px_obj_off            ; the install's windows go over this one
+  jsr px_get
+  lda !PX_OUT
+  bne pdt_out
+  lda #PXG_DET              ; the details again, the picture with them
+  jsr px_geom
+  lda !PX_SHOWN
+  beq pdt_ag
+  jsr px_obj_up
+pdt_ag:
+  .as : .xl
+  jmp pdt_loop
+pdt_out:
+  .as : .xl
+  lda #PXG_DET
+  jmp px_wclose
+
+; px_dall: the window's text: the picture's place, the fields, the picture's line, the summary, the
+; pairing line, the keys
+px_dall:
+  .as : .xl
+  jsr px_dt_place
+  stz !PX_I
+pda_l:
+  .as : .xl
+  lda !PX_I
+  clc
+  adc #PXD_PY
+  sta !PX_ROW
+  jsr px_lfill              ; the label, grey
+  lda !PX_I
+  asl
+  rep #$20 : .al
+  and #$00ff
+  tax
+  lda @px_dlbl, x
+  tax
+  sep #$20 : .as
+  ldy #$0000
+  lda #PXD_LW
+  jsr px_llbl
+  lda #PXD_LX
+  sta !PX_COL
+  lda #$06
+  sta !PX_PAL
+  ldx #$0000
+  lda #PXD_LW
+  jsr px_pline
+  jsr px_lfill              ; the value, yellow ('-' for nothing)
+  lda !PX_REC
+  jsr px_recptr
+  jsr pdv_go
+  cpx #$0000
+  bne pda_v
+  lda #$2d
+  sta @PXM_LINE
+pda_v:
+  .as : .xl
+  cpx #PXD_VW+1
+  bcc pda_vw
+  ldx #PXD_VW
+  jsr px_lell
+pda_vw:
+  .as : .xl
+  lda #PXD_VX
+  sta !PX_COL
+  lda #$01
+  sta !PX_PAL
+  ldx #$0000
+  lda #PXD_VW
+  jsr px_pline
+  inc !PX_I
+  lda !PX_I
+  cmp #PXD_NF
+  bcc pda_l
+  jsr px_dt_line
+  lda #PXD_SUM              ; the summary, three lines
+  sta !PX_ROW
+  ldy #PXR_SUM
+pda_s:
+  .as : .xl
+  lda !PX_REC
+  jsr px_recptr
+  lda #PXD_SW
+  jsr px_wrap
+  phy
+  lda #PXD_PX
+  sta !PX_COL
+  stz !PX_PAL
+  ldx #$0000
+  lda #PXD_SW
+  jsr px_pline
+  ply
+  inc !PX_ROW
+  lda !PX_ROW
+  cmp #PXD_SUM+3
+  bcc pda_s
+  lda !PX_REC               ; pairing needed: orange
+  jsr px_recptr
+  ldy #PXR_FLAGS
+  lda [longptr], y
+  and #WQ_PXF_R_PAIR
+  beq pda_np
+  jsr px_lfill
+  ldy #$0000
+  ldx #!text_px_pair
+  lda #PXD_SW
+  jsr px_llbl
+  lda #PXD_PAIR
+  sta !PX_ROW
+  lda #PXD_PX
+  sta !PX_COL
+  lda #$07
+  sta !PX_PAL
+  ldx #$0000
+  lda #PXD_SW
+  jsr px_pline
+pda_np:
+  .as : .xl
+  lda #PXG_DET
+  jsr px_geom
+  ldx #!text_px_dkeys
+  lda !PX_IMG
+  cmp #$02
+  bcc pda_k
+  ldx #!text_px_dkeysl
+pda_k:
+  .as : .xl
+  lda #PXD_KEYS
+  jmp px_keys
+; pdv_go: field PX_I's value into PXM_LINE from X = 0 (each routine ends with rts)
+pdv_go:
+  .as : .xl
+  lda !PX_I
+  asl
+  rep #$20 : .al
+  and #$00ff
+  tax
+  lda @px_dval, x
+  dec
+  pha
+  sep #$20 : .as
+  ldx #$0000
+  rts
+px_dlbl:
+  .word !text_px_type, !text_px_lang, !text_px_ver, !text_px_date, !text_px_files, !text_px_size
+  .word !text_px_src, !text_px_auth
+px_dval:
+  .word !pdv_type, !pdv_lang, !pdv_ver, !pdv_date, !pdv_files, !pdv_size, !pdv_src, !pdv_auth
+
+; px_dt_place: the picture's place while no picture is up: a frame (the window's glyphs) with "..." (asked)
+; or "No picture" (none) in its middle
+px_dt_place:
+  .as : .xl
+  lda #$03
+  sta !PX_PAL
+  lda #PXD_PX
+  sta !PX_COL
+  lda #PXD_PY
+  sta !PX_ROW
+  lda #20                   ; top: 20 / 21, edge 24
+  ldx #24
+  ldy #21
+  jsr pdp_edge
+pdp_side:
+  .as : .xl
+  inc !PX_ROW
+  lda !PX_ROW
+  cmp #PXD_PY+9
+  bcs pdp_bot
+  lda #26                   ; sides: 26 / 27
+  ldx #$20
+  ldy #27
+  jsr pdp_edge
+  bra pdp_side
+pdp_bot:
+  .as : .xl
+  lda #22                   ; bottom: 22 / 23, edge 25
+  ldx #25
+  ldy #23
+  jsr pdp_edge
+  jsr px_lfill              ; what it says, white, centred on its middle row
+  ldx #$0000
+  lda !PX_PSTAT
+  cmp #$02
+  bne pdp_dots
+  phx
+  ldx #!text_px_r18
+  jsr px_str
+  plx
+  lda #22
+  jsr px_lstr
+  bra pdp_put
+pdp_dots:
+  .as : .xl
+  lda #$2e
+  sta @PXM_LINE
+  sta @PXM_LINE+1
+  sta @PXM_LINE+2
+  ldx #$0003
+pdp_put:
+  .as : .xl
+  stx !PX_W
+  lda #22
+  sec
+  sbc !PX_W
+  lsr
+  clc
+  adc #PXD_PX+1
+  sta !PX_COL
+  lda #PXD_PY+4
+  sta !PX_ROW
+  stz !PX_PAL
+  ldx #$0000
+  lda !PX_W
+  jmp px_pline
+; px_dt_blank: the picture's place blank (its 24 columns x 10 rows)
+px_dt_blank:
+  .as : .xl
+  jsr px_lfill
+  lda #PXD_PY
+  sta !PX_ROW
+  lda #PXD_PX
+  sta !PX_COL
+  stz !PX_PAL
+pdb2_l:
+  .as : .xl
+  ldx #$0000
+  lda #24
+  jsr px_pline
+  inc !PX_ROW
+  lda !PX_ROW
+  cmp #PXD_PY+10
+  bcc pdb2_l
+  rts
+; pdp_edge: a row of the frame at PX_COL / PX_ROW: A its left glyph, X the inside's, Y its right (24 columns)
+pdp_edge:
+  .as : .xl
+  sta @PXM_LINE
+  tya
+  sta @PXM_LINE+23
+  txa
+  ldx #22
+pde_l:
+  .as : .xl
+  sta @PXM_LINE, x
+  dex
+  bne pde_l
+  ldx #$0000
+  lda #24
+  jmp px_pline
+
+; px_dt_ask: picture PX_PIC asked as a .cov (PX_PSTAT 0, PX_TO frames for its answer), or none to ask
+; (no pictures, or the firmware did not take the request: PX_PSTAT 2); the picture's line follows
+px_dt_ask:
+  .as : .xl
+  lda !PX_IMG
+  beq pdk_none
+  jsr px_wipe
+  lda !PX_REC
+  jsr px_recptr
+  ldy #PXR_SRC
+  lda [longptr], y
+  sta @WIFI_BLK+WQ_REQ_PX_SRC
+  ldy #PXR_ID
+  ldx #$0000
+pdk_id:
+  .as : .xl
+  lda [longptr], y
+  sta @WIFI_BLK+WQ_REQ_PX_ID, x
+  iny
+  inx
+  cpx #$0004
+  bcc pdk_id
+  ldx #$0007
+pdk_crc:
+  .as : .xl
+  lda !PX_CRC, x
+  sta @WIFI_BLK+WQ_REQ_PX_PCRC, x
+  dex
+  bpl pdk_crc
+  lda !PX_PIC
+  sta @WIFI_BLK+WQ_REQ_PX_N
+  lda #WQ_PX_PF_COV         ; OBJ sprites for this mode 5 window
+  sta @WIFI_BLK+WQ_REQ_PX_PFMT
+  lda #WIFI_OP_PATCH_PIC
+  jsr px_send
+  bcc pdk_none
+  sta !PX_GSEQ
+  stz !PX_PSTAT
+  rep #$20 : .al
+  lda #PX_PICMAX
+  sta !PX_TO
+  sep #$20 : .as
+  jmp px_dt_line
+pdk_none:
+  .as : .xl
+  lda #$02
+  sta !PX_PSTAT
+  lda !PX_SHOWN
+  bne pdk_l
+  jsr px_dt_place
+pdk_l:
+  .as : .xl
+  jmp px_dt_line
+
+; px_dt_poll: once a frame while a picture is asked: its answer, checked, goes up as sprites; a failure,
+; a block that is not this request's (or not a .cov of the size), no answer in PX_TO frames: none
+px_dt_poll:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS_SEQ
+  cmp !PX_GSEQ
+  bne pdq_tick
+  lda @WIFI_BLK+WQ_ANS_STATUS
+  cmp #WIFI_ST_OK
+  beq pdq_ok
+  bcs pdq_none              ; >= WIFI_ST_FAIL; NONE / BUSY: not yet
+pdq_tick:
+  .as : .xl
+  rep #$20 : .al
+  dec !PX_TO
+  sep #$20 : .as
+  bne pdq_out
+pdq_none:
+  .as : .xl
+  lda #$02
+  sta !PX_PSTAT
+  lda !PX_SHOWN             ; a picture up stays; the line says the next is not there
+  bne pdq_l
+  jsr px_dt_place
+pdq_l:
+  .as : .xl
+  jmp px_dt_line
+pdq_ok:
+  .as : .xl
+  jsr px_pic_check
+  bcc pdq_none
+  lda !PX_SHOWN             ; the first picture: its place's frame and text go (shown again under the
+  bne pdq_up                ;   install's windows when the sprites hide, they read as a second frame)
+  jsr px_dt_blank
+pdq_up:
+  .as : .xl
+  lda #$01
+  sta !PX_PSTAT
+  sta !PX_SHOWN
+  jsr px_obj_up
+  jmp px_dt_line
+pdq_out:
+  .as : .xl
+  rts
+
+; px_pic_check: carry SET = PATCHPIC holds picture PX_PIC of the request PX_GSEQ as a .cov v4 of
+; WQ_PX_COV_W x WQ_PX_COV_H sprites, 4bpp, 1..8 palettes (an older Link's .gss, PXP_FMT 0: no)
+px_pic_check:
+  .as : .xl
+  rep #$20 : .al
+  lda @PATCHPIC
+  cmp #$4750                ; 'P','G'
+  bne ppk_no16
+  lda @PATCHPIC+PXP_FILE
+  cmp #$5643                ; 'C','V'
+  bne ppk_no16
+  lda @PATCHPIC+PXP_FILE+4
+  cmp #WQ_PX_COV_H*256+WQ_PX_COV_W
+  bne ppk_no16
+  sep #$20 : .as
+  lda @PATCHPIC+PXP_FMT
+  cmp #WQ_PX_PF_COV
+  bne ppk_no
+  lda @PATCHPIC+PXP_FILE+2
+  cmp #$04                  ; version 4
+  bne ppk_no
+  lda @PATCHPIC+PXP_FILE+8
+  cmp #$04                  ; 4bpp
+  bne ppk_no
+  lda @PATCHPIC+PXP_FILE+6
+  beq ppk_no
+  cmp #$09
+  bcs ppk_no
+  lda @PATCHPIC+PXP_SEQ
+  cmp !PX_GSEQ
+  bne ppk_no
+  lda @PATCHPIC+PXP_N
+  cmp !PX_PIC
+  bne ppk_no
+  sec
+  rts
+ppk_no16:
+  .al : .xl
+  sep #$20 : .as
+ppk_no:
+  .as : .xl
+  clc
+  rts
+
+; px_dt_line: the picture's line: "L Pictures 2/5 R" (yellow, L / R green with more than one), and
+; "Loading the picture..." (grey) while one is asked or "No picture" (red) when it is not there
+px_dt_line:
+  .as : .xl
+  rep #$20 : .al
+  stz !PX_W2
+  sep #$20 : .as
+  jsr px_lfill
+  ldx #$0000
+  lda #$01
+  sta !PX_PAL
+  lda !PX_IMG
+  bne pdl_c
+  jmp pdl_put
+pdl_c:
+  .as : .xl
+  jsr px_vcnt
+  ldy #$0000                ; "L " in front with more than one
+  lda !PX_IMG
+  cmp #$02
+  bcc pdl_n1
+  ldy #$0002
+pdl_n1:
+  .as : .xl
+  sty !PX_W2
+  tya                       ; the count moved right by that
+  beq pdl_sh
+  stx !PX_W
+pdl_mv:
+  .as : .xl
+  dex
+  bmi pdl_mvd
+  lda @PXM_LINE, x
+  inx
+  inx
+  sta @PXM_LINE, x
+  dex
+  dex
+  bra pdl_mv
+pdl_mvd:
+  .as : .xl
+  lda #$4c                  ; 'L'
+  sta @PXM_LINE
+  lda #$20
+  sta @PXM_LINE+1
+  ldx !PX_W
+  inx
+  inx
+  lda #$20
+  sta @PXM_LINE, x
+  inx
+  lda #$52                  ; 'R'
+  sta @PXM_LINE, x
+  inx
+pdl_sh:
+  .as : .xl
+  stx !PX_W
+  lda !PX_PSTAT
+  cmp #$01
+  beq pdl_put
+  lda #$20
+  sta @PXM_LINE, x
+  inx
+  sta @PXM_LINE, x
+  inx
+  phx
+  lda !PX_PSTAT
+  bne pdl_no
+  lda #$06                  ; asked: grey
+  sta !PX_PAL
+  ldx #!text_px_picload
+  bra pdl_s
+pdl_no:
+  .as : .xl
+  lda #$05                  ; none: red
+  sta !PX_PAL
+  ldx #!text_px_r18
+pdl_s:
+  .as : .xl
+  jsr px_str
+  plx
+  lda #30
+  jsr px_lstr
+pdl_put:
+  .as : .xl
+  lda #PXD_PIC
+  sta !PX_ROW
+  lda #PXD_PX
+  sta !PX_COL
+  ldx #$0000
+  lda #PXD_SW
+  jsr px_pline
+  lda !PX_W2                ; L and R green over it
+  beq pdl_o
+  lda #$02
+  sta !PX_PAL
+  ldx #$0000
+  lda #$01
+  jsr px_pline
+  lda !PX_W
+  dec
+  clc
+  adc #PXD_PX
+  sta !PX_COL
+  rep #$20 : .al
+  lda !PX_W
+  and #$00ff
+  dec
+  tax
+  sep #$20 : .as
+  lda #$01
+  jsr px_pline
+pdl_o:
+  .as : .xl
+  rts
+; px_vcnt: "Pictures 2/3" into PXM_LINE from its byte 0.  X past it.
+px_vcnt:
+  .as : .xl
+  jsr px_lfill
+  ldx #!text_px_pics
+  ldy #$0000
+  lda #40
+  jsr px_llbl
+  lda #$20
+  sta @PXM_LINE, x
+  inx
+  lda !PX_PIC
+  inc
+  sta !PX_NUM
+  stz !PX_NUM+1
+  jsr px_dec
+  lda #$2f                  ; '/'
+  sta @PXM_LINE, x
+  inx
+  lda !PX_IMG
+  sta !PX_NUM
+  jmp px_dec
+
+; the values: each fills PXM_LINE from X = 0 (X past it; 0 = nothing) and returns
+pdv_type:
+  .as : .xl
+  ldy #PXR_TYPE
+  lda [longptr], y
+  ldx #!text_px_hk
+  cmp #WQ_PX_T_TRANS
+  bne pdv_tl
+  ldx #!text_px_tr
+pdv_tl:
+  .as : .xl
+  ldy #$0000
+  lda #PXD_VW
+  jmp px_llbl
+pdv_lang:
+  .as : .xl
+  ldy #PXR_TYPE
+  lda [longptr], y
+  cmp #WQ_PX_T_TRANS
+  bne pdv_ln
+  ldy #PXR_LANG
+  lda #$02
+  jmp px_lrec
+pdv_ln:
+  .as : .xl
+  rts
+pdv_auth:
+  .as : .xl
+  ldy #PXR_AUTH
+  lda #PXR_AUTH_LEN-1
+  jmp px_lrece
+pdv_ver:
+  .as : .xl
+  ldy #PXR_VER
+  lda #11
+  jmp px_lrec
+pdv_date:
+  .as : .xl
+  ldy #PXR_DATE
+  lda #10
+  jmp px_lrec
+pdv_files:                  ; "2 x IPS, BPS"
+  .as : .xl
+  ldy #PXR_NFILES
+  lda [longptr], y
+  beq pdv_fe
+  sta !PX_NUM
+  stz !PX_NUM+1
+  jsr px_dec
+  ldy #PXR_FMTS
+  lda [longptr], y
+  and #$03
+  beq pdv_fe
+  sta !PX_T
+  lda #$20
+  sta @PXM_LINE, x
+  inx
+  lda #$78                  ; 'x'
+  sta @PXM_LINE, x
+  inx
+  lda #$20
+  sta @PXM_LINE, x
+  inx
+  lsr !PX_T
+  bcc pdv_fb
+  lda #$49                  ; 'I'
+  jsr pfm_tag
+  lda !PX_T
+  beq pdv_fe
+  lda #$2c
+  sta @PXM_LINE, x
+  inx
+  lda #$20
+  sta @PXM_LINE, x
+  inx
+pdv_fb:
+  .as : .xl
+  lsr !PX_T
+  bcc pdv_fe
+  lda #$42                  ; 'B'
+  jsr pfm_tag
+pdv_fe:
+  .as : .xl
+  rts
+pdv_size:
+  .as : .xl
+  ldy #PXR_SIZE
+  lda [longptr], y
+  sta !PX_NUM
+  iny
+  lda [longptr], y
+  sta !PX_NUM+1
+  iny
+  lda [longptr], y
+  sta !PX_NUM+2
+  iny
+  lda [longptr], y
+  sta !PX_NUM+3
+  ora !PX_NUM+2
+  ora !PX_NUM+1
+  ora !PX_NUM
+  beq pdv_se
+  jsr px_kb
+  jsr px_mode
+  jsr px_size
+  jmp px_unit
+pdv_se:
+  .as : .xl
+  rts
+pdv_src:
+  .as : .xl
+  ldy #PXR_SRC
+  lda [longptr], y
+  ldx #!text_px_rhp
+  cmp #WQ_PX_SRC_RHP
+  beq pdv_sl
+  ldx #!text_px_rhdn
+pdv_sl:
+  .as : .xl
+  ldy #$0000
+  lda #PXD_VW
+  jmp px_llbl
+
+; ======================================================================
+;  px_get: PATCH_GET for the entry PX_REC (the ROM at LR_PATH, written by px_game's CMD_LINK_GAME),
+;  its progress from the BUSY answers (as fwdl.a65 fw_watch: a phase change at once, a new percentage
+;  at most every 500 ms, anyway every 3 s; WQ_A_PX_TICK tells a live Link from a stuck one), B to
+;  cancel while nothing is written yet, then px_done.  A failure: its popup, and the details again.
+; ======================================================================
+px_get:
+  .as : .xl
+  lda !PX_REC
+  jsr px_recptr
+  jsr px_wipe
+  ldy #PXR_SRC
+  lda [longptr], y
+  sta @WIFI_BLK+WQ_REQ_PX_SRC
+  ldy #PXR_ID
+  ldx #$0000
+pgt_id:
+  .as : .xl
+  lda [longptr], y
+  sta @WIFI_BLK+WQ_REQ_PX_ID, x
+  iny
+  inx
+  cpx #$0004
+  bcc pgt_id
+  ldx #$0007
+pgt_crc:
+  .as : .xl
+  lda !PX_CRC, x
+  sta @WIFI_BLK+WQ_REQ_PX_PCRC, x
+  dex
+  bpl pgt_crc
+  lda cur_lang
+  ora #WQ_LANG_MARK
+  sta @WIFI_BLK+WQ_REQ_PX_GLANG
+  lda #WIFI_OP_PATCH_GET
+  jsr px_send
+  bcs pgt_sent
+  jmp px_fail               ; the firmware did not take it
+pgt_sent:
+  .as : .xl
+  sta !PX_GSEQ
+  stz !PX_PH
+  stz !PX_CXL
+  stz !PX_WR
+  stz !PX_PCT
+  lda #$ff
+  sta !PX_TICK
+  rep #$20 : .al
+  stz !PX_STALE
+  sep #$20 : .as
+  ldx #!text_px_dl
+  jsr px_str
+  ldy #$0001
+  lda #PXG_PROG
+  jsr px_wopen
+  jsr px_gpaint
+  lda #PXP_KEYROW
+  ldx #!text_px_ckeys
+  jsr px_keys
+pgt_loop:                   ; the answer first (a final OK in this very frame wins over a B), then B
+  .as : .xl
+  jsr px_frame
+  jsr px_gmatch
+  bcc pgt_idle
+  lda @WIFI_BLK+WQ_ANS_STATUS
+  cmp #WIFI_ST_BUSY
+  beq pgt_busy
+  cmp #WIFI_ST_OK
+  beq pgt_ok
+  bcs pgt_fail              ; >= WIFI_ST_FAIL; NONE: not yet
+pgt_idle:
+  .as : .xl
+  jsr pgt_b
+pgt_tick:
+  .as : .xl
+  rep #$20 : .al
+  inc !PX_STALE
+  sep #$20 : .as
+  ldx #PXP_STALE
+  lda !PX_WR                ; writing the card: no answer for a while
+  beq pgt_lim
+  ldx #PXP_STALEW
+pgt_lim:
+  .as : .xl
+  stx !PX_W
+  rep #$20 : .al
+  lda !PX_STALE
+  cmp !PX_W
+  sep #$20 : .as
+  bcc pgt_loop
+  jsr pgt_stop              ; the Link's job stopped too, if it still can be: no second one alongside
+  jsr pgt_close
+  jmp px_noans
+pgt_busy:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS+WQ_A_PX_MAGIC
+  cmp #$58                  ; 'X'
+  bne pgt_idle
+  lda @WIFI_BLK+WQ_ANS+WQ_A_PX_TICK
+  cmp !PX_TICK
+  beq pgt_idle              ; the same answer as before
+  sta !PX_TICK
+  rep #$20 : .al
+  stz !PX_STALE
+  sep #$20 : .as
+  lda @WIFI_BLK+WQ_ANS+WQ_A_PX_PHASE
+  cmp #WQ_PX_PH_WRITE
+  bcc pgt_nw
+  lda !PX_WR
+  bne pgt_nw
+  lda #$01
+  sta !PX_WR
+  jsr pgt_nokeys            ; B cancels no more: its key goes from the border
+pgt_nw:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS+WQ_A_PX_PHASE
+  cmp !PX_PH
+  bne pgt_new
+  lda @WIFI_BLK+WQ_ANS+WQ_A_PX_PCT
+  cmp !PX_PCT
+  beq pgt_bk
+pgt_new:
+  .as : .xl
+  jsr px_gpaint
+pgt_bk:
+  .as : .xl
+  jsr pgt_b
+  jmp pgt_loop
+; pgt_b: B sends the cancel while the Link has written nothing (no answer showed WRITE or CHECK yet).
+; pgt_stop: the cancel, unless one went already.  The answers of both seqs are followed after it: in
+; WRITE / CHECK the Link answers the cancel's with the job's own result.
+pgt_b:
+  .as : .xl
+  lda pad_b
+  beq pgt_bo
+  lda !PX_CXL
+  bne pgt_bo
+  lda !PX_WR
+  bne pgt_bo
+  lda !PX_PH
+  cmp #WQ_PX_PH_WRITE
+  bcs pgt_bo
+  lda #$03                  ; back blip
+  sta @SFX_MAILBOX
+pgt_stop:
+  .as : .xl
+  lda !PX_CXL
+  bne pgt_bo
+  jsr px_wipe               ; PATCH_GET with no source = cancel
+  lda #WIFI_OP_PATCH_GET
+  jsr px_send
+  bcc pgt_bo
+  sta !PX_CSEQ
+  lda #$01
+  sta !PX_CXL
+pgt_bo:
+  .as : .xl
+  rts
+; pgt_nokeys: the install window drawn again without its keys (the progress is painted after it)
+pgt_nokeys:
+  .as : .xl
+  ldx #!text_px_dl
+  jsr px_str
+  ldx print_src
+  stx window_taddr
+  lda print_bank
+  sta window_tbank
+  lda #PXG_PROG
+  jsr px_geom
+  jsl @ui_call_wdraw
+  jsl @fmf_env
+  .as : .xl
+  stz !PX_PH                ; (px_gpaint paints all of it)
+  rts
+; px_gmatch: carry SET = the answer in WIFI_BLK is the install's (its seq, or its cancel's)
+px_gmatch:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS_SEQ
+  cmp !PX_GSEQ
+  beq pgm_y
+  pha
+  lda !PX_CXL
+  beq pgm_n
+  pla
+  cmp !PX_CSEQ
+  beq pgm_y
+  clc
+  rts
+pgm_n:
+  .as : .xl
+  pla
+  clc
+  rts
+pgm_y:
+  .as : .xl
+  sec
+  rts
+pgt_ok:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS+WQ_A_PX_MAGIC
+  cmp #$58
+  bne pgt_cx
+  lda @WIFI_BLK+WQ_ANS+WQ_A_PX_PHASE
+  cmp #WQ_PX_PH_DONE        ; a cancel's OK says nothing was written
+  bne pgt_cx
+  lda @WIFI_BLK+WQ_ANS+WQ_A_PX_NAME
+  beq pgt_cx
+  jsr pgt_close
+  jmp px_done
+pgt_cx:
+  .as : .xl
+  jmp pgt_close
+pgt_fail:
+  .as : .xl
+  jsr pgt_close
+  jsr px_answer
+  rts
+pgt_close:
+  .as : .xl
+  lda #PXG_PROG
+  jmp px_wclose
+
+; px_gpaint: the install window from the answer in WIFI_BLK (nothing yet = the cloud being asked): the
+; file's name and the sizes ("2,4 / 3,9 MB", or the percentage while the size is not known), the bar,
+; the phase
+px_gpaint:
+  .as : .xl
+  jsr px_gmatch
+  bcc pgp_none
+  lda @WIFI_BLK+WQ_ANS+WQ_A_PX_MAGIC
+  cmp #$58
+  beq pgp_ans
+pgp_none:
+  .as : .xl
+  lda #$00                  ; nothing yet: no name, 0 %, the first phase
+  sta !PX_PCT
+  lda #WQ_PX_PH_PREP
+  sta !PX_PH
+  jsr px_lfill
+  ldx #$0000
+  bra pgp_line
+pgp_ans:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS+WQ_A_PX_PHASE
+  sta !PX_PH
+  lda @WIFI_BLK+WQ_ANS+WQ_A_PX_PCT
+  cmp #101
+  bcc pgp_pc
+  lda #100
+pgp_pc:
+  .as : .xl
+  sta !PX_PCT
+  jsr px_lfill              ; the name, 24 columns
+  ldx #$0000
+pgp_n:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS+WQ_A_PX_NAME, x
+  beq pgp_line
+  cpx #24
+  bcc pgp_nc
+  jsr px_lell               ; longer: the ellipsis
+  bra pgp_line
+pgp_nc:
+  .as : .xl
+  jsr px_glyph
+  sta @PXM_LINE, x
+  inx
+  bra pgp_n
+pgp_line:
+  .as : .xl
+  lda #PXP_NROW
+  sta !PX_ROW
+  lda #PXP_C0
+  sta !PX_COL
+  stz !PX_PAL
+  ldx #$0000
+  lda #24
+  jsr px_pline
+  jsr px_lfill              ; the sizes, right-aligned to the window's last column
+  ldx #WQ_A_PX_SIZE
+  jsr px_ans32
+  ldx #$0000
+  lda !PX_NUM
+  ora !PX_NUM+1
+  ora !PX_NUM+2
+  ora !PX_NUM+3
+  bne pgp_sz
+  lda !PX_PCT               ; not known yet: the percentage
+  sta !PX_NUM
+  stz !PX_NUM+1
+  jsr px_dec
+  lda #$25                  ; '%'
+  sta @PXM_LINE, x
+  inx
+  bra pgp_szp
+pgp_sz:
+  .as : .xl
+  jsr px_kb
+  jsr px_mode
+  rep #$20 : .al
+  lda !PX_W2
+  pha
+  sep #$20 : .as
+  phx
+  lda !PX_PH                ; writing or checking: the whole is downloaded, the same number twice
+  cmp #WQ_PX_PH_WRITE
+  bcs pgp_dk
+  ldx #WQ_A_PX_DONE
+  jsr px_ans32
+  jsr px_kb
+pgp_dk:
+  .as : .xl
+  plx
+  jsr px_size
+  lda #$20
+  sta @PXM_LINE, x
+  inx
+  lda #$2f                  ; '/'
+  sta @PXM_LINE, x
+  inx
+  lda #$20
+  sta @PXM_LINE, x
+  inx
+  rep #$20 : .al
+  pla
+  sta !PX_W2
+  sep #$20 : .as
+  jsr px_size
+  jsr px_unit
+pgp_szp:
+  .as : .xl
+  stx !PX_W
+  lda #PXP_C0+PXP_BW
+  sec
+  sbc !PX_W
+  sta !PX_COL
+  lda #$01
+  sta !PX_PAL
+  ldx #$0000
+  lda !PX_W
+  jsr px_pline
+  lda !PX_PCT               ; the bar: PCT * 40 / 100 cells
+  asl
+  sta @$004204
+  lda #$00
+  sta @$004205
+  lda #$05
+  sta @$004206
+  nop
+  nop
+  nop
+  nop
+  nop
+  nop
+  nop
+  nop
+  lda @$004214
+  sta !PX_L
+  ldx #$0000
+pgp_b:
+  .as : .xl
+  lda #$12                  ; empty
+  sta @PXM_LINE, x
+  inx
+  cpx #PXP_BW
+  bcc pgp_b
+  lda #PXP_BROW
+  sta !PX_ROW
+  lda #PXP_C0
+  sta !PX_COL
+  lda #$06
+  sta !PX_PAL
+  ldx #$0000
+  lda #PXP_BW
+  jsr px_pline
+  lda !PX_L
+  beq pgp_ph
+  ldx #$0000
+pgp_f:
+  .as : .xl
+  lda #$13                  ; filled
+  sta @PXM_LINE, x
+  inx
+  txa
+  cmp !PX_L
+  bcc pgp_f
+  lda #$03
+  sta !PX_PAL
+  ldx #$0000
+  lda !PX_L
+  jsr px_pline
+pgp_ph:
+  .as : .xl
+  lda !PX_PH                ; the phase's text, centred
+  beq pgp_p1
+  cmp #WQ_PX_PH_CHECK+1
+  bcc pgp_pi
+  lda #WQ_PX_PH_CHECK
+  bra pgp_pi
+pgp_p1:
+  .as : .xl
+  lda #WQ_PX_PH_PREP
+pgp_pi:
+  .as : .xl
+  dec
+  asl
+  rep #$20 : .al
+  and #$00ff
+  tax
+  lda @px_phlbl, x
+  tax
+  sep #$20 : .as
+  jsr px_str
+  lda #PXG_PROG
+  jsr px_geom
+  stz !PX_PAL
+  lda #PXP_PROW
+  jmp px_centre
+px_phlbl:
+  .word !text_px_ph1, !text_px_ph2, !text_px_ph3, !text_px_ph4
+
+; px_ans32: PX_NUM = the u32 at the answer's byte X
+px_ans32:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS, x
+  sta !PX_NUM
+  lda @WIFI_BLK+WQ_ANS+1, x
+  sta !PX_NUM+1
+  lda @WIFI_BLK+WQ_ANS+2, x
+  sta !PX_NUM+2
+  lda @WIFI_BLK+WQ_ANS+3, x
+  sta !PX_NUM+3
+  rts
+
+; ======================================================================
+;  px_done: "Saved next to the ROM: <name>" and how to use it; A = play now (PX_OUT 1: the game boots
+;  from the browser, its patch dialog lists the file), B = back (PX_OUT 2: the folder read again)
+; ======================================================================
+px_done:
+  .as : .xl
+  lda #$02                  ; confirm blip
+  sta @SFX_MAILBOX
+  ldx #!text_px_ok
+  jsr px_str
+  ldy #$0001
+  lda #PXG_DONE
+  jsr px_wopen
+  lda #14
+  ldx #!text_px_saved
+  ldy #$0000
+  jsr pdn_line
+  jsr px_lfill              ; the file's name, yellow
+  ldx #$0000
+pdn_n:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS+WQ_A_PX_NAME, x
+  beq pdn_np
+  cpx #44
+  bcc pdn_nc
+  jsr px_lell               ; longer: the ellipsis
+  bra pdn_np
+pdn_nc:
+  .as : .xl
+  jsr px_glyph
+  sta @PXM_LINE, x
+  inx
+  bra pdn_n
+pdn_np:
+  .as : .xl
+  lda #15
+  sta !PX_ROW
+  lda #10
+  sta !PX_COL
+  lda #$01
+  sta !PX_PAL
+  ldx #$0000
+  lda #44
+  jsr px_pline
+  lda #17
+  ldx #!text_px_tip1
+  jsr pdn_line
+  lda #18
+  ldx #!text_px_tip2
+  jsr pdn_line
+  lda #PXG_DONE
+  jsr px_geom
+  lda #20
+  ldx #!text_px_okeys
+  jsr px_keys
+pdn_loop:
+  .as : .xl
+  jsr px_frame
+  lda pad_a
+  bne pdn_a
+  lda pad_b
+  beq pdn_loop
+  lda #$03
+  sta @SFX_MAILBOX
+  lda #$02
+  bra pdn_out
+pdn_a:
+  .as : .xl
+  lda #$02
+  sta @SFX_MAILBOX
+  lda #$01
+pdn_out:
+  .as : .xl
+  sta !PX_OUT
+  lda #PXG_DONE
+  jmp px_wclose
+; pdn_line: label X of this bank on row A from column 10, white
+pdn_line:
+  .as : .xl
+  sta !PX_ROW
+  phx
+  jsr px_lfill
+  plx
+  ldy #$0000
+  lda #44
+  jsr px_llbl
+  lda #10
+  sta !PX_COL
+  stz !PX_PAL
+  ldx #$0000
+  lda #44
+  jmp px_pline
+
+; ---- the details' picture: OBJ sprites, as the browser's cover art (cover.a65) ----
+; px_obj_up: the .cov in PATCHPIC up: its OAM built here (PXM_OAM), then two VBlanks (cover_blank_begin /
+; end: NMI off, VBlank, forced blank; each upload within the VBlank's budget, as cover_show splits its
+; own): the sprites hidden, the palettes to CGRAM 128.., the first half of the tiles to VRAM $2000 (the
+; CJK glyphs lent there moved out first); then the second half and the OAM that shows them.
+; px_obj_off: the sprites hidden (one VBlank), $2000 lent to the CJK glyphs again; the browser's cover
+; comes back by itself (cover_last_sel, as when the context menu opened).
+px_obj_up:
+  .as : .xl
+  rep #$20 : .al            ; where the .cov's parts are: palettes, BLOCKMAP, tiles
+  lda #!PATCHPIC+PXP_FILE+12
+  sta !PX_OPAL
+  lda @PATCHPIC+PXP_FILE+6
+  and #$00ff
+  asl
+  asl
+  asl
+  asl
+  asl
+  sta !PX_OPLEN             ; n_palettes x 32
+  clc
+  adc !PX_OPAL
+  sta !PX_OBM
+  clc
+  adc #WQ_PX_COV_W*WQ_PX_COV_H
+  sta !PX_OTIL
+  sep #$20 : .as
+  jsr px_obj_oam
+  jsl @cjk_evict_b_live     ; CJK glyphs lent the sprites' VRAM move out, screen on
+  jsl @fmf_env
+  .as : .xl
+  phb
+  lda #$00
+  pha
+  plb
+  jsl @ui_call_cbb
+  jsr pob_hide
+  lda #$80                  ; the palettes: CGRAM 128
+  sta $2121
+  jsr pob_dma_pal
+  jsl @cjk_evict_b
+  lda #$80
+  sta $2115
+  ldx #$2000
+  stx $2116
+  lda #$00                  ; the tiles' first half
+  jsr pob_dma_til
+  jsl @ui_call_cbe
+  jsl @ui_call_cbb
+  ldx #$2000+WQ_PX_COV_H*256
+  stx $2116
+  lda #$01                  ; the second half
+  jsr pob_dma_til
+  lda #COVER_OBSEL
+  sta $2101
+  stz $2102
+  stz $2103
+  lda #$00                  ; the OAM: the picture's sprites, then their size bits (16x16)
+  sta $4370
+  lda #$04
+  sta $4371
+  ldx #!PXM_OAM
+  stx $4372
+  lda #^PXM_OAM
+  sta $4374
+  ldx #256
+  stx $4375
+  lda #$80
+  sta $420b
+  ldx #$0100
+  stx $2102
+  lda #$08
+  sta $4370
+  ldx #!oamlarge
+  stx $4372
+  lda #^oamlarge
+  sta $4374
+  ldx #16
+  stx $4375
+  lda #$80
+  sta $420b
+  jsl @ui_call_cbe
+  plb
+  jsl @fmf_env
+  .as : .xl
+  rts
+px_obj_off:
+  .as : .xl
+  lda !PX_SHOWN
+  beq poo_o
+  phb
+  lda #$00
+  pha
+  plb
+  jsl @ui_call_cbb
+  jsr pob_hide
+  jsl @ui_call_cbe
+  jsl @cjk_allow_b          ; $2000 lends itself to CJK glyphs again (cover_menu_off does the same)
+  plb
+  jsl @fmf_env
+  .as : .xl
+  rep #$20 : .al
+  lda #$ffff                ; the browser's cover loads again when it shows
+  sta cover_last_sel
+  sep #$20 : .as
+poo_o:
+  .as : .xl
+  rts
+; pob_hide (DB 0, blank): every sprite of the low table off the screen (Y = $f0), as cover_hide
+pob_hide:
+  .as : .xl
+  stz $2102
+  stz $2103
+  lda #$08
+  sta $4370
+  lda #$04
+  sta $4371
+  ldx #!oamhide
+  stx $4372
+  lda #^oamhide
+  sta $4374
+  ldx #256
+  stx $4375
+  lda #$80
+  sta $420b
+  rts
+; pob_dma_pal (DB 0, blank): PX_OPLEN bytes of palettes from PATCHPIC to CGRAM ($2121 set)
+pob_dma_pal:
+  .as : .xl
+  stz $4370
+  lda #$22
+  sta $4371
+  rep #$20 : .al
+  lda @PX_OPAL
+  sta $4372
+  lda @PX_OPLEN
+  sta $4375
+  sep #$20 : .as
+  lda #^PATCHPIC
+  sta $4374
+  lda #$80
+  sta $420b
+  rts
+; pob_dma_til (DB 0, blank): half A (0 the first, 1 the second) of the tiles (WQ_PX_COV_H x 512 B) to VRAM
+pob_dma_til:
+  .as : .xl
+  pha
+  lda #$01
+  sta $4370
+  lda #$18
+  sta $4371
+  rep #$20 : .al
+  lda @PX_OTIL
+  sta $4372
+  sep #$20 : .as
+  pla
+  beq pdt_h0
+  rep #$20 : .al
+  lda @PX_OTIL
+  clc
+  adc #WQ_PX_COV_H*512
+  sta $4372
+  sep #$20 : .as
+pdt_h0:
+  .as : .xl
+  ldx #WQ_PX_COV_H*512
+  stx $4375
+  lda #^PATCHPIC
+  sta $4374
+  lda #$80
+  sta $420b
+  rts
+; px_obj_oam: PXM_OAM = the low table: the WQ_PX_COV_W x WQ_PX_COV_H grid of 16x16 sprites from
+; PXO_X / PXO_Y, tile = 32 x row + 2 x column (the 16-wide name grid), attribute = priority 3 | the
+; BLOCKMAP's palette x 2 (cover_build_oam's); the other slots off the screen
+px_obj_oam:
+  .as : .xl
+  rep #$20 : .al
+  lda !PX_OBM
+  sta longptr
+  sep #$20 : .as
+  lda #^PATCHPIC
+  sta longptr+2
+  ldx #$0000
+  ldy #$0000
+  stz !PX_K                 ; the row
+poa_r:
+  .as : .xl
+  stz !PX_L                 ; the column
+poa_c:
+  .as : .xl
+  lda !PX_L
+  asl
+  asl
+  asl
+  asl
+  clc
+  adc #PXO_X
+  sta @PXM_OAM, x
+  inx
+  lda !PX_K
+  asl
+  asl
+  asl
+  asl
+  clc
+  adc #PXO_Y
+  sta @PXM_OAM, x
+  inx
+  lda !PX_K
+  asl
+  asl
+  asl
+  asl
+  asl
+  sta !PX_T
+  lda !PX_L
+  asl
+  clc
+  adc !PX_T
+  sta @PXM_OAM, x
+  inx
+  lda [longptr], y
+  and #$07
+  asl
+  ora #COVER_OBJ_ATTR
+  sta @PXM_OAM, x
+  inx
+  iny
+  inc !PX_L
+  lda !PX_L
+  cmp #WQ_PX_COV_W
+  bcc poa_c
+  inc !PX_K
+  lda !PX_K
+  cmp #WQ_PX_COV_H
+  bcc poa_r
+poa_h:
+  .as : .xl
+  cpx #256
+  bcs poa_o
+  lda #$f0
+  sta @PXM_OAM, x
+  inx
+  bra poa_h
+poa_o:
+  .as : .xl
+  rts

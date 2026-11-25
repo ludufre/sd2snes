@@ -1425,3 +1425,60 @@ text_link_gbl_pair      .byt "Pair the Link with your account first", 0
 text_link_gbl_badfmt    .byt "Code: 6 letters or digits, no I O 0 1", 0
 text_link_gbl_kaddr     .byt "Address of the other side", 0
 text_link_gbl_kcode     .byt "Room code", 0
+
+; ---- Cloud patches (patches.a65, bank $C5): build_const.py puts the text_px_* / mtext_px_* /
+;      mdesc_px_* labels in their own tables and pool in $C5, read by px_str.  Popup lines: 48 columns
+;      at most; the context row's description fits one line (the menu reaches MENU_VISMAX rows).
+mtext_px_ctx            .byt "Cloud patches", 127, 128, 0
+mdesc_px_ctx            .byt "Translations and hacks of this game, online", 0
+text_px_all             .byt "All", 0
+text_px_trans           .byt "Translations", 0
+text_px_hacks           .byt "Hacks", 0
+text_px_keys            .byt " A:Details  B:Back  L/R:Filter ", 0
+text_px_dkeysl          .byt " A:Download  B:Back  L/R:Picture ", 0
+text_px_dkeys           .byt " A:Download  B:Back ", 0
+text_px_ckeys           .byt " B:Cancel ", 0
+text_px_okeys           .byt " A:Play now  B:Back ", 0
+text_px_empty           .byt "The cloud has no patches for this game", 0
+text_px_none            .byt "Nothing in this filter", 0
+text_px_pair            .byt "Pair the Link to download this one", 0
+text_px_more            .byt "Pair the Link to download more", 0
+text_px_type            .byt "Type", 0
+text_px_lang            .byt "Language", 0
+text_px_ver             .byt "Version", 0
+text_px_date            .byt "Released", 0
+text_px_files           .byt "Files", 0
+text_px_size            .byt "Size", 0
+text_px_src             .byt "Source", 0
+text_px_auth            .byt "Authors", 0
+text_px_pics            .byt "Pictures", 0
+text_px_tr              .byt "Translation", 0
+text_px_hk              .byt "Hack", 0
+text_px_dl              .byt "Downloading patch", 0
+text_px_ph1             .byt "Asking the cloud...", 0
+text_px_ph2             .byt "Downloading...", 0
+text_px_ph3             .byt "Writing to the card...", 0
+text_px_ph4             .byt "Checking the file...", 0
+text_px_ok              .byt "Patch installed", 0
+text_px_saved           .byt "Saved next to the ROM:", 0
+text_px_tip1            .byt "When loading the game, choose the patch", 0
+text_px_tip2            .byt "in the Patches window.", 0
+text_px_picload         .byt "Loading the picture...", 0
+text_px_retry           .byt "Try again in", 0
+text_px_r1              .byt "The Link is not on a network", 0
+text_px_r2              .byt "The cloud did not answer", 0
+text_px_r3              .byt "Too many requests, wait a little", 0
+text_px_r4              .byt "Today's download quota is used up", 0
+text_px_r5              .byt "The cloud is busy right now", 0
+text_px_r6              .byt "The Link has no access to the cloud yet", 0
+text_px_r8              .byt "The patch's website failed", 0
+text_px_r9              .byt "This patch is not available any more", 0
+text_px_r10             .byt "The card refused the file", 0
+text_px_r11             .byt "The ROM's name is too long for a patch", 0
+text_px_r12             .byt "The patch is too big for the Link", 0
+text_px_r13             .byt "None of its files can be applied", 0
+text_px_r17             .byt "The download came damaged", 0
+text_px_r18             .byt "No picture", 0
+text_px_rhdn            .byt "romhacking.net", 0
+text_px_rhp             .byt "Romhack Plaza", 0
+text_px_min             .byt "min", 0

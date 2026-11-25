@@ -295,6 +295,7 @@ fmh_room:
   jsr gira_gate
   bcc fmh_out
   jsl @rm_ctx_row
+  jsl @px_ctx_row           ; and the cloud patches' row (patches.a65, bank $C5), the same way
 fmh_out:
   plp
   rtl

@@ -286,7 +286,8 @@
 #define RLM_PAL                     $7EE5C0    /* word: the row's palette, as the core names it */
 /* The Game Boy link cable of a Game Boy game's context menu (gblink.a65): its submenu and the state */
 #define GBX_TAB                     $7EE5D0    /* 224 B: the submenu (4 + 6 x 23 + 1 = 143 B: Create, Join, Connection, Local: host, Local: connect, Off) */
-/* $7EE6B0-$7EE76F: free (the link cable screen of Main menu > Link had its rows' texts there) */
+#define PX_VARS                     $7EE6B0    /* 112 B: the cloud patches screens' state (patches.a65 PX_*) */
+/* $7EE720-$7EE76F: free (the link cable screen of Main menu > Link had its rows' texts there) */
 #define GL_VARS                     $7EE770    /* 32 B: the state (gblink.a65 GL_*) */
 #define GL_HOST                     $7EE790    /* 64 B: the address of the answer (WQ_A_GBL_HOST), and of a local-connect request (room.a65 RM_HOST) */
 /* The online rooms (room.a65): the submenu's table, a line being composed, the state.  The copy of the
@@ -1569,6 +1570,112 @@
 #define TZ_RKV                      $FB0100    /* the Time zone row's values (12 x 5 + 2, and a fixed offset's) */
 #define TZ_CNAMES                   $FB0200    /* the cities' names, packed (WQ_TZ_NMAX x 20 B at most) */
 #define TZ_CKV                      $FB0600    /* the City row's values (WQ_TZ_NMAX x 5 + 2) */
+/* Cloud patches (patches.a65; src/netblk.h "Cloud patches", WIFI_OP_PATCH_LIST / _PIC / _GET).  PATCHPIC and
+   PATCHLIST are the Link's, written on the USB port in MENU mode for the menu's request of the same seq (in a game
+   the banks are save RAM: the menu trusts them only by that seq).  Lockstep with SRAM_PATCHPIC_ADDR /
+   SRAM_PATCHLIST_ADDR in src/memmap.h. */
+#define PATCHPIC                    $EC8000
+#define PATCHLIST                   $ED0000
+#define LR_HC_PATCHES               $04  /* LR_HCAPS: the Link answers WIFI_OP_PATCH_LIST / _PIC / _GET */
+#define WIFI_OP_PATCH_LIST          28
+#define WIFI_OP_PATCH_PIC           29
+#define WIFI_OP_PATCH_GET           32
+#define WQ_REQ_PX_CRC               2    /* LIST: char[8], hex in capitals */
+#define WQ_REQ_PX_FETCH             10   /* LIST: 1 = ask the cloud first */
+#define WQ_REQ_PX_LANG              11   /* LIST: WQ_LANG_MARK | the menu's language */
+#define WQ_REQ_PX_SRC               2    /* PIC, GET: WQ_PX_SRC_*; GET with 0 = cancel */
+#define WQ_REQ_PX_ID                3    /* PIC, GET: u32 */
+#define WQ_REQ_PX_N                 7    /* PIC: the picture */
+#define WQ_REQ_PX_PCRC              8    /* PIC, GET: char[8] */
+#define WQ_REQ_PX_GLANG             16   /* GET: WQ_LANG_MARK | the menu's language */
+#define WQ_REQ_PX_PFMT              16   /* PIC: WQ_PX_PF_* */
+#define WQ_PX_PF_GSS                0
+#define WQ_PX_PF_COV                1    /* a .cov v4 of WQ_PX_COV_W x WQ_PX_COV_H 16x16 OBJ sprites */
+#define WQ_PX_COV_W                 6
+#define WQ_PX_COV_H                 5
+#define WQ_A_PX_MAGIC               52   /* 'X', in an OK and in a FAIL */
+#define WQ_A_PX_REASON              53   /* WQ_PX_R_* */
+#define WQ_A_PX_N                   54   /* LIST: u16 */
+#define WQ_A_PX_GEN                 56
+#define WQ_A_PX_FLAGS               57   /* LIST: WQ_PXF_L_* */
+#define WQ_A_PX_TOTAL               58   /* LIST: u16 */
+#define WQ_A_PX_PHASE               54   /* GET: WQ_PX_PH_* */
+#define WQ_A_PX_FILE                55
+#define WQ_A_PX_FILES               56
+#define WQ_A_PX_PCT                 57
+#define WQ_A_PX_DONE                58   /* u32 */
+#define WQ_A_PX_SIZE                62   /* u32 */
+#define WQ_A_PX_TICK                66
+#define WQ_A_PX_NAME                67   /* char[WQ_PX_NAME_LEN] */
+#define WQ_PX_NAME_LEN              64
+#define WQ_A_PX_RETRY               131  /* u16, minutes */
+#define WQ_A_PX_PAIRHELPS           133
+#define WQ_PX_R_NONET               1
+#define WQ_PX_R_NOINET              2
+#define WQ_PX_R_RATE                3
+#define WQ_PX_R_QUOTA               4
+#define WQ_PX_R_BUSY                5
+#define WQ_PX_R_NOTOKEN             6
+#define WQ_PX_R_PAIR                7
+#define WQ_PX_R_FAILED              8
+#define WQ_PX_R_GONE                9
+#define WQ_PX_R_CARD                10
+#define WQ_PX_R_PATH                11
+#define WQ_PX_R_SPACE               12
+#define WQ_PX_R_FORMAT              13
+#define WQ_PX_R_CANCEL              14
+#define WQ_PX_R_GAME                15
+#define WQ_PX_R_BADARG              16
+#define WQ_PX_R_DAMAGED             17
+#define WQ_PX_R_NOPIC               18
+#define WQ_PX_PH_PREP               1
+#define WQ_PX_PH_DOWN               2
+#define WQ_PX_PH_WRITE              3
+#define WQ_PX_PH_CHECK              4
+#define WQ_PX_PH_DONE               5
+#define WQ_PXF_L_PARTIAL            $01
+#define WQ_PXF_L_PAIRED             $02
+#define WQ_PXF_R_PAIR               $01  /* PXR_FLAGS: only a paired Link can install it now */
+#define WQ_PXF_R_LANG               $02
+#define WQ_PX_SRC_RHP               1
+#define WQ_PX_SRC_RHDN              2
+#define WQ_PX_T_HACK                0
+#define WQ_PX_T_TRANS               1
+#define WQ_PX_MAX                   255
+#define PXL_SEQ                     3
+#define PXL_N                       6    /* u16 */
+#define PXL_NTR                     10   /* u16 */
+#define PXL_NHK                     12   /* u16 */
+#define PXL_RECS                    256
+#define PXR_SRC                     0
+#define PXR_TYPE                    1
+#define PXR_FLAGS                   2
+#define PXR_IMAGES                  3
+#define PXR_ID                      4    /* u32 */
+#define PXR_LANG                    8    /* char[2] */
+#define PXR_VER                     10   /* char[12] */
+#define PXR_DATE                    22   /* char[11] */
+#define PXR_NFILES                  33
+#define PXR_FMTS                    34
+#define PXR_HDR                     35
+#define PXR_SIZE                    36   /* u32 */
+#define PXR_TITLE                   40   /* char[64] */
+#define PXR_AUTH                    104  /* char[40] */
+#define PXR_AUTH_LEN                40
+#define PXR_SUM                     144  /* char[112] */
+#define PXR_SUM_LEN                 112
+#define PXP_SEQ                     2
+#define PXP_N                       3
+#define PXP_FMT                     9    /* WQ_PX_PF_*: what PXP_FILE holds (0 from an older Link: a .gss) */
+#define PXP_FILE                    16   /* the picture file (a .cov: 12 B header, palettes, BLOCKMAP, tiles) */
+/* the screens' own state, in the trainer's (game-time) snapshot of WRAM $7F, idle in the menu (lockstep with
+   SRAM_PXMENU_ADDR in src/memmap.h, a reservation): the records of the filter shown, the lines being composed,
+   the details picture's OAM */
+#define PXM_ROWS                    $FC0000    /* 256 B: the PATCHLIST record of each row of the filter shown */
+#define PXM_LINE                    $FC0200    /* 128 B: a line being composed */
+#define PXM_TITLE                   $FC0280    /* 64 B: a window's title */
+#define PXM_TEXT                    $FC0300    /* 256 B: a text being wrapped, a popup's line */
+#define PXM_OAM                     $FC7400    /* 256 B: the details picture's OAM low table (patches.a65 px_obj_oam) */
 #define WIFI_OP_LP_GAMES            26   /* a page of the games the Link can play in a Link Play room: asked as WIFI_OP_BSX_SCHED (+0 the page, +1 fetch first) */
 #define WQ_REQ_LPG_PAGE             2    /* WIFI_OP_LP_GAMES: the page (offsets in the block) */
 #define WQ_REQ_LPG_FETCH            3    /* 1 = the Link fetches the list from the GameDB first */

@@ -471,12 +471,18 @@ def main():
     # link.a65 for them), the same rule.
     C4_PREFIXES = ("text_ra_", "mtext_ra_", "mdesc_ra_", "text_link_", "mtext_link_", "mdesc_link_",
                    "text_svc_", "text_cdel_")
+    # text_px_* / mtext_px_* / mdesc_px_*: the cloud patches screens (patches.a65, bank $C5), with their
+    # tables AND their pool in $C5 (const_lang_px.a65, after the bank's code): $C4 has no room for the
+    # tables either.  Read through px_str (patches.a65), never from another bank.
+    PX_PREFIXES = ("text_px_", "mtext_px_", "mdesc_px_")
     # the banks with a string pool of their own: tag (the labels' prefix), its label
     # prefixes, the bank, the generated file's suffix, the comment on its first line
     SIDE = (("fm", FM_PREFIXES, "$c3", "_fm",
              "file manager strings (build_const.py: text_fm_* / mtext_fm_*)"),
             ("c4", C4_PREFIXES, "$c4", "_c4",
-             "bank $C4 strings (build_const.py: text_ra_* / text_link_* / text_svc_* / text_cdel_*, their mtext_ / mdesc_)"))
+             "bank $C4 strings (build_const.py: text_ra_* / text_link_* / text_svc_* / text_cdel_*, their mtext_ / mdesc_)"),
+            ("px", PX_PREFIXES, "$c5", "_px",
+             "the cloud patches strings (build_const.py: text_px_* / mtext_px_* / mdesc_px_*)"))
     # a side bank whose pool is another file's: tag -> (the pool's bank, its file's suffix, the
     # label and the text of the magic that file starts with)
     SIDE_POOL = {"c4": ("$c5", "_c5", "c5_bank_magic", "LNK5")}

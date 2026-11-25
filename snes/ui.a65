@@ -207,6 +207,15 @@ ui_call_wdraw:
   jsr draw_window
   rtl
 
+; ui_call_cbb / ui_call_cbe: cover_blank_begin / cover_blank_end (NMI off, VBlank, forced blank / back on)
+; around an upload of the cloud patches' picture (patches.a65, bank $C5).  DB 0.
+ui_call_cbb:
+  jsr cover_blank_begin
+  rtl
+ui_call_cbe:
+  jsr cover_blank_end
+  rtl
+
 ; the file manager (fileman.a65, $C3): the folder re-read after a paste / rename, the cursor
 ; kept near where it was
 ui_call_relist:

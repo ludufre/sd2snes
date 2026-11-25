@@ -804,6 +804,131 @@
                          ASCII (quotes, dashes, the ellipsis -> "...", TM), anything else '?', cut
                          at 59 bytes after that; an empty name is the game's key.  The menu shows
                          any byte outside $20..$7E as '?' all the same.
+     WIFI_OP_PATCH_LIST  the romhacks and translations the cloud has for a ROM (the GameDB's GET
+     WIFI_OP_PATCH_PIC   /api/link-cloud/v1/patches*, with the paired device token or, without
+     WIFI_OP_PATCH_GET   pairing, the host's anonymous one), one entry's picture, and installing an
+                         entry's patch files next to the ROM.  A host that has them says so with
+                         LR_HC_PATCHES in LROOM's LR_HCAPS.  Every answer carries 'X'
+                         (WQ_A_PX_MAGIC) at +52, in an OK and in a FAIL alike (a FAIL without it is
+                         a host that does not know the op), WQ_A_PX_REASON at +53 (0 with OK, a
+                         WQ_PX_R_* with FAIL) and, with WQ_PX_R_RATE / _QUOTA / _BUSY,
+                         WQ_A_PX_RETRY (u16, minutes until the cloud takes the request again,
+                         rounded up, 0 = unknown) and WQ_A_PX_PAIRHELPS (1 = pairing the Link with
+                         an account lifts the limit).  Like the BSX ops, without the LED and cloud
+                         fields.  The request's fields are offsets in the block, below WQ_REQ_PASS.
+                         Texts the host writes are in the menu font with NB_CAP2_FONTTXT (ralist's
+                         transcode), ASCII without it.
+                         PATCH_LIST.  Request: +2 (WQ_REQ_PX_CRC) the ROM's CRC32, 8 hex digits in
+                         capitals (as GI_CRC), no NUL; +10 (WQ_REQ_PX_FETCH) 1 = ask the cloud
+                         (BUSY, then the answer with the same seq within 30 s), 0 = the copy the
+                         host holds if it is of this crc (at once; none = as 1); +11
+                         (WQ_REQ_PX_LANG) WQ_LANG_MARK | the menu's language, as STATUS.  Before an
+                         OK the host writes the list as the PATCHLIST block (below) with this seq;
+                         the answer then has +54 WQ_A_PX_N (u16, entries in the block), +56
+                         WQ_A_PX_GEN (the block's), +57 WQ_A_PX_FLAGS (WQ_PXF_L_*), +58 WQ_A_PX_TOTAL
+                         (u16, entries the cloud has, more than WQ_PX_MAX = PARTIAL).  An empty list
+                         is an OK with N = 0 (the cloud does not know the crc, or has nothing).
+                         PATCH_PIC.  Request: +2 (WQ_REQ_PX_SRC) the entry's source and +3
+                         (WQ_REQ_PX_ID, u32) its id, as a PATCHLIST record gives them; +7
+                         (WQ_REQ_PX_N) the picture, 0..images-1; +8 (WQ_REQ_PX_PCRC) the crc as
+                         above; +16 (WQ_REQ_PX_PFMT) the format wanted: WQ_PX_PF_GSS (0) the 1-frame
+                         .fmv for a mode-3 band, WQ_PX_PF_COV (1) a .cov v4 of WQ_PX_COV_W x
+                         WQ_PX_COV_H 16x16 OBJ sprites (96 x 80) for a mode-5 screen (GET
+                         /v1/patches/image?...&fmt=cov).  A host from before the format gives a .gss
+                         whatever is asked: the menu reads PXP_FMT.  BUSY, then within 20 s OK after
+                         the PATCHPIC block (below) holds that picture with this seq, or FAIL
+                         (WQ_PX_R_NOPIC: no such picture, or one the cloud would convert only for a
+                         paired device).
+                         PATCH_GET.  Request: WQ_REQ_PX_SRC / _ID / _PCRC as PATCH_PIC (+7 is 0), and
+                         +16 (WQ_REQ_PX_GLANG) the language mark.  The ROM is the file at LR_PATH:
+                         the menu runs SNES_CMD_LINK_GAME for it first (it needs the crc anyway) and
+                         the host reads LR_PATH once, when it starts.  The host takes the entry
+                         (GET /v1/patches/download, retrying a 202 'preparing' for up to 2 min),
+                         downloads every file of it into its own memory (Range pieces, each file's
+                         SHA-256 checked), and only then writes each one to the card in a single
+                         PUT as "<ROM's folder>/<ROM's name without extension><file's suffix>.<ips|
+                         bps>" (the suffix the cloud gives, cut so the name stays under the
+                         firmware's PATCH_BASENAME_LEN and the path under IPS_PATH_LEN, both with
+                         their NUL; the ROM's own name too long for that = WQ_PX_R_PATH), under its
+                         final name, over any older file of that name (no temporary name renamed in
+                         after: on a Mk.II the commands after a rename were answered out of step),
+                         then checked (the card's CRC, or a read back); a file the check refuses is
+                         removed.  So the pre-boot patch dialog lists each file for the ROM.  While it works it answers BUSY again and again with the
+                         same seq (as FW_INSTALL: on a phase change at once, on a new percentage at
+                         most every 500 ms, anyway every 3 s), the progress at +54..+130:
+                           +54  WQ_A_PX_PHASE  WQ_PX_PH_*: PREP (asking the cloud, waiting a
+                                               'preparing'), DOWN (downloading), WRITE (writing the
+                                               card: no answer can be written while a PUT runs, up
+                                               to ~15 s for 6 MB), CHECK, DONE (the final OK)
+                           +55  WQ_A_PX_FILE   the file being worked on, 1-based
+                           +56  WQ_A_PX_FILES  files in the entry
+                           +57  WQ_A_PX_PCT    0..100, the whole job
+                           +58  WQ_A_PX_DONE   u32, bytes downloaded (or written, in WRITE)
+                           +62  WQ_A_PX_SIZE   u32, bytes of all the files (0 = not known yet)
+                           +66  WQ_A_PX_TICK   +1 at every answer, so the menu tells live from stuck
+                           +67  WQ_A_PX_NAME   char[64], the file's name on the card (its basename),
+                                               NUL-terminated; with the final OK
+                                               the first file written
+                         The menu sends nothing while a PATCH_GET runs, except a cancel: a PATCH_GET
+                         with WQ_REQ_PX_SRC = 0.  It stops a job still in PREP or DOWN (nothing was
+                         written; the old seq's answer is dropped) and is answered OK at once; a job
+                         already in WRITE or CHECK goes to its end and the cancel is answered after,
+                         with the job's result.  The console leaving the menu stops the job as well
+                         (WQ_PX_R_GAME, the files it wrote removed).  Files of a
+                         format the firmware cannot apply are skipped; none left = WQ_PX_R_FORMAT.
+                         The files of one entry must fit in the host's free memory together, else
+                         WQ_PX_R_SPACE.
+   PATCHLIST.  SRAM_PATCHLIST_ADDR ($ED0000), one bank, written by the host on the USB port in MENU
+   mode only, for WIFI_OP_PATCH_LIST.  In a game the bank is save RAM (as CLOUDIDX's): the menu
+   trusts the block only when PXL_SEQ is the seq of the request it made, after that request's OK.
+     +0    2  'P','X'   magic, written LAST (zeroed first, then the records and the header)
+     +2    1  PXL_VER   1
+     +3    1  PXL_SEQ   the WIFI_BLK seq of the PATCH_LIST it answers
+     +4    1  PXL_GEN   1..255, +1 at every list written
+     +5    1  PXL_FLAGS WQ_PXF_L_*
+     +6    2  PXL_N     records, 0..WQ_PX_MAX
+     +8    2  PXL_TOTAL entries the cloud has
+     +10   2  PXL_NTR   records of translations
+     +12   2  PXL_NHK   records of hacks
+     +14   8  PXL_CRC   the ROM's crc, as asked
+     +22   1  PXL_LANG  the language mark asked
+     +256     the records, PX_REC (256) B each, in the order the menu shows: translations into the
+              menu's language first, then the cloud's order (newest first).  A record:
+       +0    1  PXR_SRC     WQ_PX_SRC_RHP (1) Romhack Plaza, WQ_PX_SRC_RHDN (2) romhacking.net
+       +1    1  PXR_TYPE    WQ_PX_T_HACK (0), WQ_PX_T_TRANS (1)
+       +2    1  PXR_FLAGS   WQ_PXF_R_*
+       +3    1  PXR_IMAGES  pictures, 0..255
+       +4    4  PXR_ID      u32, the entry's id at its source
+       +8    2  PXR_LANG    a translation's language, ISO 639-1 in capitals ("PT"); "  " otherwise
+       +10  12  PXR_VER     the version, NUL-terminated (11 characters at most), "" = none
+       +22  11  PXR_DATE    the release date, already written for the menu's language
+                            ("22/02/2004", "2004-02-22"...), NUL-terminated, "" = none
+       +33   1  PXR_NFILES  the entry's patch files the firmware can apply (0 = not known yet: a
+                            Romhack Plaza entry nobody downloaded)
+       +34   1  PXR_FMTS    bit 0 IPS, bit 1 BPS
+       +35   1  PXR_HDR     the first file's header mode: 0 auto, 1 headered, 2 headerless
+       +36   4  PXR_SIZE    u32, bytes of those files (0 = not known)
+       +40  64  PXR_TITLE   NUL-terminated
+       +104 40  PXR_AUTH    the authors, ", " between them, NUL-terminated ("" = none)
+       +144 112 PXR_SUM     the description's start, one paragraph, cut at a word, NUL-terminated
+   PATCHPIC.  SRAM_PATCHPIC_ADDR ($EC8000), PX_PIC_SIZE (8 KB) reserved, written by the host in MENU
+   mode only, for WIFI_OP_PATCH_PIC, trusted as PATCHLIST (by PXP_SEQ):
+     +0    2  'P','G'   magic, written LAST
+     +2    1  PXP_SEQ   the WIFI_BLK seq of the PATCH_PIC it answers
+     +3    1  PXP_N     the picture
+     +4    1  PXP_SRC
+     +5    4  PXP_ID    u32
+     +9    1  PXP_FMT   WQ_PX_PF_*: what +16 holds (a host from before the format writes 0 here)
+     +10   2  PXP_LEN   u16, the file's bytes at +16 (0 from a host from before the format: a .gss)
+     +16      the picture as the cloud gives it, in PXP_FMT:
+              WQ_PX_PF_GSS: a 1-frame .fmv (".gss", 7104 B: header 16 'F','V' .., palette 88 x BGR555
+              for CGRAM 168..255, 12 x 9 tiles 8bpp whose values are 168 + the colour), the layout
+              gi_fmv_begin reads;
+              WQ_PX_PF_COV: a .cov v4 as covgen writes it and load_cover_region reads it (header
+              COVER_HEADER_SIZE 'C','V'.. with w_spr / h_spr / n_palettes, then n_palettes x 32 B of
+              OBJ palettes for CGRAM 128.., the BLOCKMAP w_spr x h_spr B, then h_spr x 1024 B of 4bpp
+              tiles in a 16-wide name grid), WQ_PX_COV_W x WQ_PX_COV_H sprites, 8 palettes at most.
+              A USB PUT pads to 512 B, hence the 8 KB.
    LROOM.  SRAM_LROOM_ADDR ($FF4640), LROOM_SIZE (448) B, BSRAM: the room as it is NOW, so a menu
    follows it by reading memory instead of asking, and what the menu and the firmware hand the
    host for it.  Three writers, by range:
@@ -1647,6 +1772,137 @@ _Static_assert(WQ_LPG_E_NAME + WQ_LPG_NAME_LEN == WQ_LPG_ENT && WQ_LPG_E_CRC + W
 _Static_assert(WQ_A_LPG_LIST + WQ_LPG_PER * WQ_LPG_ENT <= WQ_A_VER, "a page of games must end before the version text");
 _Static_assert(WQ_REQ_LPG_FETCH + 1 <= WQ_REQ_PASS, "the games' request sits below the password field");
 
+/* Cloud patches: WIFI_OP_PATCH_LIST / _PIC / _GET (the request's fields are offsets in the block, the answer's
+   in its payload), and the PATCHLIST / PATCHPIC blocks */
+#define WIFI_OP_PATCH_LIST  28        /* the cloud's patches for the ROM whose crc is at WQ_REQ_PX_CRC */
+#define WIFI_OP_PATCH_PIC   29        /* one entry's picture into PATCHPIC */
+#define WIFI_OP_PATCH_GET   32        /* install an entry's files next to the ROM at LR_PATH (WQ_REQ_PX_SRC 0 = cancel) */
+#define WQ_REQ_PX_CRC       2         /* LIST: char[8], hex in capitals */
+#define WQ_REQ_PX_FETCH     10        /* LIST: 1 = ask the cloud first */
+#define WQ_REQ_PX_LANG      11        /* LIST: WQ_LANG_MARK | the menu's language */
+#define WQ_REQ_PX_SRC       2         /* PIC, GET: WQ_PX_SRC_*; GET with 0 = cancel */
+#define WQ_REQ_PX_ID        3         /* PIC, GET: u32 */
+#define WQ_REQ_PX_N         7         /* PIC: the picture */
+#define WQ_REQ_PX_PCRC      8         /* PIC, GET: char[8] */
+#define WQ_REQ_PX_GLANG     16        /* GET: WQ_LANG_MARK | the menu's language */
+#define WQ_REQ_PX_PFMT      16        /* PIC: WQ_PX_PF_* */
+#define WQ_PX_PF_GSS        0         /* the 1-frame .fmv (mode-3 band) */
+#define WQ_PX_PF_COV        1         /* a .cov v4, WQ_PX_COV_W x WQ_PX_COV_H OBJ sprites (mode 5) */
+#define WQ_PX_COV_W         6         /* 16x16 sprites: 96 px */
+#define WQ_PX_COV_H         5         /* 80 px */
+#define WQ_PX_CRC_LEN       8
+#define WQ_A_PX_MAGIC       52        /* 'X' */
+#define WQ_A_PX_REASON      53        /* WQ_PX_R_* */
+#define WQ_A_PX_N           54        /* LIST: u16 */
+#define WQ_A_PX_GEN         56        /* LIST */
+#define WQ_A_PX_FLAGS       57        /* LIST: WQ_PXF_L_* */
+#define WQ_A_PX_TOTAL       58        /* LIST: u16 */
+#define WQ_A_PX_PHASE       54        /* GET: WQ_PX_PH_* */
+#define WQ_A_PX_FILE        55
+#define WQ_A_PX_FILES       56
+#define WQ_A_PX_PCT         57
+#define WQ_A_PX_DONE        58        /* u32 */
+#define WQ_A_PX_SIZE        62        /* u32 */
+#define WQ_A_PX_TICK        66
+#define WQ_A_PX_NAME        67        /* char[WQ_PX_NAME_LEN] */
+#define WQ_PX_NAME_LEN      64
+#define WQ_A_PX_RETRY       131       /* u16, minutes, with WQ_PX_R_RATE / _QUOTA / _BUSY */
+#define WQ_A_PX_PAIRHELPS   133       /* 1 = pairing lifts the limit */
+#define WQ_PX_R_NONE        0
+#define WQ_PX_R_NONET       1         /* no network */
+#define WQ_PX_R_NOINET      2         /* the cloud did not answer (timeout, TLS, 5xx, not the expected body) */
+#define WQ_PX_R_RATE        3         /* 429 rate_limited: too fast */
+#define WQ_PX_R_QUOTA       4         /* 429 quota_exceeded: the day's quota */
+#define WQ_PX_R_BUSY        5         /* 429 busy: a global cap */
+#define WQ_PX_R_NOTOKEN     6         /* no token can be had now (anonymous registration refused or waiting) */
+#define WQ_PX_R_PAIR        7         /* 403 pair_required: only a paired Link gets this one */
+#define WQ_PX_R_FAILED      8         /* 502 upstream_failed: the patch's site failed */
+#define WQ_PX_R_GONE        9         /* 404: the entry or the file is no more */
+#define WQ_PX_R_CARD        10        /* the card refused a write, or the check after it failed 3 times */
+#define WQ_PX_R_PATH        11        /* the ROM's name leaves no room for a patch's name */
+#define WQ_PX_R_SPACE       12        /* the files do not fit in the host's memory */
+#define WQ_PX_R_FORMAT      13        /* no file the firmware can apply */
+#define WQ_PX_R_CANCEL      14        /* cancelled by the menu */
+#define WQ_PX_R_GAME        15        /* the console left the menu */
+#define WQ_PX_R_BADARG      16        /* a malformed request, or no ROM at LR_PATH */
+#define WQ_PX_R_DAMAGED     17        /* a file's SHA-256 is not the cloud's */
+#define WQ_PX_R_NOPIC       18        /* PIC: no such picture (or one only a paired Link gets converted) */
+#define WQ_PX_R_UNKNOWN     255
+#define WQ_PX_PH_PREP       1
+#define WQ_PX_PH_DOWN       2
+#define WQ_PX_PH_WRITE      3
+#define WQ_PX_PH_CHECK      4
+#define WQ_PX_PH_DONE       5
+#define WQ_PXF_L_PARTIAL    0x01      /* the cloud had more entries than WQ_PX_MAX */
+#define WQ_PXF_L_PAIRED     0x02      /* the host is paired with an account */
+#define WQ_PXF_R_PAIR       0x01      /* PXR_FLAGS: only a paired Link can install it now (a Romhack Plaza entry not cached) */
+#define WQ_PXF_R_LANG       0x02      /* a translation into the menu's language */
+#define WQ_PX_SRC_RHP       1
+#define WQ_PX_SRC_RHDN      2
+#define WQ_PX_T_HACK        0
+#define WQ_PX_T_TRANS       1
+#define WQ_PX_MAX           255       /* records the PATCHLIST holds */
+/* PATCHLIST (SRAM_PATCHLIST_ADDR) */
+#define PX_LIST_SIZE        0x10000L
+#define PXL_MAGIC           0         /* 'P','X' */
+#define PXL_VER             2
+#define PXL_SEQ             3
+#define PXL_GEN             4
+#define PXL_FLAGS           5
+#define PXL_N               6         /* u16 */
+#define PXL_TOTAL           8         /* u16 */
+#define PXL_NTR             10        /* u16 */
+#define PXL_NHK             12        /* u16 */
+#define PXL_CRC             14        /* char[8] */
+#define PXL_LANG            22
+#define PXL_VERSION         1
+#define PXL_RECS            256       /* the first record */
+#define PX_REC              256
+#define PXR_SRC             0
+#define PXR_TYPE            1
+#define PXR_FLAGS           2
+#define PXR_IMAGES          3
+#define PXR_ID              4         /* u32 */
+#define PXR_LANG            8         /* char[2] */
+#define PXR_VER             10        /* char[PXR_VER_LEN] */
+#define PXR_VER_LEN         12
+#define PXR_DATE            22        /* char[PXR_DATE_LEN] */
+#define PXR_DATE_LEN        11
+#define PXR_NFILES          33
+#define PXR_FMTS            34
+#define PXR_HDR             35
+#define PXR_SIZE            36        /* u32 */
+#define PXR_TITLE           40        /* char[PXR_TITLE_LEN] */
+#define PXR_TITLE_LEN       64
+#define PXR_AUTH            104       /* char[PXR_AUTH_LEN] */
+#define PXR_AUTH_LEN        40
+#define PXR_SUM             144       /* char[PXR_SUM_LEN] */
+#define PXR_SUM_LEN         112
+/* PATCHPIC (SRAM_PATCHPIC_ADDR) */
+#define PX_PIC_SIZE         0x2000L
+#define PXP_MAGIC           0         /* 'P','G' */
+#define PXP_SEQ             2
+#define PXP_N               3
+#define PXP_SRC             4
+#define PXP_ID              5         /* u32 */
+#define PXP_FMT             9         /* WQ_PX_PF_* */
+#define PXP_LEN             10        /* u16 */
+#define PXP_FILE            16        /* the picture file */
+#define PXP_GSS             16        /* the .gss */
+#define PXP_GSS_LEN         7104
+_Static_assert(WQ_REQ_PX_LANG < WQ_REQ_PASS && WQ_REQ_PX_GLANG < WQ_REQ_PASS
+               && WQ_REQ_PX_PCRC + WQ_PX_CRC_LEN <= WQ_REQ_PX_GLANG,
+               "the patch requests sit below the password field, which the menu wipes");
+_Static_assert(WQ_A_PX_NAME + WQ_PX_NAME_LEN <= WQ_A_PX_RETRY && WQ_A_PX_PAIRHELPS < WQ_A_VER,
+               "the patch answers end before the version text");
+_Static_assert(PXR_SUM + PXR_SUM_LEN == PX_REC && PXR_AUTH + PXR_AUTH_LEN == PXR_SUM
+               && PXR_TITLE + PXR_TITLE_LEN == PXR_AUTH && PXR_DATE + PXR_DATE_LEN == PXR_NFILES
+               && PXR_VER + PXR_VER_LEN == PXR_DATE, "a PATCHLIST record's fields follow each other");
+_Static_assert(PXL_RECS + (long)WQ_PX_MAX * PX_REC <= PX_LIST_SIZE, "the PATCHLIST holds WQ_PX_MAX records");
+_Static_assert(PXP_GSS + 7168 <= PX_PIC_SIZE, "the picture and its PUT padding fit in PATCHPIC");
+_Static_assert(PXP_FILE + 16 + 8 * 32 + WQ_PX_COV_W * WQ_PX_COV_H + WQ_PX_COV_H * 1024 + 511 <= PX_PIC_SIZE
+               && PXP_LEN + 2 <= PXP_FILE && PXP_FMT < PXP_LEN, "a .cov picture and its PUT padding fit in PATCHPIC");
+
 /* LROOM (SRAM_LROOM_ADDR) */
 #define LROOM_SIZE          448
 #define LROOM_VERSION       1
@@ -1694,6 +1950,7 @@ _Static_assert(WQ_REQ_LPG_FETCH + 1 <= WQ_REQ_PASS, "the games' request sits bel
 #define LR_F_ALTERN         0x04      /* = WQ_GBLF_ALTERN */
 #define LR_HC_LPGAMES       0x01      /* LR_HCAPS: the host answers WIFI_OP_LP_GAMES */
 #define LR_HC_GBBOOT        0x02      /* ... it starts LR_PATH for a link cable room asked with WQ_RM_RF_PATH */
+#define LR_HC_PATCHES       0x04      /* ... it answers WIFI_OP_PATCH_LIST / _PIC / _GET (cloud patches) */
 #define LR_HC_TZ            0x40      /* ... it answers WIFI_OP_TZ_LIST / WIFI_OP_TZ_SET (the time zone) */
 #define LR_G_OK             1
 #define LR_G_FAIL           2

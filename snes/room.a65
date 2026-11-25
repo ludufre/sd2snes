@@ -331,6 +331,28 @@ rm_ctx_cnt_o:
   .as : .xl
   jmp rm_ctx_out
 
+; Far entries for the cloud patches screens (patches.a65, bank $C5, entered from the context row that
+; px_ctx_row puts after this file's): the helpers of this bank they share, .as/.xl and fmf_env in and out.
+; px4_str: c4_str (label X of this bank -> print_src / print_bank).  px4_keep / px4_back: lk_keep /
+; lk_back of the 14 bytes at $7E:X.  px4_reason: rm_reason_pop of reason A.
+px4_str:
+  .as : .xl
+  jsr c4_str
+  rtl
+px4_keep:
+  .as : .xl
+  jsr lk_keep
+  rtl
+px4_back:
+  .as : .xl
+  jsr lk_back
+  rtl
+px4_reason:
+  .as : .xl
+  jsr rm_reason_pop
+  jsl @fmf_env
+  rtl
+
 ; rm_lr_ok: carry SET = the Link publishes LROOM ('L','R').  .as/.xl, keeps X and Y.
 rm_lr_ok:
   .as : .xl

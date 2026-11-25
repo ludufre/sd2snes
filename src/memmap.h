@@ -299,6 +299,12 @@
    answers to WIFI_OP_LP_GAMES).  Lockstep with LPG_TAB / LPG_REC in snes/memmap.i65. */
 #define SRAM_LPGAMES_ADDR            (0xFB0000L)
 #define LPGAMES_BYTES                (0x4C00L)
+/* RESERVATION ONLY -- the firmware never reads or writes it.  Menu time the trainer's snapshot of WRAM $7F is
+   idle as well, so the MENU keeps the state of its "Cloud patches" screens there (snes/patches.a65: the rows of
+   the filter shown, the lines it composes, and the copy of WRAM $7E9000-$7EBFFF and $7ED200-$7EE7FF the picture
+   screen puts back after its setup_gfx).  Lockstep with PXM_* in snes/memmap.i65. */
+#define SRAM_PXMENU_ADDR             (0xFC0000L)
+#define PXMENU_BYTES                 (0x8000L)
 
 /* Pristine copy of the 4 KiB menu font, taken the first time theme_font_edges()
    remaps it for the current menu image. The remap only ever CLEARS high-plane
@@ -555,6 +561,12 @@
    every game load, before the save RAM goes in, and the host writes it only in menu mode.  Above
    the file manager's PSRAM, which is the only menu-mode tenant of these banks. */
 /* SRAM_CLOUDIDX_ADDR: link_abi.h */
+/* PATCHPIC and PATCHLIST (netblk.h): one cloud patch entry's picture (8 KB) and the cloud's patch list for a
+   ROM (one bank), published by the host on the USB port in MENU mode only for the "Cloud patches" screens.
+   In a game both are save RAM, as CLOUDIDX's: the menu trusts them only by the seq of its own request and
+   the firmware never reads them.  Between CLOUDIDX and RALOOK.  Lockstep with snes/memmap.i65. */
+#define SRAM_PATCHPIC_ADDR           (0xEC8000L)
+#define SRAM_PATCHLIST_ADDR          (0xED0000L)
 /* RALOOK (netblk.h): the RALIST block of a game LOOKED UP for the menu's game info screen, published by
    the host on the USB port in MENU mode only, one bank.  In a game the bank is save RAM, as CLOUDIDX's:
    the firmware zeroes the magic at boot and at every game start and never reads the block.  Above
@@ -698,6 +710,9 @@ _Static_assert(SRAM_THEME_BG_ADDR >= SRAM_FONT_ORIG_ADDR + FONT_ORIG_BYTES
 _Static_assert(SRAM_LPGAMES_ADDR >= SRAM_TRAINER_SNAP_LO_ADDR
                && SRAM_LPGAMES_ADDR + LPGAMES_BYTES <= SRAM_TRAINER_SNAP_HI_ADDR,
                "the menu's Link Play list lives in the trainer's (game-time) $7E snapshot bank");
+_Static_assert(SRAM_PXMENU_ADDR >= SRAM_TRAINER_SNAP_HI_ADDR
+               && SRAM_PXMENU_ADDR + PXMENU_BYTES <= SRAM_TRAINER_SNAP_HI_ADDR + 0x10000L,
+               "the menu's cloud patches screens live in the trainer's (game-time) $7F snapshot bank");
 _Static_assert(SRAM_TRAINER_SNAP_HI_ADDR + 0x10000L <= SRAM_SPC_DATA_ADDR,
                "the trainer snapshot must stay below the menu SPC data bank");
 _Static_assert(SRAM_TRAINER_BITMAP_ADDR >= 0xF70000L + 0x30000L,
@@ -713,6 +728,9 @@ _Static_assert(SRAM_FM_CLIP_ADDR >= SRAM_DIR_STRINGS_END && SRAM_FM_CLIP_END <= 
                && SRAM_FM_VIEW_ADDR + 2048L * 64 <= SRAM_FM_WORK_ADDR
                && SRAM_FM_WORK_END <= SUFAMI_SLOTB_SAVE_ADDR,
                "the file manager's PSRAM regions must stay above the directory strings and below $E80000");
+_Static_assert(SRAM_PATCHPIC_ADDR >= SRAM_CLOUDIDX_ADDR + 0x8000L && SRAM_PATCHPIC_ADDR + 0x2000L <= SRAM_PATCHLIST_ADDR
+               && SRAM_PATCHLIST_ADDR + 0x10000L <= SRAM_RALOOK_ADDR,
+               "PATCHPIC and PATCHLIST must sit between CLOUDIDX and RALOOK");
 _Static_assert(SRAM_RALOOK_ADDR >= SRAM_CLOUDIDX_ADDR + 0x8000L && SRAM_RALOOK_ADDR + 0x10000L <= SRAM_SKIN_ADDR,
                "RALOOK (one bank) must sit above CLOUDIDX and below the theme");
 _Static_assert(SRAM_CLOUDIDX_ADDR >= SRAM_FM_WORK_END && SRAM_CLOUDIDX_ADDR >= SUFAMI_SLOTB_SAVE_ADDR
