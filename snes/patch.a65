@@ -330,10 +330,10 @@ patchsel_draw_romname:
     sta print_bank
     rep #$20 : .al
     lda @pat_name_addr
-    clc
-    adc #$0006                  ; skip the size string that precedes the name
     tax
     sep #$20 : .as
+    lda print_bank
+    jsl @dirent_showx           ; X = the name the browser shows (past the size string; diricon.a65)
     stx print_src
     lda #52
     sta print_count

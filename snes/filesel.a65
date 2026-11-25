@@ -275,14 +275,13 @@ print_direntry:
 
   lda dirent_bank
   ldx dirent_addr
+  jsl @dirent_showx     ; X = the name to show: the path, or the firmware's (diricon.a65)
 
   phb
   pha
   plb
 
   rep #$20 : .al
-  lda #$06      ; skip size string
-  sta @fd_fnoff
   lda @dirent_type
   and #TYPE_SUBDIR|TYPE_PARENT
   beq dirent_is_file
@@ -316,8 +315,6 @@ dirent_type_cont
   sta @print_pal
   rep #$20 : .al
   txa
-  clc
-  adc @fd_fnoff
   clc
   adc @direntry_xscroll
   sta @fd_fnoff
@@ -1391,17 +1388,17 @@ delete_selected_file:
   phb
   sep #$20 : .as
   rep #$10 : .xl
-; confirm name = direntry file name: addr (MCU_PARAM+4)+6, bank (MCU_PARAM+6)+$C0
+; confirm name = direntry file name as the browser shows it: entry (MCU_PARAM+4), bank (MCU_PARAM+6)+$C0
   rep #$20 : .al
   lda @MCU_PARAM+4
-  clc
-  adc #$0006
-  sta confirm_name_addr
+  tax
   sep #$20 : .as
   lda @MCU_PARAM+6
   clc
   adc #$c0
   sta confirm_name_bank
+  jsl @dirent_showx       ; past the size string, the firmware's name if any (diricon.a65)
+  stx confirm_name_addr
   lda #^text_confirm_delete_file
   sta confirm_prompt_bank
   ldx #!text_confirm_delete_file

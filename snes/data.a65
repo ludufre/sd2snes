@@ -754,6 +754,12 @@ radio_warm      .byt 0     ; 1 = the radio screen stopped the menu music with a 
 menu_presel     .byt 0     ; show_menu opens on this row, then clears it (one shot; fwdl.a65 sets it). Zeroed at cold boot (main.a65)
 menu_close      .byt 0     ; $A5 = the value just picked closes its show_menu (link.a65 lk_vclose, menu.a65 show_menu_editvalue); a magic, not 0/1: clear_wram's $55 must read as "no"
 
+mq_name         .word 0    ; the players' name row (pcmplay.a65 media_name_row / media_marquee): the entry it shows,
+                           ;   $ffff = none (media_mq_reset, at every player's start: never trust the $55 of clear_wram)
+mq_len          .word 0    ;   its length in bytes, 0 = row 0 shows something else (a tag's title)
+mq_off          .word 0    ;   the first byte shown
+mq_wait         .word 0    ;   frames until it moves (or starts over)
+
 ; the main menu with the Link row (link.a65 link_mm_c4): 4 + 7 x 23 + 1 = 166 B, room for 8 rows.
 ; In low WRAM on purpose: the game info screen, opened from the Recents with the main menu still
 ; open under them, runs setup_gfx, which zeroes $7E8000-$7EFFFF.

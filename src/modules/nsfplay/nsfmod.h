@@ -60,7 +60,7 @@ typedef struct __attribute__((__packed__)) _nsfplay_blk {
   uint8_t  load;       /* +9  CPU the emulator took over the last second, in %: what rendering in
                               real time costs this tune (0 in host builds) */
   uint8_t  pad[6];     /* +10 reserved */
-  char     title[NSFPLAY_STR_LEN];      /* +16 NUL-terminated, ASCII (anything else is '?') */
+  char     title[NSFPLAY_STR_LEN];      /* +16 NUL-terminated, as the header has it (Latin-1 to the menu, media_lat1), controls '?' */
   char     artist[NSFPLAY_STR_LEN];     /* +48 */
   char     copyright[NSFPLAY_STR_LEN];  /* +80 */
   uint8_t  pad2[16];   /* +112 reserved to 128 */

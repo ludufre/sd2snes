@@ -40,13 +40,9 @@ gira_gate:
   .as
   jsr fmr_magic
   bcc ggt_no
+  jsr c4_gate
+  bcc ggt_no
   rep #$20 : .al
-  lda @C4_BANK_MAGIC
-  cmp #$4e4c                ; "LN"
-  bne ggt_no16
-  lda @C4_BANK_MAGIC+2
-  cmp #$314b                ; "K1"
-  bne ggt_no16
   lda @C5_BANK_MAGIC
   cmp #$4e4c                ; "LN"
   bne ggt_no16
@@ -61,6 +57,27 @@ ggt_no16:
   sep #$20 : .as
 ggt_no:
   .as
+  clc
+  rts
+
+; c4_gate: carry SET = bank $C4 starts with "LNK1": the menu's own code is there (below $C47000 the
+; guide viewer never writes it).  A look and nothing else, no restage: the browser's rows and the
+; players' marquee ask it all the time (textc4.a65).  .as in and out.
+c4_gate:
+  .as
+  rep #$20 : .al
+  lda @C4_BANK_MAGIC
+  cmp #$4e4c                ; "LN"
+  bne c4g_no
+  lda @C4_BANK_MAGIC+2
+  cmp #$314b                ; "K1"
+  bne c4g_no
+  sep #$20 : .as
+  sec
+  rts
+c4g_no:
+  .al
+  sep #$20 : .as
   clc
   rts
 

@@ -937,8 +937,8 @@ rco_nloop:
   beq rco_end
   cmp #$20                  ; what the font cannot show as one cell: '?'
   bcc rco_q
-  cmp #$7f
-  bcc rco_put
+  cmp #$f1                  ; the font's own codes go through (a Link's names with
+  bcc rco_put               ;   NB_CAP2_FONTTXT); $F1+ are icons and CJK leads
 rco_q:
   .as : .xl
   lda #$3f
@@ -1491,8 +1491,8 @@ clx_uloop:
   beq clx_pad
   cmp #$20                  ; what the font cannot show as one cell: '?'
   bcc clx_q
-  cmp #$7f
-  bcc clx_uput
+  cmp #$f1                  ; the font's own codes go through (NB_CAP2_FONTTXT: the Link
+  bcc clx_uput              ;   sends the name's accents so); $F1+ are icons and CJK leads
 clx_q:
   .as : .xl
   lda #$3f
@@ -2785,6 +2785,7 @@ cld_no:
 #define RD_TBUF     C4_SCR+320  /* 132 B: the title, then 3 spaces and the title again when it does not fit */
 #define RD_BAR      C4_SCR+456  /* 52 B: the buffer's line */
 #define RD_ANIMLEN  8           /* frames per marquee step */
+#define RD_PAUSE    120         /* frames the title rests with its start at the left */
 #define RD_BARWAIT  30          /* frames between two moves of the buffer's bar (half a second) */
 #define RD_BARCELLS 24
 #define RD_GLYPH_ON  19         /* the menu's progress bar glyphs (fontedit.py addprogressbar) */
@@ -3264,15 +3265,25 @@ rtb_term:
   sta !RD_TBUF, x
   rts
 
-; rd_marquee: a title wider than the window moves a character every RD_ANIMLEN frames
+; rd_marquee: a title wider than the window moves a character every RD_ANIMLEN frames, and rests
+; RD_PAUSE frames each time its start is back at the left (as the players' file names do)
 rd_marquee:
   .as : .xl
   lda !RD_LEN
   cmp #CLW_TW+1
   bcc rdm_out
   inc !RD_ANIM
+  lda !RD_OFF
+  bne rdm_moving
+  lda !RD_ANIM
+  cmp #RD_PAUSE
+  bra rdm_due
+rdm_moving:
+  .as : .xl
   lda !RD_ANIM
   cmp #RD_ANIMLEN
+rdm_due:
+  .as : .xl
   bcc rdm_out
   stz !RD_ANIM
   inc !RD_OFF

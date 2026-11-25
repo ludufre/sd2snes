@@ -2619,10 +2619,16 @@ fvw_open:
   sta window_w
   lda #FMV_ROWS+2
   sta window_h
-  jsr fm_name_ptr           ; the title: the file's name
+  jsr fm_name_ptr           ; the title: the file's name, as the browser shows it
+  rep #$20 : .al
+  lda print_ptr
+  sec
+  sbc #$0006                ; back to the entry
+  tax
+  sep #$20 : .as
   lda print_ptr+2
   sta window_tbank
-  ldx print_ptr
+  jsl @dirent_showx         ; diricon.a65
   stx window_taddr
   jsl @ui_call_wopen
   jsr fm_env

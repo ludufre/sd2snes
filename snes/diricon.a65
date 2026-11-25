@@ -35,6 +35,28 @@
 #define DI_BOXON   15       ; ...marked
 
 
+; dirent_showx: X = where the name to SHOW of the browser entry at A:X starts (A's low byte = the
+; entry's bank, X = its address): the walk is dsx_c4 (textc4.a65, bank $C4); without that bank X + 6,
+; the path, as before.  Any width in, X 16-bit out; P, DBR and A's low byte kept, Y clobbered.
+dirent_showx:
+  php
+  sep #$20 : .as
+  rep #$10 : .xl
+  pha
+  jsr c4_gate               ; gicrcres.a65
+  pla                       ; (pla keeps the carry)
+  bcc dsx_plain
+  jmp @dsx_c4               ; (its plp/rtl are this entry's)
+dsx_plain:
+  .as : .xl
+  rep #$20 : .al
+  txa
+  clc
+  adc #$0006
+  tax
+  plp
+  rtl
+
 ; dirent_icon: print the icon of the current entry (dirent_type, name at dirent_addr+6 in
 ;   dirent_bank) at cursor_x / print_y. Uses print_ptr as scratch before hiprint does.
 dirent_icon:

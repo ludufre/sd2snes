@@ -52,9 +52,14 @@
 .link page $c1
 
 #define PCM_COLS        40
+#define MQ_PAUSE        120         /* frames a name too wide for its row rests at either end */
+#define MQ_STEP         8           /* ... and per column it moves (textc4.a65 has the marquee) */
 // Row r prints at win_y + 2 + r.  The layout is the CALL ORDER in pcm_draw (mt_row starts
 // at 0 and pcm_flush advances it), so it is spelled out there and not duplicated here as
-// defines nothing reads.
+// defines nothing reads.  The three players share it row for row: 0 the title (an SPC's
+// game, its song title on row 1), 1 an NSF's copyright, 2 the author on a row of its own, 3 the bar, 4 the
+// clock, 5 blank (an NSF's chip note), 6-7 the keys, 8 Repeat.  A .pcm carries no tag, so its
+// rows 1 and 2 stay blank: the bar, the clock and the keys sit where the other two have them.
 // The bar is 32 cells, not 40, and that is the whole reason there is no multiply here:
 // filled = PCM_PROGRESS >> 3 exactly.  4 blank columns each side centre it in the 40.
 #define PCM_BAR_CELLS   32
@@ -207,6 +212,7 @@ pcm_loop:
   beq pcm_loop
   stz isr_done
   jsr pcm_draw                ; self-gating: recomposes only when something changed
+  jsr media_marquee           ; a name wider than the row moves
   jsr pcm_check_end           ; a track that played out -> the next one
   jsl @mouse_playermode
   jsl @ui_call_pad
@@ -578,7 +584,7 @@ pcm_wf_loop:
 
 
 ; ----------------------------------------------------------------------
-;  pcm_bar_geom -- tell the mouse where the bar is (row 2 of the layout, PCM_BAR_X cells in),
+;  pcm_bar_geom -- tell the mouse where the bar is (row 3 of the layout, PCM_BAR_X cells in),
 ;  or that there is none to click: no handler, or a firmware that cannot seek.
 ;  Entry/exit .as/.xl.
 ; ----------------------------------------------------------------------
@@ -590,7 +596,7 @@ pcm_bar_geom:
   bcc pcm_bg_none
   lda @spcstart_win_y
   clc
-  adc #$04                    ; + 2 (the window's first text row) + 2 (layout row of the bar)
+  adc #$05                    ; + 2 (the window's first text row) + 3 (layout row of the bar)
   sta mouse_pbrow
   lda @spcstart_win_x
   clc
@@ -863,14 +869,23 @@ mk2s_pad:
 ;  the game plays it); the SPC player reloads the track (spc_tick).
 ;  The byte is written straight into the menu's CFG and saved only when the player closes
 ;  (media_rep_save): a config.yml write while a track streams would hold up the DAC.
-;  media_rep_row: layout row 7, "X: Repeat  On/Off" -- in green the key, as every legend
+;  media_rep_row: layout row 8, "X: Repeat  On/Off" -- in green the key, as every legend
 ;  (with a mouse, the both-buttons glyph: a two-button click is X, mouse_b_word).
 ;  Entry/exit .as/.xl, DB=$00, DP=0.
 ; ----------------------------------------------------------------------
 media_rep_begin:
   .as : .xl
   lda @CFG_PLAYER_REPEAT
-  sta @media_rep0
+  sta @media_rep0             ; and on: every player starts here, no name on row 0 yet
+; media_mq_reset: no name on row 0 (a player starting), or something else there (a tag's title):
+; the marquee rests.  Any width; P kept.
+media_mq_reset:
+  php
+  rep #$20 : .al
+  lda #$ffff
+  sta mq_name
+  stz mq_len
+  plp
   rts
 
 media_rep_toggle:
@@ -889,7 +904,7 @@ mrt_set:
                               ; before the next NMI uploads them (pcm_draw has the story)
 media_rep_row:
   .as : .xl
-  lda #$07
+  lda #$08
   sta mt_row
   jsr mt_blank
   lda #^text_media_repeat
@@ -1154,7 +1169,7 @@ mpc_last:
 ; ======================================================================
 ;  pcm_draw -- the whole screen from PCMPLAY_BLK.
 ;
-;  Self-gating: PCMPLAY_BLK is republished at the firmware's pace, so recomposing all six
+;  Self-gating: PCMPLAY_BLK is republished at the firmware's pace, so recomposing all nine
 ;  rows every frame would burn vblank redrawing identical text.  Redraw when the STATE or
 ;  the elapsed SECOND changed -- the bar is derived from the same position, so it can
 ;  never lag behind the clock.
@@ -1190,10 +1205,10 @@ pcm_draw:
   bcs pcm_dr_done             ; an error shows no clock
 pcm_dr_tick:
   .as : .xl
-  lda #$02
+  lda #$03
   sta mt_row
-  jsr pcm_row_bar             ; row 2
-  jsr pcm_row_time            ; row 3
+  jsr pcm_row_bar             ; row 3
+  jsr pcm_row_time            ; row 4
   bra pcm_dr_done
 pcm_dr_go:
   .as : .xl
@@ -1204,14 +1219,16 @@ pcm_dr_go:
   lda @mouse_lseen
   sta pcm_seen_mouse
 
-  stz mt_row                  ; layout: 0 name, 1 blank, 2 bar, 3 clock, 4 blank, 5-6 keys.
-                              ;   pcm_flush advances the row, so the call order below IS
-                              ;   the layout -- keep the blanks, they hold the positions.
+  stz mt_row                  ; layout: 0 name, 1-2 blank (no tag: no game, no author), 3 bar,
+                              ;   4 clock, 5 blank, 6-7 keys, 8 Repeat.  pcm_flush advances
+                              ;   the row, so the call order below IS the layout -- keep the
+                              ;   blanks, they hold the positions.
   rep #$20 : .al
   lda pcm_cur
   jsr media_name_row          ; row 0
   sep #$20 : .as
   jsr pcm_row_blank           ; row 1
+  jsr pcm_row_blank           ; row 2
   lda @PCMPLAY_BLK+PCM_STATE
   cmp #PCM_ST_ENDED
   beq pcm_dr_ok               ; played out: still a bar and a clock (at the end)
@@ -1219,32 +1236,32 @@ pcm_dr_go:
   bcs pcm_dr_err
 pcm_dr_ok:
   .as : .xl
-  jsr pcm_row_bar             ; row 2
-  jsr pcm_row_time            ; row 3
+  jsr pcm_row_bar             ; row 3
+  jsr pcm_row_time            ; row 4
   bra pcm_dr_tail
 pcm_dr_err:
   .as : .xl
-  jsr pcm_row_blank           ; row 2
-  jsr pcm_row_errmsg          ; row 3
+  jsr pcm_row_blank           ; row 3
+  jsr pcm_row_errmsg          ; row 4
 pcm_dr_tail:
   .as : .xl
-  jsr pcm_row_blank           ; row 4
+  jsr pcm_row_blank           ; row 5
   lda media_keys
   beq pcm_dr_nokeys           ; the pad not read yet: no legend (see media_keys)
   jsr pcm_wait_frame          ; at the start of a frame: both rows printed and their keys
                               ; turned into glyphs before the next NMI uploads them
   lda #^text_pcm_prompt
   ldx #!text_pcm_prompt
-  jsr pcm_row_str             ; row 5
+  jsr pcm_row_str             ; row 6
   jsl @hint_keys              ; keys in green (pcm_flush is a hiprint; manhost.a65)
-  jsr media_keys2             ; row 6
-  jsr media_rep_row           ; row 7
+  jsr media_keys2             ; row 7
+  jsr media_rep_row           ; row 8
   bra pcm_dr_done
 pcm_dr_nokeys:
   .as : .xl
-  jsr pcm_row_blank           ; row 5
   jsr pcm_row_blank           ; row 6
   jsr pcm_row_blank           ; row 7
+  jsr pcm_row_blank           ; row 8
 pcm_dr_done:
   plp
   .as : .xl
@@ -1262,6 +1279,7 @@ pcm_dr_nosup:
   sep #$20 : .as
   jsr pcm_row_blank           ; row 1
   jsr pcm_row_blank           ; row 2
+  jsr pcm_row_blank           ; row 3
   lda pcm_nosup
   cmp #$02
   beq pcm_dr_nomod
@@ -1269,16 +1287,18 @@ pcm_dr_nosup:
   ldx #!text_pcm_nosup
   bra pcm_dr_nsmsg
 pcm_dr_nomod:
+  .as : .xl
   lda #^text_pcm_nomod
   ldx #!text_pcm_nomod
 pcm_dr_nsmsg:
-  jsr pcm_row_str             ; row 3
-  jsr pcm_row_blank           ; row 4
+  .as : .xl
+  jsr pcm_row_str             ; row 4 (the clock's)
+  jsr pcm_row_blank           ; row 5
   lda #^text_pcm_promptb      ; only B does anything here
   ldx #!text_pcm_promptb
-  jsr pcm_row_str             ; row 5
+  jsr pcm_row_str             ; row 6
   jsl @hint_keys
-  jsr pcm_row_blank           ; row 6
+  jsr pcm_row_blank           ; row 7
   bra pcm_dr_done
 
 
@@ -1290,28 +1310,40 @@ pcm_dr_nsmsg:
 ; leaving the rest of the row unpainted, i.e. showing whatever the previous frame drew.
 ; Stopping at anything below 2 is also what makes resolve_str irrelevant here: this is
 ; raw text out of the dir buffer, never a language-table pointer.
+; The name is the one the browser shows (dirent_showx: the firmware's, in the font's codes, when
+; the path does not print as it is), from byte mq_off on: a name wider than the row moves
+; (media_marquee).  A column is a byte here: the firmware writes these names in the font's
+; single-byte codes (src/fontname.h has no CJK), so no two-byte character can be cut.
 ; media_name_row: A (16-bit) = the entry's byte offset from dirstart_addr (the track, not
 ; the browser's selection: the players walk the folder).  Entry .al/.xl; P is kept.
 media_name_row:
   .al : .xl
   php
+  cmp mq_name
+  beq mnr_same
+  sta mq_name                 ; another name: from its start, resting there first
+  stz mq_off
+  ldx #MQ_PAUSE
+  stx mq_wait
+mnr_same:
+  .al : .xl
   pha
   sep #$20 : .as
   jsr mt_blank                ; clobbers A and X
   rep #$20 : .al
   ply
   lda [dirstart_addr], y      ; +0: entry address
-  clc
-  adc #$0006                  ; the name starts 6 bytes into the entry
-  sta longptr
+  tax
   iny
   iny
   sep #$20 : .as
   lda [dirstart_addr], y      ; +2: bank, relative to $C0 like every dir pointer
   clc
   adc #$c0
+  jsl @dirent_showx           ; X = the name to show (diricon.a65)
+  stx longptr
   sta longptr+2
-  ldy #$0000
+  ldy mq_off
 pcm_rn_loop:
   .as : .xl
   lda [longptr], y
@@ -1319,15 +1351,55 @@ pcm_rn_loop:
   bcc pcm_rn_done             ; 0 = end of name, 1 = the hidden extension marker
   iny
   phy
-  jsr mt_emit
-  ply
-  cpy #PCM_COLS               ; mt_emit drops the overflow anyway; stop walking for it
-  bcc pcm_rn_loop
+  jsr mt_emit                 ; past the row's last column it drops the byte: the walk goes
+  ply                         ; on to the end, which measures the name for the marquee
+  bra pcm_rn_loop
 pcm_rn_done:
   .as : .xl
+  sty mq_len
   jsr pcm_flush
   plp
   rts
+
+; media_marquee: once a frame, from a player's loop: a name wider than the row moves (mq_tick_c4,
+; textc4.a65, bank $C4; without that bank it stays put).  .as/.xl, DB = $00.
+media_marquee:
+  .as : .xl
+  jsr c4_gate               ; gicrcres.a65
+  bcc mqm_out
+  jsl @mq_tick_c4
+mqm_out:
+  .as : .xl
+  rts
+
+; media_lat1: A = a byte of a tag (an .spc's ID666, an .nsf's header) -> A = the glyph to print:
+; ASCII as it is, a control code '?', the rest read as Latin-1 (lat1_c5, c5code.a65: accents,
+; look-alikes, else '?'), '?' too without the banks in place.  X and Y kept; .as/.xl.
+media_lat1:
+  .as : .xl
+  cmp #$20
+  bcc mla_q
+  cmp #$7f
+  bcc mla_out
+  pha
+  jsr gira_gate               ; gicrcres.a65 (A only)
+  pla                         ; (pla keeps the carry)
+  bcc mla_q
+  jsl @lat1_c5
+  rts
+mla_q:
+  .as : .xl
+  lda #$3f                    ; '?'
+mla_out:
+  .as : .xl
+  rts
+
+; media_name_row_far: media_name_row for mq_tick_c4.  A (16-bit) = the entry, .al/.xl.
+media_name_row_far:
+  .al : .xl
+  jsr media_name_row
+  rtl
+  .as : .xl                 ; (what the code below assembles with, as before this entry)
 
 pcm_row_blank:
   jsr mt_blank
@@ -1361,7 +1433,7 @@ pcm_re_magic:
   bra pcm_row_str
 
 
-; -- row 2: the bar.  32 cells, filled = PCM_PROGRESS >> 3 -- an exact shift, which is
+; -- row 3: the bar.  32 cells, filled = PCM_PROGRESS >> 3 -- an exact shift, which is
 ;    the entire reason the cell count is 32 and not the full 40 columns.
 pcm_row_bar:
   php
@@ -1405,7 +1477,7 @@ pcm_bar_put:
   rts
 
 
-; -- row 3: "m:ss / m:ss", plus "Paused" when the DAC is frozen -----------------
+; -- row 4: "m:ss / m:ss", plus "Paused" when the DAC is frozen -----------------
 pcm_row_time:
   php
   sep #$20 : .as

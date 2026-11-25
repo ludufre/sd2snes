@@ -1,0 +1,103 @@
+; ======================================================================
+;  Names on the menu's screens (bank $C4, linked after fwchan.a65 and before c4end.a65): the
+;  bodies of two $C1 entries that have no room in their own bank.  Their gates there look at
+;  this bank's magic first (c4_gate, gicrcres.a65) and do the old thing without it.
+;
+;  dsx_c4      dirent_showx's walk (diricon.a65): the name the browser shows of an entry.
+;  mq_tick_c4  media_marquee's (pcmplay.a65): a player's file name wider than its row moves.
+;  Every label here starts with dsx_ or mq_.
+; ======================================================================
+.link page $c4
+#include "memmap.i65"
+; memmap.i65 re-asserts '.link page $c0' on include; re-declare $c4 AFTER it.
+.link page $c4
+
+#define PCM_COLS        40          /* pcmplay.a65's (lockstep) */
+#define MQ_PAUSE        120         /* frames a name too wide for its row rests at either end */
+#define MQ_STEP         8           /* ... and per column it moves */
+
+; dsx_c4: X = where the name to SHOW of the browser entry at A:X starts (A's low byte = the
+; entry's bank, X = its address).  The entry is its 6-byte size string, then the path, NUL; when
+; the path does not print as it is the firmware adds DIRENT_SHOWN and the name in the font's
+; codes (src/filetypes.h): X = that name.  Otherwise X + 6, the path, as before.  The path stays
+; what the menu sends back (FILESEL_CWD, get_selected_name): only the printers come here.
+; Entry from dirent_showx (P pushed there, X 16-bit); P, DBR and A's low byte kept, Y clobbered.
+dsx_c4:
+  phb
+  sep #$20 : .as
+  pha                       ; A's low byte, given back
+  pha
+  plb                       ; DBR = the entry's bank
+  txy
+dsx_walk:
+  .as : .xl
+  lda !$0006, y             ; to the path's NUL (the firmware ends every path with one)
+  beq dsx_end
+  iny
+  bra dsx_walk
+dsx_end:
+  .as : .xl
+  lda !$0007, y
+  cmp #DIRENT_SHOWN
+  rep #$20 : .al            ; (rep leaves Z and C alone)
+  bne dsx_path
+  tya
+  adc #$0007                ; C = 1 (equal): past the NUL and the mark
+  bra dsx_out
+dsx_path:
+  .al : .xl
+  txa
+  clc
+  adc #$0006
+dsx_out:
+  .al : .xl
+  tax
+  sep #$20 : .as
+  pla
+  plb
+  plp
+  rtl
+
+; mq_tick_c4: once a frame from a player's loop (media_marquee).  A name wider than the row
+; (media_name_row drew row 0) rests MQ_PAUSE frames, moves a column every MQ_STEP frames until its
+; end shows, rests again and starts over -- in the loop, writing the row buffer the NMI already
+; uploads.  .as/.xl, DB = $00 (the players'), in and out.
+mq_tick_c4:
+  .as : .xl
+  rep #$20 : .al
+  lda mq_len
+  sec
+  sbc #PCM_COLS             ; the last start; none when it fits (or row 0 is not a name)
+  beq mq_out
+  bcc mq_out
+  dec mq_wait
+  bne mq_out
+  ldx #MQ_PAUSE
+  cmp mq_off
+  beq mq_restart            ; its end has rested: back to the start
+  inc mq_off
+  cmp mq_off
+  beq mq_draw               ; its end shows now: rest there
+  ldx #MQ_STEP
+  bra mq_draw
+mq_restart:
+  .al : .xl
+  stz mq_off
+mq_draw:
+  .al : .xl
+  stx mq_wait
+  sep #$20 : .as
+  lda mt_row
+  pha
+  stz mt_row
+  rep #$20 : .al
+  lda mq_name
+  jsl @media_name_row_far
+  sep #$20 : .as
+  pla
+  sta mt_row
+  rtl
+mq_out:
+  .al : .xl
+  sep #$20 : .as
+  rtl

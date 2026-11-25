@@ -20,6 +20,7 @@
 #include "scratch.h"
 #include "cjkglyph.h"
 #include "gameinfo_int.h"
+#include "fontname.h"
 
 extern cfg_t CFG;
 
@@ -421,8 +422,8 @@ void gameinfo_load(uint8_t *rom_path) {
    * Applied unconditionally so the .yml-less screen is filled. Uses the offset path_asset
    * returned -- the old code hardcoded sizeof(GAMEINFO_DIR)-1+2 for a ONE-char bucket, which is
    * exactly the kind of arithmetic that silently shifts when the layout changes. */
-  if(!lt[0])
-    gi_utf8_to_font(f->base + stem_off, lt, GI_TITLEX_LEN);
+  if(!lt[0])   /* a path: FatFs's code page, not UTF-8 like the .yml (fontname.h) */
+    fontname_cp((uint8_t *)lt, GI_TITLEX_LEN, f->base + stem_off);
   sram_writeblock(lt, SRAM_GAMEINFO_TITLEX_ADDR, GI_TITLEX_LEN);   /* past the NUL: unread */
   strlcpy_nul(f->meta.title, lt, sizeof(f->meta.title));          /* for an older menu */
   gi_dash(f->meta.developer);

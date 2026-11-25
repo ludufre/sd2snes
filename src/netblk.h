@@ -137,6 +137,12 @@
    LP_F_KEEP, "Link Play" below).  NB_CAP2_FILECRC: the USB server answers the CRC opcode
    (0x10, filecrc.h): the size and CRC-32 of card files, read on the cart, while the menu runs
    (a game gets the error FILECRC_E_BUSY); a host without it reads the files over the USB.
+   NB_CAP2_FONTTXT: the menu image loaded last advertises MENU_CAP_FEAT_FONTTXT: it prints the
+   names a host gives it (WQ_A_CLOUD_USER, LR_PEER, WQ_A_GBL_PEER) in the menu font's codes, the
+   bytes 0x80..0xF0 included (the accented letters, Cyrillic; the code page of the Ficha's
+   transcoder, gameinfo.c gi_font_latin1 / gi_font_cyrillic), so the host sends them so; without
+   it (a block read, an older menu) they stay ASCII, as before.  Written by netblk_menu() from the
+   image just loaded, like NB_CAP2_FWCHAN.
    Written with +24, at every menu load and SNES_CMD_SAVE_CFG.
 
    RetroAchievements, with CONFIG_RA_SNAP (the rule lives in ra_snap_reset, cheat.c):
@@ -338,8 +344,9 @@
                                 (1), WQ_CLOUD_PAIRING (2) a pairing code alive -- or, with an empty
                                 code, asked for and not there yet
      +90    8  WQ_A_CLOUD_CODE  the pairing code, NUL-terminated; empty but in state 2
-     +98   33  WQ_A_CLOUD_USER  the account's display name, ASCII ('?' for what is not),
-                                NUL-terminated; empty but in state 1
+     +98   33  WQ_A_CLOUD_USER  the account's display name, ASCII ('?' for what is not) -- the
+                                menu font's codes with NB_CAP2_FONTTXT --, NUL-terminated; empty
+                                but in state 1
    Every such answer of a host of version 0.9.0 or later, while a code is alive (state 2 with a
    code), also carries the QR code of the devices page's address with the code in its query
    (scanned with a phone, the page opens with the code filled in):
@@ -587,8 +594,9 @@
                                   port, what the other side connects to (empty while it is not on a
                                   network); empty in the other modes
      +151  33  WQ_A_GBL_PEER      the other side's name while linked (a room's player, as the relay
-                                  names it), ASCII ('?' for what is not), NUL-terminated; empty = not
-                                  known (a local link has none)
+                                  names it), ASCII ('?' for what is not; the menu font's codes with
+                                  NB_CAP2_FONTTXT), NUL-terminated; empty = not known (a local link
+                                  has none)
      +184  78  0
    The legend of the host's LED (a host that names the row, below):
      WIFI_OP_LED_LEGEND  what each color of the host's LED means, as lines of text for the
@@ -820,7 +828,8 @@
                                it starts LR_PATH for a link cable room asked with WQ_RM_RF_PATH,
                                LR_HC_TZ it answers WIFI_OP_TZ_LIST / WIFI_OP_TZ_SET
      +20   7  LR_CODE          host: the room's code, NUL-terminated
-     +27  33  LR_PEER          host: the other side's name
+     +27  33  LR_PEER          host: the other side's name (ASCII; the menu font's codes with
+                               NB_CAP2_FONTTXT)
      +60  20  LR_PEERHW        host: what the other side plays on
      +80   1  LR_RES_GEN       host: +1 for every session that ended (never 0 once one did)
      +81   1  LR_RES_REASON    host: how the last one ended, WQ_RM_R_*
@@ -1117,6 +1126,7 @@
 #define NB_CAP2_LPSAVE      0x01      /* CAPS2: the Link Play mode shares a save (LPARM v2: LP_F_SAVE, LP_F_KEEP) */
 #define NB_CAP2_FWCHAN      0x02      /* CAPS2: the menu loaded last has the update channel's row (MENU_CAP_FEAT_FWCHAN) */
 #define NB_CAP2_FILECRC     0x04      /* CAPS2: the USB server's CRC opcode (0x10): card files hashed on the cart, in the menu */
+#define NB_CAP2_FONTTXT     0x08      /* CAPS2: the menu loaded last takes the host's names in its font's codes (MENU_CAP_FEAT_FONTTXT) */
 
 #define NB_EV_MENU_READY    1
 #define NB_EV_GAME_START    2

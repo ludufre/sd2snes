@@ -14,6 +14,7 @@
 #include "patch.h"
 #include "patchmeta.h"
 #include "sufami.h"
+#include "fontname.h"
 
 #include <stddef.h>
 #include <string.h>
@@ -305,7 +306,11 @@ static void patch_publish(const uint8_t *rom_path, uint32_t sram_addr,
         flags = sram_readbyte(ent + offsetof(patch_entry_t, flags));
 
         n = patch_display_name(name, sizeof(name), buf + dirlen + 1, stem_len);
-        sram_writeblock(name, slot, (uint16_t)(n + 1));
+        {
+          uint8_t shown[IPS_NAME_BADGE];     /* the menu prints it: the font's codes */
+          n = fontname_cp(shown, sizeof(shown), name);
+          sram_writeblock(shown, slot, (uint16_t)(n + 1));
+        }
 
         memcpy(badge, (flags & PATCH_FLAG_TYPE_MASK) == PATCH_TYPE_BPS
                           ? "BPS" : "IPS", 4);
@@ -495,8 +500,11 @@ void sufami_query_slotb(const uint8_t *rom_path) {
       size_t shown = n;
       if(shown > 3 && !strcasecmp(fn + shown - 3, ".st")) shown -= 3;
       if(shown > IPS_NAME_LEN - 1) shown = IPS_NAME_LEN - 1;
+      char *cut = (char *)fn + shown, keep = *cut;   /* fn is file_lfn or fno.fname */
       memset(entry, 0, IPS_NAME_LEN);
-      memcpy(entry, fn, shown);
+      *cut = 0;
+      fontname_cp((uint8_t *)entry, IPS_NAME_LEN, fn);   /* the menu prints it: the font's codes */
+      *cut = keep;
     }
     sram_writeblock(entry, SRAM_IPS_TEXT_ADDR + IPS_NAME_BASE
                            + (uint32_t)count * IPS_NAME_LEN, IPS_NAME_LEN);

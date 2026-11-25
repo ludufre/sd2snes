@@ -171,6 +171,35 @@ def test_gameinfo_fallback_table():
     assert not dead, f"fallback entries shadowed by the direct tables: {dead}"
 
 
+C5CODE = Path(__file__).resolve().parent.parent / "snes" / "c5code.a65"
+# glyphless Latin-1 with no decomposition, spelled with an ASCII look-alike (lat1_tbl)
+LAT1_EXTRA = {"Æ": "A", "æ": "a", "Ø": "O", "ø": "o", "Ð": "D", "ð": "d", "Þ": "P", "þ": "p",
+              "¹": "1", "²": "2", "³": "3", "¢": "c", "£": "L", "¥": "Y", "©": "C", "®": "R",
+              "µ": "u", "¦": "|", "¬": "-", "¯": "-", "¸": ",", "±": "+", "¨": '"', "´": "'",
+              "\u00ad": "-"}
+
+
+def test_menu_latin1_table():
+    """lat1_tbl (snes/c5code.a65, the players' ID666 / NSF tags read as Latin-1): the font's own
+    glyph (ENCODE), else the Ficha's stand-in (gi_font_latin1), else the letter without its mark,
+    else an ASCII look-alike (LAT1_EXTRA), else '?'."""
+    import unicodedata
+    src = C5CODE.read_text()
+    body = src[src.index("lat1_tbl:"):]
+    vals = [int(v) for line in body.splitlines()[1:7] for v in line.split(";")[0].replace(".byt", "").split(",")]
+    assert len(vals) == 96, len(vals)
+    _, gi = _gameinfo_table("latin1")
+    bad = []
+    for i, got in enumerate(vals):
+        ch = chr(0xA0 + i)
+        base = unicodedata.normalize("NFD", ch)[0]
+        want = (build_const.ENCODE.get(ch) or gi[i] or
+                (ord(base) if base.isascii() and base.isalpha() else ord(LAT1_EXTRA.get(ch, "?"))))
+        if got != want:
+            bad.append(f"U+{0xA0 + i:04X} {ch!r}: {got} != {want}")
+    assert not bad, "lat1_tbl drifted:\n  " + "\n  ".join(bad)
+
+
 if __name__ == "__main__":
     failed = 0
     for fn in (test_accents_match_accent_map, test_accent_codes_have_glyphs,
@@ -179,7 +208,8 @@ if __name__ == "__main__":
                test_accent_tiles_are_distinct,
                test_cyrillic_table_matches_font,
                test_gameinfo_transcoder_matches_encode,
-               test_gameinfo_fallback_table):
+               test_gameinfo_fallback_table,
+               test_menu_latin1_table):
         try:
             fn()
             print(f"PASS {fn.__name__}")

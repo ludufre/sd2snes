@@ -9,11 +9,12 @@
 ; the folder walk (media_find) and the cursor put back at the end (media_place_cursor).  The
 ; two screens are never open together, so the pcm_* state vars are shared too.
 ;
-; Layout: 0 title, 1 artist, 2 copyright (all three from the NSF header, through
-; NSFPLAY_BLK), 3 "Song n/m  m:ss  Paused" (or an error), 4 blank or the expansion-chip
-; note, 5-6 keys, 7 Repeat.  A: pause, Left/Right: previous/next song (wrapping), L/R: the
-; folder's previous/next .nsf, X: Repeat, B: close.  An NSF has no length: a song is over
-; when it falls silent (the module decides, nsfmod.h); then the next song plays, after the
+; Layout: 0 title, 1 copyright, 2 artist (all three from the NSF header, through
+; NSFPLAY_BLK), 3 blank (the bar's row in the other two players), 4 "Song n/m  m:ss  Paused"
+; (or an error), 5 blank or the expansion-chip note, 6-7 keys, 8 Repeat: row for row the
+; .spc player's (pcmplay.a65), the artist on row 2 like that one's, the clock on row 4.
+; A: pause, Left/Right: previous/next song (wrapping), L/R: the folder's previous/next .nsf,
+; X: Repeat, B: close.  An NSF has no length: a song is over when it falls silent (the module decides, nsfmod.h); then the next song plays, after the
 ; file's last one the folder's next .nsf (nsf_check_end), or with Repeat the same song again.
 ; A song that loops on its own plays until changed.
 ;
@@ -90,6 +91,7 @@ nsf_loop:
   beq nsf_loop
   stz isr_done
   jsr nsf_draw                ; self-gating: recomposes only when something changed
+  jsr media_marquee           ; a file name wider than the row moves (pcmplay.a65)
   jsr nsf_check_end           ; the file's last song played out -> the folder's next .nsf
   jsl @mouse_playermode
   jsl @ui_call_pad
@@ -446,7 +448,7 @@ nsf_dr_live:
   cmp pcm_seen_pos
   beq nsf_dr_out
   sta pcm_seen_pos            ; only the second ticked: the clock row
-  lda #$03
+  lda #$04
   sta mt_row
   jsr nsf_row_status
 nsf_dr_out:
@@ -464,7 +466,8 @@ nsf_dr_all:
   lda @mouse_lseen
   sta pcm_seen_mouse
   stz mt_row                  ; the call order below IS the layout (pcm_flush advances it)
-  jsr mt_blank                ; row 0: the title, else the file name
+  jsr media_mq_reset          ; row 0: the title (32 bytes, it stays put), else the file name
+  jsr mt_blank
   ldx #NSF_TITLE
   jsr nsf_emit_str
   bcc nsf_dr_title
@@ -472,31 +475,32 @@ nsf_dr_all:
   lda pcm_cur
   jsr media_name_row
   sep #$20 : .as
-  bra nsf_dr_artist
+  bra nsf_dr_sub
 nsf_dr_title:
   .as : .xl
   jsr pcm_flush
-nsf_dr_artist:
+nsf_dr_sub:
   .as : .xl
-  jsr mt_blank                ; row 1
+  jsr mt_blank                ; row 1 (each row blanked to its width first: a shorter
+  ldx #NSF_COPYRIGHT          ;   string never leaves the end of the last file's behind)
+  jsr nsf_emit_str
+  jsr pcm_flush
+  jsr mt_blank                ; row 2: the artist, alone on its row
   ldx #NSF_ARTIST
   jsr nsf_emit_str
   jsr pcm_flush
-  jsr mt_blank                ; row 2
-  ldx #NSF_COPYRIGHT
-  jsr nsf_emit_str
-  jsr pcm_flush
-  jsr nsf_row_status          ; row 3
+  jsr pcm_row_blank           ; row 3
+  jsr nsf_row_status          ; row 4
   lda @NSFPLAY_BLK+NSF_FLAGS
   and #$02
   beq nsf_dr_nochip
   lda #^text_nsf_nochip
   ldx #!text_nsf_nochip
-  jsr pcm_row_str             ; row 4
+  jsr pcm_row_str             ; row 5
   bra nsf_dr_keys
 nsf_dr_nochip:
   .as : .xl
-  jsr pcm_row_blank           ; row 4
+  jsr pcm_row_blank           ; row 5
 nsf_dr_keys:
   .as : .xl
   lda media_keys
@@ -505,7 +509,7 @@ nsf_dr_keys:
                               ; before the next NMI uploads them (pcm_draw has the story)
   lda #^text_pcm_prompt
   ldx #!text_pcm_prompt
-  jsr pcm_row_str             ; row 5
+  jsr pcm_row_str             ; row 6
   jsl @hint_keys
   lda @mouse_lseen
   beq nsf_dr_padkeys
@@ -518,14 +522,14 @@ nsf_dr_padkeys:
   ldx #!text_nsf_prompt2
 nsf_dr_keys2:
   .as : .xl
-  jsr pcm_row_str             ; row 6
+  jsr pcm_row_str             ; row 7
   jsl @hint_keys
-  jmp media_rep_row           ; row 7
+  jmp media_rep_row           ; row 8
 nsf_dr_nokeys:
   .as : .xl
-  jsr pcm_row_blank           ; row 5
   jsr pcm_row_blank           ; row 6
-  jmp pcm_row_blank           ; row 7
+  jsr pcm_row_blank           ; row 7
+  jmp pcm_row_blank           ; row 8
 
 ; No handler in this firmware: a static screen, composed once.
 nsf_dr_nosup:
@@ -540,22 +544,23 @@ nsf_dr_nosup:
   sep #$20 : .as
   jsr pcm_row_blank           ; row 1
   jsr pcm_row_blank           ; row 2
+  jsr pcm_row_blank           ; row 3
   lda #^text_pcm_nosup
   ldx #!text_pcm_nosup
-  jsr pcm_row_str             ; row 3
-  jsr pcm_row_blank           ; row 4
+  jsr pcm_row_str             ; row 4 (the clock's)
+  jsr pcm_row_blank           ; row 5
   lda #^text_pcm_promptb
   ldx #!text_pcm_promptb
-  jsr pcm_row_str             ; row 5
+  jsr pcm_row_str             ; row 6
   jsl @hint_keys
-  jsr pcm_row_blank           ; row 6
+  jsr pcm_row_blank           ; row 7
 nsf_dr_ns_out:
   .as : .xl
   rts
 
 
 ; ----------------------------------------------------------------------
-;  nsf_row_status -- row 3: "Song n/m   m:ss" (+ "Paused"), or the error the state says.
+;  nsf_row_status -- row 4: "Song n/m   m:ss" (+ "Paused"), or the error the state says.
 ; ----------------------------------------------------------------------
 nsf_row_status:
   .as : .xl
@@ -687,6 +692,7 @@ nsf_es_loop:
   .as : .xl
   lda @NSFPLAY_BLK, x
   beq nsf_es_done
+  jsr media_lat1              ; the header's text, read as Latin-1 (pcmplay.a65)
   jsr mt_emit                 ; keeps X and Y
   inx
   dey

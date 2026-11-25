@@ -3,8 +3,10 @@
 ; THE SAME SCREEN AS THE PCM PLAYER (pcmplay.a65), and it borrows that one's machinery: the
 ; window (spcstart_win_*), the line engine (mt_* in memtest.a65, pcm_flush), the clock
 ; (pcm_put_time), the folder walk (media_find) and the cursor put back on the track at the
-; end (media_place_cursor).  Layout: 0 title, 1 game - artist, 2 bar, 3 clock, 4 blank,
-; 5-6 keys, 7 Repeat.
+; end (media_place_cursor).  Layout: 0 game, 1 song title, 2 artist, 3 bar, 4 clock, 5 blank,
+; 6-7 keys, 8 Repeat (the rows of all three players, pcmplay.a65; without a game in the tag the
+; title, or the file name, heads row 0 and row 1 stays blank).  The artist has a row of its
+; own: after a game of up to 32 characters it ran past the row's 40 columns and was cut.
 ;
 ; WHAT AN SPC CANNOT DO.  Once uploaded, the S-SMP runs the game's own sound driver and
 ; nothing on the S-CPU side reaches the S-DSP: no pause, no seek, no fade, and the only way
@@ -113,6 +115,7 @@ spc_loop:
   beq spc_loop
   stz isr_done
   jsr spc_tick                ; the clock; the end of the tag's length moves on
+  jsr media_marquee           ; a file name wider than the row moves (pcmplay.a65)
   lda @mouse_lseen            ; a mouse plugged in or out: the legend changes its keys
   cmp pcm_seen_mouse
   beq spc_lp_keys
@@ -497,43 +500,69 @@ spc_draw_all:
   lda @mouse_lseen
   sta pcm_seen_mouse
   stz mt_row
-  jsr spc_row_title           ; row 0
-  jsr spc_row_sub             ; row 1
-  jsr spc_rows_time           ; rows 2-3
-  jsr pcm_row_blank           ; row 4
+  jsr spc_row_title           ; row 0 (the game)
+  jsr spc_row_sub             ; row 1 (the song title)
+  jsr spc_row_artist          ; row 2
+  jsr spc_rows_time           ; rows 3-4
+  jsr pcm_row_blank           ; row 5
   lda media_keys
   beq spc_da_nokeys           ; loading, or not read the pad since: no legend yet
   jsr pcm_wait_frame          ; at the start of a frame: the rows and their glyphs are done
                               ; before the next NMI uploads them (pcm_draw has the story)
   lda #^text_spc_prompt
   ldx #!text_spc_prompt
-  jsr pcm_row_str             ; row 5
+  jsr pcm_row_str             ; row 6
   jsl @hint_keys
-  jsr media_keys2_spc         ; row 6 (with a mouse: its held buttons)
-  jmp media_rep_row           ; row 7
+  jsr media_keys2_spc         ; row 7 (with a mouse: its held buttons)
+  jmp media_rep_row           ; row 8
 spc_da_nokeys:
   .as : .xl
-  jsr pcm_row_blank           ; row 5
   jsr pcm_row_blank           ; row 6
-  jmp pcm_row_blank           ; row 7
+  jsr pcm_row_blank           ; row 7
+  jmp pcm_row_blank           ; row 8
 
 spc_draw_time:
   .as : .xl
-  lda #$02
+  lda #$03
   sta mt_row
   jmp spc_rows_time
 
 
-; row 0: the tag's song title, else the file name
+; spc_has_game: carry set = the tag names a game (its first byte printable, not a space).
+; Rows 0 and 1 hang on it: the game heads the window and the song title goes under it.
+spc_has_game:
+  .as : .xl
+  lda spc_id
+  beq spc_hg_no
+  lda @SPC_HEADER+ID_GAME
+  cmp #$21
+  rts
+spc_hg_no:
+  .as : .xl
+  clc
+  rts
+
+; row 0: the tag's game, else its song title, else the file name
 spc_row_title:
+  .as : .xl
+  jsr spc_has_game
+  bcc spc_rt_song
+  ldx #ID_GAME
+  bra spc_rt_field
+spc_rt_song:
   .as : .xl
   lda spc_id
   beq spc_rt_name
   lda @SPC_HEADER+ID_SONG
   cmp #$21
   bcc spc_rt_name             ; empty (or blank-led): the file name says more
-  jsr mt_blank
   ldx #ID_SONG
+spc_rt_field:
+  .as : .xl
+  jsr media_mq_reset          ; a tag field (32 bytes at most): it stays put (keeps X)
+  phx                         ; mt_blank clobbers X
+  jsr mt_blank
+  plx
   jsr spc_emit_field
   jmp pcm_flush
 spc_rt_name:
@@ -544,36 +573,42 @@ spc_rt_name:
   sep #$20 : .as
   rts
 
-; row 1: "game - artist" (either alone when the other is missing)
+; row 1: under a game, the song title -- or, the tag having none, the file name, cut at the
+; row (only row 0 moves: media_mq_reset stops the marquee media_name_row would arm).  Without
+; a game the title (or the name) is already on row 0 and this row stays blank.
+; Rows 1 and 2 are always the whole row, spaces to its width, so a track change never leaves
+; the end of the last one's longer text behind.
 spc_row_sub:
+  .as : .xl
+  jsr spc_has_game
+  bcc spc_rs_blank
+  lda @SPC_HEADER+ID_SONG
+  cmp #$21
+  bcc spc_rs_name
+  jsr mt_blank
+  ldx #ID_SONG
+  jsr spc_emit_field
+spc_rs_flush:
+  .as : .xl
+  jmp pcm_flush
+spc_rs_blank:
+  .as : .xl
+  jmp pcm_row_blank
+spc_rs_name:
+  .as : .xl
+  rep #$20 : .al
+  lda spc_cur
+  jsr media_name_row
+  sep #$20 : .as
+  jmp media_mq_reset
+
+spc_row_artist:
   .as : .xl
   jsr mt_blank
   lda spc_id
   beq spc_rs_flush
-  lda @SPC_HEADER+ID_GAME
-  cmp #$21
-  bcc spc_rs_artist
-  ldx #ID_GAME
-  jsr spc_emit_field
   jsr spc_artist_off
-  lda @SPC_HEADER, x
-  cmp #$21
-  bcc spc_rs_flush
-  lda #$20
-  jsr mt_emit
-  lda #$2d                    ; '-'
-  jsr mt_emit
-  lda #$20
-  jsr mt_emit
-spc_rs_artist:
-  .as : .xl
-  jsr spc_artist_off
-  lda @SPC_HEADER, x
-  cmp #$21
-  bcc spc_rs_flush
   jsr spc_emit_field
-spc_rs_flush:
-  .as : .xl
   jmp pcm_flush
 
 ; spc_artist_off: X = where the artist starts.  The SPC format's own ambiguity: the text
@@ -597,8 +632,8 @@ spc_ao_out:
   rts
 
 ; spc_emit_field: up to 32 bytes of SPC_HEADER from X, stopping at a control code.  The tag
-; is 8-bit text in whatever the ripper used: anything past ASCII becomes '?' -- these codes
-; are the font's accents and Cyrillic (and $FA+ starts a CJK pair), never what was meant.
+; is 8-bit text in whatever the ripper used, read as Latin-1 (media_lat1, pcmplay.a65): the
+; raw byte would be one of the font's own codes (accents, Cyrillic, $FA+ a CJK lead).
 spc_emit_field:
   .as : .xl
   ldy #$0020
@@ -607,11 +642,7 @@ spc_ef_loop:
   lda @SPC_HEADER, x
   cmp #$20
   bcc spc_ef_out
-  cmp #$7f
-  bcc spc_ef_put
-  lda #$3f                    ; '?'
-spc_ef_put:
-  .as : .xl
+  jsr media_lat1
   jsr mt_emit                 ; keeps X (and Y)
   inx
   dey
@@ -620,7 +651,7 @@ spc_ef_out:
   .as : .xl
   rts
 
-; rows 2-3: the bar (only with a length) and the clock -- "Loading" while uploading,
+; rows 3-4: the bar (only with a length) and the clock -- "Loading" while uploading,
 ; "m:ss" or "m:ss / m:ss", plus "End" after the folder's last track.
 spc_rows_time:
   .as : .xl
@@ -657,7 +688,7 @@ spc_rw_nobar16:
   .as : .xl
 spc_rw_nobar:
   .as : .xl
-  jsr pcm_flush               ; row 2
+  jsr pcm_flush               ; row 3
   jsr mt_blank
   rep #$20 : .al
   lda #SPC_BAR_X
@@ -668,7 +699,7 @@ spc_rw_nobar:
   lda #^text_spcload
   ldx #!text_spcload
   jsr mt_put_str
-  jmp pcm_flush               ; row 3
+  jmp pcm_flush               ; row 4
 spc_rw_clock:
   .as : .xl
   rep #$20 : .al
@@ -704,7 +735,7 @@ spc_rw_end:
   jsr mt_put_str
 spc_rw_flush:
   .as : .xl
-  jmp pcm_flush               ; row 3
+  jmp pcm_flush               ; row 4
 
 
 ; ======================================================================

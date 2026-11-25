@@ -17,6 +17,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include "util.h"
+#include "fontname.h"
 
 extern cfg_t CFG;
 extern sgb_romprops_t sgb_romprops;
@@ -567,6 +568,11 @@ static void cheat_yaml_title_and_open(uint8_t* romfilename) {
     /* strip trailing extension (.smc/.sfc/.fig/etc.) if any */
     char *dot = strrchr(title + 1, '.');
     if (dot) *dot = 0;
+    /* the menu prints it: the name in the font's codes (fontname.h); line is free until the
+       .yml is read below */
+    fontname_cp((uint8_t *)line, copy_max + 1, title + 1);
+    memset(title + 1, 0, sizeof(title) - 1);
+    strcpy(title + 1, line);
 
     sram_writeblock(title, SRAM_CHEAT_TITLE_ADDR, sizeof(title));
   }

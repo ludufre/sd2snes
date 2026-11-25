@@ -28,6 +28,7 @@
 #include "config.h"
 #include "uart.h"
 #include "filetypes.h"
+#include "fontname.h"
 #include "ff.h"
 #include "smc.h"
 #include "fileops.h"
@@ -209,6 +210,39 @@ uint8_t file_name_shown(const uint8_t *dir, const char *leaf) {
 
 static uint8_t msu_probe_walk(DIR *dir, uint32_t self);
 
+/* The browser's name for the entry f_readdir just read, when its path does not print as it is
+   (fontname.h): file_lfn = DIRENT_SHOWN, the name in the menu font's codes, a NUL; scan_dir
+   writes that right after the path's NUL.  The path is what the menu sends back and what
+   the lists and sidecars keep, so it stays FatFs's bytes; this is display only.  Made from
+   the long name's UTF-16 (FatFs's LFN buffer, still holding the entry), so a name CP1252
+   cannot carry, which FatFs hands over as its 8.3 short name, shows its own letters --
+   unless not one of them has a glyph (a Japanese name): the short name then says more.
+   Returns the length of the name (0 = none: the path prints as it is). */
+static int dirent_shown(const DIR *dp, const char *path, uint8_t from_sfn, uint8_t hidext,
+                        uint8_t isdir) {
+  uint8_t *d = file_lfn + 1;
+  const int cap = sizeof(file_lfn) - 2;     /* the '/' of a folder still fits after it */
+  int n, changed, unknown;
+  if(dp->lfn_idx == 0xFFFF) {
+    /* no long name: the 8.3 one in the code page, already with its '/' and hidden extension */
+    if(fontname_plain(path)) return 0;
+    n = fontname_cp(d, cap, path);
+  } else {
+    n = fontname_lfn(d, cap, dp->lfn, &changed, &unknown);
+    if(!changed || (from_sfn && unknown == changed)) return 0;
+    if(isdir) {
+      d[n++] = '/';
+      d[n] = 0;
+    }
+    if(hidext) {
+      uint8_t *dot = (uint8_t *)strrchr((char *)d, '.');
+      if(dot) *dot = 1;
+    }
+  }
+  file_lfn[0] = DIRENT_SHOWN;
+  return n;
+}
+
 uint16_t scan_dir(const uint8_t *path, const uint32_t base_addr, const SNES_FTYPE *filetypes, uint16_t *msu_rom) {
   DIR dir;
   FRESULT res;
@@ -241,6 +275,8 @@ printf("opendir res=%d\n", res);
 printf("start\n");
   if (res == FR_OK) {
     for (;;) {
+      uint8_t hidext = 0;
+      int shown;
       menu_sfx_pump();  /* keep a playing menu effect fed while scanning a big dir */
       res = f_readdir(&dir, &fno);
       if(res != FR_OK || fno.fname[0] == 0 || numentries >= 16000)break;
@@ -282,6 +318,7 @@ printf("start\n");
         if(CFG.hide_extensions && type != TYPE_FILE && type != TYPE_DATA) {
           char *dot = strrchr(fn, '.');
           if(dot) *dot = 1;
+          hidext = dot != 0;
         }
       }
       fnlen = strlen(fn);
@@ -303,6 +340,13 @@ printf("start\n");
       /* link file string entry in directory table */
       sram_writelong((file_tbl_off-SRAM_MENU_ADDR) | ((uint32_t)type << 24), ptr_tbl_off);
       file_tbl_off += fnlen+7;
+      /* the name as the menu shows it, after the path, when it is not the path itself
+         (dirent_shown; fn is not needed past this point, file_lfn takes the name) */
+      shown = dirent_shown(&dir, fn, fn == fno.fname, hidext, (fno.fattrib & AM_DIR) != 0);
+      if(shown && file_tbl_off + shown + 2 < SRAM_DIR_STRINGS_END) {
+        sram_writeblock(file_lfn, file_tbl_off, shown + 2);
+        file_tbl_off += shown + 2;
+      }
       ptr_tbl_off += 4;
       numentries++;
       if(type == TYPE_ROM) rom_seen++;
@@ -311,6 +355,9 @@ printf("start\n");
 dir_full:
   /* write directory termination */
   sram_writelong(0, ptr_tbl_off);
+  /* and close the string table: the menu looks at the byte after an entry's path for a
+     DIRENT_SHOWN name, and after the last one it would read what an older listing left */
+  if(file_tbl_off < SRAM_DIR_STRINGS_END) sram_writebyte(0, file_tbl_off);
   if(CFG.sort_directories) {
     sort_dir(SRAM_DIR_ADDR, numentries);
   }

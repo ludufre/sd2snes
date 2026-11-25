@@ -2514,12 +2514,14 @@ rm_cat_e:
   .as : .xl
   stz !RM_LINE, x
   rts
-; rm_chp: A appended, '?' for what the font cannot show as one cell.  rm_ch: A appended.
+; rm_chp: A appended, '?' for what the font cannot show as one cell (its own codes go through:
+; a Link with NB_CAP2_FONTTXT sends the other player's name so; $F1+ are icons and CJK leads).
+; rm_ch: A appended.
 rm_chp:
   .as : .xl
   cmp #$20
   bcc rm_chp_q
-  cmp #$7f
+  cmp #$f1
   bcc rm_ch
 rm_chp_q:
   .as : .xl

@@ -14,6 +14,7 @@
 #include "gameopt.h"
 #include "cfglist.h"
 #include "cfgint.h"
+#include "fontname.h"
 
 /* The SNES menu pokes config bytes by hard-coded offset (snes/memmap.i65,
    CFG_*=CFG_ADDR+$nn).  Pinning the C layout to that map is what stops an
@@ -726,7 +727,8 @@ uint8_t cfg_dump_listed_games_for_snes(const uint8_t *listfilename, uint32_t add
         order[j + 1] = curi;
       }
       for(i = 0; i < count; i++) {
-        sram_writestrn((uint8_t*)keys[order[i]], address + 256 * i, 256);
+        fontname_cp((uint8_t*)dirtmp, sizeof(dirtmp), keys[order[i]]);   /* as the font shows it */
+        sram_writestrn((uint8_t*)dirtmp, address + 256 * i, 256);
         favorite_sort_map[i] = order[i];
       }
       favorite_sort_count = (uint8_t) count;
@@ -746,7 +748,10 @@ uint8_t cfg_dump_listed_games_for_snes(const uint8_t *listfilename, uint32_t add
        LAST_GAME_DIR block below (which scans the base part for the last '/'). */
     TCHAR disp[256];
     listed_game_display_key(fntmp, disp);
-    sram_writestrn((uint8_t*)disp, address+256*index, 256);
+    /* the menu prints the name, never sends it back (by index, listed_game_resolve_index): in
+       the font's codes (fontname.h); dirtmp is scratch until the LAST_GAME_DIR block below */
+    fontname_cp((uint8_t*)dirtmp, sizeof(dirtmp), disp);
+    sram_writestrn((uint8_t*)dirtmp, address+256*index, 256);
     if(write_lastdir && index == 0) {
       /* write directory + base ROM basename of the most recent game for
          reset_to_menu >= 2 (Folder/Rom) navigation. For a patch-aware

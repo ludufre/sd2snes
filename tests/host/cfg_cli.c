@@ -331,6 +331,16 @@ void sram_writestrn(void *buf, uint32_t addr, uint16_t size) {
   }
 }
 
+/* src/fontname.c (a listed game's name in the menu font's codes, display only) has its own
+   suite, run_fontname.sh; here the name passes as it is, which plain ASCII does anyway. */
+int fontname_cp(uint8_t *dst, int cap, const char *src) {
+  int n = 0;
+  if (cap <= 0) return 0;
+  while (src[n] && n < cap - 1) { dst[n] = (uint8_t)src[n]; n++; }
+  dst[n] = 0;
+  return n;
+}
+
 int save_sram(uint8_t *filename, uint32_t sram_size, uint32_t base_addr) {
   (void)filename; (void)sram_size; (void)base_addr;
   return 0;

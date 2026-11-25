@@ -840,11 +840,11 @@ text_gbc_exact      .byt "Exact", 0
 text_spcplay    .byt "SPC Music Player", 0
 text_spcload    .byt "Loading SPC data to SPC700", 127, 128, 0
 
-; The window of both players (spcview.a65, pcmplay.a65): seven rows inside it.
+; The window of the three players (spcview.a65, pcmplay.a65, nsfplay.a65): nine text rows inside it (screen rows 13..24).
 spcstart_win_x  .byt 10
 spcstart_win_y  .byt 13
 spcstart_win_w  .byt 44
-spcstart_win_h  .byt 11
+spcstart_win_h  .byt 12
 
 text_loading    .byt "Loading", 127, 128, "                        ",0
 loading_win_x   .byt 2

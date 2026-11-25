@@ -79,6 +79,12 @@ uint8_t file_name_shown(const uint8_t *dir, const char *leaf);
    Lockstep with snes/msufolder.a65. */
 #define DIR_MARK_UNPROBED  '?'
 #define DIR_MARK_PROBED    ' '
+/* An entry of the string table is its 6-byte size string, then the path (FatFs's bytes, the
+   name the menu sends back), NUL; when the path does not print as it is (fontname.h), then
+   DIRENT_SHOWN and the name in the menu font's codes, NUL.  A size string never starts with
+   it, and scan_dir ends the table with a 0.  Lockstep with DIRENT_SHOWN in snes/memmap.i65
+   (dirent_name, snes/diricon.a65). */
+#define DIRENT_SHOWN       0x02
 #define MSU_PROBE_PAGE_MAX 32
 void msu_probe_page(uint32_t tbl, uint8_t count);
 int get_num_dirent(uint32_t addr);

@@ -87,9 +87,9 @@ static uint8_t nsf_load(nsfmod_t *m, const char *path)
   api->f_close(f);
   api->sram_memset(at + info->data_len, nsf_rom_size(info) - info->pad - info->data_len, 0);
   m->flags = (info->pal ? NSFPLAY_FLAG_PAL : 0) | (info->chip ? NSFPLAY_FLAG_EXPANSION : 0);
-  for(i = 0; i < sizeof(s); i++) {        /* made printable, each string cut at 31 */
-    char c = hdr[0x0e + i];
-    s[i] = ((i % NSFPLAY_STR_LEN) == NSFPLAY_STR_LEN - 1) ? 0 : (c && (c < 0x20 || c > 0x7e)) ? '?' : c;
+  for(i = 0; i < sizeof(s); i++) {        /* controls out, each string cut at 31; the bytes past */
+    uint8_t c = hdr[0x0e + i];             /* ASCII stay: the menu reads them as Latin-1 (media_lat1) */
+    s[i] = ((i % NSFPLAY_STR_LEN) == NSFPLAY_STR_LEN - 1) ? 0 : (c && (c < 0x20 || c == 0x7f)) ? '?' : (char)c;
   }
   api->sram_write(s, SRAM_NSFPLAY_ADDR + 16, sizeof(s));
   return NSFPLAY_STATE_PLAYING;
