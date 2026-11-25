@@ -341,28 +341,31 @@ void sgb_cheat_program(void) {
 }
 
 /* CRC32 of the whole file at `path`.  Returns 0 when the file cannot be OPENED
-   (nothing written to *crc_out); a read error part way through stops the walk and
-   reports the partial CRC, which the callers then see as a mismatch -- the exact
-   behaviour of the two loops this replaces.  The file is left closed either way.
-   Factored out of sgb_bios_state (which ran this loop twice) and shared with
-   gbc_bios_state (gbc.c), so three checks cost one copy of the loop. */
+   (nothing written to *crc_out), 1 when every byte was read, and 2 when a read error
+   stopped the walk part way: *crc_out is then the CRC of what came before, which
+   gbc_bios_state sees as a mismatch and sgb_bios_state as a read to do again.  The
+   file is left closed either way.  Factored out of sgb_bios_state (which ran this
+   loop twice) and shared with gbc_bios_state (gbc.c), so three checks cost one copy
+   of the loop. */
 uint8_t file_crc32(const uint8_t *path, uint32_t *crc_out) {
   uint32_t crc = crc32_init();
   UINT bytes_read = 0;
+  uint8_t ret = 1;
 
   file_open((uint8_t*) path, FA_READ);
   if (file_res) {
     file_close();
     return 0;
   }
-  while ((bytes_read = file_read())) {
-    if (file_res) break;
-
+  /* the walk ends on a read of 0 bytes: the end of the file, or a failed read (which
+     returns 0 bytes too), told apart by file_res before the close overwrites it */
+  while ((bytes_read = file_read()) && !file_res) {
     for (UINT i = 0; i < bytes_read; i++) crc = crc32_update(crc, file_buf[i]);
   }
+  if (file_res) ret = 2;
   file_close();
   *crc_out = crc32_finalize(crc);
-  return 1;
+  return ret;
 }
 
 void sgb_gtc_load(uint8_t* filename) {

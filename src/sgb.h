@@ -83,7 +83,8 @@ extern sgb_romprops_t sgb_romprops;
 enum { SGB_BIOS_CHECK = 0, SGB_BIOS_OK = 1, SGB_BIOS_MISMATCH = 2, SGB_BIOS_MISSING = 3 };
 
 /* CRC32 of a whole file, streamed through file_buf.  Shared with gbc.c so the boot
-   ROM checks of both cores walk the file exactly once, the same way. */
+   ROM checks of both cores walk the file exactly once, the same way.  0 = not opened,
+   1 = the whole file, 2 = a read failed part way (*crc_out covers what came before). */
 uint8_t file_crc32(const uint8_t *path, uint32_t *crc_out);
 
 void sgb_id(sgb_romprops_t*, uint8_t *);

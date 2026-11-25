@@ -28,6 +28,23 @@ static uint32_t sd_tacc_max, sd_tacc_avg;
    measures (FS_BUSY, below) goes out only before that, not at every pass of a measurement
    that a polling host spreads over many passes (sdn_gettacc) -- the card lines blinked */
 static uint8_t si_card_shown;
+/* Passes in a row that found the USB server holding the card (usbint_server_card_busy: a
+   host command that reads or writes it).  A host's card command is in the way of one pass
+   (the screen's loop serves one command a pass), and the sd2snes+ Link sends them in the
+   menu among its memory polling: taken at once, each one blinked the card's lines into
+   "SD Card removed/USB busy" and started the access time over.  Up to SI_USB_HOLD passes
+   the block keeps the card's fields of the last pass (without touching the card); only a
+   hold that lasts is shown.  A card taken out (disk_state, debounced by the SysTick) is
+   shown at once. */
+#define SI_USB_HOLD 10
+static uint8_t si_usb_passes;
+/* The SGB BIOS state, asked again at every opening of the screen: the files or
+   CFG.sgb_bios_version may have changed since the last one (a card swapped, a BIOS put on
+   it over USB, the SGB settings).  sgbbios.c answers from its kept verdict while the two
+   files' identity is the same, and reads them only when it changed.  It looks at the card,
+   so it runs only on the pass that reads the card -- probing with the card out would report
+   MISSING. */
+static uint8_t sgb_state;
 
 /* the measured SNES master clock count (this screen is its only reader) */
 uint32_t get_snes_sysclk() {
@@ -53,6 +70,8 @@ int sysinfo_open(void) {
   sd_tacc_max = 0;
   sd_tacc_avg = 0;
   si_card_shown = 0;
+  si_usb_passes = 0;
+  sgb_state = SGB_BIOS_CHECK;
   sdn_tacc_restart();
   /* Which screen is on the other side? A menu that carries the capability marker reads the
      binary sysinfo_blk_t; anything older still expects 13 formatted text lines it cannot get
@@ -149,10 +168,15 @@ static int write_sysinfo(int sd_measured) {
   uint32_t fssize;
   uint32_t fsfree;
   FATFS *ffs = &fatfs;
-  /* Result of the SGB BIOS probe, cached for the whole session. The probe opens files on the
-     card, so it may only run on the card-present path below -- probing with the card out would
-     latch MISSING for good. */
-  static uint8_t sgb_state = SGB_BIOS_CHECK;
+  /* taken once, before the card is touched: a command the USB server queued after this waits
+     for the screen's loop, which serves it after the pass */
+  uint8_t removed = disk_state == DISK_REMOVED;
+  uint8_t usb = !removed && usbint_server_card_busy();
+  if(usb) {
+    if(si_usb_passes < SI_USB_HOLD) si_usb_passes++;
+  } else {
+    si_usb_passes = 0;
+  }
   status_save_from_menu();
 
   memset(&si, 0, sizeof(si));
@@ -180,35 +204,47 @@ static int write_sysinfo(int sd_measured) {
     }
   }
 
-  if (!sd_measured && !si_card_shown) {
-    /* Publish everything that does not depend on the card BEFORE the slow f_getfree, so the
-       screen shows live values while the free space is being counted instead of sitting on the
-       previous pass' block. Idempotent: the magic is already in place, so the menu never sees a
-       header-less block. Both "not valid yet" flags go out with it -- every card field is still
-       zero at this point, and zeros here read as real data (0MB card, serial 00000000), not as
-       an obvious placeholder. Cleared again straight afterwards so the final block only carries
-       whichever of them the real data still justifies. */
-    si.flags |= SYSINFO_FLAG_FS_BUSY | SYSINFO_FLAG_ACC_MEASURING;
-    sram_writeblock(&si, SRAM_SYSINFO_ADDR, sizeof(si));
-    si.flags &= (uint8_t)~(SYSINFO_FLAG_FS_BUSY | SYSINFO_FLAG_ACC_MEASURING);
-  }
-  /* remount before sdn_getcid so fatfs registers the disk state change first */
-  f_getfree("0:", &fsfree, &ffs);
-  sd_cid = sdn_getcid();
-
-  fssize = ((uint64_t)fatfs.n_fatent - 2LL) * (uint64_t)fatfs.csize * 512LL / 1048576LL;
-  fsfree = ((uint64_t)fsfree) * (uint64_t)fatfs.csize * 512LL / 1048576LL;
-
-  if(disk_state == DISK_REMOVED || usbint_server_card_busy()) {
+  if(usb && si_usb_passes < SI_USB_HOLD) {
+    /* the USB server has the card for a moment (SI_USB_HOLD), and the card is left alone this
+       pass: the card's fields as the last pass published them, or, before any, the blank
+       lines of a block still being counted */
+    if(si_card_shown) {
+      sram_readblock(&si.sd_maker, SRAM_SYSINFO_ADDR + offsetof(sysinfo_blk_t, sd_maker),
+                     offsetof(sysinfo_blk_t, snes_clk_hz) - offsetof(sysinfo_blk_t, sd_maker));
+      si.flags |= sram_readbyte(SRAM_SYSINFO_ADDR + offsetof(sysinfo_blk_t, flags))
+                  & SYSINFO_FLAG_ACC_MEASURING;
+    } else {
+      si.flags |= SYSINFO_FLAG_FS_BUSY | SYSINFO_FLAG_ACC_MEASURING;
+    }
+  } else if(removed || usb) {
     /* every card-derived field stays zero from the memset; the flag tells the menu to blank
        those lines rather than print zeros */
     si.flags |= SYSINFO_FLAG_SD_GONE;
+    if(removed) sdn_tacc_restart();   /* another card may come: its own access time */
     sd_measured = 0;
     sd_tacc_max = 0;
     sd_tacc_avg = 0;
-    sd_ok = 0;
     si_card_shown = 0;
   } else {
+    if (!sd_measured && !si_card_shown) {
+      /* Publish everything that does not depend on the card BEFORE the slow f_getfree, so the
+         screen shows live values while the free space is being counted instead of sitting on
+         the previous pass' block. Idempotent: the magic is already in place, so the menu never
+         sees a header-less block. Both "not valid yet" flags go out with it -- every card field
+         is still zero at this point, and zeros here read as real data (0MB card, serial
+         00000000), not as an obvious placeholder. Cleared again straight afterwards so the
+         final block only carries whichever of them the real data still justifies. */
+      si.flags |= SYSINFO_FLAG_FS_BUSY | SYSINFO_FLAG_ACC_MEASURING;
+      sram_writeblock(&si, SRAM_SYSINFO_ADDR, sizeof(si));
+      si.flags &= (uint8_t)~(SYSINFO_FLAG_FS_BUSY | SYSINFO_FLAG_ACC_MEASURING);
+    }
+    /* remount before sdn_getcid so fatfs registers the disk state change first */
+    f_getfree("0:", &fsfree, &ffs);
+    sd_cid = sdn_getcid();
+
+    fssize = ((uint64_t)fatfs.n_fatent - 2LL) * (uint64_t)fatfs.csize * 512LL / 1048576LL;
+    fsfree = ((uint64_t)fsfree) * (uint64_t)fatfs.csize * 512LL / 1048576LL;
+
     si.sd_maker = sd_cid[1];
     si.sd_oem[0] = sd_cid[2];
     si.sd_oem[1] = sd_cid[3];
