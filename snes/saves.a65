@@ -19,8 +19,14 @@
 ;  whether each slot has its copy in the cloud (the firmware compares the slots with the
 ;  Link's index: SVF_CLOUD, SVE_CLOUD; the texts are bank $C4's, link.a65 cloud_*), and a slot
 ;  with a copy there gets "Delete from the cloud".  Without the flag the screen is the same as
-;  before the column existed.  The levels opened over it (actions, a copy's destinations, the
-;  confirm box) leave the ones below on screen, greyed.  The actions and the destinations of a copy
+;  before the column existed.  With a Link on the port ('H','S'), every slot of the two kinds
+;  (not the Link Play save, empty slots too) gets "Restore from the cloud...": the list of the
+;  kind's copies in the cloud and the restore of one onto the slot (savescv.a65, bank $C5: this
+;  file only adds the row and the far entries it calls back).  With a Link that deletes from the cloud
+;  (LR_HC_CLOUDDEL), a line under the slots, "Delete all from the cloud...", deletes every file of the
+;  game the cloud has (savescv.a65 svz_*, cvstr.a65 cv_*); the screen then has no blank first line, so its height
+;  stays within rows 9..26 with every row.  The levels opened over it
+;  (actions, a copy's destinations, the confirm box) leave the ones below on screen, greyed.  The actions and the destinations of a copy
 ;  are show_menu tables built here in WRAM (show_menu reads any bank).
 ;
 ;  show_menu runs its list through the shared window_* / listsel_* / menu_* variables, so
@@ -46,6 +52,7 @@
 #define SV_ROWMAP   $7E9030     ; 16 B: row -> kind << 4 | slot (up to 9 rows)
 #define SV_LPON     $7E9010     ; SVF_LP as the screen opened: the row stays while it is open (a
                                 ;   deleted Link Play save shows "(empty)", the window keeps its size)
+                                ; $7E9011-$7E901E: savescv.a65's SVR_KEEP (the actions' window, 14 B)
 #define SV_NL       $7E9040     ; lines in SV_LINES
 #define SV_DCOL     $7E9041     ; column of the date
 #define SV_W        $7E9042     ; width of every line
@@ -57,8 +64,9 @@
 #define SVL_HSRM    $80         ; the battery saves' header
 #define SVL_HSTATE  $81         ; the savestates' header
 #define SVL_LEGEND  $82         ; the buttons' hint (text_saves_keys)
-#define SV_ACT      $7E9080     ; a row's actions (up to 4)
-#define SV_DSTT     $7E90E8     ; "duplicate to": the other three slots
+#define SVL_CDALL   $40         ; "Delete all from the cloud..." (savescv.a65 svz_*): a line the bar stops on
+#define SV_ACT      $7E9080     ; a row's actions (up to 5: 4 + 5 * 23 + 1 B, to $7E90F7)
+#define SV_DSTT     $7E90F8     ; "duplicate to": the other three slots and the Link Play save (to $7E9158)
 #define SV_LBL      $7E9160     ; the rows' text, SV_LBLW bytes each (9 rows, to $7E9357)
 #define SV_LBLW     56
 #define SV_WHERE    $7E9358     ; SVW_*: where the game is
@@ -75,6 +83,7 @@
 #define SV_E        $7E9390     ; the entry being written, as it goes into a table (23 B)
 #define SV_T        $7E93A8     ; scratch word
 #define SV_CNAME    $7E93AA     ; the confirm box's "Slot N - <date>" (up to 40 B, to $7E93D1)
+                                ; $7E93D2-$7E93E9: savescv.a65's SVR_* (the restore from the cloud)
 
 ; ======================================================================
 ;  Entry points, from the stubs of savesstub.a65.  Any DBR/DP in, rtl out.
@@ -222,7 +231,9 @@ saves_screen:
   jsr sv_env
   jsr sv_draw
   stz pat_top                                ; the mouse's list position (mouse_listmode_pat)
-  lda #$02                                   ; the first slot row (after the pad and header)
+  lda @SV_LINES                              ; the first slot row: after the pad and the header
+  and #$01                                   ;   (2), or after the header alone (1; SVL_HSRM is
+  inc                                        ;   even, SVL_BLANK odd)
   sta listsel_sel
   jsr sv_bar
   jsr sv_loop
@@ -385,6 +396,8 @@ svd_loop:
   jsr sv_line_type
   cmp #SVL_BLANK
   beq svd_next
+  cmp #SVL_CDALL
+  beq svd_comp
   cmp #SVL_HSRM
   bcs svd_comp
   pha                                        ; a slot: its row text, green on the
@@ -436,6 +449,8 @@ sv_compose:
   jsr sv_mark
   cmp #SVL_LEGEND
   beq svc_legend
+  cmp #SVL_CDALL
+  beq svc_cdall
   ldy #!text_saves_srm
   cmp #SVL_HSRM
   beq svc_kind
@@ -477,6 +492,18 @@ svc_legend:
   lda #^text_saves_keys
   jsr sv_cps
   lda #$00
+  bra svc_end
+svc_cdall:                                   ; "  Delete all from the cloud...", grey while
+  .as                                        ;   the Link cannot (cvstr.a65 cv_text)
+  lda #$20
+  jsr sv_putc
+  jsr sv_putc
+  phx
+  jsl @cv_text
+  plx
+  pha
+  jsr sv_copy
+  pla
 svc_end:
   .as
   pha
@@ -686,6 +713,7 @@ sv_nested:
 ; sv_build: the lines, the row texts and the window geometry from SAVES_BLK.  .as/.xl.
 ;   line 0 pad, the battery saves' header, their rows (4, or 1 with slots off) and the Link
 ;   Play save's (SVF_LP); when the game has savestates a blank, their header and rows; a blank and the buttons' hint.
+;   With the line that deletes all from the cloud (cvstr.a65 cv_has) no pad, and the line before the hint.
 sv_build:
   .as
   jsr sv_geom
@@ -693,8 +721,12 @@ sv_build:
   sta @SV_N
   sta @SV_NL
   sta @SV_KS
+  jsl @cv_has
+  bcs svb_nopad
   lda #SVL_BLANK
   jsr sv_line
+svb_nopad:
+  .as
   lda #SVL_HSRM
   jsr sv_line
 svb_srm:
@@ -729,6 +761,12 @@ svb_legend:
   .as
   lda #SVL_BLANK
   jsr sv_line
+  jsl @cv_has
+  bcc svb_nocd
+  lda #SVL_CDALL
+  jsr sv_line
+svb_nocd:
+  .as
   lda #SVL_LEGEND
   jsr sv_line
 svb_geo:
@@ -1164,11 +1202,21 @@ sea_done:
 ;                                     kind (or, for a battery save, the Link Play save)
 ;    Delete                        -- when the file exists
 ;    Delete from the cloud         -- when the cloud column says the cloud has a copy
+;    Restore from the cloud...     -- a slot (not the Link Play save), with a Link on the port
+;                                     (svr_row; grey while it cannot be done)
+;  A on the line "Delete all from the cloud..." runs savescv.a65's svz_all instead.
 ; ======================================================================
 saves_row:
   .as
   lda listsel_sel
   jsr sv_line_type                           ; the line's row
+  cmp #SVL_CDALL
+  bne sr_slot
+  jsl @svz_all                               ; the game's files deleted from the cloud
+  jsr sv_env
+  jmp sr_redo
+sr_slot:
+  .as
   sta @SV_ROW
   rep #$20 : .al
   and #$00ff
@@ -1216,18 +1264,21 @@ sr_del:
 sr_cloud:
   .as
   lda @SV_CCOL                               ; a copy in the cloud: "Delete from the cloud"
-  beq sr_done
+  beq sr_rest
   jsr sv_entry_ptr
   ldy #SVE_CLOUD
   lda [longptr], y
   cmp #SVC_OK                                ; in the cloud, an older copy, or only there
-  bcc sr_done
+  bcc sr_rest
   cmp #SVC_UNK                               ; not known ("?"): nothing to delete
-  bcs sr_done
+  bcs sr_rest
   lda #$00
   jsl @cloud_label
   ldy #!saves_act_cdel-1
   jsr sr_add
+sr_rest:
+  .as
+  jsr svr_row                                ; "Restore from the cloud..."
 sr_done:
   .as
   ldx #!SV_ACT
@@ -1254,6 +1305,8 @@ sr_y:
   sta window_y
   jsl @ui_call_wclose
   jsr sv_env
+sr_redo:
+  .as
   jsr sv_build                               ; what the action changed
   jsr sv_draw
   jmp sv_bar
@@ -1308,6 +1361,68 @@ sv_can_copy:
 scc_out:
   .as
   rts
+
+; svr_row: "Restore from the cloud..." at the end of SV_ACT, for a slot of either kind (never the
+; Link Play save), empty or not, with a Link on the port ('H','S'): its handler and its greying
+; predicate are savescv.a65's (bank $C5, which c4_bank_ok checked with this one).  .as/.xl, DBR 0.
+svr_row:
+  .as
+  lda @SV_KS
+  cmp #SV_SLOT_LP
+  beq svr_row_out
+  rep #$20 : .al
+  lda @NETBLK+NB_HOST_MAGIC
+  cmp #$5348                                 ; 'H','S'
+  sep #$20 : .as
+  bne svr_row_out
+  jsl @fmf_env                               ; (c4_str: DB $7E)
+  .as : .xl
+  ldx #!text_svc_rrow
+  jsr c4_str
+  jsr sv_env
+  rep #$20 : .al
+  lda print_src
+  sta @SV_E+1
+  lda #!(svr_act-1)
+  sta @SV_E+4
+  lda #!(svr_grey-1)
+  sta @SV_E+20
+  sep #$20 : .as
+  lda print_bank
+  sta @SV_E+3
+  lda #^svr_act
+  sta @SV_E+6
+  lda #^svr_grey
+  sta @SV_E+22
+  ldx #!SV_ACT
+  jmp sv_put                                 ; (the last row: SV_E is cleared by the next sv_head)
+svr_row_out:
+  .as
+  rts
+
+; Far entries for savescv.a65 (bank $C5), .as/.xl in and out.  svr_t_cmd: sv_cmd with A = SVOP_*.
+; svr_t_eptr: sv_entry_ptr (longptr = the entry of the slot in SV_KS, A = its flags).  svr_t_conf:
+; sv_confirm with the prompt X/A (carry SET = yes), out in fm_env.  svr_t_name: sv_cname (SV_CNAME =
+; "Slot N - <date>" of row SV_CROW), out in fm_env.
+svr_t_name:
+  .as : .xl
+  jsr sv_cname
+  jmp @fmf_env
+svr_t_cmd:
+  .as : .xl
+  jsr sv_cmd
+  rtl
+svr_t_eptr:
+  .as : .xl
+  jsr sv_entry_ptr
+  rtl
+svr_t_conf:
+  .as : .xl
+  pha
+  jsr sv_env
+  pla
+  jsr sv_confirm
+  jmp @fmf_env                               ; (a long jmp, as savesgate.a65's; keeps the carry)
 
 ; ----------------------------------------------------------------------
 ;  The actions (MTYPE_FUNC_CLOSE of SV_ACT).  Called by show_menu, rtl out.
@@ -1554,6 +1669,27 @@ sv_confirm:
   rep #$20 : .al
   txa
   sta @confirm_prompt_addr
+  sep #$20 : .as
+  jsr sv_cname
+  ldx #!SV_CNAME
+  stx confirm_name_addr
+  lda #$7e
+  sta @confirm_name_bank
+  ldx #SV_SAVEW*3
+  jsr sv_state_save
+  jsl @ui_call_confirm
+  php
+  jsr sv_env
+  ldx #SV_SAVEW*3
+  jsr sv_state_load
+  plp
+  rts
+
+; sv_cname: SV_CNAME = "Slot N - <date>" of row SV_CROW ("Slot N" alone when the slot has no file),
+; with its NUL.  .as/.xl.
+sv_cname:
+  .as
+  rep #$20 : .al
   lda @SV_CROW
   and #$00ff
   tax
@@ -1581,16 +1717,4 @@ scf_name:
   sta @$7E0000, x
   pla
   sta @SV_KS
-  ldx #!SV_CNAME
-  stx confirm_name_addr
-  lda #$7e
-  sta @confirm_name_bank
-  ldx #SV_SAVEW*3
-  jsr sv_state_save
-  jsl @ui_call_confirm
-  php
-  jsr sv_env
-  ldx #SV_SAVEW*3
-  jsr sv_state_load
-  plp
   rts

@@ -1,0 +1,162 @@
+; ======================================================================
+;  The saves screen's "Delete all from the cloud..." (savescv.a65 svz_*, bank $C5): its texts and the
+;  helpers that need no code of bank $C5, in bank $C1, which has the room ($C4 and $C5 have not).
+;  Far entries, .as/.xl in and out, DP 0; cv_str and cv_has take any DBR, cv_ask runs in fm_env.
+;
+;  cv_str: the text of a text_cvd_* label in the menu language.  Their tables and their pool are bank $C1's (build_const.py
+;  CV_PREFIXES, const_lang_cv.a65): $C4 and $C5 have no room for them.  The same rule as px_str
+;  (patches.a65): a label in [cvtab_lo, cvtab_hi) is a table of a word per language, the bank from
+;  cvpool_bank (a CJK column: the strings of lang_<code>.bin in WRAM), any other label is the string
+;  itself (one that reads the same in every language).
+;  X = the label (bank $C1) -> print_src / print_bank.  .as/.xl in and out, DP 0, any DBR; A and X
+;  lost, Y kept.
+; ======================================================================
+.link page $c1
+#include "memmap.i65"
+; memmap.i65 re-asserts '.link page $c0' on include; re-declare $c1 AFTER it.
+.link page $c1
+
+cv_str:
+  .as : .xl
+  cpx #!cvtab_lo
+  bcc cvs_plain
+  cpx #!cvtab_hi
+  bcs cvs_plain
+  lda @cur_lang
+  cmp @cvtab_nlang
+  bcc cvs_lang
+  lda #$00
+cvs_lang:
+  .as : .xl
+  rep #$20 : .al
+  and #$00ff
+  pha                       ; the column
+  asl
+  pha                       ; ... its word
+  txa
+  clc
+  adc $01, s
+  tax
+  pla
+  lda @$c10000, x
+  sta @print_src
+  plx
+  sep #$20 : .as
+  lda @cvpool_bank, x
+  sta @print_bank
+  rtl
+cvs_plain:
+  .as : .xl
+  rep #$20 : .al
+  txa
+  sta @print_src
+  sep #$20 : .as
+  lda #$c1
+  sta @print_bank
+  rtl
+
+; cv_has: carry SET = the saves screen has the line (saves.a65 sv_build): a Link on the port ('H','S')
+; that publishes LROOM with LR_HC_CLOUDDEL.  Any DBR, the widths and X / Y kept.
+cv_has:
+  php
+  rep #$20 : .al
+  lda @NETBLK+NB_HOST_MAGIC
+  cmp #$5348                ; 'H','S'
+  bne cvh_no
+  lda @LROOM+LR_MAGIC
+  cmp #$524c                ; 'L','R'
+  bne cvh_no
+  sep #$20 : .as
+  lda @LROOM+LR_HCAPS
+  and #LR_HC_CLOUDDEL
+  beq cvh_no
+  plp
+  sec
+  rtl
+cvh_no:
+  .as
+  plp
+  clc
+  rtl
+
+; cv_text: print_src / print_bank = the line's text, A = its palette: grey (6) without a cloud account
+; or the internet (cosmetic: A then says why, savescv.a65 svr_why_m), else 0.  Y kept.
+cv_text:
+  .as : .xl
+  ldx #!text_cvd_row
+  jsl @cv_str
+  .as : .xl
+  lda @NETBLK+NB_HOST_FLAGS
+  and #NB_HS_F_PAIRED|NB_HS_F_INET
+  eor #NB_HS_F_PAIRED|NB_HS_F_INET
+  beq cvt_o                 ; both: 0
+  lda #$06
+cvt_o:
+  .as : .xl
+  rtl
+
+; cv_ask: the two questions before the game's files go, the yes/no boxes of fileman.a65 (fmf_*): the
+; three lines of the first, then "Are you sure? This cannot be undone.".  Carry SET = Yes to both.
+cv_ask:
+  .as : .xl
+  ldx #!text_cvd_q1a
+  jsl @cv_str
+  .as : .xl
+  jsl @fmf_cl_first
+  .as : .xl
+  ldx #!text_cvd_q1b
+  jsl @cv_str
+  .as : .xl
+  jsl @fmf_cl_add
+  .as : .xl
+  ldx #!text_cvd_q1c
+  jsl @cv_str
+  .as : .xl
+  jsl @fmf_cl_add
+  .as : .xl
+  jsl @fmf_confirm
+  .as : .xl
+  bcc cva_o
+  ldx #!text_cvd_q2
+  jsl @cv_str
+  .as : .xl
+  jsl @fmf_cl_first
+  .as : .xl
+  jsl @fmf_confirm
+cva_o:
+  .as : .xl
+  rtl
+
+; cv_pct: A = the percentage A (deleted) of X (the total, 16 bits; 0 = none yet: 0), by the CPU's
+; multiplier and divider (never the PPU's: menu-65816).  Y kept.
+cv_pct:
+  .as : .xl
+  cpx #$0000
+  beq cvp_zero
+  sta @$004202
+  lda #100
+  sta @$004203
+  nop                       ; 8 cycles before $4216
+  nop
+  nop
+  nop
+  rep #$20 : .al
+  lda @$004216
+  sta @$004204
+  sep #$20 : .as
+  txa
+  sta @$004206
+  nop                       ; 16 cycles before $4214
+  nop
+  nop
+  nop
+  nop
+  nop
+  nop
+  nop
+  lda @$004214
+  rtl
+cvp_zero:
+  .as : .xl
+  lda #$00
+  rtl

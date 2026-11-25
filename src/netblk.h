@@ -991,6 +991,97 @@
               OBJ palettes for CGRAM 128.., the BLOCKMAP w_spr x h_spr B, then h_spr x 1024 B of 4bpp
               tiles in a 16-wide name grid), WQ_PX_COV_W x WQ_PX_COV_H sprites, 8 palettes at most.
               A USB PUT pads to 512 B, hence the 8 KB.
+   Restoring a save from the cloud (the saves screen's "Restore from the cloud...", a host that says
+   LR_HC_CLOUDVER in LROOM's LR_HCAPS).  The cloud keeps each file's current copy and up to three
+   earlier ones; these two ops let the menu list them and put one on the card.  Restoring changes
+   the CARD only: nothing goes up to the cloud for it, and the restored file goes up only when the
+   game writes it again (the host keeps a mark "restored, not to upload" for that path until then,
+   or until the file changes).  The cloud column of the slot says "pending" meanwhile, which is
+   true.  Like the BSX ops, the answers carry no LED and cloud fields.  The request's fields are
+   OFFSETS IN THE BLOCK:
+     +2  .. +151  WQ_REQ_CV_PATH   the card path of slot 1 of the kind (SAVES_OP_CLOUDPATH with
+                                   slot 0), "/" first, CP1252, NUL-terminated by +151 at the latest;
+                                   the host derives the other slots' paths from it (the known suffix).
+                                   It crosses WQ_REQ_PASS (+35..+98), which the menu wipes after every
+                                   answer: the menu writes the path again before each request
+     +152  WQ_REQ_CV_KIND   WQ_CV_KIND_SRM (battery saves) or WQ_CV_KIND_STATE (savestates)
+     +153  WQ_REQ_CV_LANG   WQ_LANG_MARK | the menu's language (the date's order, SAVES_DATE_FMT_INIT)
+     +154  WQ_REQ_CV_FETCH  CLOUD_VERS: 1 = ask the cloud (always, from the menu)
+     +155  WQ_REQ_CV_GEN    CLOUD_GET: the CLOUDVER's CVL_GEN the record came from
+     +156  WQ_REQ_CV_ENT    CLOUD_GET: the record's index in that CLOUDVER; WQ_CV_ENT_CANCEL ($FF) =
+                            cancel the restore in course
+     +157  WQ_REQ_CV_DST    CLOUD_GET: the slot to write, 0..3 (never the Link Play save)
+     WIFI_OP_CLOUD_VERS  the copies the cloud has of the four slots of the kind.  BUSY at once, then,
+                         within 20 s, the CLOUDVER block (below) written with this seq and OK with the
+                         same seq: +54 WQ_A_CV_N (records), +55 WQ_A_CV_GEN (the block's), +56
+                         WQ_A_CV_FLAGS (WQ_CVF_PARTIAL: the cloud had more than CV_MAX).  No copy at
+                         all is an OK with N = 0.  Copies with the same bytes in one slot are one
+                         record (the newest); the Link Play save is never listed.
+     WIFI_OP_CLOUD_GET   put record WQ_REQ_CV_ENT on the card as slot WQ_REQ_CV_DST.  The host checks
+                         the generation and the path (STALE / BADARG), downloads the copy into its
+                         own memory first (its SHA-256 checked: DAMAGED), writes it with a single
+                         USB PUT under the file's final name (mkdir -p; no temporary name renamed in
+                         after, the Mk.II rule of PATCH_GET), then checks it (the card's CRC, or a read
+                         back, 3 tries: CARD).  It refuses BUSY with a Link Play or Game Boy room
+                         armed, a firmware install or a PATCH_GET in course.  While it works it
+                         answers BUSY again and again with the same seq (as PATCH_GET: on a phase
+                         change at once, on a new percentage at most every 500 ms, anyway every 3 s):
+                         +54 WQ_A_CV_PHASE (WQ_CV_PH_*: PREP, DOWN, WRITE, CHECK, DONE), +55
+                         WQ_A_CV_PCT (0..100), +56 WQ_A_CV_TICK (+1 at every answer).  The final OK
+                         has +57 WQ_A_CV_RFLAGS: WQ_CVRF_SAME = the slot had those bytes already
+                         (nothing written).  A cancel (a CLOUD_GET with WQ_REQ_CV_ENT =
+                         WQ_CV_ENT_CANCEL) stops a job still in PREP or DOWN (nothing written; answered
+                         OK at once, the job's seq dropped); in WRITE or CHECK the job goes to its end
+                         and the cancel is answered after it, with its result.  The console leaving
+                         the menu ends the job (WQ_CV_R_GAME): the host writes only in MENU mode, and
+                         a game never runs then, so Link Play's "nothing on the card" holds.
+   Deleting from the cloud (a host that says LR_HC_CLOUDDEL in LROOM's LR_HCAPS as well): two more
+   ops with the same request fields (the path written again before each request, as for CLOUD_GET).
+   Both change the CLOUD only, never the card; the host republishes CLOUDIDX after them.
+     WIFI_OP_CLOUD_VDEL  delete ONE earlier copy: record WQ_REQ_CV_ENT of the CLOUDVER of generation
+                         WQ_REQ_CV_GEN (the list the menu shows; the path and the kind are that
+                         list's).  A record that is a file's current copy is refused (BADARG: the
+                         current copy goes with WIFI_OP_BACKUP_DEL), a generation that is not the
+                         CLOUDVER's any more too (STALE), a copy no longer in the cloud is GONE.  BUSY
+                         at once, then OK (nothing more in the answer) or FAIL, same seq.  The menu
+                         asks CLOUD_VERS again after it.
+     WIFI_OP_CLOUD_GDEL  delete every file the cloud has of the GAME whose slot 1 path is at
+                         WQ_REQ_CV_PATH (the menu sends the battery saves' slot 1, SAVES_OP_CLOUDPATH
+                         kind 0 slot 0, and WQ_CV_KIND_SRM at WQ_REQ_CV_KIND).  What counts as the
+                         game is the host's rule: the same base name and its "<base> - <patch>"
+                         variants, their battery saves, savestates, Link Play save and Memory Pack,
+                         every copy of each (the current one and the earlier ones).  BUSY at once,
+                         then BUSY again with the same seq as it goes (at least on every file done):
+                         +54 WQ_A_CVD_DELETED the files deleted so far, +55 WQ_A_CVD_TOTAL the files it
+                         found (0 while it still lists them).  The final OK has +54 WQ_A_CVD_DELETED
+                         and +55 WQ_A_CVD_FAILED (u8 each, 255 at the most); nothing found is an OK
+                         with both 0.  A FAIL carries the reason it could not go on (NONET, NOINET,
+                         NOTPAIRED, RATE, BUSY, BADARG, UNSUP).  The menu shows the progress as
+                         DELETED of TOTAL and gives the Link up when neither moves for 60 s.
+   Every answer carries 'V' (WQ_A_CV_MAGIC) at +52, in an OK and in a FAIL alike (a FAIL without it
+   is a host that does not know the op), WQ_A_CV_REASON at +53 (0 with OK, a WQ_CV_R_* with FAIL)
+   and, with WQ_CV_R_RATE, WQ_A_CV_RETRY at +58 (u16, minutes, 0 = unknown).
+   CLOUDVER.  SRAM_CLOUDVER_ADDR ($ECA000), CLOUDVER_SIZE (4 KB) reserved, written by the host in
+   MENU mode only, for WIFI_OP_CLOUD_VERS; in a game the bank is save RAM (as PATCHLIST's): the
+   menu trusts the block only when CVL_SEQ is the seq of the request it made, after its OK.
+     +0    2  'C','V'   magic, written LAST
+     +2    1  CVL_VER   CLOUDVER_VERSION (1)
+     +3    1  CVL_SEQ   the WIFI_BLK seq of the CLOUD_VERS it answers
+     +4    1  CVL_GEN   1..255, +1 at every list written (CLOUD_GET hands it back)
+     +5    1  CVL_KIND  the kind asked (WQ_CV_KIND_*)
+     +6    1  CVL_N     records, 0..CV_MAX
+     +7    1  CVL_FLAGS WQ_CVF_*
+     +8    8  0
+     +16      CVL_N records of CVR_SIZEOF (32) B, GROUPED BY SLOT (slot 0 to 3; in a slot its
+              current copy first, then the earlier ones from the newest to the oldest):
+       +0    1  CVR_FLAGS  WQ_CVRF_CUR: the file's current copy in the cloud
+       +1   17  CVR_DATE   the copy's date and time, "DD/MM/YYYY HH:MM" in the order of the language
+                           asked, exactly as SAVES_E_DATE (memory.h) writes a card file's
+                           (SAVES_DATE_FMT_INIT), NUL-terminated
+       +18   8  CVR_SIZE   its size as SAVES_E_SIZE writes it ("8 KB"), NUL-terminated
+       +26   1  CVR_SLOT   its slot, 0..3
+       +27   1  0
+       +28   4  CVR_BYTES  u32, its size in bytes
    LROOM.  SRAM_LROOM_ADDR ($FF4640), LROOM_SIZE (448) B, BSRAM: the room as it is NOW, so a menu
    follows it by reading memory instead of asking, and what the menu and the firmware hand the
    host for it.  Three writers, by range:
@@ -1014,8 +1105,9 @@
                                leaves 0): LR_HC_LPGAMES it answers WIFI_OP_LP_GAMES, LR_HC_GBBOOT
                                it starts LR_PATH for a link cable room asked with WQ_RM_RF_PATH,
                                LR_HC_PATCHES the cloud patches' ops, LR_HC_RADIOLIST it answers
-                               WIFI_OP_RADIO_LIST, LR_HC_TZ it answers WIFI_OP_TZ_LIST /
-                               WIFI_OP_TZ_SET
+                               WIFI_OP_RADIO_LIST, LR_HC_CLOUDVER the restore's ops, LR_HC_CLOUDDEL the
+                               deletes of one copy and of a whole game (WIFI_OP_CLOUD_VDEL / _GDEL),
+                               LR_HC_TZ it answers WIFI_OP_TZ_LIST / WIFI_OP_TZ_SET
      +20   7  LR_CODE          host: the room's code, NUL-terminated
      +27  33  LR_PEER          host: the other side's name (ASCII; the menu font's codes with
                                NB_CAP2_FONTTXT)
@@ -1986,6 +2078,91 @@ _Static_assert(PXP_GSS + 7168 <= PX_PIC_SIZE, "the picture and its PUT padding f
 _Static_assert(PXP_FILE + 16 + 8 * 32 + WQ_PX_COV_W * WQ_PX_COV_H + WQ_PX_COV_H * 1024 + 511 <= PX_PIC_SIZE
                && PXP_LEN + 2 <= PXP_FILE && PXP_FMT < PXP_LEN, "a .cov picture and its PUT padding fit in PATCHPIC");
 
+/* Restoring a save from the cloud: the ops, the request's fields (offsets in the block), the answer's
+   (in its payload), the CLOUDVER block (SRAM_CLOUDVER_ADDR, memmap.h) */
+#define WIFI_OP_CLOUD_VERS  34        /* the copies the cloud has of a kind's four slots, into CLOUDVER */
+#define WIFI_OP_CLOUD_GET   35        /* one of them onto the card (WQ_REQ_CV_ENT, WQ_CV_ENT_CANCEL = cancel) */
+#define WIFI_OP_CLOUD_VDEL  36        /* delete one earlier copy (WQ_REQ_CV_GEN, WQ_REQ_CV_ENT), a host with LR_HC_CLOUDDEL */
+#define WIFI_OP_CLOUD_GDEL  37        /* delete every file of the game of WQ_REQ_CV_PATH, a host with LR_HC_CLOUDDEL */
+#define WQ_REQ_CV_PATH      2         /* char[], NUL-terminated by +151: slot 1's card path */
+#define WQ_REQ_CV_PATH_END  152       /* the first byte past the path's room */
+#define WQ_REQ_CV_KIND      152       /* WQ_CV_KIND_* */
+#define WQ_REQ_CV_LANG      153       /* WQ_LANG_MARK | the menu's language */
+#define WQ_REQ_CV_FETCH     154       /* VERS: 1 = ask the cloud */
+#define WQ_REQ_CV_GEN       155       /* GET: CVL_GEN */
+#define WQ_REQ_CV_ENT       156       /* GET: the record's index */
+#define WQ_REQ_CV_DST       157       /* GET: the slot to write, 0..3 */
+#define WQ_CV_ENT_CANCEL    0xFF      /* WQ_REQ_CV_ENT: cancel the restore in course */
+#define WQ_CV_KIND_SRM      0         /* = SAVES_KIND_SRM */
+#define WQ_CV_KIND_STATE    1         /* = SAVES_KIND_STATE */
+#define WQ_A_CV_MAGIC       52        /* 'V', in an OK and in a FAIL */
+#define WQ_A_CV_REASON      53        /* WQ_CV_R_* */
+#define WQ_A_CV_N           54        /* VERS: records in CLOUDVER */
+#define WQ_A_CV_PHASE       54        /* GET: WQ_CV_PH_* */
+#define WQ_A_CV_GEN         55        /* VERS: CVL_GEN */
+#define WQ_A_CV_PCT         55        /* GET: 0..100 */
+#define WQ_A_CV_FLAGS       56        /* VERS: WQ_CVF_* */
+#define WQ_A_CV_TICK        56        /* GET: +1 at every answer */
+#define WQ_A_CV_RFLAGS      57        /* GET's final OK: WQ_CVRF_* */
+#define WQ_A_CV_RETRY       58        /* u16, minutes (WQ_CV_R_RATE), 0 = unknown */
+#define WQ_A_CVD_DELETED    54        /* GDEL: the files deleted (so far, in a BUSY) */
+#define WQ_A_CVD_FAILED     55        /* GDEL's final OK: the files it could not delete */
+#define WQ_A_CVD_TOTAL      55        /* GDEL's BUSY: the files found (0 = still listing) */
+#define WQ_CVF_PARTIAL      0x01      /* WQ_A_CV_FLAGS / CVL_FLAGS: the cloud had more copies than CV_MAX */
+#define WQ_CVRF_SAME        0x01      /* WQ_A_CV_RFLAGS: the slot had those bytes already */
+#define WQ_CV_PH_PREP       1
+#define WQ_CV_PH_DOWN       2
+#define WQ_CV_PH_WRITE      4
+#define WQ_CV_PH_CHECK      5
+#define WQ_CV_PH_DONE       7
+#define WQ_CV_R_NONE        0
+#define WQ_CV_R_NONET       1         /* the host is not on a network */
+#define WQ_CV_R_NOINET      2         /* the cloud did not answer (a timeout, TLS, 5xx) */
+#define WQ_CV_R_NOTPAIRED   3         /* no account on the host (no device token, or 401) */
+#define WQ_CV_R_RATE        4         /* too many requests (429): WQ_A_CV_RETRY */
+#define WQ_CV_R_GONE        5         /* GET: that copy is no longer in the cloud */
+#define WQ_CV_R_STALE       6         /* GET: WQ_REQ_CV_GEN is not the CLOUDVER's any more */
+#define WQ_CV_R_CARD        7         /* GET: the card refused the write, or the check failed 3 times */
+#define WQ_CV_R_DAMAGED     9         /* GET: the download's SHA-256 is not the cloud's */
+#define WQ_CV_R_BUSY        10        /* a room armed, a firmware install or a PATCH_GET in course */
+#define WQ_CV_R_CANCEL      11        /* GET: cancelled by the menu */
+#define WQ_CV_R_GAME        12        /* the console left the menu */
+#define WQ_CV_R_BADARG      13        /* a malformed request (the path, the kind, the slot) */
+#define WQ_CV_R_UNSUP       14        /* the cloud does not have the versions' routes */
+#define WQ_CV_R_UNKNOWN     255
+/* CLOUDVER (SRAM_CLOUDVER_ADDR) */
+#define CLOUDVER_SIZE       0x1000L
+#define CLOUDVER_VERSION    1
+#define CVL_MAGIC           0         /* 'C','V' */
+#define CVL_VER             2
+#define CVL_SEQ             3
+#define CVL_GEN             4
+#define CVL_KIND            5
+#define CVL_N               6
+#define CVL_FLAGS           7
+#define CVL_RECS            16        /* the first record */
+#define CVR_SIZEOF          32
+#define CVR_FLAGS           0         /* WQ_CVRF_CUR */
+#define CVR_DATE            1         /* char[CVR_DATE_LEN], as SAVES_E_DATE */
+#define CVR_DATE_LEN        17
+#define CVR_SIZE            18        /* char[CVR_SIZE_LEN], as SAVES_E_SIZE */
+#define CVR_SIZE_LEN        8
+#define CVR_SLOT            26
+#define CVR_BYTES           28        /* u32 */
+#define WQ_CVRF_CUR         0x01      /* CVR_FLAGS: the file's current copy */
+#define CV_MAX              20        /* records CLOUDVER holds */
+/* The order of a date on the saves screen and in CLOUDVER, by the menu's language (CFG language, 0
+   English .. 9 Chinese; snes/time.a65's time_date_sep): bit 7 = day first, bit 6 = year first,
+   the low 6 bits the separator.  One table for the firmware's (src/memory.c saves_date_fmt) and
+   the host's dates, so the contract's hash sees any difference. */
+#define SAVES_DATE_FMT_INIT { 0x2f, 0xaf, 0xaf, 0xae, 0xaf, 0xaf, 0xae, 0xad, 0x6f, 0x2f }
+_Static_assert(WQ_REQ_CV_PATH_END == WQ_REQ_CV_KIND && WQ_REQ_CV_DST < WQ_REQ + WQ_REQ_LEN,
+               "the restore's request fields follow the path, inside the request");
+_Static_assert(WQ_A_CV_RETRY + 2 <= WQ_A_VER, "the restore's answer ends before the version text");
+_Static_assert(CVR_DATE + CVR_DATE_LEN == CVR_SIZE && CVR_SIZE + CVR_SIZE_LEN == CVR_SLOT
+               && CVR_SLOT + 2 == CVR_BYTES && CVR_BYTES + 4 == CVR_SIZEOF, "a CLOUDVER record's fields follow each other");
+_Static_assert(CVL_RECS + (long)CV_MAX * CVR_SIZEOF <= CLOUDVER_SIZE, "CLOUDVER holds CV_MAX records");
+
 /* LROOM (SRAM_LROOM_ADDR) */
 #define LROOM_SIZE          448
 #define LROOM_VERSION       1
@@ -2035,6 +2212,8 @@ _Static_assert(PXP_FILE + 16 + 8 * 32 + WQ_PX_COV_W * WQ_PX_COV_H + WQ_PX_COV_H 
 #define LR_HC_GBBOOT        0x02      /* ... it starts LR_PATH for a link cable room asked with WQ_RM_RF_PATH */
 #define LR_HC_PATCHES       0x04      /* ... it answers WIFI_OP_PATCH_LIST / _PIC / _GET (cloud patches) */
 #define LR_HC_RADIOLIST     0x08      /* ... it answers WIFI_OP_RADIO_LIST (the radio's stations as a list) */
+#define LR_HC_CLOUDVER      0x10      /* ... it answers WIFI_OP_CLOUD_VERS / WIFI_OP_CLOUD_GET (restoring a save from the cloud) */
+#define LR_HC_CLOUDDEL      0x20      /* ... it answers WIFI_OP_CLOUD_VDEL / WIFI_OP_CLOUD_GDEL (deleting a copy, a game's files) */
 #define LR_HC_TZ            0x40      /* ... it answers WIFI_OP_TZ_LIST / WIFI_OP_TZ_SET (the time zone) */
 #define LR_G_OK             1
 #define LR_G_FAIL           2

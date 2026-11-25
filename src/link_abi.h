@@ -51,6 +51,7 @@
 #define SRAM_LP_SAVE_ADDR      (0xCC0000L) /* the Link Play session's shared save, 128 KB at most (netblk.h, LP_F_SAVE) */
 #define SRAM_RALIST_ADDR       (0xDE0000L) /* RALIST, the RetroAchievements list, one bank (netblk.h) */
 #define SRAM_CLOUDIDX_ADDR     (0xEC0000L) /* CLOUDIDX, the cloud's save index, 32 KB (netblk.h) */
+#define SRAM_CLOUDVER_ADDR     (0xECA000L) /* CLOUDVER, a save's cloud versions (netblk.h) */
 #define SRAM_RALOOK_ADDR       (0xEE0000L) /* RALOOK, the RetroAchievements lookup, one bank (netblk.h) */
 
 #endif

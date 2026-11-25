@@ -1608,6 +1608,81 @@
    SRAM_PATCHLIST_ADDR in src/memmap.h. */
 #define PATCHPIC                    $EC8000
 #define PATCHLIST                   $ED0000
+/* Restoring a save from the cloud and deleting from it (src/netblk.h WIFI_OP_CLOUD_VERS / _GET / _VDEL / _GDEL;
+   the menu's code is saves.a65 and savescv.a65).
+   CLOUDVER is the Link's, written in MENU mode for the menu's request of the same seq; CVMENU is the menu's
+   own (the list's state, table and rows).  Lockstep with SRAM_CLOUDVER_ADDR / SRAM_CVMENU_ADDR in src/memmap.h. */
+#define CLOUDVER                    $ECA000
+#define CVMENU                      $FB8000    /* 4 KB, above the Link Play list (LPG_TAB) */
+#define LR_HC_CLOUDVER              $10  /* LR_HCAPS: the Link answers WIFI_OP_CLOUD_VERS / _GET */
+#define LR_HC_CLOUDDEL              $20  /* ... WIFI_OP_CLOUD_VDEL / _GDEL (savescv.a65: a copy of the list, a game's files) */
+#define WIFI_OP_CLOUD_VERS          34
+#define WIFI_OP_CLOUD_GET           35
+#define WIFI_OP_CLOUD_VDEL          36   /* one earlier copy (WQ_REQ_CV_GEN, WQ_REQ_CV_ENT) */
+#define WIFI_OP_CLOUD_GDEL          37   /* every file of the game of WQ_REQ_CV_PATH */
+#define WQ_REQ_CV_PATH              2    /* char[], NUL by +151 (it crosses WQ_REQ_PASS: write it again before each request) */
+#define WQ_REQ_CV_PATH_END          152
+#define WQ_REQ_CV_KIND              152  /* WQ_CV_KIND_* */
+#define WQ_REQ_CV_LANG              153  /* WQ_LANG_MARK | the menu's language */
+#define WQ_REQ_CV_FETCH             154  /* VERS: 1 = ask the cloud */
+#define WQ_REQ_CV_GEN               155  /* GET: CVL_GEN */
+#define WQ_REQ_CV_ENT               156  /* GET: the record; WQ_CV_ENT_CANCEL = cancel */
+#define WQ_REQ_CV_DST               157  /* GET: the slot to write, 0..3 */
+#define WQ_CV_ENT_CANCEL            $FF
+#define WQ_CV_KIND_SRM              0
+#define WQ_CV_KIND_STATE            1
+#define WQ_A_CV_MAGIC               52   /* 'V', in an OK and in a FAIL */
+#define WQ_A_CV_REASON              53   /* WQ_CV_R_* */
+#define WQ_A_CV_N                   54   /* VERS */
+#define WQ_A_CV_PHASE               54   /* GET */
+#define WQ_A_CV_GEN                 55   /* VERS */
+#define WQ_A_CV_PCT                 55   /* GET */
+#define WQ_A_CV_FLAGS               56   /* VERS */
+#define WQ_A_CV_TICK                56   /* GET */
+#define WQ_A_CV_RFLAGS              57   /* GET's final OK */
+#define WQ_A_CV_RETRY               58   /* u16, minutes */
+#define WQ_A_CVD_DELETED            54   /* GDEL: the files deleted (so far, in a BUSY) */
+#define WQ_A_CVD_FAILED             55   /* GDEL's final OK */
+#define WQ_A_CVD_TOTAL              55   /* GDEL's BUSY: the files found (0 = still listing) */
+#define WQ_CVF_PARTIAL              $01
+#define WQ_CVRF_SAME                $01
+#define WQ_CV_PH_PREP               1
+#define WQ_CV_PH_DOWN               2
+#define WQ_CV_PH_WRITE              4
+#define WQ_CV_PH_CHECK              5
+#define WQ_CV_PH_DONE               7
+#define WQ_CV_R_NONE                0
+#define WQ_CV_R_NONET               1
+#define WQ_CV_R_NOINET              2
+#define WQ_CV_R_NOTPAIRED           3
+#define WQ_CV_R_RATE                4
+#define WQ_CV_R_GONE                5
+#define WQ_CV_R_STALE               6
+#define WQ_CV_R_CARD                7
+#define WQ_CV_R_DAMAGED             9
+#define WQ_CV_R_BUSY                10
+#define WQ_CV_R_CANCEL              11
+#define WQ_CV_R_GAME                12
+#define WQ_CV_R_BADARG              13
+#define WQ_CV_R_UNSUP               14
+#define WQ_CV_R_UNKNOWN             255
+#define CLOUDVER_VERSION            1
+#define CVL_MAGIC                   0    /* 'C','V', written last */
+#define CVL_VER                     2
+#define CVL_SEQ                     3
+#define CVL_GEN                     4
+#define CVL_KIND                    5
+#define CVL_N                       6
+#define CVL_FLAGS                   7
+#define CVL_RECS                    16
+#define CVR_SIZEOF                  32
+#define CVR_FLAGS                   0    /* WQ_CVRF_CUR */
+#define CVR_DATE                    1    /* char[17], as SAVES_E_DATE */
+#define CVR_SIZE                    18   /* char[8], as SAVES_E_SIZE */
+#define CVR_SLOT                    26
+#define CVR_BYTES                   28   /* u32 */
+#define WQ_CVRF_CUR                 $01
+#define CV_MAX                      20
 #define LR_HC_PATCHES               $04  /* LR_HCAPS: the Link answers WIFI_OP_PATCH_LIST / _PIC / _GET */
 #define WIFI_OP_PATCH_LIST          28
 #define WIFI_OP_PATCH_PIC           29

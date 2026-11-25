@@ -475,6 +475,10 @@ def main():
     # tables AND their pool in $C5 (const_lang_px.a65, after the bank's code): $C4 has no room for the
     # tables either.  Read through px_str (patches.a65), never from another bank.
     PX_PREFIXES = ("text_px_", "mtext_px_", "mdesc_px_")
+    # text_cvd_*: the saves screen's deletes from the cloud (savescv.a65, bank $C5: a copy of the restore's
+    # list, all of a game's files), with their tables AND their pool in $C1 (const_lang_cv.a65): $C4 and $C5
+    # have no room for them.  Read through cv_str (cvstr.a65, $C1, a far entry), never resolve_str.
+    CV_PREFIXES = ("text_cvd_",)
     # the banks with a string pool of their own: tag (the labels' prefix), its label
     # prefixes, the bank, the generated file's suffix, the comment on its first line
     SIDE = (("fm", FM_PREFIXES, "$c3", "_fm",
@@ -482,7 +486,9 @@ def main():
             ("c4", C4_PREFIXES, "$c4", "_c4",
              "bank $C4 strings (build_const.py: text_ra_* / text_link_* / text_svc_* / text_cdel_*, their mtext_ / mdesc_)"),
             ("px", PX_PREFIXES, "$c5", "_px",
-             "the cloud patches strings (build_const.py: text_px_* / mtext_px_* / mdesc_px_*)"))
+             "the cloud patches strings (build_const.py: text_px_* / mtext_px_* / mdesc_px_*)"),
+            ("cv", CV_PREFIXES, "$c1", "_cv",
+             "the saves screen's cloud delete strings (build_const.py: text_cvd_*)"))
     # a side bank whose pool is another file's: tag -> (the pool's bank, its file's suffix, the
     # label and the text of the magic that file starts with)
     SIDE_POOL = {"c4": ("$c5", "_c5", "c5_bank_magic", "LNK5")}
@@ -565,8 +571,12 @@ def main():
                     ("text_ce_ed_keys", 48), ("text_lock_", 32),
                     ("text_wifi_", 40),   # wifi.a65 composes "<label> <value>" in 48 columns
                     ("text_ra_", 40),     # bank $C4: one-line popups (fm_center, FMC_W-4)
+                    # the saves screen's restore from the cloud (saves.a65): its row, waits, questions and
+                    # popups, 40 columns (the yes/no box's lines); ahead of the cloud column's 8 below
+                    ("text_svc_rrow", 40), ("text_svc_r", 40), ("text_svc_v", 40),
                     ("text_svc_", 8),     # the saves screen's cloud column: the window fits 60 columns
                     ("text_cdel_", 40),
+                    ("text_cvd_", 40),    # the deletes from the cloud: the row and the yes/no box's lines
                     # the online rooms (room.a65): a line of the lobby or a popup, 48 columns
                     ("text_link_rm_", 48), ("text_link_", 40),
                     ("text_ce_kbd_keys_", 42), ("text_ce_", 6))

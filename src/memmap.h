@@ -301,6 +301,11 @@
    snes/memmap.i65. */
 #define SRAM_LPGAMES_ADDR            (0xFB0000L)
 #define LPGAMES_BYTES                (0x4C00L)
+/* RESERVATION ONLY -- the firmware never reads or writes it.  The saves screen's list of the cloud's
+   copies (snes/saves.a65: its state, the show_menu table and the rows' texts, built from CLOUDVER), in
+   the same idle bank above the Link Play list.  Lockstep with CVMENU in snes/memmap.i65. */
+#define SRAM_CVMENU_ADDR             (0xFB8000L)
+#define CVMENU_BYTES                 (0x1000L)
 /* RESERVATION ONLY -- the firmware never reads or writes it.  Menu time the trainer's snapshot of WRAM $7F is
    idle as well, so the MENU keeps the state of its "Cloud patches" screens there (snes/patches.a65: the rows of
    the filter shown, the lines it composes, and the copy of WRAM $7E9000-$7EBFFF and $7ED200-$7EE7FF the picture
@@ -569,6 +574,11 @@
    the firmware never reads them.  Between CLOUDIDX and RALOOK.  Lockstep with snes/memmap.i65. */
 #define SRAM_PATCHPIC_ADDR           (0xEC8000L)
 #define SRAM_PATCHLIST_ADDR          (0xED0000L)
+/* CLOUDVER (netblk.h): the cloud's copies of a kind's four save slots, for the saves screen's "Restore
+   from the cloud...", 4 KB, written by the host in MENU mode only for WIFI_OP_CLOUD_VERS and trusted by
+   the seq of the menu's request (save RAM in a game, as PATCHPIC's).  Right after PATCHPIC's 8 KB.
+   Lockstep with CLOUDVER in snes/memmap.i65. */
+/* SRAM_CLOUDVER_ADDR: link_abi.h */
 /* RALOOK (netblk.h): the RALIST block of a game LOOKED UP for the menu's game info screen, published by
    the host on the USB port in MENU mode only, one bank.  In a game the bank is save RAM, as CLOUDIDX's:
    the firmware zeroes the magic at boot and at every game start and never reads the block.  Above
@@ -730,6 +740,11 @@ _Static_assert(SRAM_FM_CLIP_ADDR >= SRAM_DIR_STRINGS_END && SRAM_FM_CLIP_END <= 
                && SRAM_FM_VIEW_ADDR + 2048L * 64 <= SRAM_FM_WORK_ADDR
                && SRAM_FM_WORK_END <= SUFAMI_SLOTB_SAVE_ADDR,
                "the file manager's PSRAM regions must stay above the directory strings and below $E80000");
+_Static_assert(SRAM_CLOUDVER_ADDR >= SRAM_PATCHPIC_ADDR + 0x2000L && SRAM_CLOUDVER_ADDR + 0x1000L <= SRAM_PATCHLIST_ADDR,
+               "CLOUDVER (4 KB) must sit after PATCHPIC and below PATCHLIST");
+_Static_assert(SRAM_CVMENU_ADDR >= SRAM_LPGAMES_ADDR + LPGAMES_BYTES
+               && SRAM_CVMENU_ADDR + CVMENU_BYTES <= SRAM_TRAINER_SNAP_HI_ADDR,
+               "the saves screen's list of the cloud's copies must sit above the Link Play list, in the snapshot bank");
 _Static_assert(SRAM_PATCHPIC_ADDR >= SRAM_CLOUDIDX_ADDR + 0x8000L && SRAM_PATCHPIC_ADDR + 0x2000L <= SRAM_PATCHLIST_ADDR
                && SRAM_PATCHLIST_ADDR + 0x10000L <= SRAM_RALOOK_ADDR,
                "PATCHPIC and PATCHLIST must sit between CLOUDIDX and RALOOK");

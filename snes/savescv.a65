@@ -1,0 +1,1435 @@
+; ======================================================================
+;  The saves screen's "Restore from the cloud..." (bank $C5, linked after const_lang_px.a65; the row
+;  and the far entries it calls back are saves.a65's, bank $C4): a copy the cloud keeps of one of
+;  the game's saves written onto the slot the screen had under its bar, by the sd2snes+ Link
+;  (src/netblk.h "Restore from the cloud": WIFI_OP_CLOUD_VERS / WIFI_OP_CLOUD_GET, the CLOUDVER block).
+;
+;  THE ROW.  On every slot of the two kinds (never the Link Play save), empty slots too, while a Link
+;  is on the port ('H','S').  Grey (cosmetic, svr_grey) without LR_HC_CLOUDVER in LROOM, a cloud
+;  account (NB_HS_F_PAIRED) or the internet (NB_HS_F_INET); A then says which (svr_why).
+;
+;  THE STEPS (svr_run).  Slot 1's card path of the kind into the request (SVOP_CLOUDPATH: the Link
+;  derives the other slots' from it), its NUL by +151, then CLOUD_VERS with FETCH = 1 under the wait
+;  box (B gives up).  With the OK, CLOUDVER is read when it is this request's (its seq, the kind
+;  asked): the copies of the four slots in its order (grouped by slot; in a slot the current copy
+;  first), a row each, "Slot N  <date>  <size>" and "current" on the copy that is the file's current
+;  one, in a show_menu built in PSRAM bank $FB (CVMENU), the bar on the first row of the
+;  slot the screen had under its bar (or of the next slot that has one, or the top).  A on a row: a
+;  question when the destination slot has a file ("Replace with the cloud copy?", or the stronger
+;  one when that file is not in the cloud: its cell is not "yes"), the path again (the wait box's
+;  wipe took +35..+98 of it), then CLOUD_GET with the list's generation, the record and the
+;  destination slot.  A window shows the progress from its BUSY answers; B sends the cancel once (ENT
+;  $FF) and the answers of both seqs are followed after it; the Link counts as gone when the tick of
+;  its answers stays for SVR_STALEN frames (SVR_STALEW once it writes the card), and after SVR_TMAX
+;  frames in all.  A popup says how it went, and the block of the screen is asked again (SVOP_INFO):
+;  the restored slot's cloud cell says "pending" until the game saves it, which is so (the cloud does
+;  not change).  Nothing is written to the card by the firmware: the Link writes the file by USB.
+;
+;  DELETING (a Link that also says LR_HC_CLOUDDEL; WIFI_OP_CLOUD_VDEL / WIFI_OP_CLOUD_GDEL).  A on a copy of the
+;  list that is not the file's current one first asks what to do with it (svr_which: restore it, or delete it
+;  from the cloud, a show_menu of two rows titled with the copy's row); the delete asks yes/no over the
+;  copy's row, sends VDEL under the wait box, says how it went and asks the list again (svr_vdel), the bar
+;  back on the same place.  And the saves screen's line under the slots, "Delete all from the cloud..."
+;  (saves.a65 adds it with cvstr.a65's cv_has / cv_text, A on it runs svz_all): two questions, then GDEL with slot 1's
+;  path of the battery saves, a progress window from its BUSY answers (DELETED of TOTAL; no cancel: the Link
+;  counts as gone when neither moves for SVZ_STALE frames), and a popup with the counts (the file manager's
+;  "N done, N failed", fileman.a65 fmf_respop).  Its texts are text_cvd_* (bank $C1, cvstr.a65 cv_str);
+;  the copy's delete uses the restore's and the cloud column's.
+;
+;  Runs like bank $C4's screens: DP 0, DB $7E, .as/.xl; bank $C4's helpers through their far entries
+;  (saves.a65 svr_t_*, room.a65 px4_*), $C3's (fmf_*, wf_ask_far), $C0's (ui_call_* / gi_call_*), and
+;  the cloud patches' near helpers of this bank (patches.a65 px_send / px_centre / px_pop1 / px_err /
+;  px_fail / px_noans / px_glyph; their PX_VARS and PXM_LINE are idle while the saves screen is open).
+;  Every label here starts with svr_ (svz_ for the game's delete).
+; ======================================================================
+.link page $c5
+#include "memmap.i65"
+; memmap.i65 re-asserts '.link page $c0' on include; re-declare $c5 AFTER it.
+.link page $c5
+
+/* wifi.a65's WFR_* (lockstep) */
+#define WFR_OK      0
+#define WFR_FAIL    1
+#define WFR_NOANS   2
+#define WFR_CANCEL  3
+/* patches.a65's (lockstep): the palette px_centre prints in */
+#define SVR_PXPAL   PX_VARS+56
+/* saves.a65's WRAM (lockstep) */
+#define SVX_KS      $7E9359     /* the row acted on: kind << 4 | slot */
+#define SVX_ROW     $7E935B     /* its row */
+#define SVX_CROW    $7E935F     /* the row whose text sv_confirm shows */
+#define SVX_CNAME   $7E93AA     /* sv_confirm's line (40 B): free after it, the progress bar */
+/* WRAM of this file (saves.a65's free bytes, see its map) */
+#define SVR_KEEP    $7E9011     /* 14 B: px4_keep of SV_ACT's window, list and bar */
+#define SVR_KS      $7E93D2     /* SVX_KS as the action opened: the destination */
+#define SVR_N       $7E93D3     /* CLOUDVER's records */
+#define SVR_GEN     $7E93D4     /* its generation */
+#define SVR_ENT     $7E93D5     /* the record picked ($FF = none) */
+#define SVR_I       $7E93D6     /* the record being listed */
+#define SVR_PRE     $7E93D7     /* the row the bar opens on ($FF = none yet) */
+#define SVR_W       $7E93D8     /* the widest row */
+#define SVR_SEQ     $7E93D9     /* CLOUD_GET's seq */
+#define SVR_CSEQ    $7E93DA     /* its cancel's */
+#define SVR_CXL     $7E93DB     /* nonzero = the cancel went */
+#define SVR_WR      $7E93DC     /* nonzero = an answer said WRITE or later */
+#define SVR_TICK    $7E93DD     /* the tick of the last answer */
+#define SVR_PCT     $7E93DE     /* the percentage the bar shows */
+#define SVR_T       $7E93DF     /* scratch */
+#define SVR_DC      $7E93E0     /* a row's date column */
+#define SVR_SE      $7E93E1     /* the column its size ends at */
+#define SVR_STALE   $7E93E2     /* word: frames since the last new answer */
+#define SVR_TO      $7E93E4     /* word: frames since the request */
+#define SVR_TP      $7E93E6     /* word: the next entry of SVR_TAB (its offset) */
+#define SVR_RP      $7E93E8     /* word: the next row's text (its address in bank SVR_BANK) */
+#define SVR_PSEL    $7E93EA     /* the row the list opens on again ($FF = by the destination slot) */
+#define SVR_CH      $7E93EB     /* svr_which's row: 0 restore, 1 delete, $FF none */
+#define SVZ_DEL     $7E93EC     /* GDEL: the files deleted, as the last answer said */
+#define SVZ_TOT     $7E93ED     /* ... the files found */
+/* PSRAM (CVMENU, 4 KB, menu only) */
+#define SVR_BANK    $fb         /* CVMENU's bank (lockstep) */
+#define SVR_BB      $fb0000     /* ... as a long base for the rows' bytes */
+#define SVR_TAB     CVMENU+$40  /* the list's show_menu table: header, rows, end */
+#define SVR_TABLEN  4+CV_MAX*MENU_ENTRY_SIZE+1
+#define SVR_ROWS    CVMENU+$240 /* the rows' texts, SVR_RLEN bytes each */
+#define SVR_RLEN    64
+#define SVR_CTAB    CVMENU+$740 /* svr_which's show_menu table: header, two rows, end (after SVR_ROWS' 20 x 64) */
+#define SVR_CTLEN   4+2*MENU_ENTRY_SIZE+1
+#define SVR_WMAX    16          /* columns a word of the menu's (the slot's, "current") takes at the most */
+#define SVR_LY      10          /* the list's window row */
+/* the waits */
+#define SVR_VMAX    1800        /* frames CLOUD_VERS may take (the Link answers within 20 s) */
+#define SVR_STALEN  600         /* frames with no new tick before the Link counts as gone */
+#define SVR_STALEW  1200        /* ... once it writes the card */
+#define SVR_TMAX    5400        /* frames the restore may take in all */
+#define SVZ_STALE   3600        /* GDEL: frames with neither count moving before the Link counts as gone */
+#define SVZ_TMAX    36000       /* ... frames it may take in all (255 files at the most) */
+/* the progress box: x, y, w, h (the line of text, then the bar) */
+#define SVR_BX      8
+#define SVR_BY      12
+#define SVR_BW      48
+#define SVR_BH      4
+#define SVR_BARN    20          /* the bar's cells, 5 % each */
+#define SVR_G_ON    19          /* the menu's progress bar glyphs (fontedit.py addprogressbar) */
+#define SVR_G_OFF   18
+
+; ======================================================================
+;  The row's greying predicate (show_menu: carry SET = grey; X kept, any DBR)
+; ======================================================================
+svr_grey:
+  .as : .xl
+  phx
+  jsr svr_why
+  cpx #$0001                ; a reason: grey
+  plx
+  rtl
+
+; svr_why: X = the label of bank $C4 that says why the restore cannot be asked (0 = it can): no Link
+; on the port, a Link without the op (no LROOM, or no LR_HC_CLOUDVER), no cloud account, no internet.
+; svr_why_m: the same for the ops of the LR_HCAPS bit A (the deletes: LR_HC_CLOUDDEL).  Long reads
+; and the stack only (any DBR).  .as/.xl.
+svr_why:
+  .as : .xl
+  lda #LR_HC_CLOUDVER
+svr_why_m:
+  .as : .xl
+  pha                       ; the bit
+  ldx #!text_link_nodev
+  rep #$20 : .al
+  lda @NETBLK+NB_HOST_MAGIC
+  cmp #$5348                ; 'H','S'
+  sep #$20 : .as
+  bne svr_why_o
+  ldx #!text_link_rm_r19     ; "Update the Link's firmware"
+  rep #$20 : .al
+  lda @LROOM+LR_MAGIC
+  cmp #$524c                ; 'L','R'
+  sep #$20 : .as
+  bne svr_why_o
+  lda @LROOM+LR_HCAPS
+  and $01, s
+  beq svr_why_o
+  ldx #!text_link_gbl_pair   ; "Pair the Link with your account first"
+  lda @NETBLK+NB_HOST_FLAGS
+  and #NB_HS_F_PAIRED
+  beq svr_why_o
+  ldx #!text_link_gbl_r2    ; "No internet"
+  lda @NETBLK+NB_HOST_FLAGS
+  and #NB_HS_F_INET
+  beq svr_why_o
+  ldx #$0000
+svr_why_o:
+  .as : .xl
+  pla
+  rts
+
+; ======================================================================
+;  The action (MTYPE_FUNC_CLOSE of saves.a65's SV_ACT; any DBR/DP in, rtl out): SV_ACT's window,
+;  list and bar kept across for its pop, SVX_KS too.
+; ======================================================================
+svr_act:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  ldx #!SVR_KEEP
+  jsl @px4_keep
+  .as : .xl
+  lda @SVX_KS
+  sta !SVR_KS
+  jsr svr_run
+  lda !SVR_KS
+  sta @SVX_KS
+  ldx #!SVR_KEEP
+  jsl @px4_back
+  pld
+  plb
+  plp
+  rtl
+
+; A on a copy (MTYPE_FUNC_CLOSE of the list): its record; the list closes and svr_run goes on.
+svr_pick:
+  php
+  sep #$20 : .as
+  lda @listsel_sel
+  sta @SVR_ENT
+  plp
+  rtl
+
+; ======================================================================
+;  svr_run: the steps (see the top).  .as/.xl, fm_env.
+; ======================================================================
+svr_run:
+  .as : .xl
+  jsr svr_why
+  cpx #$0000
+  beq svr_run_can
+  jmp svr_pop
+svr_run_can:
+  .as : .xl
+  stz !SVR_GEN
+  stz !SVR_ENT
+  lda #$ff
+  sta !SVR_PSEL
+svr_run_ask:                ; (again after a copy was deleted)
+  .as : .xl
+  jsr svr_path
+  bcc svr_run_o
+  lda #$01                  ; FETCH: the Link asks the cloud
+  jsr svr_fields
+  ldx #!text_px_ph1         ; "Asking the cloud..." (the cloud patches' own, this bank's pool)
+  jsr px_str
+  .as : .xl
+  jsr svr_pre
+  lda #WIFI_OP_CLOUD_VERS
+  ldy #SVR_VMAX
+  jsl @wf_ask_far           ; A = WFR_*; the request's +35..+98 wiped
+  .as : .xl
+  jsr svr_answer
+  bcc svr_run_o
+  jsr svr_block
+  bcs svr_run_have
+  jmp px_fail               ; a block that is not this request's answer
+svr_run_have:
+  .as : .xl
+  lda !SVR_N
+  bne svr_run_list
+  ldx #!text_svc_vnone
+  jmp svr_pop
+svr_run_list:
+  .as : .xl
+  jsr svr_list
+  lda !SVR_ENT
+  cmp #$ff
+  beq svr_run_o             ; B
+  jsr svr_which             ; a copy that is not the current one: restore or delete it?
+  cmp #$01
+  beq svr_run_del
+  bcc svr_run_rest
+svr_run_back:               ; B, or No to the delete: the list again, the bar on that copy
+  .as : .xl
+  lda !SVR_ENT
+  sta !SVR_PSEL
+  bra svr_run_list
+svr_run_del:
+  .as : .xl
+  jsr svr_vdel              ; A = 0 out (B, no answer), 1 No, 2 the list asked again
+  cmp #$01
+  bcc svr_run_o
+  beq svr_run_back
+  lda !SVR_ENT
+  sta !SVR_PSEL
+  jmp svr_run_ask
+svr_run_rest:
+  .as : .xl
+  jsr svr_ask
+  bcc svr_run_o
+  jsr svr_path
+  bcc svr_run_o
+  lda #$00
+  jsr svr_fields
+  jsr svr_get
+  lda #SVOP_INFO            ; the block again: the slot as the card has it now
+  jsl @svr_t_cmd
+  .as : .xl
+svr_run_o:
+  .as : .xl
+  rts
+
+; svr_pre: FMX_PRE = print_src / print_bank (the wait box's text, wf_ask_far)
+svr_pre:
+  .as : .xl
+  rep #$20 : .al
+  lda print_src
+  sta !FMX_PRE
+  sep #$20 : .as
+  lda print_bank
+  sta !FMX_PRE+2
+  rts
+
+; svr_pop: label X of bank $C4 in a popup, with the error blip
+svr_pop:
+  .as : .xl
+  jsl @px4_str
+  .as : .xl
+  jsr px_err
+  jmp px_pop1
+
+; svr_path: slot 1's card path of the kind (SVR_KS) into the request (SVOP_CLOUDPATH), its NUL by
+; +151 (WQ_REQ_CV_KIND and on are the request's fields).  Carry CLEAR = too long: the popup said so,
+; nothing is asked.
+svr_path:
+  .as : .xl
+  lda !SVR_KS
+  and #$10
+  sta @SVX_KS
+  lda #SVOP_CLOUDPATH
+  jsl @svr_t_cmd
+  .as : .xl
+  lda @SAVES_BLK+SVB_RESULT
+  bne svr_path_l
+  ldx #$0000
+svr_path_n:
+  .as : .xl
+  lda @WIFI_BLK+WQ_REQ_CV_PATH, x
+  beq svr_path_ok
+  inx
+  cpx #WQ_REQ_CV_KIND-WQ_REQ_CV_PATH
+  bcc svr_path_n
+svr_path_l:
+  .as : .xl
+  ldx #!text_cdel_long
+  jsr svr_pop
+  clc
+  rts
+svr_path_ok:
+  .as : .xl
+  sec
+  rts
+
+; svr_fields: the request's fields after the path: A = FETCH, the destination slot and the kind
+; (SVR_KS), the menu's language, the list's generation and the record (SVR_GEN / SVR_ENT).
+svr_fields:
+  .as : .xl
+  sta @WIFI_BLK+WQ_REQ_CV_FETCH
+  lda !SVR_KS
+  and #$03
+  sta @WIFI_BLK+WQ_REQ_CV_DST
+  lda !SVR_KS
+  lsr
+  lsr
+  lsr
+  lsr
+  sta @WIFI_BLK+WQ_REQ_CV_KIND
+  lda cur_lang
+  ora #WQ_LANG_MARK
+  sta @WIFI_BLK+WQ_REQ_CV_LANG
+  lda !SVR_GEN
+  sta @WIFI_BLK+WQ_REQ_CV_GEN
+  lda !SVR_ENT
+  sta @WIFI_BLK+WQ_REQ_CV_ENT
+  rts
+
+; ======================================================================
+;  The answers.  svr_answer: A = WFR_* of wf_ask_far; carry SET = OK, CLEAR = B or a popup said why.
+;  svr_final: the failure in WIFI_BLK in a popup: an older Link (no 'V'), the queue's own failure,
+;  the reason.  svr_reason: reason A (WQ_CV_R_*); nothing for a cancel.
+; ======================================================================
+svr_answer:
+  .as : .xl
+  cmp #WFR_OK
+  beq svr_ans_ok
+  cmp #WFR_FAIL
+  beq svr_ans_f
+  cmp #WFR_NOANS
+  bne svr_ans_no            ; B
+  jsr px_noans
+svr_ans_no:
+  .as : .xl
+  clc
+  rts
+svr_ans_f:
+  .as : .xl
+  jsr svr_final
+  clc
+  rts
+svr_ans_ok:
+  .as : .xl
+  sec
+  rts
+
+svr_final:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS+WQ_A_CV_MAGIC
+  cmp #$56                  ; 'V'
+  beq svr_fin_v
+  lda @WIFI_BLK+WQ_ANS_STATUS
+  cmp #WIFI_ST_FAIL+1
+  bcs svr_rs_gen            ; the queue's own (the host busy, ...)
+  lda #WQ_CV_R_UNSUP        ; a Link that does not know the op: "update the Link"
+  bra svr_reason
+svr_fin_v:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS+WQ_A_CV_REASON
+svr_reason:
+  .as : .xl
+  cmp #WQ_CV_R_CANCEL
+  beq svr_rs_o
+  cmp #WQ_CV_R_UNSUP+1
+  bcs svr_rs_gen
+  rep #$20 : .al
+  and #$00ff
+  asl
+  tax
+  lda @svr_rtab, x
+  tax                       ; (Z: the label is 0)
+  sep #$20 : .as
+  beq svr_rs_gen
+  jmp svr_pop
+svr_rs_gen:
+  .as : .xl
+  jmp px_fail               ; "The Link could not do it"
+svr_rs_o:
+  .as : .xl
+  rts
+; the popup of each reason, WQ_CV_R_NONE .. WQ_CV_R_UNSUP (0 = the plain failure)
+svr_rtab:
+  .word 0, !text_cdel_nonet, !text_cdel_nonet, !text_link_gbl_pair   ; NONE NONET NOINET NOTPAIRED
+  .word 0, 0, 0                                                    ; RATE GONE STALE: the plain failure
+  .word !text_svc_rcard, 0, 0, 0, 0, 0, 0                          ; CARD 8 DAMAGED BUSY CANCEL GAME BADARG
+  .word !text_link_rm_r19                                          ; UNSUP
+
+; svr_block: carry SET = CLOUDVER is the answer to this request: its magic and version, the seq the
+; OK answered, the kind asked, CV_MAX records at the most.  SVR_GEN / SVR_N from it.
+svr_block:
+  .as : .xl
+  rep #$20 : .al
+  lda @CLOUDVER+CVL_MAGIC
+  cmp #$5643                ; 'C','V'
+  sep #$20 : .as
+  bne svr_blk_no
+  lda @CLOUDVER+CVL_VER
+  cmp #CLOUDVER_VERSION
+  bne svr_blk_no
+  lda @CLOUDVER+CVL_SEQ
+  cmp @WIFI_BLK+WQ_ANS_SEQ
+  bne svr_blk_no
+  lda @CLOUDVER+CVL_KIND
+  cmp @WIFI_BLK+WQ_REQ_CV_KIND
+  bne svr_blk_no
+  lda @CLOUDVER+CVL_GEN
+  sta !SVR_GEN
+  lda @CLOUDVER+CVL_N
+  sta !SVR_N
+  lda #CV_MAX
+  cmp !SVR_N                ; carry SET = N <= CV_MAX
+  rts
+svr_blk_no:
+  .as : .xl
+  clc
+  rts
+
+; svr_rec: longptr = CLOUDVER's record SVR_I
+svr_rec:
+  .as : .xl
+  lda !SVR_I
+  rep #$20 : .al
+  and #$00ff
+  asl
+  asl
+  asl
+  asl
+  asl                       ; * CVR_SIZEOF (32)
+  clc
+  adc #!CLOUDVER+CVL_RECS
+  sta longptr
+  sep #$20 : .as
+  lda #^CLOUDVER
+  sta longptr+2
+  rts
+
+; ======================================================================
+;  svr_list: the list (see the top), SVR_ENT = the record picked or $FF.
+; ======================================================================
+svr_list:
+  .as : .xl
+  ldx #SVR_TABLEN-1         ; every entry zeroed: the end marker after the last one
+  lda #$00
+svr_ls_clr:
+  .as : .xl
+  sta @SVR_TAB, x
+  dex
+  bpl svr_ls_clr
+  inc
+  sta @SVR_TAB              ; listsel_step 1
+  ldx #!text_svc_head       ; the title: "Cloud"
+  jsl @px4_str
+  .as : .xl
+  rep #$20 : .al
+  lda print_src
+  sta @SVR_TAB+1
+  lda #$0004
+  sta !SVR_TP
+  lda #!SVR_ROWS
+  sta !SVR_RP
+  sep #$20 : .as
+  lda print_bank
+  sta @SVR_TAB+3
+  jsr svr_slotw             ; the date after "Slot N" and two blanks, the size 2 + 7 after it
+  clc
+  adc #$04
+  sta !SVR_DC
+  adc #25
+  sta !SVR_SE
+  lda #$ff
+  sta !SVR_PRE
+  stz !SVR_W
+  stz !SVR_I
+svr_ls_l:
+  .as : .xl
+  lda !SVR_I
+  cmp !SVR_N
+  bcs svr_ls_done
+  jsr svr_rec
+  lda !SVR_PRE              ; the bar: the first record of a slot at or after the destination's
+  cmp #$ff
+  bne svr_ls_row
+  lda !SVR_KS
+  and #$03
+  sta !SVR_T
+  ldy #CVR_SLOT
+  lda [longptr], y
+  cmp !SVR_T
+  bcc svr_ls_row
+  lda !SVR_I
+  sta !SVR_PRE
+svr_ls_row:
+  .as : .xl
+  jsr svr_row1
+  cmp !SVR_W
+  bcc svr_ls_ent
+  sta !SVR_W
+svr_ls_ent:
+  .as : .xl
+  rep #$20 : .al
+  ldx !SVR_TP
+  lda !SVR_RP
+  sta @SVR_TAB+1, x
+  clc
+  adc #SVR_RLEN
+  sta !SVR_RP
+  lda #!(svr_pick-1)
+  sta @SVR_TAB+4, x
+  txa
+  clc
+  adc #MENU_ENTRY_SIZE
+  sta !SVR_TP
+  sep #$20 : .as
+  lda #MTYPE_FUNC_CLOSE
+  sta @SVR_TAB, x
+  lda #SVR_BANK
+  sta @SVR_TAB+3, x
+  lda #^svr_pick
+  sta @SVR_TAB+6, x
+  inc !SVR_I
+  bra svr_ls_l
+svr_ls_done:
+  .as : .xl
+  lda !SVR_PSEL             ; a row asked for (back from a copy's question, or after a delete: the
+  cmp #$ff                  ;   last row when the list got shorter)
+  beq svr_ls_slot
+  cmp !SVR_N
+  bcc svr_ls_pre
+  lda !SVR_N
+  dec
+  bra svr_ls_pre
+svr_ls_slot:
+  .as : .xl
+  lda !SVR_PRE              ; no such slot ($FF): the top (show_menu scrolls to a row past its
+  cmp #$ff                  ;   first screen)
+  bne svr_ls_pre
+  lda #$00
+svr_ls_pre:
+  .as : .xl
+  sta menu_presel
+  lda #60                   ; the window centred on an even column (saves.a65 svb_geo)
+  sec
+  sbc !SVR_W
+  lsr
+  and #$fe
+  sta window_x
+  lda #SVR_LY
+  sta window_y
+  lda #$ff
+  sta !SVR_ENT
+  lda #SVR_BANK
+  pha
+  plb
+  ldx #!SVR_TAB
+  jsl @ui_call_show_menu
+  jsl @fmf_env
+  .as : .xl
+  rts
+
+; svr_slotw: A = the width of the menu language's "Slot" (text_saves_slot), print_src at it
+svr_slotw:
+  .as : .xl
+  ldx #!text_saves_slot
+  stx print_src
+  lda #^text_saves_slot
+  sta print_bank
+  jsl @ui_call_resolve
+  ldy #$0000
+svr_sw_l:
+  .as : .xl
+  lda [print_src], y
+  beq svr_sw_o
+  iny
+  bra svr_sw_l
+svr_sw_o:
+  .as : .xl
+  tya
+  rts
+
+; svr_row1: the text of record SVR_I (longptr) at SVR_RP, bank SVR_BANK: "Slot N" ("Link Play" for
+; its save), the date at SVR_DC, the size ending at SVR_SE, "  current" on the file's current copy.
+; A = its length.
+svr_row1:
+  .as : .xl
+  ldy #CVR_SLOT
+  lda [longptr], y
+  pha
+  cmp #SV_SLOT_LP
+  bcc svr_r1_slot
+  ldx #!text_link_rm_title
+  jsl @px4_str
+  .as : .xl
+  bra svr_r1_name
+svr_r1_slot:
+  .as : .xl
+  jsr svr_slotw
+svr_r1_name:
+  .as : .xl
+  ldx !SVR_RP
+  jsr svr_cps
+  pla
+  cmp #SV_SLOT_LP
+  bcs svr_r1_date
+  pha
+  lda #$20
+  jsr svr_putc
+  pla
+  clc
+  adc #$31                  ; '1' + slot
+  jsr svr_putc
+svr_r1_date:
+  .as : .xl
+  lda !SVR_DC
+  jsr svr_pad
+  ldy #CVR_DATE
+  lda #CVR_DATE+16
+  jsr svr_cpn
+  ldy #CVR_SIZE             ; the size's length: its NUL, 7 at the most
+svr_r1_sl:
+  .as : .xl
+  lda [longptr], y
+  beq svr_r1_se
+  iny
+  cpy #CVR_SIZE+7
+  bcc svr_r1_sl
+svr_r1_se:
+  .as : .xl
+  tya
+  sec
+  sbc #CVR_SIZE
+  eor #$ff
+  sec
+  adc !SVR_SE               ; SVR_SE - the length
+  jsr svr_pad
+  ldy #CVR_SIZE
+  lda #CVR_SIZE+7
+  jsr svr_cpn
+  ldy #CVR_FLAGS
+  lda [longptr], y
+  and #WQ_CVRF_CUR
+  beq svr_r1_end
+  lda #$20
+  jsr svr_putc
+  jsr svr_putc
+  phx
+  ldx #!text_svc_cur
+  jsl @px4_str
+  .as : .xl
+  plx
+  jsr svr_cps
+svr_r1_end:
+  .as : .xl
+  lda #$00
+  sta @SVR_BB, x
+  rep #$20 : .al
+  txa
+  sec
+  sbc !SVR_RP
+  sep #$20 : .as
+  rts
+
+; svr_putc: A to bank SVR_BANK at X, X past it.  svr_cps: [print_src] up to its NUL (SVR_WMAX bytes at
+; the most) the same way.  svr_cpn: [longptr] from Y up to its NUL or to Y = A, the bytes the font
+; cannot show as one cell a '?' (px_glyph).  svr_pad: blanks until the row is A columns wide.
+svr_putc:
+  .as : .xl
+  sta @SVR_BB, x
+  inx
+  rts
+svr_cps:
+  .as : .xl
+  ldy #$0000
+svr_cps_l:
+  .as : .xl
+  lda [print_src], y
+  beq svr_cps_o
+  jsr svr_putc
+  iny
+  cpy #SVR_WMAX
+  bcc svr_cps_l
+svr_cps_o:
+  .as : .xl
+  rts
+svr_cpn:
+  .as : .xl
+  sta !SVR_T
+svr_cpn_l:
+  .as : .xl
+  tya
+  cmp !SVR_T
+  bcs svr_cpn_o
+  lda [longptr], y
+  beq svr_cpn_o
+  jsr px_glyph
+  jsr svr_putc
+  iny
+  bra svr_cpn_l
+svr_cpn_o:
+  .as : .xl
+  rts
+svr_pad:
+  .as : .xl
+  sta !SVR_T
+svr_pad_l:
+  .as : .xl
+  rep #$20 : .al
+  txa
+  sec
+  sbc !SVR_RP
+  sep #$20 : .as
+  cmp !SVR_T
+  bcs svr_pad_o
+  lda #$20
+  jsr svr_putc
+  bra svr_pad_l
+svr_pad_o:
+  .as : .xl
+  rts
+
+; ======================================================================
+;  svr_ask: the question over a file in the destination slot (SVR_KS): "Replace with the cloud
+;  copy?", or, when its cloud cell is not "yes" (no, pending, "?", no column), the two lines that
+;  say that save is not in the cloud and is lost (the same yes/no box with its lines, fmf_confirm);
+;  under either, "Slot N - <date>" (saves.a65 sv_cname).  An empty slot: no question.
+;  Carry SET = go on.
+; ======================================================================
+svr_ask:
+  .as : .xl
+  lda !SVR_KS
+  sta @SVX_KS
+  jsl @svr_t_eptr           ; longptr = its entry, A = its flags
+  .as : .xl
+  and #$01
+  beq svr_ask_go
+  lda @SVX_ROW
+  sta @SVX_CROW
+  lda @SAVES_BLK+SVB_FLAGS
+  and #SVF_CLOUD
+  beq svr_ask_lost
+  ldy #SVE_CLOUD
+  lda [longptr], y
+  cmp #SVC_OK
+  bne svr_ask_lost
+  ldx #!text_svc_rask
+  jsl @px4_str
+  .as : .xl
+  ldx print_src
+  lda print_bank
+  jsl @svr_t_conf           ; carry SET = yes
+  .as : .xl
+  rts
+svr_ask_lost:
+  .as : .xl
+  ldx #!text_svc_rask2a
+  jsl @px4_str
+  .as : .xl
+  jsl @fmf_cl_first
+  .as : .xl
+  ldx #!text_svc_rask2b
+  jsl @px4_str
+  .as : .xl
+  jsl @fmf_cl_add
+  .as : .xl
+  jsl @svr_t_name           ; SVX_CNAME = "Slot N - <date>"
+  .as : .xl
+  ldx #!SVX_CNAME
+  stx print_src
+  lda #^SVX_CNAME
+  sta print_bank
+  jsl @fmf_cl_add
+  .as : .xl
+  jsl @fmf_confirm          ; carry SET = Yes
+  .as : .xl
+  rts
+svr_ask_go:
+  .as : .xl
+  sec
+  rts
+
+; ======================================================================
+;  svr_get: CLOUD_GET with the request as written, and its progress window until the final answer
+;  (see the top).
+; ======================================================================
+svr_get:
+  .as : .xl
+  lda #WIFI_OP_CLOUD_GET
+  jsr px_send
+  bcs svr_get_sent
+  jmp px_fail               ; the firmware did not take it
+svr_get_sent:
+  .as : .xl
+  sta !SVR_SEQ
+  stz !SVR_CXL
+  stz !SVR_WR
+  lda #$ff
+  sta !SVR_TICK
+  sta !SVR_PCT
+  rep #$20 : .al
+  stz !SVR_STALE
+  stz !SVR_TO
+  sep #$20 : .as
+  ldx #!text_svc_rwait      ; "Restoring... B cancels"
+  jsr svr_box
+svr_get_l:                  ; the answer first (a final OK in this very frame wins over a B), then B
+  .as : .xl
+  jsr svr_frame
+  rep #$20 : .al
+  inc !SVR_TO
+  lda !SVR_TO
+  cmp #SVR_TMAX
+  sep #$20 : .as
+  bcs svr_get_gone
+  jsr svr_match
+  bcc svr_get_idle
+  lda @WIFI_BLK+WQ_ANS_STATUS
+  cmp #WIFI_ST_BUSY
+  beq svr_get_busy
+  cmp #WIFI_ST_OK
+  bcs svr_get_end           ; OK, or >= FAIL: the final answer (NONE: not yet)
+svr_get_idle:
+  .as : .xl
+  jsr svr_b
+  rep #$20 : .al
+  inc !SVR_STALE
+  lda !SVR_STALE
+  cmp #SVR_STALEN
+  sep #$20 : .as
+  bcc svr_get_l
+  lda !SVR_WR
+  beq svr_get_gone
+  rep #$20 : .al
+  lda !SVR_STALE
+  cmp #SVR_STALEW
+  sep #$20 : .as
+  bcc svr_get_l
+svr_get_gone:
+  .as : .xl
+  jsr svr_stop              ; the Link's job stopped too, if it still can be
+  jsr svr_bclose
+  jmp px_noans
+svr_get_busy:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS+WQ_A_CV_MAGIC
+  cmp #$56                  ; 'V'
+  bne svr_get_idle
+  lda @WIFI_BLK+WQ_ANS+WQ_A_CV_TICK
+  cmp !SVR_TICK
+  beq svr_get_idle          ; the same answer as before
+  sta !SVR_TICK
+  rep #$20 : .al
+  stz !SVR_STALE
+  sep #$20 : .as
+  lda @WIFI_BLK+WQ_ANS+WQ_A_CV_PHASE
+  cmp #WQ_CV_PH_WRITE
+  bcc svr_get_nw
+  sta !SVR_WR
+svr_get_nw:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS+WQ_A_CV_PCT
+  jsr svr_bar
+  jsr svr_b
+  jmp svr_get_l
+svr_get_end:
+  .as : .xl
+  jsr svr_bclose
+  lda @WIFI_BLK+WQ_ANS_STATUS
+  cmp #WIFI_ST_OK
+  beq svr_get_ok
+  jmp svr_final
+svr_get_ok:                 ; after a cancel, an OK that says nothing was written: no popup
+  .as : .xl
+  lda !SVR_CXL
+  beq svr_get_done
+  lda @WIFI_BLK+WQ_ANS+WQ_A_CV_REASON
+  cmp #WQ_CV_R_CANCEL
+  beq svr_get_q
+  lda @WIFI_BLK+WQ_ANS+WQ_A_CV_PHASE
+  cmp #WQ_CV_PH_DONE
+  bne svr_get_q
+svr_get_done:
+  .as : .xl
+  ldx #!text_svc_rok        ; "Restored from the cloud"
+  jsl @px4_str
+  .as : .xl
+  lda #$02                  ; confirm blip
+  sta @SFX_MAILBOX
+  jmp px_pop1
+svr_get_q:
+  .as : .xl
+  rts
+
+; svr_b: B sends the cancel, once.  svr_stop: the cancel, unless it went already: CLOUD_GET with ENT
+; $FF, the rest of the request as it was.
+svr_b:
+  .as : .xl
+  lda pad_b
+  beq svr_b_o
+  lda !SVR_CXL
+  bne svr_b_o
+  lda #$03                  ; back blip
+  sta @SFX_MAILBOX
+svr_stop:
+  .as : .xl
+  lda !SVR_CXL
+  bne svr_b_o
+  lda #WQ_CV_ENT_CANCEL
+  sta @WIFI_BLK+WQ_REQ_CV_ENT
+  lda #WIFI_OP_CLOUD_GET
+  jsr px_send
+  bcc svr_b_o
+  sta !SVR_CSEQ
+  inc !SVR_CXL
+svr_b_o:
+  .as : .xl
+  rts
+
+; svr_match: carry SET = the answer in WIFI_BLK is the restore's (its seq, or its cancel's)
+svr_match:
+  .as : .xl
+  lda !SVR_CXL
+  beq svr_mt_one
+  lda @WIFI_BLK+WQ_ANS_SEQ
+  cmp !SVR_CSEQ
+  beq svr_mt_y
+svr_mt_one:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS_SEQ
+  cmp !SVR_SEQ
+  beq svr_mt_y
+  clc
+  rts
+svr_mt_y:
+  .as : .xl
+  sec
+  rts
+
+; svr_bar: the box's second line = the bar of percentage A (SVR_BARN cells), when it moved
+svr_bar:
+  .as : .xl
+  cmp #101
+  bcc svr_bar_c
+  lda #100
+svr_bar_c:
+  .as : .xl
+  cmp !SVR_PCT
+  beq svr_bar_o
+  sta !SVR_PCT
+  stz !SVR_T                ; the cell's start, in %
+  ldx #$0000
+svr_bar_l:
+  .as : .xl
+  lda !SVR_T
+  cmp !SVR_PCT
+  lda #SVR_G_OFF            ; (lda keeps the carry)
+  bcs svr_bar_p
+  lda #SVR_G_ON
+svr_bar_p:
+  .as : .xl
+  sta @SVX_CNAME, x
+  lda !SVR_T
+  clc
+  adc #100/SVR_BARN
+  sta !SVR_T
+  inx
+  cpx #SVR_BARN
+  bcc svr_bar_l
+  lda #$00
+  sta @SVX_CNAME, x
+  ldx #!SVX_CNAME
+  stx print_src
+  lda #^SVX_CNAME
+  sta print_bank
+  stz !SVR_PXPAL
+  lda #SVR_BY+2
+  jmp px_centre
+svr_bar_o:
+  .as : .xl
+  rts
+
+; svr_box: the progress box (closed top border, the bar off the screen) with label X of bank $C4 on its
+; first line and the bar at 0 % on its second.
+svr_box:
+  .as : .xl
+  phx
+  jsr svr_bgeo
+  lda #$ff
+  sta bar_xl
+  sta bar_yl
+  sta bar_wl
+  lda #^zero
+  sta window_tbank
+  ldx #!zero
+  stx window_taddr
+  jsl @ui_call_wopen
+  jsl @fmf_env
+  .as : .xl
+  plx
+  jsl @px4_str
+  .as : .xl
+  stz !SVR_PXPAL
+  lda #SVR_BY+1
+  jsr px_centre
+  lda #$00
+  jmp svr_bar
+
+; svr_bgeo: window_* = the progress box's.  svr_bclose: it goes.
+svr_bgeo:
+  .as : .xl
+  lda #SVR_BX
+  sta window_x
+  lda #SVR_BY
+  sta window_y
+  lda #SVR_BW
+  sta window_w
+  lda #SVR_BH
+  sta window_h
+  rts
+svr_bclose:
+  .as : .xl
+  jsr svr_bgeo
+  jsl @ui_call_wclose
+  jsl @fmf_env
+  .as : .xl
+  rts
+
+; svr_frame: a frame of the wait: bgx_loop_gate while it waits (the scrolling background composes the
+; box), at most 65536 looks at isr_done (a second or more: no NMI does not hang it), then the status
+; bar's clock and the pad.  fm_env out.
+svr_frame:
+  .as : .xl
+  ldy #$0000
+svr_fr_l:
+  .as : .xl
+  phy
+  jsl @bgx_loop_gate
+  ply
+  lda isr_done
+  bne svr_fr_go
+  dey
+  bne svr_fr_l
+svr_fr_go:
+  .as : .xl
+  stz isr_done
+  jsl @ui_call_time
+  jsl @ui_call_pad
+  jsl @fmf_env
+  .as : .xl
+  rts
+
+; ======================================================================
+;  A copy of the list (a Link with LR_HC_CLOUDDEL).  svr_which: A = what to do with the record picked
+;  (SVR_ENT): 0 restore it, 1 delete it, $FF neither (B: the list again).  Asked only on a copy that is
+;  not the file's current one (that one goes with the cloud column's "Delete from the cloud"); any
+;  other record is restored.  The question is a show_menu in bank SVR_BANK (SVR_CTAB), titled with the
+;  copy's row: "Restore from the cloud..." / "Delete from the cloud".
+; ======================================================================
+svr_which:
+  .as : .xl
+  lda @LROOM+LR_HCAPS
+  and #LR_HC_CLOUDDEL
+  beq svr_wh_r
+  lda !SVR_ENT
+  sta !SVR_I
+  jsr svr_rec
+  lda [longptr]             ; CVR_FLAGS
+  and #WQ_CVRF_CUR
+  beq svr_wh_ask
+svr_wh_r:
+  .as : .xl
+  lda #$00
+  rts
+svr_wh_ask:
+  .as : .xl
+  ldx #SVR_CTLEN-1          ; every entry zeroed: the end marker after the last one
+  lda #$00
+svr_wh_clr:
+  .as : .xl
+  sta @SVR_CTAB, x
+  dex
+  bpl svr_wh_clr
+  inc
+  sta @SVR_CTAB             ; listsel_step 1
+  jsr svr_rowp              ; the title: the copy's row
+  rep #$20 : .al
+  lda print_src
+  sta @SVR_CTAB+1
+  sep #$20 : .as
+  lda print_bank
+  sta @SVR_CTAB+3
+  ldx #!text_svc_rrow
+  ldy #$0004
+  jsr svr_cent
+  ldx #!text_cdel_row
+  ldy #$0004+MENU_ENTRY_SIZE
+  jsr svr_cent
+  lda #$ff
+  sta !SVR_CH
+  stz menu_presel
+  lda #60                   ; where the list was (svr_list), a row lower
+  sec
+  sbc !SVR_W
+  lsr
+  and #$fe
+  sta window_x
+  lda #SVR_LY+2
+  sta window_y
+  lda #SVR_BANK
+  pha
+  plb
+  ldx #!SVR_CTAB
+  jsl @ui_call_show_menu
+  jsl @fmf_env
+  .as : .xl
+  lda !SVR_CH
+  rts
+
+; svr_cent: entry Y of SVR_CTAB = label X of bank $C4 (its text resolved), MTYPE_FUNC_CLOSE, svr_pick2
+svr_cent:
+  .as : .xl
+  phy
+  jsl @px4_str
+  .as : .xl
+  plx
+  lda #MTYPE_FUNC_CLOSE
+  sta @SVR_CTAB, x
+  lda print_bank
+  sta @SVR_CTAB+3, x
+  lda #^svr_pick2
+  sta @SVR_CTAB+6, x
+  rep #$20 : .al
+  lda print_src
+  sta @SVR_CTAB+1, x
+  lda #!(svr_pick2-1)
+  sta @SVR_CTAB+4, x
+  sep #$20 : .as
+  rts
+
+; A on a row of the question (MTYPE_FUNC_CLOSE): its row
+svr_pick2:
+  php
+  sep #$20 : .as
+  lda @listsel_sel
+  sta @SVR_CH
+  plp
+  rtl
+
+; svr_rowp: print_src / print_bank = the row's text of record SVR_ENT (SVR_ROWS, bank SVR_BANK)
+svr_rowp:
+  .as : .xl
+  rep #$20 : .al
+  lda !SVR_ENT
+  and #$00ff
+  asl
+  asl
+  asl
+  asl
+  asl
+  asl                       ; * SVR_RLEN (64)
+  clc
+  adc #!SVR_ROWS
+  sta print_src
+  sep #$20 : .as
+  lda #SVR_BANK
+  sta print_bank
+  rts
+
+; svr_vdel: copy SVR_ENT deleted from the cloud: the yes/no box ("Delete the cloud copy?" over its
+; row), the path again (the wait box's wipe), WIFI_OP_CLOUD_VDEL with the list's generation and the
+; record under the wait box, and a popup of how it went.  A = 2: the list is to be asked again (the
+; copy went, or the Link refused it: the list may be stale); 1: No (the list as it is); 0: B, no
+; answer, or a path too long (a popup said so).
+svr_vdel:
+  .as : .xl
+  ldx #!text_cdel_ask
+  jsl @px4_str
+  .as : .xl
+  jsl @fmf_cl_first
+  .as : .xl
+  jsr svr_rowp
+  jsl @fmf_cl_add
+  .as : .xl
+  jsl @fmf_confirm          ; carry SET = Yes
+  .as : .xl
+  lda #$01
+  bcc svr_vd_o
+  jsr svr_path
+  bcc svr_vd_no
+  lda #$00
+  jsr svr_fields
+  ldx #!text_cdel_wait      ; "Deleting from the cloud..."
+  jsl @px4_str
+  .as : .xl
+  jsr svr_pre
+  lda #WIFI_OP_CLOUD_VDEL
+  ldy #SVR_VMAX
+  jsl @wf_ask_far
+  .as : .xl
+  cmp #WFR_FAIL
+  beq svr_vd_f
+  jsr svr_answer            ; OK: carry SET; B or no answer: CLEAR (px_noans said so)
+  bcc svr_vd_no
+  ldx #!text_cdel_ok
+  jsl @px4_str
+  .as : .xl
+  lda #$02                  ; confirm blip
+  sta @SFX_MAILBOX
+  jsr px_pop1
+  bra svr_vd_2
+svr_vd_f:
+  .as : .xl
+  jsr svr_final
+svr_vd_2:
+  .as : .xl
+  lda #$02
+  rts
+svr_vd_no:
+  .as : .xl
+  lda #$00
+svr_vd_o:
+  .as : .xl
+  rts
+
+; ======================================================================
+;  "Delete all from the cloud..." (see the top; the line's predicate and text, the two questions and the
+;  progress's percentage are cvstr.a65's, bank $C1: cv_has, cv_text, cv_ask, cv_pct).
+; ======================================================================
+; svz_all: A on the line (saves.a65 saves_row; any DBR/DP in, rtl out).  The screen's window, list
+; and bar kept across (the same keep as svr_act's); the screen rebuilds its rows after it.
+svz_all:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  ldx #!SVR_KEEP
+  jsl @px4_keep
+  .as : .xl
+  jsr svz_run
+  ldx #!SVR_KEEP
+  jsl @px4_back
+  pld
+  plb
+  plp
+  rtl
+
+; svz_run: why not (svr_why_m), the two questions, slot 1's path of the battery saves, GDEL and its
+; progress (svz_gdel), then the screen's block again (SVOP_INFO: the cloud column).  .as/.xl, fm_env.
+svz_run:
+  .as : .xl
+  lda #LR_HC_CLOUDDEL
+  jsr svr_why_m
+  cpx #$0000
+  beq svz_r_can
+  jmp svr_pop
+svz_r_can:
+  .as : .xl
+  jsl @cv_ask               ; carry SET = Yes to both
+  .as : .xl
+  bcc svz_r_o
+  stz !SVR_KS               ; slot 1 of the battery saves: the Link finds the game's files from it
+  jsr svr_path
+  bcc svz_r_o
+  stz !SVR_GEN
+  stz !SVR_ENT
+  lda #$00
+  jsr svr_fields
+  jsr svz_gdel
+  lda #SVOP_INFO            ; the block again: the cloud column as the Link republishes it
+  jsl @svr_t_cmd
+  .as : .xl
+svz_r_o:
+  .as : .xl
+  rts
+
+; svz_gdel: GDEL with the request as written, its progress box (DELETED of TOTAL, from the BUSY
+; answers of its seq) until the final answer, then the popup: the counts (fmf_respop) under "Deleted
+; from the cloud" (or the plain failure when nothing went), "No copies in the cloud" when the Link
+; found nothing, a FAIL's reason (svr_final).  The Link counts as gone when neither count moves for
+; SVZ_STALE frames, and after SVZ_TMAX.
+svz_gdel:
+  .as : .xl
+  lda #WIFI_OP_CLOUD_GDEL
+  jsr px_send
+  bcs svz_g_sent
+  jmp px_fail               ; the firmware did not take it
+svz_g_sent:
+  .as : .xl
+  sta !SVR_SEQ
+  lda #$ff
+  sta !SVZ_DEL
+  sta !SVZ_TOT
+  sta !SVR_PCT
+  rep #$20 : .al
+  stz !SVR_STALE
+  stz !SVR_TO
+  sep #$20 : .as
+  ldx #!text_cdel_wait      ; "Deleting from the cloud..."
+  jsr svr_box
+svz_g_l:
+  .as : .xl
+  jsr svr_frame
+  rep #$20 : .al
+  inc !SVR_TO
+  lda !SVR_TO
+  cmp #SVZ_TMAX
+  sep #$20 : .as
+  bcs svz_g_gone
+  lda @WIFI_BLK+WQ_ANS_SEQ
+  cmp !SVR_SEQ
+  bne svz_g_idle
+  lda @WIFI_BLK+WQ_ANS_STATUS
+  cmp #WIFI_ST_BUSY
+  beq svz_g_busy
+  cmp #WIFI_ST_OK
+  bcs svz_g_end             ; OK, or >= FAIL: the final answer (NONE: not yet)
+svz_g_idle:
+  .as : .xl
+  rep #$20 : .al
+  inc !SVR_STALE
+  lda !SVR_STALE
+  cmp #SVZ_STALE
+  sep #$20 : .as
+  bcc svz_g_l
+svz_g_gone:
+  .as : .xl
+  jsr svr_bclose
+  jmp px_noans
+svz_g_busy:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS+WQ_A_CV_MAGIC
+  cmp #$56                  ; 'V'
+  bne svz_g_idle
+  lda @WIFI_BLK+WQ_ANS+WQ_A_CVD_DELETED
+  cmp !SVZ_DEL
+  bne svz_g_new
+  lda @WIFI_BLK+WQ_ANS+WQ_A_CVD_TOTAL
+  cmp !SVZ_TOT
+  beq svz_g_idle            ; the same answer as before
+svz_g_new:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS+WQ_A_CVD_DELETED
+  sta !SVZ_DEL
+  lda @WIFI_BLK+WQ_ANS+WQ_A_CVD_TOTAL
+  sta !SVZ_TOT
+  rep #$20 : .al
+  stz !SVR_STALE
+  and #$00ff
+  tax                       ; the total
+  sep #$20 : .as
+  lda !SVZ_DEL
+  jsl @cv_pct
+  .as : .xl
+  jsr svr_bar
+  bra svz_g_l
+svz_g_end:
+  .as : .xl
+  jsr svr_bclose
+  lda @WIFI_BLK+WQ_ANS_STATUS
+  cmp #WIFI_ST_OK
+  beq svz_g_ok
+  jmp svr_final
+svz_g_ok:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS+WQ_A_CVD_DELETED
+  ora @WIFI_BLK+WQ_ANS+WQ_A_CVD_FAILED
+  bne svz_g_res
+  ldx #!text_svc_vnone      ; nothing of the game in the cloud
+  jmp svr_pop
+svz_g_res:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS+WQ_A_CVD_DELETED
+  beq svz_g_none
+  ldx #!text_cdel_ok        ; "Deleted from the cloud"
+  jsl @px4_str
+  .as : .xl
+  bra svz_g_title
+svz_g_none:
+  .as : .xl
+  ldx #!text_wifi_fail      ; "The Link could not do it" (bank $C3)
+  jsl @fmf_str
+  .as : .xl
+svz_g_title:
+  .as : .xl
+  jsr svr_pre               ; the popup's first line
+  lda @WIFI_BLK+WQ_ANS+WQ_A_CVD_FAILED
+  beq svz_g_blip            ; confirm blip, or the error one (confirm + 2) when a file stayed
+  lda #$02
+svz_g_blip:
+  .as : .xl
+  clc
+  adc #$02
+  sta @SFX_MAILBOX
+  rep #$30 : .al : .xl
+  lda @WIFI_BLK+WQ_ANS+WQ_A_CVD_FAILED
+  and #$00ff
+  tay
+  lda @WIFI_BLK+WQ_ANS+WQ_A_CVD_DELETED
+  and #$00ff
+  jsl @fmf_respop           ; "N done[, N failed]" under FMX_PRE
+  .as : .xl
+  rts

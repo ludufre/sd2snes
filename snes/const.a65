@@ -1224,6 +1224,29 @@ text_cdel_wait          .byt "Deleting from the cloud...", 0
 text_cdel_ok            .byt "Deleted from the cloud", 0
 text_cdel_nonet         .byt "The cloud did not answer", 0
 text_cdel_long          .byt "The name is too long for the cloud", 0
+; the saves screen's "Restore from the cloud..." (saves.a65, the contract is src/netblk.h WIFI_OP_CLOUD_VERS / _GET):
+; the slot's row, the list's "current" (8 columns), the wait, the questions (_rask2a/_rask2b: the two lines of the
+; second one, for a slot whose save is not in the cloud) and the popups; 40 columns each.  The other popups are
+; texts of the Link's (text_link_rm_r19, text_link_gbl_pair), the plain failure, and the patches' wait (text_px_ph1)
+text_svc_rrow           .byt "Restore from the cloud", 127, 128, 0
+text_svc_cur            .byt "current", 0
+text_svc_vnone          .byt "No copies in the cloud", 0
+text_svc_rask           .byt "Replace with the cloud copy?", 0
+text_svc_rask2a         .byt "This slot's save is not in the cloud", 0
+text_svc_rask2b         .byt "and will be lost. Replace it?", 0
+text_svc_rwait          .byt "Restoring... B cancels", 0
+text_svc_rok            .byt "Restored from the cloud", 0
+text_svc_rcard          .byt "The card did not take the save", 0
+; the deletes from the cloud (savescv.a65, a Link with LR_HC_CLOUDDEL; src/netblk.h WIFI_OP_CLOUD_VDEL / _GDEL):
+; the saves screen's row under the slots, and the two questions before every file of the game goes (_q1a.._q1c:
+; the lines of the first, _q2 the second); 40 columns each.  A copy of the restore's list reuses text_svc_rrow /
+; text_cdel_row / text_cdel_ask; the progress and the result reuse text_cdel_wait / text_cdel_ok and the file
+; manager's counts (text_fm_res_done / _fail)
+text_cvd_row            .byt "Delete all from the cloud", 127, 128, 0
+text_cvd_q1a            .byt "Delete all saves and savestates of this", 0
+text_cvd_q1b            .byt "game from the cloud, including the ones", 0
+text_cvd_q1c            .byt "of its patches and of Link Play?", 0
+text_cvd_q2             .byt "Are you sure? This cannot be undone.", 0
 ; Settings > Link > the LED row ("Enable LED: <on/off/none>", text_link_led), and the popup of a Link
 ; row pressed with no Link on the port
 text_link_led           .byt "Enable LED", 0

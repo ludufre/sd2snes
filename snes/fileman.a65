@@ -3380,6 +3380,32 @@ fmf_popx:
   jsr fm_popup
   rtl
 
+; fmf_respop: the popup with the text FMX_PRE over "<A> done[, <Y> failed]" (A and Y 16 bits: a
+; delete's counts, the line fm_counts_rm writes; savescv.a65's delete of a game from the cloud)
+fmf_respop:
+  rep #$30 : .al : .xl
+  phy
+  pha
+  jsr fm_env
+  rep #$20 : .al
+  lda #!FMX_LINE
+  sta FMX_T
+  pla
+  ldy #!text_fm_res_done
+  jsr fm_count_one
+  rep #$20 : .al
+  pla
+  beq frp_one
+  ldy #!text_fm_res_fail
+  jsr fm_count_one
+frp_one:
+  sep #$20 : .as
+  lda #$01
+  sta FMX_L2
+  ldx #$0000
+  jsr fm_popup
+  rtl
+
 ; fmf_cl_first / fmf_cl_add: print_src / print_bank as the yes/no box's first / next line
 fmf_cl_first:
   jsr fm_env
