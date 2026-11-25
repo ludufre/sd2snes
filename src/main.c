@@ -35,6 +35,7 @@
 #include "manual.h"
 #include "nes.h"
 #include "menucmd.h"
+#include "menuovl.h"
 #include "module.h"
 #include "cheat.h"
 #include "wdiag.h"
@@ -317,19 +318,18 @@ int main(void) {
     /* card overlay check, once per menu load: the menu shows a popup when an ovl*.* file is
        missing or refused (corrupt, or from another firmware build -- an update of the
        firmware file alone), instead of the theme, covers, System Information, patches and
-       saves just going quiet.  The theme already read ovl1 fresh from the card (after
-       ovl_recheck above), so its answer costs nothing here, good or bad; ovl2 is read once
-       (the next ovl1 user reloads ovl1, a few ms). The first bad file is the one named. */
+       saves just going quiet.  ovl1 is in the block already (theme_apply above, after
+       ovl_recheck), and the others are checked by their header (magic, build, size) without
+       loading them, so the block keeps ovl1 for the browser's first cover; a body that is
+       corrupt under a good header is refused at its first use, without the popup.  Only the
+       first bad file is named. */
     {
-      const char *name = ovl1_file;
-      uint8_t st;
-      st = ovl_ensure(OVL_ID_MENU1) ? 0 : ovl_err;
-      if(!st) {
-        name = ovl2_file;
-        st = ovl_ensure(OVL_ID_MENU2) ? 0 : ovl_err;
-      }
-      sram_writebyte(st, SRAM_OVL_STATUS_ADDR);
-      if(st) sram_writeblock((void *)(name + 9), SRAM_OVL_NAME_ADDR, SRAM_OVL_NAME_LEN);
+      uint8_t id = ovl_check();
+      /* config.yml not read at power-on (the session runs on the defaults): say so even when
+         ovl6's header passes the check above */
+      if(!id && cfg_load_err) { id = 6; ovl_err = cfg_load_err; }
+      sram_writebyte(id ? ovl_err : 0, SRAM_OVL_STATUS_ADDR);
+      if(id) sram_writeblock((void *)(ovl_file(id) + 9), SRAM_OVL_NAME_ADDR, SRAM_OVL_NAME_LEN);
     }
     /* force memory size + mapper */
     set_rom_mask(0x3fffff);
@@ -532,16 +532,8 @@ int main(void) {
           cmd=0;
           break;
         case SNES_CMD_REMOVE_RECENT_ROM:
-          cfg_remove_listed_game(LAST_FILE, snes_get_mcu_param() & 0xff);
-          STM.num_recent_games = cfg_dump_listed_games_for_snes(LAST_FILE, SRAM_LASTGAME_ADDR, 1);
-          status_load_to_menu();
-          cmd=0;
-          break;
         case SNES_CMD_REMOVE_FAVORITE_ROM:
-          cfg_remove_listed_game(FAVORITES_FILE,
-                                 listed_game_resolve_index(FAVORITES_FILE, snes_get_mcu_param() & 0xff));
-          STM.num_favorite_games = cfg_dump_listed_games_for_snes(FAVORITES_FILE, SRAM_FAVORITEGAMES_ADDR, 0);
-          status_load_to_menu();
+          menuovl_cmd(cmd);   /* drop the entry, republish the list (menuovl.c) */
           cmd=0; /* stay in menu loop */
           break;
         case SNES_CMD_CLR_AUTOBOOT_ROM:

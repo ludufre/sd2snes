@@ -78,6 +78,7 @@ memory.c: RAM operations
 #include "util.h"
 #include "dirindex.h"
 #include "ovl.h"
+#include "loadctx.h"
 #include "savetrack.h"
 char* hex = "0123456789ABCDEF";
 
@@ -135,10 +136,7 @@ extern snes_romprops_t romprops;
 extern uint32_t saveram_crc_old, saveram_crc, saveram_offset;
 extern savetrack_t bs_pack;
 extern uint8_t bs_pack_erase_seq;
-static uint8_t rom_scan_bs_vendor(uint32_t size); /* BS slot auto-detect (defined below) */
-static uint8_t bs_pack_exists(uint8_t *filename);
 extern sgb_romprops_t sgb_romprops;
-extern nes_romprops_t nes_romprops;
 extern uint32_t saveram_crc_old;
 extern uint8_t sram_crc_valid;
 extern uint8_t sram_crc_init;
@@ -317,8 +315,19 @@ uint16_t sram_writeblock(void* buf, uint32_t addr, uint16_t size) {
 
 char current_filename[258];
 
+/* The core files (fpga.h, FPGA_FILE): one object each, compared by address.  A board keeps
+   only those its code or a card overlay names (LTO; the overlays' imports are -u). */
+#define FPGA_FILE_DEF(n) const uint8_t fpga_file_##n[] = "/sd2snes/fpga_" #n "." FPGA_CONF_EXT;
+FPGA_FILE_DEF(cx4)   FPGA_FILE_DEF(obc1)     FPGA_FILE_DEF(col20)    FPGA_FILE_DEF(gsu)
+FPGA_FILE_DEF(gsu3)  FPGA_FILE_DEF(sa1)      FPGA_FILE_DEF(sdd1)     FPGA_FILE_DEF(sgb)
+FPGA_FILE_DEF(nes)   FPGA_FILE_DEF(nes_mmc3) FPGA_FILE_DEF(nes_k)    FPGA_FILE_DEF(nes_mmc5)
+FPGA_FILE_DEF(sms)   FPGA_FILE_DEF(spc7110)  FPGA_FILE_DEF(a26)      FPGA_FILE_DEF(atari)
+FPGA_FILE_DEF(gbc)   FPGA_FILE_DEF(base)     FPGA_FILE_DEF(basex)    FPGA_FILE_DEF(bsx)
+FPGA_FILE_DEF(dsp)   FPGA_FILE_DEF(dspx)     FPGA_FILE_DEF(st0011)   FPGA_FILE_DEF(st0018)
+FPGA_FILE_DEF(xc)    FPGA_FILE_DEF(bootleg)  FPGA_FILE_DEF(mini)     FPGA_FILE_DEF(test)
+
 /* Does a file exist on the SD card? (lfname=NULL like main.c:stage_patch_from_entry) */
-static int file_exists(const char *path) {
+int file_exists(const char *path) {
   FILINFO fno;
   fno.lfname = NULL;
   return f_stat((TCHAR*)path, &fno) == FR_OK;
@@ -342,28 +351,8 @@ uint32_t load_abort_missing(uint8_t flags, int err, const char *name) {
   return 0;
 }
 
-/* Per-load state shared by the phases below; a value only one phase touches stays a
-   local there.  The three console filenames are NOT interchangeable: sgb/nes/a26 each
-   capture the file the USER picked at a different point in the chain, before `filename`
-   is reassigned to the SNES-side player -- saves, cheats and assets key off the original.
-   Each phase mirrors the context fields it uses into locals and publishes at the end:
-   the calls in between are opaque, so reading out of *c reloads after every one. */
-typedef struct {
-  uint8_t  *filename;       /* file being streamed; becomes the player/BIOS after a swap,
-                               and is put back by load_setup_masks */
-  uint8_t  *sgb_filename;
-  uint8_t  *nes_filename;
-  uint8_t  *a26_filename;
-  DWORD     filesize;
-  DWORD     sgb_filesize;
-  uint32_t  file_offset;    /* combo slot for smc_id; cleared after an SMS/A26 swap */
-  uint32_t  base_addr;
-  uint8_t   flags;
-  uint8_t   is_menu;
-  uint8_t   is_sfrom;       /* the image is embedded in an SFROM container */
-  uint16_t  fpga_features_preload;
-  uint32_t  rammask;
-} load_ctx_t;
+/* Per-load state shared by the phases: load_ctx_t, loadctx.h (the cold phases are the card
+   overlay loadovl.c). */
 
 /* Stream the ROM image off the card into PSRAM at base_addr + romprops.load_address
    (sd_offload DMA -- nothing can patch the bytes on the way through).
@@ -727,57 +716,6 @@ static void load_saveram(const load_ctx_t *c) {
   }
 }
 
-/* BS Memory Pack slot: decide whether this game gets one, then load it and seed the
-   pack autosave state.  Runs on every load so a pack from the previous game cannot
-   stay mapped. */
-static void load_bs_pack_slot(const load_ctx_t *c) {
-  uint8_t *filename = c->filename;
-  uint8_t  flags    = c->flags;
-  /* BS Memory Pack slot, auto-detected (no title list): needs a <rom>.mpk present.
-     Two families:
-       - base mapper (LoROM, or HiROM <=2MB; above that its own ROM reaches $E0+, where
-         the HiROM pack maps): confirm with the pack-probe ROM scan (LDA $bb:FF00/$bb:FF02).
-         The window follows the mapper (LoROM $C0-$DF / HiROM $E0-$EF).  FEAT_BSLOROM here
-         for a >2MB LoROM cart with a pack; standalone (no pack) boot of Derby/SN is in smc.c.
-       - SA-1 slotted (e.g. SD Gundam G Next): the game validates the pack on the S-CPU and
-         reads it through SuperMMC block 4 (the SA-1 core redirects MMC block>=4 to the pack
-         at PSRAM 0x900000).  It writes no flash registers, so there is no pack-probe
-         signature to scan -- gate on has_sa1 + a present .mpk (an explicit user action). */
-  uint8_t bs_slot = 0;
-  if((flags & LOADROM_WITH_SRAM) && bs_pack_exists(filename)) {
-    if(!romprops.fpga_conf
-       && (romprops.mapper_id == 1
-           || (romprops.mapper_id == 0 && romprops.romsize_bytes <= 0x200000))
-       && rom_scan_bs_vendor(romprops.romsize_bytes)) {
-      if(romprops.mapper_id == 1 && romprops.romsize_bytes > 0x200000) {
-        romprops.fpga_features |= FEAT_BSLOROM;
-      }
-      bs_slot = 1;
-    } else if(romprops.has_sa1) {
-      bs_slot = 1;
-    }
-  }
-  if(bs_slot && load_bs_pack(filename)) {
-    printf("BS Memory Pack present\n");
-    romprops.fpga_features |= FEAT_BSSLOT;
-    /* seed the autosave baseline + reset scan state per game (globals, like
-       saveram_offset) so an unchanged pack is not re-written */
-    savetrack_seed(&bs_pack, calc_sram_crc_raw(BS_PACK_ADDR, BS_PACK_SIZE, 0));
-    /* sync the erase seq to the FPGA's current value so a stale seq from a previous
-       game doesn't trigger a spurious erase on the first poll */
-    bs_pack_erase_seq = (fpga_status() >> 11) & 0x3;
-    /* RTC is the Satellaview base-unit clock (base core only); the SA-1 core has no
-       BS-X base regs, so don't poke the FPGA time there. */
-    if(!romprops.has_sa1) {
-      if(CFG.bsx_use_usertime) {
-        set_fpga_time(srtctime2bcdtime(CFG.bsx_time));
-      } else {
-        set_fpga_time(get_bcdtime());
-      }
-    }
-  }
-}
-
 /* Everything the FPGA has to know before the SNES comes out of reset: the $213F
    override, the per-core chipfeat word, the DAC, CIC pair mode and the feature bits.
    Ordering matters -- see the NES/Atari invariant below. */
@@ -850,135 +788,6 @@ static void load_set_features(const load_ctx_t *c) {
   }
 #endif
 }
-/* Chip BIOSes and firmware blobs the staged ROM needs: BS-X, Sufami Turbo, DSPx.
-   Takes ticksstart only to close out the load timer printed here. */
-static uint8_t load_st018(const uint8_t *filename);
-
-/* The BS-X BIOS in the menu's language (CFG.bsx_auto_translate): the card's
-   /sd2snes/bsx/<code>.bps over the BIOS that was just staged at SRAM_BSX_BIOS_ADDR from
-   `bios`.  bps_apply_staged (patch.c) only applies a whole patch to the image it was made
-   from, so a card without the file, a BIOS that is another dump or was translated already
-   and a damaged patch all leave the BIOS as the card has it, without a word to the user.
-   Japanese is the BIOS's own language and has no file.  Called before anything is put in
-   the broadcast megabyte and before the host is told of the load; the second copy of the
-   BIOS goes where the Town's radio will have its ring. */
-static void load_bsx_translate(uint8_t *bios) {
-  static const char codes[] = "enptesdefritrunl\0\0zh";   /* cfg_t.language order */
-  char path[] = "/sd2snes/bsx/xx.bps";
-  uint8_t lang = CFG.language;
-  if(!CFG.bsx_auto_translate || lang >= (sizeof(codes) - 1) / 2 || !codes[lang * 2]) return;
-  path[13] = codes[lang * 2];
-  path[14] = codes[lang * 2 + 1];
-  bps_apply_staged((uint8_t*)path, bios, SRAM_BSX_BIOS_ADDR, SRAM_BSX_XLATE_ADDR, SRAM_BSX_BIOS_SIZE);
-}
-
-static void load_stage_bios(uint8_t *filename, tick_t ticksstart) {
-  tick_t ticks_total=0;
-  printf("rom header map: %02x; mapper id: %d\n", romprops.header.map, romprops.mapper_id);
-  ticks_total=getticks()-ticksstart;
-  printf("%u ticks total\n", ticks_total);
-  if(romprops.mapper_id==3) {
-    printf("BSX Flash cart image\n");
-    if(romprops.bsx_baseunit) {
-      /* the loaded .sfc IS the BS-X BIOS, already streamed to SRAM_BSX_BIOS_ADDR by
-         load_stream.  The Memory Pack is a SEPARATE, PERSISTENT <sfc>.mpk at the writable
-         SRAM_BSX_BASE_PACK_ADDR; absent -> a blank pack the city formats and saves its
-         over-the-air downloads into.  Seed the autosave baseline so prepare_reset only
-         writes the .mpk back when the city actually changed the pack. */
-      /* a patch the user picked for this very file is the user's choice of BIOS */
-      if(!ips_pending_index) load_bsx_translate(filename);
-      load_bs_baseunit_pack(filename);
-      savetrack_seed(&bs_pack, calc_sram_crc_raw(SRAM_BSX_BASE_PACK_ADDR, SRAM_BSX_BASE_PACK_SIZE, 0));
-    } else {
-      /* .bs pack game: the BIOS comes from the SD; the loaded .bs is the pack.  The .bs at
-         0x000000 (ROM staging) is READ-ONLY, so the SNES can't save there -- copy it to the
-         WRITABLE pack too (address.v serves every mapper-3 pack view from there).
-         load_sram_offload = sd_offload DMA, no MCU buffer. */
-      printf("attempting to load BSX BIOS /sd2snes/bsxbios.bin...\n");
-      load_sram_offload((uint8_t*)"/sd2snes/bsxbios.bin", SRAM_BSX_BIOS_ADDR, LOADRAM_AUTOSKIP_HEADER);
-      load_bsx_translate((uint8_t*)"/sd2snes/bsxbios.bin");
-      load_sram_offload(filename, SRAM_BSX_BASE_PACK_ADDR, LOADRAM_AUTOSKIP_HEADER);
-    }
-    /* bsxpage.bin is optional: absent -> the broadcast page is left for a live satellite
-       feed (the host writes it before boot; the Town reads the Channel Map once at boot) */
-    if(file_exists("/sd2snes/bsxpage.bin")) {
-      printf("attempting to load BS data file /sd2snes/bsxpage.bin...\n");
-      load_sram_offload((uint8_t*)"/sd2snes/bsxpage.bin", SRAM_BSX_PAGE_ADDR, 0);
-    } else {
-      printf("no bsxpage.bin: broadcast page left for a live feed\n");
-    }
-    /* the base unit's PSRAM is volatile and apart from the pack (memmap.h): it starts empty, so
-       nothing a previous session left there (the Town's cache, a dest-1 program) is seen as a file */
-    sram_memset(SRAM_BSX_PSRAM_ADDR, SRAM_BSX_PSRAM_SIZE, 0x00);
-    /* over-the-air download: a descriptor left in PSRAM by an earlier session must not
-       arm the receiver of this one (bsx_dl.c) -- wipe the mailbox magic */
-    sram_memset(SRAM_BSX_DL_MBOX_ADDR, 4, 0x00);
-    sram_memset(SRAM_BSX_DL_STATUS_ADDR, BSX_DL_STATUS_BYTES, 0x00);
-    /* the radio's block: a Town request (RH_REQ) left from an earlier Town must not open a session in
-       this one before its host asks (radio.h, THE TOWN) */
-    sram_memset(SRAM_RADIO_ADDR, RADIO_BLK_SIZE, 0x00);
-    /* sync the pack erase seq to the FPGA's current value so a stale seq doesn't trigger a
-       spurious erase of the freshly-loaded pack on the first in-game poll. */
-    bs_pack_erase_seq = (fpga_status() >> 11) & 0x3;
-    printf("Type: %02x\n", romprops.header.destcode);
-    set_bsx_regs(BSX_MMC_BOOT_SET, BSX_MMC_BOOT_RESET);
-    if(!romprops.bsx_baseunit) {
-      /* .bs game header sanitize (limited-play / date-gate): the BIOS re-walks the block
-         header on boot.  Written to BOTH the 0x0 ROM staging AND the writable pack copy,
-         since every pack view is served from the latter.  NOT done for a base unit: there
-         the pack holds a real Memory Pack directory, not a game header. */
-      uint16_t rombase;
-      if(romprops.header.ramsize & 1) {
-        rombase = romprops.load_address + 0xff00;
-// set_bsx_regs(0x36, 0xc9);
-      } else {
-        rombase = romprops.load_address + 0x7f00;
-// set_bsx_regs(0x34, 0xcb);
-      }
-      sram_writebyte(0x33, rombase+0xda);
-      sram_writebyte(0x00, rombase+0xd4);
-      sram_writebyte(0x00, rombase+0xd5);
-      uint32_t packfix = SRAM_BSX_BASE_PACK_ADDR + (uint32_t)(rombase - romprops.load_address);
-      sram_writebyte(0x33, packfix+0xda);
-      sram_writebyte(0x00, packfix+0xd4);
-      sram_writebyte(0x00, packfix+0xd5);
-    }
-    if(CFG.bsx_use_usertime) {
-      set_fpga_time(srtctime2bcdtime(CFG.bsx_time));
-    } else {
-      set_fpga_time(get_bcdtime());
-    }
-  }
-  if(romprops.has_sufami) {
-
-    DBG_SUFAMI printf("Sufami Turbo. Loading BIOS %s...\n", STBIOS_FW);
-    load_sram_offload((uint8_t*)STBIOS_FW, SUFAMI_SLOTA_BIOS_ADDR, LOADRAM_AUTOSKIP_HEADER);
-    if(file_res) snes_menu_errmsg(MENU_ERR_SUPPLFILE, (void*)STBIOS_FW);
-    sufami_stage_slotb_rom();
-  }
-  if(romprops.has_dspx) {
-    printf("DSPx game. Loading firmware image %s...\n", romprops.dsp_fw);
-    load_dspx(romprops.dsp_fw, romprops.fpga_features);
-    /* fallback to DSP1B firmware if DSP1.bin is not present */
-    if(file_res && romprops.dsp_fw == DSPFW_DSP1) {
-      load_dspx(DSPFW_DSP1B, romprops.fpga_features);
-    }
-    if(file_res) {
-      snes_menu_errmsg(MENU_ERR_SUPPLFILE, (void*)romprops.dsp_fw);
-    }
-  }
-  if(romprops.has_st0018) {
-    printf("ST018 game. Loading firmware image %s...\n", romprops.dsp_fw);
-    if(!load_st018(romprops.dsp_fw)) {
-      snes_menu_errmsg(MENU_ERR_SUPPLFILE, (void*)romprops.dsp_fw);
-    }
-  }
-  /* Xeno Crisis: the soft CPU's image around the kernel ROM (xc.c) */
-  if(romprops.has_xc && !xc_load_image()) {
-    snes_menu_errmsg(MENU_ERR_SUPPLFILE, (void*)"xenocrisis_rp2040.bin");
-  }
-}
-
 /* Size the ROM/SaveRAM windows for the FPGA and hand every console-specific stager
    its image.  Also puts c->filename BACK to the file the user picked (the SGB/NES/A26
    blocks swapped it for the SNES-side player), so saves, cheats and assets key off the
@@ -1077,7 +886,7 @@ static void load_setup_masks(load_ctx_t *c) {
        (the state is parked above the cart RAM); the GBC core has no savestates in
        v0 and its cart RAM window is exactly ramsize_bytes, so claiming 128 KB there
        would only mask the real SaveRAM mask off. */
-    uint8_t sgb_state_area = !sgb_romprops.core_is_gbc
+    uint8_t sgb_state_area = !SGB_CORE_IS_GBC
                              && CFG.sgb_enable_state
                              && sgb_romprops.ramsize_bytes <= 64 * 1024;
     romprops.ramsize_bytes = sgb_state_area ? (128 * 1024) : sgb_romprops.ramsize_bytes;
@@ -1327,6 +1136,14 @@ static uint32_t load_stage_consoles(load_ctx_t *c) {
   uint8_t  *filename    = c->filename;
   uint8_t   flags       = c->flags;
   uint32_t  file_offset = c->file_offset;
+  /* A game load runs card overlay 5 from here on (the console headers, smc_id, the
+     prerequisites, the BIOSes): without it -- missing, or of another build -- the game is
+     refused now, NACKed with the file named, before anything is detected.  The menu's own
+     load never needs it.  The session module of the game before was dropped above. */
+  if(!c->is_menu && !load_game_gate(flags)) {
+    file_close();
+    return 0;
+  }
 #ifdef CONFIG_MK2
   /* NES/SMS cores are mk3-only (no Spartan-3 build; a .a26 has its own mk2 core,
      sd2snes_atari, and goes through). The files ARE listed in
@@ -1339,8 +1156,7 @@ static uint32_t load_stage_consoles(load_ctx_t *c) {
     if (mk2_ext && (!strcasecmp(mk2_ext + 1, "nes")
                  || !strcasecmp(mk2_ext + 1, "sms"))) {
       file_close();
-      sms_active = 0;  /* returning before sms_id() would leave a stale flag */
-      a26_romprops.has_a26 = 0;   /* same: returning before a26_id() leaves it stale */
+      a26_romprops.has_a26 = 0;   /* returning before a26_id() would leave it stale */
       return load_abort_missing(flags, MENU_ERR_NOHW,
                                 path_leaf((const char*)filename));
     }
@@ -1440,7 +1256,9 @@ static uint32_t load_identify(load_ctx_t *c) {
   bootleg_scan = !c->is_menu && !(flags & LOADROM_WITH_COMBO)
                  && !sms_active && !a26_romprops.has_a26
                  && !sgb_romprops.has_sgb && !nes_romprops.has_nes;
-  smc_id(&romprops, c->file_offset);
+  /* the menu is our own image, identified by resident code: a missing or stale overlay must
+     never keep the menu from coming up (it is the menu that reports it) */
+  if(!c->is_menu || !smc_id_menu(&romprops)) smc_id(&romprops, c->file_offset);
   bootleg_scan = 0;
   /* the player is a plain LoROM; force the SMS core + drop any chip the header faked */
   if (sms_active) {
@@ -1517,15 +1335,6 @@ static uint32_t load_identify(load_ctx_t *c) {
   return 1;
 }
 
-/* Prerequisite check BEFORE the ACK: if a required chip BIOS/firmware file is
-   missing (or the chip is unimplemented), NACK the handshake so the menu shows
-   the error and stays alive (no reset), instead of booting a broken game. Gated
-   on LOADROM_WAIT_SNES (the SNES is parked in game_handshake able to take the
-   NACK): a menu load (flags 0) never needs these files, and the IPS/BPS recore
-   reload clears WAIT_SNES AFTER the SNES already ACKed/booted, so aborting there
-   would only desync MCU and SNES -- let it fall through as before.  That gate
-   stays at the call site, where the difference is visible.
-   Returns 1 when everything the game needs is on the card, 0 after a NACK. */
 /* The base core file this cartridge runs on.  On the mk2 the plain base core has no
    Sufami Turbo map, no Gamars window and no BS Memory Pack slot / BS-LoROM remap (they
    keep the Spartan-3 fit from meeting timing, see sd2snes_base/address.v); a cart that
@@ -1537,7 +1346,7 @@ static uint32_t load_identify(load_ctx_t *c) {
    neither of the other two; it is built on the lean one, since mapper 3 needs none of the
    basex extensions (the pack slot is never armed for it).  Everywhere else there is one
    base core. */
-static const uint8_t *load_base_core(const load_ctx_t *c) {
+const uint8_t *load_base_core(const load_ctx_t *c) {
 #ifdef CONFIG_MK2
   if(!romprops.fpga_conf) {
     if(romprops.mapper_id == 3) return FPGA_BSX;
@@ -1558,7 +1367,7 @@ static const uint8_t *load_base_core(const load_ctx_t *c) {
    the event carts (Campus Challenge '92 / PowerFest '94), whose map, select latch and
    round timer live in fpga_dspx so that the plain dsp core meets timing (see
    sd2snes_dsp/address.v). */
-static const uint8_t *load_chip_core(void) {
+const uint8_t *load_chip_core(void) {
 #ifdef CONFIG_MK2
   if(romprops.fpga_conf == FPGA_DSP
      && (romprops.fpga_features & (FEAT_CC92 | FEAT_PF94))) return FPGA_DSPX;
@@ -1566,18 +1375,6 @@ static const uint8_t *load_chip_core(void) {
   return romprops.fpga_conf;
 }
 
-/* NES, Master System, Atari 2600 and the Game Boy Color core: experimental, and without
-   savestates or the in-game menu.  On the Mk.II a .nes / .sms is refused earlier and a .gbc
-   runs on the Super Game Boy, so there it is true for a .a26 only (the sd2snes_atari core). */
-static int load_is_experimental(void) {
-  return nes_romprops.has_nes || sms_active || a26_romprops.has_a26
-      || (sgb_romprops.has_sgb && sgb_romprops.core_is_gbc);
-}
-
-/* Ask the menu, which is parked in game_handshake's wait, to show the warning, and wait
-   for the answer.  Only a menu that advertises MENU_CAP_FEAT_EXPWARN is asked (an older
-   one would never answer).  The wait is bounded: no answer in 10 minutes counts as "back
-   to the menu", so the firmware can never sit here forever.  1 = start the game. */
 /* Set when the user answered "don't warn again": CFG.warn_experimental is already 0 and
    menucmd_launch_rom saves the config once the load returns.  Not here: cfg_save writes
    through file_handle, which still holds the ROM. */
@@ -1589,105 +1386,6 @@ uint8_t menu_cap_feat(void) {
   uint8_t caps[4];
   sram_readblock(caps, SRAM_MENU_ADDR + MENU_ADDR_SYSINFO_CAPS, sizeof(caps));
   return caps[0] == MENU_CAP_MAGIC0 && caps[1] == MENU_CAP_MAGIC1 ? caps[3] : 0;
-}
-
-static int load_confirm_experimental(void) {
-  uint8_t answer = 0;
-  tick_t start;
-  if(!CFG.warn_experimental) return 1;
-  if(!(menu_cap_feat() & MENU_CAP_FEAT_EXPWARN)) return 1;
-  sram_writebyte(0, SRAM_EXP_ANSWER_ADDR);
-  sram_writebyte(EXP_ASK_MAGIC, SRAM_EXP_ASK_ADDR);
-  printf("experimental core: asking the menu\n");
-  start = getticks();
-  while(!(answer = sram_readbyte(SRAM_EXP_ANSWER_ADDR))) {
-    if(getticks() - start > 600 * HZ) break;
-    delay_ms(10);
-  }
-  sram_writebyte(0, SRAM_EXP_ASK_ADDR);
-  printf("experimental core: answer %u\n", answer);
-  if(answer == EXP_ANSWER_START_NOWARN) {
-    CFG.warn_experimental = 0;
-    exp_warn_dismissed = 1;
-    return 1;
-  }
-  return answer == EXP_ANSWER_START;
-}
-
-static uint32_t load_check_prereqs(load_ctx_t *c) {
-  uint8_t  *filename = c->filename;
-  DWORD     filesize = c->filesize;
-  uint8_t   flags    = c->flags;
-  /* unimplemented chip: smc_id already flagged it */
-  if(romprops.error == MENU_ERR_NOIMPL) {
-    return load_abort_missing(flags, MENU_ERR_NOIMPL, (char*)romprops.error_param);
-  }
-  /* FPGA core (.bit) for the enhancement chip: SA-1/GSU/CX4/OBC1/S-DD1/DSP/SGB.
-     fpga_conf is NULL for plain LoROM/HiROM (those fall back to fpga_base, not
-     gated here); when set it is always a real /sd2snes/fpga_*.bit path. Without
-     it, fpga_pgm() fails silently and the game boots with no/wrong core. */
-  if(romprops.fpga_conf && !file_exists((const char*)load_chip_core())) {
-    return load_abort_missing(flags, MENU_ERR_SUPPLFILE,
-                              path_leaf((const char*)load_chip_core()));
-  }
-  /* Xeno Crisis: the RP2040 flash dump (the user's) and xc_soc.bin (ours), checked for
-     size/build too -- a wrong file found after the ACK could only boot a dead game. */
-  if(romprops.has_xc) {
-    const char *bad = xc_check_files();
-    if(bad) return load_abort_missing(flags, MENU_ERR_SUPPLFILE, bad);
-  }
-#ifdef CONFIG_MK2
-  /* the base-core variant with the decoder extensions (see load_base_core) */
-  {
-    const uint8_t *base_core = load_base_core(c);
-    if(base_core != FPGA_BASE && !file_exists((const char*)base_core)) {
-      return load_abort_missing(flags, MENU_ERR_SUPPLFILE, path_leaf((const char*)base_core));
-    }
-  }
-#endif
-  /* DSPx / ST0010 firmware. DSP1 may fall back to dsp1b.bin (see load_stage_bios). */
-  if(romprops.has_dspx && romprops.dsp_fw) {
-    if(!file_exists((const char*)romprops.dsp_fw)
-       && !(romprops.dsp_fw == DSPFW_DSP1 && file_exists((const char*)DSPFW_DSP1B))) {
-      return load_abort_missing(flags, MENU_ERR_SUPPLFILE,
-                                path_leaf((const char*)romprops.dsp_fw));
-    }
-  }
-  /* ST018 firmware: 160 KB, streamed into the Bus 2 SRAM by load_st018(). */
-  if(romprops.has_st0018 && !file_exists((const char*)DSPFW_ST0018)) {
-    return load_abort_missing(flags, MENU_ERR_SUPPLFILE, path_leaf((const char*)DSPFW_ST0018));
-  }
-  /* The .st has no reset vector of its own: the BIOS boots and jumps into the slot. */
-  if(romprops.has_sufami && !file_exists((const char*)STBIOS_FW)) {
-    return load_abort_missing(flags, MENU_ERR_SUPPLFILE, "stbios.bin");
-  }
-  /* BS-X BIOS (mapper_id 3 = BS-X Flash cart), loaded by the BS-X path in
-     load_stage_bios.  A base unit needs none (the loaded .sfc IS the BIOS), and the data
-     page bsxpage.bin is optional: absent, the broadcast page is left for a live feed. */
-  if(romprops.mapper_id == 3 && !romprops.bsx_baseunit) {
-    if(!file_exists("/sd2snes/bsxbios.bin")) {
-      return load_abort_missing(flags, MENU_ERR_SUPPLFILE, "bsxbios.bin");
-    }
-  }
-  /* SGB boot ROM (sgbN_boot.bin); the SNES BIOS sgbN_snes.bin was already
-     checked by sgb_update_file above. */
-  if(sgb_romprops.has_sgb && !file_exists(SGBFW)) {
-    return load_abort_missing(flags, MENU_ERR_SUPPLFILE, path_leaf(SGBFW));
-  }
-  /* A non-combo file too small to be a real ROM would still ACK the SNES out of
-     game_handshake and then stream nothing, desyncing the handshake. Abort here
-     (clean NACK while the SNES is still parked) instead of half-booting. */
-  if(!(flags & LOADROM_WITH_COMBO) && filesize < 1024) {
-    return load_abort_missing(flags, MENU_ERR_FS, path_leaf((const char*)filename));
-  }
-  /* Experimental console cores, asked LAST: everything the load needs is known to be on
-     the card, so the warning is never followed by a missing-file popup. */
-  if(load_is_experimental() && !load_confirm_experimental()) {
-    return load_abort_missing(flags, MENU_ERR_EXPCANCEL, "");
-  }
-  /* Prerequisites OK -> committed to the load.  The menu SFX teardown itself is
-     deferred further, to just before the FPGA reconfig below -- see there. */
-  return 1;
 }
 
 /* Swap the FPGA core in for this game.  The SNES is parked in game_handshake and
@@ -1863,7 +1561,13 @@ uint32_t load_rom(uint8_t* filename, uint32_t base_addr, uint8_t flags) {
   }
 #endif
 
-  load_stage_bios(c.filename, ticksstart);
+  {
+    tick_t ticks_total=0;
+    printf("rom header map: %02x; mapper id: %d\n", romprops.header.map, romprops.mapper_id);
+    ticks_total=getticks()-ticksstart;
+    printf("%u ticks total\n", ticks_total);
+  }
+  if(LOAD_NEEDS_BIOS()) load_stage_bios(c.filename);
   /* BS-X: a host on the USB port that plays the broadcast writes the page window now, before
      the Town boots and reads its Channel Map (netblk.h, "BS-X"); bounded */
   if(romprops.mapper_id == 3 && (flags & LOADROM_WAIT_SNES) && !ips_recore_active) netblk_bsx_wait();
@@ -1873,7 +1577,9 @@ uint32_t load_rom(uint8_t* filename, uint32_t base_addr, uint8_t flags) {
   printf("gsu=%x sa1=%x srambase=%lx sramsize=%lx\n", romprops.has_gsu, romprops.has_sa1, romprops.srambase, romprops.sramsize_bytes);
   if(flags & LOADROM_WITH_SRAM) load_saveram(&c);
 
-  load_bs_pack_slot(&c);
+  /* only a base-mapper cart (the pack window follows its mapper) or an SA-1 one can get a
+     pack: anything else (a chip core, the SPC7110's RTC module in the block) skips it */
+  if((flags & LOADROM_WITH_SRAM) && (!romprops.fpga_conf || romprops.has_sa1)) load_bs_pack_slot(&c);
 
   printf("check MSU...");
   romprops.has_msu1 = 0;
@@ -2291,7 +1997,7 @@ uint32_t load_bootrle(uint32_t base_addr) {
    always land in the same bucket (path_asset enforces this by taking one string).
    NOTE the patch pick is only valid DURING A LOAD: current_ips_srm_source survives into the menu
    loop, so main.c's delete-SRM must NOT come through here (it resolves its own source). */
-static int append_save_basename(char *buf, size_t buflen, uint8_t *filename, const char *ext) {
+int append_save_basename(char *buf, size_t buflen, uint8_t *filename, const char *ext) {
   const uint8_t *src = current_ips_srm_source[0] ? current_ips_srm_source : filename;
   return path_asset(buf, (int)buflen, SAVE_BASEDIR, (const char*)src, ext);
 }
@@ -2480,34 +2186,10 @@ uint8_t saves_stage(const char *src, uint8_t states, uint8_t result) {
 }
 
 /* is there a <rom>.mpk?  cheap f_stat that gates the ROM scan below */
-static uint8_t bs_pack_exists(uint8_t *filename) {
+uint8_t bs_pack_exists(uint8_t *filename) {
   uint8_t bsfile[256];
   append_save_basename((char*)bsfile, sizeof(bsfile), filename, ".mpk");
   return file_exists((const char*)bsfile);
-}
-
-/* BS slot auto-detect: scan the staged ROM for the pack-probe vendor read
-   (LDA $bb:FF00 then LDA $bb:FF02 within 24 bytes, bb>=$C0).  Returns the vendor bank
-   ($C0/$C1 LoROM, $E0 HiROM) or 0.  SA-1 / normal carts have no such pattern.  SNES is
-   in reset during load, so the raw PSRAM read is stable. */
-static uint8_t rom_scan_bs_vendor(uint32_t size) {
-  uint8_t w0=0, w1=0, w2=0, w3=0; /* sliding 4-byte window, w3 = newest */
-  uint8_t pend=0; uint16_t cd=0;  /* pending AF 00 FF bb + countdown to its $FF02 */
-  uint8_t found=0;
-  set_mcu_addr(0);
-  FPGA_SELECT();
-  FPGA_TX_BYTE(FPGA_CMD_READMEM | FPGA_MEM_AUTOINC);
-  for(uint32_t i=0; i<size; i++) {
-    FPGA_WAIT_RDY_INLINE();
-    w0=w1; w1=w2; w2=w3; w3=FPGA_RX_BYTE();
-    if(w0==0xAF && w2==0xFF && w3>=0xC0) {
-      if(w1==0x00) { pend=w3; cd=24; }
-      else if(w1==0x02 && cd && w3==pend) { found=w3; break; }
-    }
-    if(cd) cd--;
-  }
-  FPGA_DESELECT();
-  return found;
 }
 
 void save_srm(uint8_t* filename, uint32_t sram_size, uint32_t base_addr) {
@@ -2583,45 +2265,6 @@ void saveinfo_stage(uint8_t *filename) {
   blk[42] = CFG.enable_sram_slots ? srm_slot_sel : 0;
   sram_writeblock(blk, SRAM_SAVEINFO_ADDR, sizeof(blk));
   sram_writebyte(slotmask, SRAM_SRM_SLOT_STATUS_ADDR);
-}
-
-/* BS-X base unit: stage its persistent Memory Pack (<sfc>.mpk) into the WRITABLE pack at
-   SRAM_BSX_BASE_PACK_ADDR (address.v serves every mapper-3 pack view from there).  Absent
-   -> a blank erased-flash (0xFF) pack the city formats on first use.  Own frame (256 B
-   path buffer) to keep load_rom's stack small. */
-__attribute__((noinline)) void load_bs_baseunit_pack(uint8_t* filename) {
-  char mpk[256];
-  if(append_save_basename(mpk, sizeof(mpk), filename, ".mpk") >= 0
-     && file_exists((const char*)mpk)) {
-    printf("loading Memory Pack %s\n", mpk);
-    load_sram_offload((uint8_t*)mpk, SRAM_BSX_BASE_PACK_ADDR, 0);
-  } else {
-    printf("no Memory Pack: blank (0xFF)\n");
-    sram_memset(SRAM_BSX_BASE_PACK_ADDR, SRAM_BSX_BASE_PACK_SIZE, 0xff);
-  }
-}
-
-/* stage <rom>.mpk into PSRAM at BS_PACK_ADDR.  returns 1 if a pack loaded, 0 = empty
-   slot (no file -> nothing mapped, game boots standalone).  .mpk not .bs (.bs is a
-   bootable BS-X ROM type in the browser). */
-uint8_t load_bs_pack(uint8_t* filename) {
-  uint8_t bsfile[256];
-  FILINFO fno;
-  append_save_basename((char*)bsfile, sizeof(bsfile), filename, ".mpk");
-  if(!file_exists((const char*)bsfile)) {
-    printf("no pack (%s); empty slot\n", bsfile);
-    return 0;
-  }
-  printf("BS pack file: %s\n", bsfile);
-  load_sram(bsfile, BS_PACK_ADDR);
-  /* clear only the tail past a short .mpk (a full 1MB one overwrites the window) */
-  fno.lfname = NULL;
-  if(f_stat((TCHAR*)bsfile, &fno) == FR_OK && fno.fsize < BS_PACK_SIZE) {
-    sram_memset(BS_PACK_ADDR + fno.fsize, BS_PACK_SIZE - fno.fsize, 0x00);
-  }
-  file_res = 0;
-  printf("pack loaded\n");
-  return 1;
 }
 
 /* An auto-increment PSRAM read for the per-byte loops that only look at the bytes (the CRCs
@@ -2861,155 +2504,4 @@ void sram_memset(uint32_t base_addr, uint32_t len, uint8_t val) {
     FPGA_WAIT_RDY_INLINE();
   }
   FPGA_DESELECT();
-}
-
-/* ST018 (fpga_st0018 core): stream st018.rom -- 128 KB ARM program ROM
-   followed by 32 KB data ROM -- into the Bus 2 SRAM while the ARM is held in
-   reset, then let the FPGA read the whole image back and compare checksums.
-   The image is one byte per $e9 parameter byte; MCU_RDY (FPGA_WAIT_RDY)
-   paces the SRAM writes and also covers the cache invalidation that $e8
-   starts. One retry on a verify mismatch. Returns 1 when the image in the
-   SRAM is verified. The ARM is released later by deassert_reset(). */
-static uint8_t load_st018(const uint8_t *filename) {
-  for(uint8_t attempt = 0; attempt < 2; attempt++) {
-    UINT bytes_read;
-    uint32_t total = 0, sum = 0, fsum = 0;
-    uint8_t busy = 1;
-    uint16_t polls = 0;
-
-    file_open((uint8_t*)filename, FA_READ);
-    if(file_res) {
-      printf("Could not read %s: error %d\n", filename, file_res);
-      return 0;
-    }
-    if(file_handle.fsize != ST0018_FW_SIZE) {
-      printf("%s: %lu bytes, expected %lu -- not an ST018 image\n", filename,
-             (unsigned long)file_handle.fsize, (unsigned long)ST0018_FW_SIZE);
-      file_close();
-      return 0;
-    }
-
-    fpga_dspx_reset(1);          /* hold the ARM (loader is gated on it) */
-    fpga_reset_dspx_addr();      /* $e8: pointer = 0, invalidate ROM cache */
-
-    FPGA_SELECT();
-    FPGA_TX_BYTE(FPGA_CMD_DSPWRITEPGM);
-    while((bytes_read = file_read()) != 0) {
-      for(UINT i = 0; i < bytes_read; i++) {
-        FPGA_TX_BYTE(file_buf[i]);
-        FPGA_WAIT_RDY_INLINE();
-        sum += file_buf[i];
-      }
-      total += bytes_read;
-      if(total >= ST0018_FW_SIZE) break;
-    }
-    FPGA_DESELECT();
-    file_close();
-    if(total != ST0018_FW_SIZE) {
-      printf("%s: short read (%lu bytes)\n", filename, (unsigned long)total);
-      return 0;
-    }
-
-    fpga_st018_vsum_start();
-    delay_ms(2);
-    while(busy && polls++ < 100) {
-      delay_ms(1);
-      busy = fpga_st018_vsum_read(&fsum);
-    }
-    if(!busy && fsum == sum) {
-      printf("ST018 firmware loaded and verified (sum %08lx)\n", (unsigned long)sum);
-      return 1;
-    }
-    printf("ST018 firmware verify FAILED (attempt %d): FPGA %08lx, file %08lx%s\n",
-           attempt + 1, (unsigned long)fsum, (unsigned long)sum, busy ? ", sweep timed out" : "");
-  }
-  return 0;
-}
-
-void load_dspx(const uint8_t *filename, uint16_t coretype) {
-  /* coretype is uint16_t, NOT uint8_t: fpga_features is 16 bits and
-     FEAT_ST0011 is bit 14. Narrowing it here silently passed 0 and hit the
-     "unknown core" path, loading no firmware at all. FEAT_ST0010 (bit 1)
-     and FEAT_DSPX (bit 0) fit in 8 bits, which is why this went unnoticed. */
-  UINT bytes_read;
-  uint16_t word_cnt;
-  uint8_t wordsize_cnt = 0;
-  uint16_t sector_remaining = 0;
-  uint16_t sector_cnt = 0;
-  uint16_t pgmsize = 0;
-  uint16_t datsize = 0;
-  uint32_t pgmdata = 0;
-  uint16_t datdata = 0;
-
-  if(romprops.has_st0011) {
-    /* ST011: uPD96050 geometry -- 16384 words of 24-bit program (48KB)
-       and 2048 words of 16-bit data ROM (4KB). Keyed on has_st0011
-       rather than a featurebit because ST010 and ST011 share
-       FEAT_ST0010; they are told apart by core, not by bit. */
-    datsize = 2048;
-    pgmsize = 16384;
-  } else if (coretype & FEAT_ST0010) {
-    datsize = 1536;
-    pgmsize = 2048;
-  } else if (coretype & FEAT_DSPX) {
-    datsize = 1024;
-    pgmsize = 2048;
-  } else {
-    printf("load_dspx: unknown core (%02x)!\n", coretype);
-  }
-
-  file_open((uint8_t*)filename, FA_READ);
-  if(file_res) {
-    printf("Could not read %s: error %d\n", filename, file_res);
-    return;
-  }
-
-  fpga_reset_dspx_addr();
-
-  for(word_cnt = 0; word_cnt < pgmsize;) {
-    if(!sector_remaining) {
-      bytes_read = file_read();
-      if(!bytes_read) break;   /* truncated firmware: stop before sector_remaining underflows to 0xffff */
-      sector_remaining = bytes_read;
-      sector_cnt = 0;
-    }
-    pgmdata = (pgmdata << 8) | file_buf[sector_cnt];
-    sector_cnt++;
-    wordsize_cnt++;
-    sector_remaining--;
-    if(wordsize_cnt == 3){
-      wordsize_cnt = 0;
-      word_cnt++;
-      fpga_write_dspx_pgm(pgmdata);
-    }
-  }
-
-  wordsize_cnt = 0;
-  if(coretype & FEAT_ST0010) {
-    file_seek(0xc000);
-    sector_remaining = 0;
-  }
-
-  for(word_cnt = 0; word_cnt < datsize;) {
-    if(!sector_remaining) {
-      bytes_read = file_read();
-      if(!bytes_read) break;   /* truncated firmware: stop before sector_remaining underflows to 0xffff */
-      sector_remaining = bytes_read;
-      sector_cnt = 0;
-    }
-    datdata = (datdata << 8) | file_buf[sector_cnt];
-    sector_cnt++;
-    wordsize_cnt++;
-    sector_remaining--;
-    if(wordsize_cnt == 2){
-      wordsize_cnt = 0;
-      word_cnt++;
-      fpga_write_dspx_dat(datdata);
-    }
-  }
-
-  fpga_reset_dspx_addr();
-
-  file_close();
-
 }

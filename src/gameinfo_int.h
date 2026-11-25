@@ -8,7 +8,9 @@
 #define GI_CJK_MAX   128
 extern uint16_t gi_cjk_cp[GI_CJK_MAX];  /* this game's ideographs, by index */
 extern uint8_t  gi_cjk_n;
-extern const char *gi_cjk_code;         /* "ja"/"zh" while the menu language is CJK, else NULL */
+/* CFG.language (8 ja, 9 zh) while the menu language is CJK, else 0: a number, not the code
+   as a string -- that string would be giload.c's, a card overlay's (ovl/ovlptr.py) */
+extern uint8_t  gi_cjk_lang;
 extern char     gi_fmv_path[300];       /* the open clip, for a reopen ("" = none) */
 extern char     gi_yml_path[300];       /* the last-loaded .yml, for the full description */
 

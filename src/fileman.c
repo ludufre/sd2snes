@@ -13,13 +13,14 @@
 #include "psram_io.h"
 #include "module.h"
 #include "fileman.h"
+#include "menuaux.h"
 
 /* The clipboard's authority (fileman.h): .bss, so zero at power-on, and fileman_forget
    runs on every game load. */
-static uint16_t fm_clip_count;
-static uint8_t  fm_clip_mode;
-static uint8_t  fm_clip_err;
-static uint8_t  fm_name_hidden;   /* FM_OP_NAMECHK's answer, published in FM_CLIPINFO+7 */
+uint16_t fm_clip_count;
+uint8_t  fm_clip_mode;
+uint8_t  fm_clip_err;
+uint8_t  fm_name_hidden;   /* FM_OP_NAMECHK's answer, published in FM_CLIPINFO+7 */
 
 void fileman_publish(void) {
   uint8_t b[FM_CLIPINFO_LEN];
@@ -57,67 +58,6 @@ static void fm_bank(void) {
   file_res = 0;
 }
 
-/* The marked entries of the folder the browser shows become the clipboard.  The names come
-   from the directory table the last READDIR left in PSRAM, in the same sorted order the
-   menu's bit numbers follow.  noinline: the two buffers belong to this command only. */
-static __attribute__((noinline)) void fm_clip(void) {
-  uint8_t marks[64], ent[4];
-  char name[256];
-  uint8_t mode = snescmd_readbyte(SNESCMD_MCU_PARAM + 9);
-  uint16_t n = snescmd_readshort(SNESCMD_MCU_PARAM + 10);
-  uint32_t out = SRAM_FM_CLIP_ADDR + FM_CLIP_HDR;
-  uint16_t count = 0;
-  uint32_t i;
-
-  fileman_forget();
-  fm_clip_err = FM_ERR_NONE;
-  if(n > FM_MARKS_BYTES * 8) n = FM_MARKS_BYTES * 8;
-  /* the source folder, as the menu keeps it (FILESEL_CWD) */
-  sram_readstrn(file_lfn, snes_get_mcu_param() & 0xffffff, 256);
-  file_lfn[255] = 0;
-  sram_writeblock(file_lfn, SRAM_FM_CLIP_ADDR + 4, 256);
-  for(i = 0; i < n; i++) {
-    if(!(i & 511)) sram_readblock(marks, SRAM_FM_MARKS_ADDR + (i >> 3), sizeof(marks));
-    if(!(marks[(i & 511) >> 3] & (1 << (i & 7)))) continue;
-    sram_readblock(ent, SRAM_DIR_ADDR + i * 4, 4);
-    if(ent[3] == TYPE_PARENT) continue;
-    uint32_t p = ent[0] | ((uint32_t)ent[1] << 8) | ((uint32_t)ent[2] << 16);
-    sram_readstrn(name + 1, SRAM_MENU_ADDR + p + 6, sizeof(name) - 1);
-    char *dot = strchr(name + 1, 1);          /* the hidden extension (get_selected_name) */
-    if(dot) *dot = '.';
-    uint16_t len = strlen(name + 1);
-    if(!len) continue;
-    name[0] = (ent[3] == TYPE_SUBDIR) ? FM_ENT_DIR : FM_ENT_FILE;
-    if(out + len + 2 > SRAM_FM_CLIP_END) {
-      fm_clip_err = FM_ERR_FULL;
-      return;
-    }
-    sram_writeblock(name, out, len + 2);      /* type + name + NUL */
-    out += len + 2;
-    count++;
-  }
-  ent[0] = mode;
-  ent[1] = 0;
-  ent[2] = count & 0xff;
-  ent[3] = count >> 8;
-  sram_writeblock(ent, SRAM_FM_CLIP_ADDR, 4);
-  if(count && (mode == FM_CLIP_COPY || mode == FM_CLIP_CUT)) {
-    fm_clip_count = count;
-    fm_clip_mode = mode;
-  }
-}
-
-/* FM_OP_NAMECHK: would the browser list FM_NAME in the folder it shows?  noinline: the
-   name buffer belongs to this command only. */
-static __attribute__((noinline)) void fm_namechk(void) {
-  char name[FM_NAME_LEN];
-  sram_readstrn(file_lfn, snes_get_mcu_param() & 0xffffff, 256);
-  file_lfn[255] = 0;
-  sram_readstrn(name, SRAM_FM_NAME_ADDR, sizeof(name));
-  name[sizeof(name) - 1] = 0;
-  fm_name_hidden = !file_name_shown(file_lfn, name);
-}
-
 static void fm_stat_error(uint8_t op, uint8_t err) {
   uint8_t b[6] = { FM_MAGIC0, FM_MAGIC1, FM_VERSION, FM_ST_ERROR, op, err };
   sram_writeblock(b, SRAM_FM_STAT_ADDR, sizeof(b));
@@ -146,13 +86,11 @@ void fileman_command(void) {
   fm_name_hidden = 0;
   switch(op) {
     case FM_OP_NAMECHK:
-      fm_namechk();
+    case FM_OP_CLIP:
+      menuaux_cmd(SNES_CMD_FM);   /* the name check and the clipboard (menuaux.c) */
       break;
     case FM_OP_BANK:
       fm_bank();
-      break;
-    case FM_OP_CLIP:
-      fm_clip();
       break;
     case FM_OP_UNCLIP:
       fileman_forget();

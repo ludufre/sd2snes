@@ -221,7 +221,16 @@ typedef struct __attribute__ ((__packed__)) _nes_romprops {
 #define NES_REGION_PAL    1
 #define NES_REGION_DENDY  2
 
+#ifndef CONFIG_MK2
+extern nes_romprops_t nes_romprops;
 void nes_id(nes_romprops_t*, uint8_t *filename);
+#else
+/* No NES core on the Mk.II (load_rom refuses a .nes with the "needs mk3" popup before
+   any detect runs): the record stays all zero, read-only, so every "is this a .nes"
+   test in the load path folds away at compile time and nes_id has nothing to do. */
+extern const nes_romprops_t nes_romprops;
+#define nes_id(props, filename) ((void)0)
+#endif
 uint8_t nes_update_file(uint8_t **filename_ref);
 uint8_t nes_update_romprops(snes_romprops_t*, uint8_t *nes_filename);
 uint32_t nes_load_prg(uint8_t *nes_filename);

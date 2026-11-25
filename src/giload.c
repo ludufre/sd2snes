@@ -36,8 +36,13 @@ typedef struct {
 } gi_cjk_scratch_t;
 SCRATCH_FITS(gi_cjk_scratch_t, SCRATCH_LEAF_BYTES);
 
+/* the language code of gi_cjk_lang, for a file name or a key */
+static const char *gi_cjk_name(void) {
+  return gi_cjk_lang == 8 ? "ja" : "zh";
+}
+
 static void gi_cjk_sheet(void) {
-  if(!gi_cjk_code || !gi_cjk_n) return;
+  if(!gi_cjk_lang || !gi_cjk_n) return;
   if(!scratch_leaf_take(SCR_GI_CJK)) return;
   gi_cjk_scratch_t *s = SCRATCH_LEAF(gi_cjk_scratch_t);
   int n = gi_cjk_n;
@@ -51,8 +56,8 @@ static void gi_cjk_sheet(void) {
   for(int k = 0; k < n; k++)
     sram_writeblock(s->tile, SRAM_GAMEINFO_CJK_ADDR + (uint32_t)k * 64, 64);
   char path[] = "/sd2snes/lang/xx.fnt";
-  path[14] = gi_cjk_code[0];
-  path[15] = gi_cjk_code[1];
+  path[14] = gi_cjk_name()[0];
+  path[15] = gi_cjk_name()[1];
   file_open((const uint8_t *)path, FA_READ);
   if(!file_res) {
     UINT br;
@@ -78,7 +83,7 @@ static void gi_cjk_sheet(void) {
 
 static void gi_cjk_reset(void) {
   gi_cjk_n = 0;
-  gi_cjk_code = CFG.language == 8 ? "ja" : CFG.language == 9 ? "zh" : NULL;
+  gi_cjk_lang = CFG.language == 8 || CFG.language == 9 ? CFG.language : 0;
 }
 
 /* Copy src -> dst (NUL-terminated, bounded), decoding UTF-8 to font byte codes.
@@ -400,10 +405,10 @@ void gameinfo_load(uint8_t *rom_path) {
     {
       const char *lkey = gi_desc_lang_key();
       if(lkey) gi_value_scan(lkey, f->meta.description, sizeof(f->meta.description));
-      if(gi_cjk_code) {              /* a CJK menu: the game's own-language title, when given */
+      if(gi_cjk_lang) {              /* a CJK menu: the game's own-language title, when given */
         char tkey[] = "title_xx";
-        tkey[6] = gi_cjk_code[0];
-        tkey[7] = gi_cjk_code[1];
+        tkey[6] = gi_cjk_name()[0];
+        tkey[7] = gi_cjk_name()[1];
         gi_value_scan(tkey, lt, GI_TITLEX_LEN);
       }
       file_res = 0;                  /* soft, like a missing .yml: the English stays */

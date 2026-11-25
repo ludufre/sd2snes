@@ -97,6 +97,7 @@ echo "== build =="
 # yaml.h is relocated for the same reason one step down (it includes "config.h",
 # which from src/ resolves to the real one and its build-generated autoconf.h).
 cp ../../src/cfg.c  build/cfg_under_test.c  || exit 1
+cp ../../src/cfgload.c build/cfgload_under_test.c || exit 1
 cp ../../src/yaml.c build/yaml_under_test.c || exit 1
 cp ../../src/yaml.h build/yaml.h            || exit 1
 
@@ -138,7 +139,7 @@ done
 build_one() { # <suffix> [extra cflags]
   $CC -O1 -g -Wall -Wno-format -fsanitize=address,undefined ${2:-} $MAPDEFS \
       -I build -I shim_cfg -I shim -I ../../src \
-      cfg_cli.c build/cfg_under_test.c build/yaml_under_test.c build/rtc_under_test.c \
+      cfg_cli.c build/cfg_under_test.c build/cfgload_under_test.c build/yaml_under_test.c build/rtc_under_test.c \
       ../../src/strutil.c \
       -o "build/cfg_cli_$1"
 }
@@ -274,6 +275,14 @@ for cfg in mk2 mk3; do
     $CLI load-dump "$IN" "$GEN/$which.$cfg.bin" || { echo "FAIL  bin-$NAME-$cfg: CLI error"; fail=$((fail+1)); continue; }
     cmp_case "bin-$NAME-$cfg" "$GEN/$which.$cfg.bin" "$G_BIN"
   done
+done
+
+# cfg_load out of reach (its card overlay missing): the session runs on the defaults and the
+# user's config.yml stays byte for byte what it was
+for cfg in mk2 mk3; do
+  CLI=./build/cfg_cli_$cfg
+  $CLI degraded "$GOLDEN/cfg_allchanged.$cfg.yml" "$GEN/degraded.$cfg.yml" || { echo "FAIL  degraded-$cfg: CLI error"; fail=$((fail+1)); continue; }
+  cmp_case "degraded-$cfg" "$GEN/degraded.$cfg.yml" "$GOLDEN/cfg_allchanged.$cfg.yml"
 done
 
 echo "== summary: $pass pass, $fail fail =="

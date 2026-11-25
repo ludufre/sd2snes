@@ -190,5 +190,8 @@ _Static_assert(__builtin_offsetof(fm_stat_t, rm_dirs) == 36, "FMS_RM_DIRS");
 void fileman_command(void);     /* SNES_CMD_FM */
 void fileman_publish(void);     /* FM_CLIPINFO, on every menu load and after each change */
 void fileman_forget(void);      /* empty the clipboard: every game load */
+/* the clipboard's state (fileman.c), built by FM_OP_CLIP in menuovl.c */
+extern uint16_t fm_clip_count;
+extern uint8_t  fm_clip_mode, fm_clip_err, fm_name_hidden;
 
 #endif

@@ -36,10 +36,15 @@ void browser_pos_save(const char *path);
 /* drop dead Recents / Favorites entries and republish both lists to the menu */
 void revalidate_game_lists(void);
 
-/* Stage a clip in the tour's welcome format ("SWV1", snes/utils/gen_welcome.py) at
-   SRAM_ONB_WELCOME_ADDR with SD DMA: nothing may run from PSRAM meanwhile (the tour waits
-   in WRAM, the menu's power-on clip is staged with the console in reset).  1 = staged. */
-int menucmd_stage_clip(const char *path);
+/* Where a command's target comes from: cover, info screen, autoboot, favorites, cheats and
+   delete each exist in a browser flavour and one per game list (menucmd.c; menuovl.c uses
+   them too).  sel_name puts the target's path in file_lfn (raw = keep a list entry's
+   "<rom>\t<patch>" tag), sel_sidecar returns the name its .srm/.yml are keyed off. */
+typedef enum { SEL_BROWSER, SEL_RECENT, SEL_FAV } sel_src_t;
+const uint8_t *sel_list(sel_src_t s);
+uint8_t sel_index(sel_src_t s);
+void sel_name(sel_src_t s, int raw);
+char *sel_sidecar(sel_src_t s);
 /* the menu's optional power-on intro (SNESCMD_BOOT_CLIP): an msu1conv video, its sound intro.pcm */
 #define INTRO_MSU_FILENAME "/sd2snes/intro.msu"
 

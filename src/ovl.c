@@ -30,14 +30,27 @@ _Static_assert(sizeof(FIL) + 8 <= OVL_FIL_RESERVE, "ovl: the loader's FIL outgre
 extern const char fwhdr[];
 #define OVL_BUILD (*(volatile const uint32_t *)(void *)(fwhdr + 12))
 
+/* bit N-1 = overlay N is built (has sources): the Makefile's, from src/ovl/ovl<N>.mk */
+#ifndef OVL_BUILT
+#error "ovl: OVL_BUILT not defined (src/Makefile passes it)"
+#endif
+_Static_assert((OVL_BUILT) > 0 && (OVL_BUILT) < (1 << OVL_MAX), "ovl: OVL_BUILT out of range");
+
 static uint8_t ovl_cur;
 /* why each overlay's file was last refused (0 = not refused): kept until ovl_recheck (menu
    load), so a missing or stale file is read once per menu load, not at every veneer call */
-static uint8_t ovl_fail[OVL_COUNT];
+static uint8_t ovl_fail[OVL_MAX];
 uint8_t ovl_depth;
 uint8_t ovl_err;
-const char ovl1_file[] = "/sd2snes/ovl1." OVL_SFX;
-const char ovl2_file[] = "/sd2snes/ovl2." OVL_SFX;
+/* one name for every overlay: the digit is the id */
+#define OVL_DIGIT  12                    /* "/sd2snes/ovl" */
+static char ovl_path[] = "/sd2snes/ovl0." OVL_SFX;
+
+const char *ovl_file(uint8_t id)
+{
+  ovl_path[OVL_DIGIT] = '0' + id;
+  return ovl_path;
+}
 
 #ifdef OVL_TIMING
 /* Load timing probe (measurement build, make OVL_TIMING=1): DWT cycles of the last load from
@@ -85,21 +98,31 @@ void ovl_forget(void)
 void ovl_recheck(void)
 {
   ovl_cur = 0;
-  for(uint8_t i = 0; i < OVL_COUNT; i++) ovl_fail[i] = 0;
+  for(uint8_t i = 0; i < OVL_MAX; i++) ovl_fail[i] = 0;
+}
+
+/* forget one overlay's refusal: a user action that cannot run without it (a game load) reads
+   the card again, so a file put back after the menu load (Link, Web Manager) is found */
+void ovl_retry(uint8_t id)
+{
+  if(id && id <= OVL_MAX) ovl_fail[id - 1] = 0;
 }
 
 /* a refusal from the card: remembered with its reason (ovl_err) */
 #define OVL_REFUSE() do { ovl_fail[id - 1] = ovl_err; TM_RET(0); } while(0)
 
-/* noinline: the build finds every way into an overlay by the calls to this (ovlreach.py) */
-int __attribute__((noinline)) ovl_ensure(uint8_t id)
+/* Read overlay id's file: whole into the block (dst = the block: header, size, CRC and build
+   checked) or only its header into dst (the menu load's check: magic, build and the size the
+   header gives against the file's, nothing of the block written).  noinline: the build finds
+   every way into an overlay by the calls to this (ovlreach.py). */
+static int __attribute__((noinline)) ovl_read(uint8_t id, uint8_t *dst)
 {
-  static const char *const file[OVL_COUNT] = { ovl1_file, ovl2_file };
   uint8_t *img = (uint8_t *)ptrcache;
-  const ovl_hdr_t *h = (const ovl_hdr_t *)img;
-  uint32_t crc = crc32_init(), size, i;
+  const ovl_hdr_t *h = (const ovl_hdr_t *)dst;
+  uint32_t crc = crc32_init(), size, i, n;
   UINT br = 0;
-  if(!id || id > OVL_COUNT) return 0;   /* (0 is also ovl_cur's "nothing loaded") */
+  if(!id || id > OVL_MAX || !((OVL_BUILT >> (id - 1)) & 1))
+    return 0;                       /* (0 is also ovl_cur's "nothing loaded") */
   if(ovl_cur == id) return 1;
   /* overlay code is running (it would be overwritten), or a module owns the block (a
      session module in a game, or this call comes from inside a module) */
@@ -109,26 +132,45 @@ int __attribute__((noinline)) ovl_ensure(uint8_t id)
     return 0;
   }
   TM_START();
-  module_gate(0);                   /* forget the module image: it is about to be overwritten */
-  ovl_cur = 0;
+  if(dst == img) {
+    module_gate(0);                 /* forget the module image: it is about to be overwritten */
+    ovl_cur = 0;
+  }
   ovl_err = OVL_ERR_MISSING;
-  if(f_open(OVL_FIL, file[id - 1], FA_READ) != FR_OK) OVL_REFUSE();
+  if(f_open(OVL_FIL, ovl_file(id), FA_READ) != FR_OK) OVL_REFUSE();
   ovl_err = OVL_ERR_REFUSED;
   size = f_size(OVL_FIL);
+  n = dst == img ? size : sizeof(*h);
   if(size < sizeof(*h) || size > (uintptr_t)OVL_FIL - (uintptr_t)img
-     || f_read(OVL_FIL, img, size, &br) != FR_OK || br != size) {
+     || f_read(OVL_FIL, dst, n, &br) != FR_OK || br != n) {
     f_close(OVL_FIL);
     OVL_REFUSE();
   }
   f_close(OVL_FIL);
   TM_MARK(0);
+  if(h->magic != OVL_MAGIC(id) || h->build != OVL_BUILD || h->size != size)
+    OVL_REFUSE();
+  if(dst != img) TM_RET(1);         /* the header is right: the CRC waits for the first use */
   for(i = 0; i < size; i++)
     crc = crc32_update(crc, (i >= 12 && i < 16) ? 0 : img[i]);   /* the crc field reads as 0 */
   TM_SINCE(1);
-  if(h->magic != OVL_MAGIC(id) || h->build != OVL_BUILD || h->size != size
-     || crc32_finalize(crc) != h->crc)
+  if(crc32_finalize(crc) != h->crc)
     OVL_REFUSE();
   ovl_cur = id;
   ovl_err = 0;
   TM_RET(1);
+}
+
+int ovl_ensure(uint8_t id)
+{
+  return ovl_read(id, (uint8_t *)ptrcache);
+}
+
+uint8_t ovl_check(void)
+{
+  ovl_hdr_t h;
+  for(uint8_t id = 1; id <= OVL_MAX; id++)
+    if(((OVL_BUILT >> (id - 1)) & 1) && !ovl_read(id, (uint8_t *)&h)) return id;
+  ovl_err = 0;
+  return 0;
 }

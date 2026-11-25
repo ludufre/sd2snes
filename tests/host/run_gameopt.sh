@@ -17,6 +17,7 @@ echo "== build =="
 # Copies in build/ so the shim headers win over the real ones next to the sources (see
 # run_cfg.sh); the two S-RTC converters cfg.c calls are extracted from the real rtc.c.
 cp ../../src/cfg.c     build/cfg_under_test.c     || exit 1
+cp ../../src/cfgload.c build/cfgload_under_test.c || exit 1
 cp ../../src/yaml.c    build/yaml_under_test.c    || exit 1
 cp ../../src/gameopt.c build/gameopt_under_test.c || exit 1
 cp ../../src/yaml.h    build/yaml.h               || exit 1
@@ -49,7 +50,7 @@ build_one() { # <suffix> [extra cflags]
   $CC -O1 -g -Wall -Wno-format -fsanitize=address,undefined ${2:-} $MAPDEFS $inc \
       -Dmain=cfg_cli_main -c cfg_cli.c -o "build/gameopt_cfgcli_$1.o" || return 1
   $CC -O1 -g -Wall -Wno-format -fsanitize=address,undefined ${2:-} $MAPDEFS $inc \
-      gameopt_cli.c build/gameopt_under_test.c build/cfg_under_test.c build/yaml_under_test.c \
+      gameopt_cli.c build/gameopt_under_test.c build/cfg_under_test.c build/cfgload_under_test.c build/yaml_under_test.c \
       build/rtc_under_test.c ../../src/strutil.c build/scratch_under_test.c "build/gameopt_cfgcli_$1.o" \
       -o "build/gameopt_cli_$1"
 }

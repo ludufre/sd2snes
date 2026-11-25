@@ -70,6 +70,16 @@ typedef struct __attribute__ ((__packed__)) _sgb_romprops {
   sgb_header_t header;        /* original header from ROM image */
 } sgb_romprops_t;
 
+extern sgb_romprops_t sgb_romprops;
+
+/* sgb_romprops.core_is_gbc where the load path reads it: a constant 0 on the mk2, which
+   has no GBC core, so the GBC-only branches fold away there. */
+#ifdef CONFIG_MK2
+#define SGB_CORE_IS_GBC 0
+#else
+#define SGB_CORE_IS_GBC (sgb_romprops.core_is_gbc)
+#endif
+
 enum { SGB_BIOS_CHECK = 0, SGB_BIOS_OK = 1, SGB_BIOS_MISMATCH = 2, SGB_BIOS_MISSING = 3 };
 
 /* CRC32 of a whole file, streamed through file_buf.  Shared with gbc.c so the boot

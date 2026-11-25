@@ -97,6 +97,8 @@ extern a26_romprops_t a26_romprops;
 /* detect a .a26 by extension, scan the image and fill *props (never blocks:
    the scan is one linear pass over at most 32KB through a 512B buffer) */
 void a26_id(a26_romprops_t*, uint8_t *filename);
+/* the image scan of a26_id (a26id.c, card overlay 5) */
+void a26_id_scan(a26_romprops_t *props);
 /* swap *filename_ref to the SNES-side player; returns 0 if the player is missing */
 uint8_t a26_update_file(uint8_t **filename_ref);
 /* stage the .a26 image into PSRAM (call after fpga_pgm, before the SNES boots) */

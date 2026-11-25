@@ -340,7 +340,11 @@ typedef struct __attribute__ ((__packed__)) _cfg_block {
 
 int cfg_save(void);
 int cfg_load(void);
-void cfg_defaults(cfg_t *c);       /* every field to its default (cfg_load starts from these) */
+void cfg_defaults(cfg_t *c);
+/* cfg_load's fallback when it cannot run (card overlay missing): defaults, and cfg_save writes
+   nothing for the rest of the session */
+void cfg_load_failed(void);
+extern uint8_t cfg_load_err;     /* why the last cfg_load could not run (OVL_ERR_*), 0 = it ran */       /* every field to its default (cfg_load starts from these) */
 
 int cfg_validity_check_listed_games(const uint8_t *listfilename);
 int cfg_add_listed_game(const uint8_t *listfilename, uint8_t *fn, bool evict_oldest);

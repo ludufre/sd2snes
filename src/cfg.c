@@ -12,6 +12,8 @@
 #include "snes.h"
 #include "util.h"
 #include "gameopt.h"
+#include "cfglist.h"
+#include "cfgint.h"
 
 /* The SNES menu pokes config bytes by hard-coded offset (snes/memmap.i65,
    CFG_*=CFG_ADDR+$nn).  Pinning the C layout to that map is what stops an
@@ -126,7 +128,6 @@ _Static_assert(SRAM_MENU_CFG_ADDR + sizeof(cfg_t) <= SRAM_CHEAT_FLAGS_ADDR,
    player_repeat (the music players move on to the next track), gb_rotate_buttons (Game Boy
    buttons as wired), stop_music_game_info (the menu music keeps playing behind the game
    info), lock_code (no parental lock), font_name (the menu's own font). */
-#define CFG_DEFAULT_IGM_BUTTONS (SNES_BUTTON_L | SNES_BUTTON_R | SNES_BUTTON_Y | SNES_BUTTON_LEFT)
 void cfg_defaults(cfg_t *c) {
   static const uint8_t bsx_time[] = {0x0, 0x3, 0x5, 0x0, 0x8, 0x1, 0x1, 0x0, 0x3, 0x7, 0x9, 0x9};
   memset(c, 0, sizeof(*c));
@@ -185,50 +186,14 @@ void cfg_defaults(cfg_t *c) {
 }
 
 cfg_t CFG;
+/* why config.yml could not be read (OVL_ERR_*), 0 = it was: the menu-load check names ovl6
+   from this even when its header looks good (a corrupt body is refused only at its use).  Set
+   by the veneer of cfg_load (ovl/stub6.c); defined here, where a build that links the overlay's
+   files directly (no veneers) still finds it. */
+uint8_t cfg_load_err;
 extern mcu_status_t STM;
 
-static const char button_names[] = "BYsSudlrAXLR";
-
-/* Gestures the FPGA decodes by exact equality of the pad word (see any core's cheat.v). */
-static const uint16_t cfg_reserved_gestures[] = {
-  SNES_BUTTON_LRET, SNES_BUTTON_LREX, SNES_BUTTON_LRSA,
-  SNES_BUTTON_LRSB, SNES_BUTTON_LRSY, SNES_BUTTON_LRSX
-};
-
-static uint8_t cfg_bitcount16(uint16_t v) {
-  uint8_t n = 0;
-  while(v) { n += v & 1; v >>= 1; }
-  return n;
-}
-
-/* A combo that is a subset of a reserved gesture opens the menu a frame before that gesture
-   completes, leaving the reset to land on an already frozen game. */
-static uint16_t cfg_check_menu_combo(uint16_t combo) {
-  const char *why = NULL;
-  if(!combo) {
-    why = "empty";
-  } else if(cfg_bitcount16(combo) < CFG_MENU_COMBO_MIN_BUTTONS) {
-    why = "too few buttons";
-  } else {
-    for(unsigned i = 0; i < sizeof(cfg_reserved_gestures)/sizeof(cfg_reserved_gestures[0]); i++) {
-      if((cfg_reserved_gestures[i] & combo) == combo) {
-        why = "subset of a reserved gesture";
-        break;
-      }
-    }
-  }
-  if(why) {
-    printf("cfg: menu combo %04X rejected (%s), using %04X\n",
-           combo, why, CFG_DEFAULT_IGM_BUTTONS);
-    return CFG_DEFAULT_IGM_BUTTONS;
-  }
-  if((CFG.ingame_buttons_savestate   & combo) == combo
-  || (CFG.ingame_buttons_loadstate   & combo) == combo
-  || (CFG.ingame_buttons_changestate & combo) == combo) {
-    printf("cfg: menu combo %04X shadows a savestate combo (menu probe runs first)\n", combo);
-  }
-  return combo;
-}
+const char button_names[] = "BYsSudlrAXLR";
 
 /* ---- config.yml serializer ----------------------------------------------
    config.yml is a flat list of "Key: value" lines; per setting only the byte's
@@ -238,36 +203,6 @@ static uint16_t cfg_check_menu_combo(uint16_t combo) {
    independently (yaml_get_itemvalue rewinds, so lookup order is free).
    The file carries no prose: the documentation belongs with the menu entry that
    sets the value, not on the card. */
-typedef enum {
-  CK_BOOL = 0,   /* uint8_t 0/1        <-> true / false */
-  CK_NUM,        /* uint8_t            <-> decimal, optional clamp (see below) */
-  CK_NIB,        /* uint8_t            <-> decimal, masked to 4 bits on load */
-  CK_STR,        /* uint8_t[CFG_STR_LEN] <-> bare scalar */
-  CK_BUTTONS,    /* uint16_t pad mask  <-> "BYsSudlrAXLR" letters */
-  CK_BSXTIME,    /* uint8_t[12] S-RTC  <-> 14 BCD hex digits */
-  CK_SEQ         /* uint8_t[5], 10 nibbles 1..12 <-> "BYsSudlrAXLR" letters in order; a
-                    letter outside them or more than 10 = all zero */
-} cfg_kind_t;
-
-/* clamp = (max << 4) | replacement, 0 = take whatever the file says.  Every max
-   and replacement in use fits in a nibble, and the replacement is not always zero:
-   an out-of-range LEDBrightness means "maximum", an out-of-range ShowCovers means
-   "the default, on".
-
-   RANGE-CHECKED ON THE long, BOTH WAYS, before anything is narrowed (see cfg_load).
-   The file is text and the destination is a uint8_t, so a test made after the
-   narrowing has a blind spot on one side: "> max" alone lets -1 through and stores
-   255, truncating first lets 256 through because it narrows to 0.  Either way the
-   card ships a byte the menu cannot name.  The cfg_clamped and cfg_over golden
-   fixtures pin one side each. */
-typedef struct {
-  const char *key;
-  uint16_t    off;    /* offsetof() into cfg_t -- the menu's CFG map, indirectly */
-  uint8_t     kind;
-  uint8_t     clamp;
-} cfg_item_t;
-
-#define CFG_STR_LEN (sizeof(CFG.skin_name))
 _Static_assert(sizeof(CFG.bgm_name) == CFG_STR_LEN
                && sizeof(CFG.menu_music_folder) == CFG_STR_LEN
                && sizeof(CFG.font_name) == CFG_STR_LEN,
@@ -280,7 +215,7 @@ _Static_assert(SRAM_FAVORITEGAMES_ADDR + MAX_FAVORITE_GAMES * 256L <= SRAM_GAMEI
                "the favorites SRAM mirror runs into SRAM_GAMEINFO_ADDR");
 
 #define CFGI(k, field, kind, clamp) { k, offsetof(cfg_t, field), kind, clamp }
-static const cfg_item_t cfg_items[] = {
+const cfg_item_t cfg_items[] = {
   CFGI(CFG_PAIR_MODE_ALLOWED,           pair_mode_allowed,          CK_BOOL,    0),
   CFGI(CFG_VIDMODE_MENU,                vidmode_menu,               CK_NUM,     0),
   CFGI(CFG_VIDMODE_GAME,                vidmode_game,               CK_NUM,     0),
@@ -372,6 +307,7 @@ static const cfg_item_t cfg_items[] = {
 #undef CFGI
 
 #define CFG_NITEMS (sizeof(cfg_items) / sizeof(cfg_items[0]))
+const unsigned cfg_nitems = CFG_NITEMS;
 
 /* The byte options (true/false and numbers) by their cfg_t offset: the per-game file
    (gameopt.c) takes their keys, values and clamps from here, never a copy. */
@@ -389,7 +325,7 @@ const char *cfg_key_at(uint16_t off, uint8_t *isbool) {
 
 /* A scalar as cfg_load stores it: non-zero is true, a nibble is masked, and the range
    check is on the long, both ways, before the narrowing (see the clamp note above). */
-static uint8_t cfg_scalar(const cfg_item_t *it, long v) {
+uint8_t cfg_scalar(const cfg_item_t *it, long v) {
   if(it->kind == CK_BOOL) return v != 0;
   if(it->kind == CK_NIB)  return v & 0xf;
   if(it->clamp && (v < 0 || v > (long)(it->clamp >> 4))) return it->clamp & 0xf;
@@ -401,8 +337,19 @@ uint8_t cfg_scalar_at(uint16_t off, long v) {
   return it ? cfg_scalar(it, v) : 0;
 }
 
+/* cfg_load could not run (its card overlay is missing or from another build): the session
+   goes on with the defaults, and config.yml is NEVER written -- the user's file would be
+   overwritten with them.  It is read again on the next power-on. */
+static uint8_t cfg_save_blocked;
+void cfg_load_failed(void) {
+  cfg_defaults(&CFG);
+  cfg_save_blocked = 1;
+}
+
 int cfg_save() {
   char buttons[13];
+
+  if(cfg_save_blocked) return 0;
 
   gameopt_swap();      /* a game's own values never reach config.yml: the globals go */
   file_open((uint8_t*)CFG_FILE, FA_CREATE_ALWAYS | FA_WRITE);
@@ -458,105 +405,11 @@ int cfg_save() {
   return 0;
 }
 
-int cfg_load() {
-  int err = 0;
-  /* pre-load defaults: a key missing from the file keeps its default (cfg_defaults) */
-  cfg_defaults(&CFG);
-  yaml_file_open(CFG_FILE, FA_READ);
-  if(file_res) {
-    err = file_res;
-  }
-  if(!err) {
-    yaml_token_t tok;
-    for(unsigned i = 0; i < CFG_NITEMS; i++) {
-      const cfg_item_t *it = &cfg_items[i];
-      uint8_t *p = (uint8_t*)&CFG + it->off;
-      long v;
-
-      if(!yaml_get_itemvalue(it->key, &tok)) continue;
-      switch(it->kind) {
-        case CK_STR:
-          /* strncpy, NOT strlcpy_nul: the WHOLE cfg_t is blitted into the shared
-             BSRAM (cfg_load_to_menu), so a string field's tail travels with the
-             struct and the zero padding keeps a longer previous value out of that
-             window. */
-          strncpy((char*)p, tok.stringvalue, CFG_STR_LEN - 1);
-          p[CFG_STR_LEN - 1] = 0;
-          break;
-        case CK_BUTTONS: {
-          uint16_t bits = cfg_buttons_string2bits(tok.stringvalue);
-          memcpy(p, &bits, sizeof(bits));
-          break;
-        }
-        case CK_BSXTIME:
-          {
-          /* Hex digits, by shifting: strtoll(..., 16) pulled the 64-bit division routines
-             into the image.  What strtoll took is still taken: leading white space, an
-             optional sign, an optional "0x", digits up to the first non-hex character,
-             and a value that saturates (at LLONG_MAX, as strtoll) instead of wrapping.
-             A minus reads as 0: no negative time means anything.
-             The value only reaches the clock as a real date -- the 14 low digits all
-             decimal and the month 01..12 -- because bcdtime2srtctime() copies a month of
-             up to 165 as is and the menu's clock editor indexes its month table with that
-             byte.  Anything else (0, a minus, a saturated value, a stray A-F digit) keeps
-             the default the struct already holds. */
-          uint64_t v = 0, t;
-          const char *h = tok.stringvalue;
-          unsigned d;
-          int neg;
-          while(*h == ' ' || (unsigned)(*h - '\t') <= (unsigned)('\r' - '\t')) h++;
-          neg = (*h == '-');
-          if(neg || *h == '+') h++;
-          if(h[0] == '0' && (h[1] | 0x20) == 'x') h += 2;
-          for(; ; h++) {
-            d = (unsigned)*h - '0';
-            if(d > 9) { d = ((unsigned)*h | 0x20) - 'a'; if(d > 5) break; d += 10; }
-            v = (v >> 59) ? 0x7fffffffffffffffULL : (v << 4) | d;
-          }
-          if(neg) v = 0;
-          for(t = v, d = 0; d < 14 && (t & 0xf) <= 9; d++, t >>= 4);
-          d = (d == 14) ? (unsigned)(v >> 32) & 0xff : 0;     /* BCD month */
-          if(d - 1 < 0x12) bcdtime2srtctime(v, p);
-          }
-          break;
-        case CK_SEQ: {
-          const char *s = tok.stringvalue;
-          unsigned i;
-          memset(p, 0, 5);
-          for(i = 0; s[i]; i++) {
-            const char *c = strchr(button_names, s[i]);
-            if(i >= 10 || !c) {           /* not a button, or an 11th: no code at all */
-              memset(p, 0, 5);
-              break;
-            }
-            p[i >> 1] |= (uint8_t)((c - button_names + 1) << ((i & 1) ? 0 : 4));
-          }
-          break;
-        }
-        default:
-          /* Numeric and boolean scalars.  The type check is MANDATORY: one token is
-             reused for every key and yaml_detect_value fills only the field matching
-             the type it detected, so reading the other one picks up a stale value from
-             an earlier key.  A number on a boolean key (and vice versa) is accepted --
-             non-zero is true, true is one -- anything else keeps the default. */
-          if(tok.type == YAML_BOOL)      v = tok.boolvalue ? 1 : 0;
-          else if(tok.type == YAML_LONG) v = tok.longvalue;
-          else break;
-          *p = cfg_scalar(it, v);
-          break;
-      }
-    }
-  }
-  yaml_file_close();
-  CFG.ingame_buttons_menu = cfg_check_menu_combo(CFG.ingame_buttons_menu);
-  return err;
-}
-
 /* Cap for a given list file.  Favorites holds more entries than Recents; the
    shared list functions below pick the right cap by filename.  Compare by
    CONTENT (not pointer): FAVORITES_FILE expands to a string literal whose
    merging across call sites is not guaranteed. */
-static int listed_game_cap(const uint8_t *listfilename) {
+int listed_game_cap(const uint8_t *listfilename) {
   return !strcmp((const char*)listfilename, (const char*)FAVORITES_FILE)
        ? MAX_FAVORITE_GAMES : MAX_RECENT_GAMES;
 }
@@ -610,7 +463,7 @@ static void listed_game_display_key(const TCHAR *entry, TCHAR *out) {
    list that an older firmware corrupted. */
 
 /* Build "<listfilename>.tmp" into out (out must be >= strlen(list)+5). */
-static void listed_game_tmp_path(const uint8_t *listfilename, TCHAR *out, size_t outsz) {
+void listed_game_tmp_path(const uint8_t *listfilename, TCHAR *out, size_t outsz) {
   strlcpy_nul(out, (const char*)listfilename, outsz - 4);
   strncat(out, ".tmp", 5);
 }
@@ -618,7 +471,7 @@ static void listed_game_tmp_path(const uint8_t *listfilename, TCHAR *out, size_t
 /* Finish a stream-rewrite: close the temp `dst`, then on success swap it in for
    `listfilename` (drop original, rename temp -> original).  On a write/close
    error the original is left untouched and the temp discarded.  Returns 0 / <0. */
-static int listed_game_commit(const uint8_t *listfilename, const TCHAR *tmppath, FIL *dst) {
+int listed_game_commit(const uint8_t *listfilename, const TCHAR *tmppath, FIL *dst) {
   if(f_close(dst) != FR_OK) {
     f_unlink(tmppath);
     return -1;
@@ -755,35 +608,6 @@ int cfg_add_listed_game_patched(const uint8_t *listfilename, uint8_t *fn,
 
 int cfg_add_listed_game(const uint8_t *listfilename, uint8_t *fn, bool evict_oldest) {
   return cfg_add_listed_game_patched(listfilename, fn, NULL, evict_oldest);
-}
-
-int cfg_remove_listed_game(const uint8_t *listfilename, uint8_t index_to_remove) {
-  int cap = listed_game_cap(listfilename);
-  int index = 0, written = 0;
-  TCHAR entry[256];
-  TCHAR tmppath[80];
-  FIL dst;
-
-  /* Stream all valid entries except the one at file index `index_to_remove`
-     (the caller already mapped any displayed/sorted position to the file index
-     via listed_game_resolve_index) into a temp file, then swap it in.  Garbage
-     entries are dropped (self-heal). */
-  listed_game_tmp_path(listfilename, tmppath, sizeof(tmppath));
-  if(f_open(&dst, tmppath, FA_CREATE_ALWAYS | FA_WRITE) != FR_OK) return -1;
-  file_open(listfilename, FA_READ);
-  if(file_status != FILE_ERR) {
-    while(written < cap) {
-      f_gets(entry, 255, &file_handle);
-      if(*entry == 0) break;
-      if(*entry != '/') continue;                 /* skip garbage */
-      if(index++ == index_to_remove) continue;    /* drop the entry being removed */
-      f_puts(entry, &dst);
-      f_putc(0, &dst);
-      written++;
-    }
-  }
-  file_close();
-  return listed_game_commit(listfilename, tmppath, &dst);
 }
 
 int cfg_get_listed_game_raw(const uint8_t *listfilename, uint8_t *fn, uint8_t index) {
@@ -987,21 +811,6 @@ int cfg_get_autoboot_rom(uint8_t *fn) {
   f_gets((TCHAR*)fn, 255, &file_handle);
   file_close();
   return (fn[0] == 0) ? 1 : 0;
-}
-
-int cfg_set_autoboot_rom(const uint8_t *fn) {
-  int err = 0;
-  TCHAR fqfn[256];
-  fqfn[0] = 0;
-  if(fn[0] != '/') {
-    strlcpy_nul(fqfn, (const char*)file_path, sizeof(fqfn));
-  }
-  strncat(fqfn, (const char*)fn, 256 - strlen(fqfn) - 1);
-  file_open(AUTOBOOT_FILE, FA_CREATE_ALWAYS | FA_WRITE);
-  err = f_puts((const TCHAR*)fqfn, &file_handle);
-  err |= (f_putc(0, &file_handle) == EOF) ? 1 : 0;
-  file_close();
-  return err;
 }
 
 int cfg_clr_autoboot_rom() {

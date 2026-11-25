@@ -102,51 +102,6 @@ void sufami_slotb_empty(void) {
   sram_memset(SUFAMI_SLOTB_ROM_ADDR, 0x40, 0x00);
 }
 
-void sufami_stage_slotb_rom(void) {
-  uint8_t  hdr[0x38];
-  uint32_t fsize, base, loaded, sz;
-
-  sufami_rom_mask_b = 0;
-  sufami_slotb_ramsize = 0;
-  if(!sufami_slotb_path[0]) { sufami_slotb_empty(); return; }
-
-  /* Peek at the header before staging: an .st that is not actually a minicart (or
-     is the base BIOS) must leave the slot empty rather than be handed to the ST BIOS
-     as a cart.  Bare dumps only, same as Slot A -- see smc_id. */
-  file_open((uint8_t*)sufami_slotb_path, FA_READ);
-  if(file_res) { file_close(); file_res = 0; sufami_slotb_empty(); return; }
-  fsize = file_handle.fsize;
-  base = ((fsize & 0xffff) == 0x200) ? 0x200 : 0;   /* same test load_sram_offload uses */
-  file_readblock(hdr, base, sizeof(hdr));
-  file_close();
-  file_res = 0;
-
-  if(!smc_is_sufami_minicart(hdr)) {
-    DBG_SUFAMI printf("Sufami Slot B: %s is not a minicart, slot left empty\n", sufami_slotb_path);
-    sufami_slotb_empty();
-    return;
-  }
-
-  loaded = load_sram_offload((uint8_t*)sufami_slotb_path, SUFAMI_SLOTB_ROM_ADDR,
-                             LOADRAM_AUTOSKIP_HEADER);
-  if(file_res || !loaded) {
-    DBG_SUFAMI printf("Sufami Slot B: load failed (%d), slot left empty\n", file_res);
-    file_res = 0;
-    sufami_slotb_empty();
-    return;
-  }
-
-  sz = 1;
-  while(sz < (fsize - base)) sz <<= 1;
-  if(sz > SUFAMI_ROM_MASK_MAX + 1) sz = SUFAMI_ROM_MASK_MAX + 1;
-  sufami_rom_mask_b = sz - 1;
-  /* The Slot B cart's OWN header byte 0x37, read back from the staged image: its save
-     size has nothing to do with the Slot A cart's, which is exactly why the FPGA
-     carries a second SaveRAM mask. */
-  sufami_slotb_ramsize = (uint32_t)sram_readbyte(SUFAMI_SLOTB_ROM_ADDR + 0x37) * 2048;
-  DBG_SUFAMI printf("Sufami Slot B: ROM=%ldKB SRAM=%ldKB\n", sz >> 10, sufami_slotb_ramsize >> 10);
-}
-
 void sufami_stage_slotb(const uint8_t *rom_path, uint8_t sel) {
   sufami_clear();
   if(!rom_path || !path_is_st((const char*)rom_path)) return;

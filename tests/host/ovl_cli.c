@@ -113,7 +113,7 @@ static void untouched(const char *what) {
 int main(int argc, char **argv) {
   uint8_t *img;
   long n, fit;
-  if(argc != 7) { printf("usage: ovl_cli good.ovl fw.hdr big-fit.ovl big-over.ovl other-build.ovl good2.ovl\n"); return 2; }
+  if(argc != 8) { printf("usage: ovl_cli good.ovl fw.hdr big-fit.ovl big-over.ovl other-build.ovl good2.ovl good3.ovl\n"); return 2; }
   disk = calloc(NSECT, 512);
   if(!disk) return 2;
   if(f_mount(&fs, "", 0) != FR_OK || f_mkfs("", 1, 0) != FR_OK) { printf("  FAIL mkfs\n"); return 1; }
@@ -233,7 +233,7 @@ int main(int argc, char **argv) {
   if(gates) { printf("  FAIL a live module was dropped\n"); fails++; }
   live = 0;
   check("id 0", ovl_ensure(0), 0);
-  check("id past OVL_COUNT", ovl_ensure(OVL_COUNT + 1), 0);
+  check("id past OVL_MAX", ovl_ensure(OVL_MAX + 1), 0);
   check("good image again", ovl_ensure(OVL_ID_MENU1), 1);
   ovl_depth = 1;
   check("nested call, same image", ovl_ensure(OVL_ID_MENU1), 1);
@@ -266,6 +266,59 @@ int main(int argc, char **argv) {
     check("overlay 2 fixed, before the recheck", ovl_ensure(OVL_ID_MENU2), 0);
     ovl_recheck();
     check("overlay 2 fixed, after the recheck", ovl_ensure(OVL_ID_MENU2), 1);
+
+    /* the menu load's check: headers only, the block (overlay 1, loaded) left alone */
+    {
+      long n3;
+      uint8_t *good3 = slurp(argv[7], &n3);
+      static uint8_t blk[IMG_AREA];
+      ovl_recheck();
+      check("overlay 1 before the check", ovl_ensure(OVL_ID_MENU1), 1);
+      memcpy(blk, ptrcache, sizeof(blk));
+      if(ovl_check()) { printf("  FAIL check, both good: overlay %d named\n", ovl_check()); fails++; }
+      why("check, both good", 0);
+      if(memcmp(blk, ptrcache, sizeof(blk))) { printf("  FAIL check: the block was written\n"); fails++; }
+      f_unlink("/sd2snes/ovl1.im3");
+      check("overlay 1 still loaded after the check", ovl_ensure(OVL_ID_MENU1), 1);
+      put("/sd2snes/ovl1.im3", good, good_len);
+      /* ovl2 missing / of another build / its body corrupt under a good header */
+      f_unlink("/sd2snes/ovl2.im3");
+      ovl_recheck();
+      if(ovl_check() != 2) { printf("  FAIL check, ovl2 missing: not named\n"); fails++; }
+      why("check, ovl2 missing", OVL_ERR_MISSING);
+      check("ovl2 missing, remembered", ovl_ensure(OVL_ID_MENU2), 0);
+      img = slurp(argv[6], &n);
+      img[4] ^= 0x80;                           /* the build id */
+      put("/sd2snes/ovl2.im3", img, n);
+      ovl_recheck();
+      if(ovl_check() != 2) { printf("  FAIL check, ovl2 of another build: not named\n"); fails++; }
+      why("check, ovl2 of another build", OVL_ERR_REFUSED);
+      memcpy(img, good2, n2);
+      img[n2 - 1] ^= 0x01;                      /* the body: only the CRC can tell */
+      put("/sd2snes/ovl2.im3", img, n);
+      ovl_recheck();
+      if(ovl_check()) { printf("  FAIL check, ovl2 body corrupt: the header check read the body\n"); fails++; }
+      check("ovl2 body corrupt, refused at its first use", ovl_ensure(OVL_ID_MENU2), 0);
+      why("ovl2 body corrupt, refused at its first use", OVL_ERR_REFUSED);
+      put("/sd2snes/ovl2.im3", img, 8);         /* shorter than a header */
+      ovl_recheck();
+      if(ovl_check() != 2) { printf("  FAIL check, ovl2 shorter than a header: not named\n"); fails++; }
+      free(img);
+      put("/sd2snes/ovl2.im3", good2, n2);
+      /* ovl1 bad: it is the one named, first */
+      f_unlink("/sd2snes/ovl1.im3");
+      ovl_recheck();
+      if(ovl_check() != 1) { printf("  FAIL check, ovl1 missing: not named first\n"); fails++; }
+      put("/sd2snes/ovl1.im3", good, good_len);
+      /* an overlay this build does not have: never loaded, never checked */
+      put("/sd2snes/ovl3.im3", good3, n3);
+      ovl_recheck();
+      check("overlay 3, not built", ovl_ensure(3), 0);
+      f_unlink("/sd2snes/ovl3.im3");
+      if(ovl_check()) { printf("  FAIL check, ovl3 missing but not built: named\n"); fails++; }
+      if(strcmp(ovl_file(3), "/sd2snes/ovl3.im3")) { printf("  FAIL ovl_file(3) = %s\n", ovl_file(3)); fails++; }
+      free(good3);
+    }
     free(good2);
   }
 

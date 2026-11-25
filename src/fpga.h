@@ -48,84 +48,99 @@ extern uint8_t SPI_OFFLOAD;
 extern const uint8_t *fpga_config;
 extern uint8_t fpga_boot_led;
 
-#define FPGA_CX4 ((const uint8_t*)"/sd2snes/fpga_cx4." FPGA_CONF_EXT)
-#define FPGA_OBC1 ((const uint8_t*)"/sd2snes/fpga_obc1." FPGA_CONF_EXT)
-#define FPGA_COL20 ((const uint8_t*)"/sd2snes/fpga_col20." FPGA_CONF_EXT)
-#define FPGA_GSU ((const uint8_t*)"/sd2snes/fpga_gsu." FPGA_CONF_EXT)
+/* The core files.  Each is ONE object of the firmware (memory.c), not a string literal:
+   romprops.fpga_conf and fpga_config are compared by address (== FPGA_DSP, savestate.c,
+   cheat.c, netblk.c...), and a card overlay (ovl.h) is linked apart from the firmware -- a
+   literal there would be the overlay's own copy, which no such test matches, in a block the
+   next overlay overwrites.  Through these names the overlay gets the firmware's objects
+   (ovl/ovlptr.py fails the build on an overlay that stores an address of its own). */
+#define FPGA_FILE(n) ((const uint8_t*)fpga_file_##n)
+extern const uint8_t fpga_file_cx4[], fpga_file_obc1[], fpga_file_col20[], fpga_file_gsu[],
+                     fpga_file_gsu3[], fpga_file_sa1[], fpga_file_sdd1[], fpga_file_sgb[],
+                     fpga_file_nes[], fpga_file_nes_mmc3[], fpga_file_nes_k[],
+                     fpga_file_nes_mmc5[], fpga_file_spc7110[], fpga_file_sms[], fpga_file_a26[],
+                     fpga_file_atari[], fpga_file_gbc[], fpga_file_base[], fpga_file_basex[],
+                     fpga_file_bsx[], fpga_file_dsp[], fpga_file_dspx[], fpga_file_st0011[],
+                     fpga_file_st0018[], fpga_file_xc[], fpga_file_bootleg[], fpga_file_mini[],
+                     fpga_file_test[];
+#define FPGA_CX4 FPGA_FILE(cx4)
+#define FPGA_OBC1 FPGA_FILE(obc1)
+#define FPGA_COL20 FPGA_FILE(col20)
+#define FPGA_GSU FPGA_FILE(gsu)
 /* FX3-only GSU variant (pipelined FX3 CPU), both boards; on the Mk.II it also
    drops the MSU-1 audio DAC.  Selected by smc.c for every Super FX 3 cart. */
-#define FPGA_GSU3 ((const uint8_t*)"/sd2snes/fpga_gsu3." FPGA_CONF_EXT)
-#define FPGA_SA1 ((const uint8_t*)"/sd2snes/fpga_sa1." FPGA_CONF_EXT)
-#define FPGA_SDD1 ((const uint8_t*)"/sd2snes/fpga_sdd1." FPGA_CONF_EXT)
-#define FPGA_SGB ((const uint8_t*)"/sd2snes/fpga_sgb." FPGA_CONF_EXT)
+#define FPGA_GSU3 FPGA_FILE(gsu3)
+#define FPGA_SA1 FPGA_FILE(sa1)
+#define FPGA_SDD1 FPGA_FILE(sdd1)
+#define FPGA_SGB FPGA_FILE(sgb)
 /* NES core (fpganes adaptado, verilog/sd2snes_nes) -- mk3-only: so existe
    fpga_nes.bi3; nenhum .bit mk2 e' planejado (ver nes.c). */
-#define FPGA_NES ((const uint8_t*)"/sd2snes/fpga_nes." FPGA_CONF_EXT)
+#define FPGA_NES FPGA_FILE(nes)
 /* The other two NES cores: same sources and renderer, each with the mapper families of
    the others compiled out (verilog/sd2snes_nes_mmc3, sd2snes_nes_k).  nes_core_for()
    (nes.c) maps the mapper number to one of the three. */
-#define FPGA_NES_MMC3 ((const uint8_t*)"/sd2snes/fpga_nes_mmc3." FPGA_CONF_EXT)
-#define FPGA_NES_K ((const uint8_t*)"/sd2snes/fpga_nes_k." FPGA_CONF_EXT)
+#define FPGA_NES_MMC3 FPGA_FILE(nes_mmc3)
+#define FPGA_NES_K FPGA_FILE(nes_k)
 /* NES core variant for MMC5 (mapper 5) cartridges (verilog/sd2snes_nes_mmc5): the NES core
    with the MMC5 as its only mapper and the MMC5 video-bridge commands.  mk3-only like the
    NES core; selected by nes_update_romprops() for mapper 5. */
-#define FPGA_NES_MMC5 ((const uint8_t*)"/sd2snes/fpga_nes_mmc5." FPGA_CONF_EXT)
-#define FPGA_SPC7110 ((const uint8_t*)"/sd2snes/fpga_spc7110." FPGA_CONF_EXT)
-#define FPGA_SMS ((const uint8_t*)"/sd2snes/fpga_sms." FPGA_CONF_EXT)
+#define FPGA_NES_MMC5 FPGA_FILE(nes_mmc5)
+#define FPGA_SPC7110 FPGA_FILE(spc7110)
+#define FPGA_SMS FPGA_FILE(sms)
 /* Atari 2600 core of the mk3 (verilog/sd2snes_a26): only fpga_a26.bi3 exists.  The mk2
    runs a different core, FPGA_ATARI below. */
-#define FPGA_A26 ((const uint8_t*)"/sd2snes/fpga_a26." FPGA_CONF_EXT)
+#define FPGA_A26 FPGA_FILE(a26)
 /* Atari 2600 on the mk2 (verilog/sd2snes_atari, the STorm2600 core by AndinhoNFS): a
    different core with its own contract -- ROM read from PSRAM, mapper/run in register 3
    of the $2020-$202F window (a26_regs.v), written by the player.  See atari.h. */
-#define FPGA_ATARI ((const uint8_t*)"/sd2snes/fpga_atari." FPGA_CONF_EXT)
+#define FPGA_ATARI FPGA_FILE(atari)
 /* Game Boy Color core (verilog/sd2snes_gbc, the SGB core promoted to CGB) -- mk3-only:
    only fpga_gbc.bi3 exists, no mk2 .bit is planned (see gbc.c; on the mk2 a .gb/.gbc
    keeps booting the SGB core).  Selected by gbc_id() through sgb_update_romprops. */
-#define FPGA_GBC ((const uint8_t*)"/sd2snes/fpga_gbc." FPGA_CONF_EXT)
-#define FPGA_BASE ((const uint8_t*)"/sd2snes/fpga_base." FPGA_CONF_EXT)
+#define FPGA_GBC FPGA_FILE(gbc)
+#define FPGA_BASE FPGA_FILE(base)
 /* mk2-only variant of the base core (verilog/sd2snes_basex: the same source with BASE_EXT).
    The Spartan-3 base core leaves the cartridge-specific address decoder extensions out so
    that it meets timing; this one keeps them: Sufami Turbo, the Gamars window and the BS
    Memory Pack slot / BS-LoROM remap. Chosen in load_reconfigure_fpga() -- never stored in
    romprops.fpga_conf, so every "is this the base core" test still sees the base core. */
-#define FPGA_BASEX ((const uint8_t*)"/sd2snes/fpga_basex." FPGA_CONF_EXT)
+#define FPGA_BASEX FPGA_FILE(basex)
 /* mk2-only variant of the base core (verilog/sd2snes_bsx: the same source with BSX_MK2) with
    the BS-X satellite receiver for the over-the-air program download (bsx.v), which does not
    fit next to the rest in fpga_base/fpga_basex on the Spartan-3.  Loaded for every BS-X cart
    (mapper 3), chosen like FPGA_BASEX.  It is built on the lean base core: no Sufami Turbo,
    Gamars, BS Memory Pack slot or BS-LoROM remap (FPGA_BASEX has those).  The mk3 has the
    receiver in fpga_base. */
-#define FPGA_BSX ((const uint8_t*)"/sd2snes/fpga_bsx." FPGA_CONF_EXT)
-#define FPGA_DSP ((const uint8_t*)"/sd2snes/fpga_dsp." FPGA_CONF_EXT)
+#define FPGA_BSX FPGA_FILE(bsx)
+#define FPGA_DSP FPGA_FILE(dsp)
 /* mk2-only variant of the dsp core (verilog/sd2snes_dspx: the same source with DSP_COMP).
    The Spartan-3 dsp core leaves the event cart logic (Campus Challenge '92 / PowerFest '94
    map, select latch and round timer) out so that it meets timing; this one keeps it.
    Chosen by load_chip_core() -- romprops.fpga_conf stays FPGA_DSP, so every "is this the
    dsp core" test still sees the dsp core. */
-#define FPGA_DSPX ((const uint8_t*)"/sd2snes/fpga_dspx." FPGA_CONF_EXT)
+#define FPGA_DSPX FPGA_FILE(dspx)
 /* Dedicated ST011 core (verilog/sd2snes_st0011): the uPD96050's 16384-word
    program is fetched from the Bus 2 SRAM through a block-RAM cache, which has no
    room in fpga_dsp next to the DSP1-4 on-chip program ROM. ST010 stays on
    fpga_dsp. Exists for both mk2 (.bit) and mk3 (.bi3). */
-#define FPGA_ST0011 ((const uint8_t*)"/sd2snes/fpga_st0011." FPGA_CONF_EXT)
-#define FPGA_ST0018 ((const uint8_t*)"/sd2snes/fpga_st0018." FPGA_CONF_EXT)
+#define FPGA_ST0011 FPGA_FILE(st0011)
+#define FPGA_ST0018 FPGA_FILE(st0018)
 /* Xeno Crisis: a soft Cortex-M0 runs the cartridge's RP2040 firmware (src/xc.c) */
-#define FPGA_XC ((const uint8_t*)"/sd2snes/fpga_xc." FPGA_CONF_EXT)
+#define FPGA_XC FPGA_FILE(xc)
 /* Copy-protected unlicensed LoROM bootlegs (verilog/sd2snes_bootleg): fpga_base
    plus the protection latch/ALU of the Pokemon/KOF2000/Soul Blade/Tekken 2 carts.
    Picked by ROM CRC32 in bootleg.c; the variant travels in chipfeat[2:0]. */
-#define FPGA_BOOTLEG ((const uint8_t*)"/sd2snes/fpga_bootleg." FPGA_CONF_EXT)
+#define FPGA_BOOTLEG FPGA_FILE(bootleg)
 /* mk2: boot-display bootstrap config ("fpga_mini"), loaded from SD instead of
    baked into the firmware to reclaim ~21 KB of the tight 128 KB flash. See
    fpga_rompgm(). mk3/mk3-stm32 keep it embedded (cfgware). */
-#define FPGA_MINI ((const uint8_t*)"/sd2snes/fpga_mini." FPGA_CONF_EXT)
+#define FPGA_MINI FPGA_FILE(mini)
 /* RAM wiring test core (verilog/sd2snes_test), used by the menu's "Memory test" entry.
    The only core that wires the MCU to RAM1 (the runtime cores leave RAM_DATA/RAM_ADDR
    undriven), and the same one the official diagnostic firmware uses -- so a result from
    the menu is comparable with one from that image.  Loaded on demand and never left
    configured: main()'s outer loop puts fpga_base back on the next menu boot. */
-#define FPGA_MEMTEST ((const uint8_t*)"/sd2snes/fpga_test." FPGA_CONF_EXT)
+#define FPGA_MEMTEST FPGA_FILE(test)
 #define FPGA_ROM ((const uint8_t*)"rom")
 
 #define FPGA_TEST_TOKEN	(0xa5)

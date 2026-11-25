@@ -90,7 +90,11 @@ _Static_assert(NESAVE_WINDOW_ADDR == NES_PSRAM_CARTRAM_ADDR,
 
 /* ~64B como o sgb_romprops: pequeno demais pra justificar AHB (o gotcha de
    .bss mira buffers de centenas de bytes); espelha o precedente do SGB. */
+#ifndef CONFIG_MK2
 nes_romprops_t nes_romprops;
+#else
+const nes_romprops_t nes_romprops;
+#endif
 
 #ifndef CONFIG_MK2
 
@@ -1556,13 +1560,6 @@ uint32_t nes_load_prg(uint8_t *nes_filename) {
 
 #else /* CONFIG_MK2: stubs no-op -- suporte NES e' mk3-only (sem fpga_nes.bit
          pro Spartan-3 e a flash de 128KB do LPC1754 nao paga o loader) */
-
-void nes_id(nes_romprops_t* props, uint8_t *filename) {
-  (void)filename;
-  props->has_nes = 0;
-  props->error = MENU_ERR_OK;
-  props->error_param = NULL;
-}
 
 uint8_t nes_update_file(uint8_t **filename_ref) {
   (void)filename_ref;

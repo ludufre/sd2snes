@@ -86,7 +86,7 @@ static const char gi_fb_str[][3] = {
 #define GI_CJK_FIRST 0x2E80             /* kana, ideographs, full-width forms (build_const) */
 uint16_t gi_cjk_cp[GI_CJK_MAX] IN_AHBRAM;   /* written before read (gi_cjk_n) */
 uint8_t  gi_cjk_n;
-const char *gi_cjk_code;         /* "ja"/"zh" while the menu language is CJK, else NULL */
+uint8_t  gi_cjk_lang;            /* gameinfo_int.h */
 
 
 /* index of an ideograph for this game (a new one is added); -1 = the table is full */
@@ -103,7 +103,7 @@ static int gi_cjk_index(uint32_t cp) {
  * typographic stand-in when it has not, '?' otherwise. */
 int gi_cp_emit(uint32_t cp, uint8_t *out) {
   uint8_t b = 0;
-  if(gi_cjk_code && cp >= GI_CJK_FIRST && cp <= 0xFFFF) {
+  if(gi_cjk_lang && cp >= GI_CJK_FIRST && cp <= 0xFFFF) {
     int k = gi_cjk_index(cp);
     if(k >= 0) { out[0] = 0xFF; out[1] = (uint8_t)(0x80 + k); return 2; }
     out[0] = '?';
@@ -129,11 +129,11 @@ int gi_cp_emit(uint32_t cp, uint8_t *out) {
 /* gi_cp_emit for the file manager's text viewer (module api font_cp): no CJK glyphs, those
  * belong to the Ficha's sheet. */
 int gameinfo_font_cp(uint32_t cp, uint8_t *out) {
-  const char *code = gi_cjk_code;
+  uint8_t lang = gi_cjk_lang;
   int n;
-  gi_cjk_code = NULL;
+  gi_cjk_lang = 0;
   n = gi_cp_emit(cp, out);
-  gi_cjk_code = code;
+  gi_cjk_lang = lang;
   return n;
 }
 

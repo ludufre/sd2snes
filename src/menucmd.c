@@ -11,7 +11,7 @@
 #include "filetypes.h"
 #include "memory.h"
 #include "netblk.h"
-#include "linkplay.h"  /* lr_class, lr_entry_cut, lr_fp_at: the game of an online room */
+#include "linkmenu.h"  /* the game of an online room (card overlay 4) */
 #include "radio.h"
 #include "snes.h"
 #include "cover.h"
@@ -30,6 +30,8 @@
 #include "pcmplay.h"
 #include "module.h"
 #include "menucmd.h"
+#include "menuovl.h"
+#include "menuaux.h"
 #include "fileman.h"
 #include "gameopt.h"
 #include "ovl.h"      /* a patched list launch needs ovl2 (menucmd_launch_rom) */
@@ -86,15 +88,13 @@ static NO_INLINE char *listed_game_sidecar_source(const uint8_t *listfile) {
 /* Where a command's target comes from: cover, info screen, autoboot, favorites,
    cheats and delete each exist in a browser flavour and one per game list, and this
    is the only thing that differs between them. */
-typedef enum { SEL_BROWSER, SEL_RECENT, SEL_FAV } sel_src_t;
-
-static const uint8_t *sel_list(sel_src_t s) {
+const uint8_t *sel_list(sel_src_t s) {
   return (s == SEL_FAV) ? FAVORITES_FILE : LAST_FILE;
 }
 
 /* The list index the menu left in MCU_PARAM, mapped back to storage order.
    Identity for recents; only sorted favorites permute. */
-static uint8_t sel_index(sel_src_t s) {
+uint8_t sel_index(sel_src_t s) {
   if(s == SEL_BROWSER) return 0;   /* no list index: MCU_PARAM holds the browser selection */
   return listed_game_resolve_index(sel_list(s), snes_get_mcu_param() & 0xff);
 }
@@ -103,7 +103,7 @@ static uint8_t sel_index(sel_src_t s) {
    "<rom>\t<patch>" tag, which the browser has no equivalent of.  For the browser
    MCU_PARAM is filled like LOADROM's params (cwd + selected entry), so
    get_selected_name works for all of these. */
-static void sel_name(sel_src_t s, int raw) {
+void sel_name(sel_src_t s, int raw) {
   if(s == SEL_BROWSER) {
     get_selected_name(file_lfn);
   } else if(raw) {
@@ -116,7 +116,7 @@ static void sel_name(sel_src_t s, int raw) {
 /* The name the target's sidecar files (.srm/.yml) are keyed off.  For a list entry
    that is the PATCH of a patched game (see listed_game_sidecar_source); the browser
    has no tag to parse. */
-static NO_INLINE char *sel_sidecar(sel_src_t s) {
+NO_INLINE char *sel_sidecar(sel_src_t s) {
   if(s == SEL_BROWSER) {
     get_selected_name(file_lfn);
     return (char*)file_lfn;
@@ -144,28 +144,6 @@ static void gameinfo_from(sel_src_t s) {
   gameinfo_fmv_touch();
 }
 
-/* RAW so the patch tag is stored in autoboot.cfg (round-trips on NUL);
-   SNES_CMD_LOAD_AUTOBOOT re-applies the patch at boot. */
-static void set_autoboot_from(sel_src_t s) {
-  sel_name(s, 1);
-  printf("Set autoboot ROM: %s (src %d)\n", file_lfn, (int)s);
-  cfg_set_autoboot_rom(file_lfn);
-  STM.autoboot_enabled = 1;
-  status_load_to_menu();
-}
-
-/* RAW so a patched entry carries its "<rom>\t<patch>" tag into Favorites. */
-static void add_favorite_from(sel_src_t s) {
-  sel_name(s, 1);
-  printf("Selected name: %s (src %d)\n", file_lfn, (int)s);
-  /* returns 1 ONLY when the list is full and the game is not already in it
-     (0 = added, <0 = write error).  Report just the full case to the menu so
-     it can show a "list full" popup; the dump+status sync below carry it. */
-  STM.favorites_full = (cfg_add_listed_game(FAVORITES_FILE, file_lfn, false) == 1);
-  STM.num_favorite_games = cfg_dump_listed_games_for_snes(FAVORITES_FILE, SRAM_FAVORITEGAMES_ADDR, 0);
-  status_load_to_menu();
-}
-
 /* Load/save the cheat YAML.  On the list paths the SNES rewrites MCU_PARAM with the
    list index right before sending these: the cheat toggle handler clobbers it. */
 static void cheats_from(sel_src_t s, int save) {
@@ -176,75 +154,6 @@ static void cheats_from(sel_src_t s, int save) {
          src, (int)s);
   if(save) cheat_yaml_save((uint8_t*)src);
   else     cheat_yaml_load((uint8_t*)src);
-}
-
-/* For a PATCHED list entry, delete only the patch (.ips/.bps) and drop the entry by
-   index -- the base ROM is shared.  Otherwise delete the ROM; revalidate_game_lists()
-   then drops it from BOTH lists by file existence.  A dead entry hangs the loader
-   when opened, so the browser flavour relies on that too. */
-static NO_INLINE void delete_file_from(sel_src_t s) {
-  if(s == SEL_BROWSER) {
-    get_selected_name(file_lfn);
-  } else {
-    const uint8_t *listfile = sel_list(s);
-    uint8_t idx = sel_index(s);
-    char patchpath[256];
-    cfg_get_listed_game_raw(listfile, file_lfn, idx);
-    if(cfg_parse_patch_entry((char*)file_lfn, patchpath, sizeof(patchpath))) {
-      printf("Delete patch: %s (src %d)\n", patchpath, (int)s);
-      if(f_unlink((TCHAR*)patchpath) != FR_OK) {
-        snescmd_writebyte(0xaa, SNESCMD_SNES_CMD);
-      }
-      cfg_remove_listed_game(listfile, idx);
-      revalidate_game_lists();
-      return;
-    }
-  }
-  printf("Delete file: %s (src %d)\n", file_lfn, (int)s);
-  if(f_unlink((TCHAR*)file_lfn) != FR_OK) {
-    snescmd_writebyte(0xaa, SNESCMD_SNES_CMD);
-  } else {
-    /* The ROM is gone, so its presentation sidecars describe nothing: cover, info
-       screen, guides, clip and cheats go with it (patch_unlink_rom_assets shares the
-       export's inventory).  Battery saves, memory packs and savestates stay -- "delete
-       save" is its own action and lost progress does not come back.
-       Gated on the file being a ROM: the browser also deletes .spc/.thm/.pcm, and one
-       of those sharing a game's stem would otherwise wipe that game's assets. */
-    SNES_FTYPE t = filetype_by_ext((const char*)file_lfn);
-    if(t == TYPE_ROM || t == TYPE_NES) {
-      printf("Deleted %d asset(s) of %s\n", patch_unlink_rom_assets(file_lfn), file_lfn);
-    }
-  }
-  revalidate_game_lists();
-}
-
-/* Delete the battery-SRAM save(s) for `srmsrc`; the ROM/patch and the list entry stay.
-   Wipes ALL slots + the slots it starts with -- neither the browser nor the lists have a slot
-   UI.  Slot 0 (legacy <stem>.srm) drives the NACK; the rest are best-effort. */
-static NO_INLINE void delete_srm_for(const char *srmsrc, int src) {
-  printf("Delete SRM for: %s (src %d)\n", srmsrc, src);
-  for(uint8_t s = 0; s < SRM_SLOT_COUNT; s++) {
-    uint8_t srmfile[256];
-    char ext[8];
-    srm_slot_ext(ext, sizeof(ext), s);
-    /* path_asset DIRECT, not memory.c's append_save_basename: that one re-applies
-       current_ips_srm_source, which survives from the last LOADED game into the menu loop and
-       would make this delete the previous game's patch save instead of the selected entry. */
-    /* A name too long to fit leaves the buffer EMPTY; unlinking that would either fail oddly or,
-       worse on some paths, act on the wrong name. Treat it as "nothing deleted" and NACK slot 0,
-       same as a failed unlink -- the menu already knows how to report that. */
-    if(path_asset((char*)srmfile, sizeof(srmfile), SAVE_BASEDIR, srmsrc, ext) < 0) {
-      printf("SRM path too long for %s\n", srmsrc);
-      if(s == 0) snescmd_writebyte(0xaa, SNESCMD_SNES_CMD);
-      continue;
-    }
-    printf("SRM path: %s\n", srmfile);
-    FRESULT r = f_unlink((TCHAR*)srmfile);
-    if(s == 0 && r != FR_OK) {
-      snescmd_writebyte(0xaa, SNESCMD_SNES_CMD);
-    }
-  }
-  gameopt_slots_set(srmsrc, 0, 0);   /* and the slots it starts with go back to 1 */
 }
 
 /* The saves screen (SNES_CMD_SAVES): the game's saves keyed like delete_srm_for's, the
@@ -271,70 +180,12 @@ static NO_INLINE void gameopt_from(void) {
   gameopt_command(sel_sidecar(s), op, idx, val, 0);
 }
 
-/* SNES_CMD_LINK_GAME: the game an online room is asked for (netblk.h, "Rooms").  The file's
-   path, its class and whether the list entry carries a patch go to LROOM for the menu and the
-   host, and the info screen's CRC32 job starts on the ROM itself (the patch tag is cut, as for
-   the info screen): no card access here but the list's own read, and the sum runs between the
-   menu's commands.  The command gate cancelled an older job, and no card module is open, so
-   the FRAME is free for it. */
-static NO_INLINE void link_game_from(void) {
+/* SNES_CMD_LINK_GAME / SNES_CMD_LINK_FP (linkmenu.c, card overlay 4): the game a room or a context
+   menu is for, in file_lfn -- a list entry raw for LINK_GAME, its ROM part for LINK_FP. */
+static NO_INLINE void link_sel(int raw) {
   uint8_t where = snescmd_readbyte(SNESCMD_MCU_PARAM + 8);
-  uint8_t g[3];
-  uint16_t n;
-  _Static_assert(LR_G_CLASS == LR_G_RES + 1 && LR_G_FLAGS == LR_G_RES + 2, "the three answer bytes go out in one write");
   file_lfn[0] = 0;
-  sel_name(where == 2 ? SEL_FAV : where == 1 ? SEL_RECENT : SEL_BROWSER, 1);
-  g[LR_G_FLAGS - LR_G_RES] = lr_entry_cut((char*)file_lfn);
-  g[LR_G_CLASS - LR_G_RES] = lr_class((const char*)file_lfn);
-  g[0] = LR_G_OK;
-  n = strlen((char*)file_lfn);
-  if(!n || n >= LR_PATH_LEN) {
-    sram_writebyte(LR_G_FAIL, SRAM_LROOM_ADDR + LR_G_RES);
-    return;
-  }
-  sram_writeblock(file_lfn, SRAM_LROOM_ADDR + LR_PATH, n + 1);
-  gi_crc_start(file_lfn);
-  sram_writeblock(g, SRAM_LROOM_ADDR + LR_G_RES, sizeof(g));
-}
-
-/* SNES_CMD_LINK_FP: the fingerprint of the game a context menu opens on (netblk.h, "Rooms"), for the
-   menu to hold against the host's LPFP before it shows "Play online...".  The ROM as SNES_CMD_LINK_GAME
-   takes it (a list entry's ROM part, never its patch), opened only when it is a SNES one, and 4 bytes
-   read per header class asked: no job, no CRC32, the whole answer in one write before the $55. */
-static NO_INLINE void link_fp_from(void) {
-  uint8_t where = snescmd_readbyte(SNESCMD_MCU_PARAM + 8);
-  uint8_t want = snescmd_readbyte(SNESCMD_MCU_PARAM + 9);
-  uint8_t a[LR_FP_LEN];
-  memset(a, 0, sizeof(a));
-  a[0] = LR_G_FAIL;
-  file_lfn[0] = 0;
-  sel_name(where == 2 ? SEL_FAV : where == 1 ? SEL_RECENT : SEL_BROWSER, 0);
-  if(file_lfn[0]) {
-    a[LR_FP_CLASS - LR_FP_RES] = lr_class((const char*)file_lfn);
-    a[0] = LR_G_OK;
-    if(a[LR_FP_CLASS - LR_FP_RES] == LR_CLASS_SNES) {
-      file_open(file_lfn, FA_READ);
-      if(file_status != FILE_OK) {
-        a[0] = LR_G_FAIL;
-      } else {
-        uint32_t size = file_handle.fsize, rom = size - lr_fp_skip(size);
-        memcpy(a + LR_FP_SIZE - LR_FP_RES, &rom, 4);
-        for(uint8_t n = LF_HDR_LOROM; n <= LF_HDR_EXHIROM; n++) {
-          uint32_t at = lr_fp_at(size, n);
-          UINT got;
-          if((want >> (n - 1) & 1) && at && f_lseek(&file_handle, at) == FR_OK
-             && f_read(&file_handle, a + LR_FP_BYTES - LR_FP_RES + 4 * (n - 1), 4, &got) == FR_OK && got == 4)
-            a[LR_FP_HDRS - LR_FP_RES] |= 1 << (n - 1);
-        }
-        file_close();
-      }
-    }
-  }
-  sram_writeblock(a, SRAM_LROOM_ADDR + LR_FP_RES, sizeof(a));
-}
-
-static void delete_srm_from(sel_src_t s) {
-  delete_srm_for(sel_sidecar(s), (int)s);
+  sel_name(where == 2 ? SEL_FAV : where == 1 ? SEL_RECENT : SEL_BROWSER, raw);
 }
 
 /* Stage where the browser should reopen after a menu reload, and arm the one-shot
@@ -524,52 +375,7 @@ static int cmd_keeps_fmv(uint8_t cmd) {
    file leaves no clip behind and the tour skips it. */
 #define ONB_WELCOME_STAGE  1
 #define ONB_WELCOME_PLAY   2
-#define ONB_WELCOME_FMV    "/sd2snes/welcome.fmv"
 #define ONB_WELCOME_PCM    "/sd2snes/welcome.pcm"
-
-/* 1 = the clip at SRAM_ONB_WELCOME_ADDR carries its "SWV1" magic */
-int menucmd_stage_clip(const char *path) {
-  sram_writelong(0, SRAM_ONB_WELCOME_ADDR);
-  file_open((uint8_t*)path, FA_READ);
-  if(file_res) return 0;
-  if(file_handle.fsize >= 16 && file_handle.fsize <= SRAM_ONB_WELCOME_MAX) {
-    set_mcu_addr(SRAM_ONB_WELCOME_ADDR);
-    for(;;) {
-      ff_sd_offload = 1;
-      sd_offload_tgt = 0;
-      if(!file_read() || file_res) break;
-    }
-    if(file_res) sram_writelong(0, SRAM_ONB_WELCOME_ADDR);
-  }
-  file_close();
-  return sram_readlong(SRAM_ONB_WELCOME_ADDR) == 0x31565753;   /* "SWV1" */
-}
-
-/* SNES_CMD_LOAD_LANG: stage /sd2snes/lang/<code>.bin (a CJK menu language, snes/cjk.a65)
-   for the menu to copy into WRAM $7F.  The magic word is zeroed first and the file streams
-   over it, so a missing, oversized or unreadable file leaves no magic and the menu stays in
-   English.  The code is the two lowercase letters in MCU_PARAM. */
-static void menu_stage_lang(void) {
-  char path[] = "/sd2snes/lang/xx.bin";
-  uint8_t code[2];
-  sram_writelong(0, SRAM_LANG_STAGE_ADDR);
-  snescmd_readblock(code, SNESCMD_MCU_PARAM, 2);
-  if(code[0] < 'a' || code[0] > 'z' || code[1] < 'a' || code[1] > 'z') return;
-  path[14] = code[0];
-  path[15] = code[1];
-  file_open((uint8_t*)path, FA_READ);
-  if(file_res) return;
-  if(file_handle.fsize >= 16 && file_handle.fsize <= SRAM_LANG_STAGE_MAX) {
-    set_mcu_addr(SRAM_LANG_STAGE_ADDR);
-    for(;;) {
-      ff_sd_offload = 1;
-      sd_offload_tgt = 0;
-      if(!file_read() || file_res) break;
-    }
-    if(file_res) sram_writelong(0, SRAM_LANG_STAGE_ADDR);
-  }
-  file_close();
-}
 
 void menucmd_fmv_gate(uint8_t cmd) {
   /* The PCM player owns the DAC through the same menu_music_* engine, and it issues
@@ -681,7 +487,7 @@ uint32_t menucmd_launch_rom(uint8_t cmd) {
     /* the patch restage lives in ovl2: without it a patched entry would boot vanilla
        into the base ROM's save, so refuse it with the missing-file popup instead */
     if(strchr((char*)file_lfn, '\t') && !ovl_ensure(OVL_ID_MENU2)) {
-      load_abort_missing(LOADROM_WAIT_SNES, MENU_ERR_SUPPLFILE, path_leaf(ovl2_file));
+      load_abort_missing(LOADROM_WAIT_SNES, MENU_ERR_SUPPLFILE, path_leaf(ovl_file(OVL_ID_MENU2)));
       goto aborted;
     }
     /* re-applies the patch load_rom is about to want; truncates file_lfn to base */
@@ -743,43 +549,9 @@ uint8_t menucmd_dispatch(uint8_t cmd, uint8_t *menu_reload) {
       query_ips_patches();
       return 0;
     case SNES_CMD_PATCH_META_SAVE:
-      /* The menu edited the header-mode field of the staged flags bytes; rewrite
-         the sidecar from the scan we still hold (which also prunes entries whose
-         patch has since been deleted).  patchmeta_save pairs each staged flags
-         byte with its basename through patch_basename_at, so nothing has to be
-         folded back by hand here.  Guard on the scan being live so a stale one
-         can never be written out under some other ROM's name. */
-      if(ips_scan_count) {
-        get_selected_name(file_lfn);
-        patchmeta_save(file_lfn, SRAM_IPS_LIST_ADDR, ips_scan_count);
-      }
-      snescmd_writebyte(0x55, SNESCMD_SNES_CMD);
+    case SNES_CMD_EXPORT_CHECK:
+      menuovl_cmd(cmd);           /* the patch dialog's sidecar save and export pre-flight */
       return 0;
-    case SNES_CMD_EXPORT_CHECK: {
-      /* Pre-flight for the export below: answer "would it collide?" while the
-         menu is still fully alive, so a refusal is a modal over the live patch
-         dialog instead of a screen teardown + cold boot.  Index read BEFORE
-         get_selected_name for the same set_mcu_addr reason as the export. */
-      uint8_t cidx = snescmd_readbyte(SNESCMD_MCU_PARAM + 7);
-      uint8_t cres = PATCH_EXPORT_NONE;
-      get_selected_name(file_lfn);
-      if(cidx >= 1 && cidx <= IPS_MAX_PATCHES && !path_is_gb((char*)file_lfn)) {
-        sram_readstrn(current_ips_srm_source,
-                      SRAM_IPS_TEXT_ADDR + IPS_PATH_BASE
-                      + (uint32_t)(cidx - 1) * IPS_PATH_LEN,
-                      sizeof(current_ips_srm_source));
-        /* patch_export_exists also stages the existing path in
-           SRAM_EXPORT_PATH_ADDR; unread on this path, needed on the fallback. */
-        if(patch_export_exists(current_ips_srm_source))
-          cres = PATCH_EXPORT_EXISTS;
-        current_ips_srm_source[0] = '\0';
-      }
-      /* Persistent answer first, $55 after: the menu waits on the $55 and then
-         reads EXPORT_RESULT (and one-shots it) -- no transient-NACK race. */
-      sram_writebyte(cres, SRAM_EXPORT_RESULT_ADDR);
-      snescmd_writebyte(0x55, SNESCMD_SNES_CMD);
-      return 0;
-    }
     case SNES_CMD_EXPORT_PATCHED_ROM: {
       /* Read the index BEFORE get_selected_name, same as LOADROM: that call
          goes through set_mcu_addr, which only preserves the low 24 bits.
@@ -889,25 +661,25 @@ uint8_t menucmd_dispatch(uint8_t cmd, uint8_t *menu_reload) {
       return 0;
     }
     case SNES_CMD_ADD_FAVORITE_ROM:
-      add_favorite_from(SEL_BROWSER);
+      menuovl_cmd(cmd);
       return 0;
     case SNES_CMD_ADD_FAVORITE_RECENT:
-      add_favorite_from(SEL_RECENT);
+      menuovl_cmd(cmd);
       return 0;
     case SNES_CMD_SET_AUTOBOOT_ROM:
-      set_autoboot_from(SEL_BROWSER);
+      menuovl_cmd(cmd);
       return 0;
     case SNES_CMD_SET_AUTOBOOT_FAV:
-      set_autoboot_from(SEL_FAV);
+      menuovl_cmd(cmd);
       return 0;
     case SNES_CMD_SET_AUTOBOOT_RECENT:
-      set_autoboot_from(SEL_RECENT);
+      menuovl_cmd(cmd);
       return 0;
     case SNES_CMD_DELETE_FILE:
-      delete_file_from(SEL_BROWSER);
+      menuovl_cmd(cmd);
       return 0;
     case SNES_CMD_DELETE_SRM:
-      delete_srm_from(SEL_BROWSER);
+      menuovl_cmd(cmd);
       return 0;
     case SNES_CMD_SAVES:
       saves_from();
@@ -919,22 +691,24 @@ uint8_t menucmd_dispatch(uint8_t cmd, uint8_t *menu_reload) {
       gameopt_from();
       return 0;
     case SNES_CMD_LINK_GAME:
+      link_sel(1);
       link_game_from();
       return 0;
     case SNES_CMD_LINK_FP:
-      link_fp_from();
+      link_sel(0);
+      link_fp_from(snescmd_readbyte(SNESCMD_MCU_PARAM + 9));
       return 0;
     case SNES_CMD_DELETE_FILE_FAV:
-      delete_file_from(SEL_FAV);
+      menuovl_cmd(cmd);
       return 0;
     case SNES_CMD_DELETE_SRM_FAV:
-      delete_srm_from(SEL_FAV);
+      menuovl_cmd(cmd);
       return 0;
     case SNES_CMD_DELETE_FILE_RECENT:
-      delete_file_from(SEL_RECENT);
+      menuovl_cmd(cmd);
       return 0;
     case SNES_CMD_DELETE_SRM_RECENT:
-      delete_srm_from(SEL_RECENT);
+      menuovl_cmd(cmd);
       return 0;
     case SNES_CMD_LOAD_COVER:
       cover_from(SEL_BROWSER);
@@ -992,7 +766,7 @@ uint8_t menucmd_dispatch(uint8_t cmd, uint8_t *menu_reload) {
       *menu_reload = 1;
       return cmd;
     case SNES_CMD_LOAD_LANG:
-      menu_stage_lang();
+      menuaux_cmd(cmd);
       return 0;
     case SNES_CMD_INTRO_MSU:
       msu1_intro();
@@ -1005,7 +779,7 @@ uint8_t menucmd_dispatch(uint8_t cmd, uint8_t *menu_reload) {
          quiet by itself and STOP releases the DAC. */
       switch(snes_get_mcu_param() & 0xff) {
         case ONB_WELCOME_STAGE:
-          menucmd_stage_clip(ONB_WELCOME_FMV);
+          menuaux_cmd(cmd);       /* the clip into PSRAM (menuaux.c) */
           break;
         case ONB_WELCOME_PLAY:
           menu_music_lock(1);
@@ -1081,37 +855,11 @@ uint8_t menucmd_dispatch(uint8_t cmd, uint8_t *menu_reload) {
       }
       return cmd;
     case SNES_CMD_SET_MENU_SPC:
-      /* a .spc was picked in the browser (any visible folder) to become the menu
-         background music. MCU_PARAM was set up like LOADROM (cwd + selected entry)
-         so get_selected_name yields the full SD path; store it, enable music, and
-         persist, then reload the menu (like SET_THEME). The cold reload re-syncs
-         SRAM via cfg_load_to_menu and starts the new BGM cleanly on boot -- the
-         only reliable way to (re)start the S-SMP (the in-place warm-reset path
-         black-screened: the warm boot leaves NMI off). */
-      get_selected_name(file_lfn);
-      /* strncpy for the zero padding: the whole cfg_t goes to the shared BSRAM,
-         tail included (see CK_STR in cfg.c). */
-      strncpy((char*)CFG.bgm_name, (char*)file_lfn, sizeof(CFG.bgm_name) - 1);
-      CFG.bgm_name[sizeof(CFG.bgm_name) - 1] = 0;
-      CFG.enable_menu_music = 1;
-      /* the last choice counts: this .spc over the theme's music. Only the music: the
-         theme's effects (theme_use_sound) stay, so the effects cache stays valid too. */
-      CFG.theme_use_music = 0;
-      /* Picking a track by hand has to turn shuffle OFF: the random draw overrides
-         bgm_name on every BGM load, so leaving it on would silently ignore the choice
-         the user just made from the very next boot onwards. */
-      CFG.menu_music_random = 0;
-      cfg_save();
-      browser_pos_save((char*)file_lfn); /* come back to this .spc */
-      *menu_reload = 1; /* leave loop -> outer loop reloads, boots into the new BGM */
-      return cmd;
     case SNES_CMD_CLR_MENU_SPC:
-      /* "Restore music": drop the chosen .spc so the BGM falls back to
-         /sd2snes/menu.spc, then reload the menu (like CLR_THEME). */
-      CFG.bgm_name[0] = 0;
-      cfg_save();
-      browser_pos_save(NULL);
-      *menu_reload = 1;
+      /* a .spc picked in the browser as the menu music, or "Restore music": store it and
+         reload the menu, which starts the new BGM cleanly on boot (menuaux.c) */
+      menuaux_cmd(cmd);
+      *menu_reload = 1; /* leave loop -> outer loop reloads, boots into the new BGM */
       return cmd;
     case SNES_CMD_LOAD_CHT:
       cheats_from(SEL_BROWSER, 0);

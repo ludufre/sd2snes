@@ -81,7 +81,8 @@ typedef struct __attribute__ ((__packed__)) {
   uint32_t expramsize_bytes;  /* ExpRAM size in bytes */
   uint32_t ramsize_bytes;     /* CartRAM size in bytes */
   uint32_t romsize_bytes;     /* ROM size in bytes (rounded up) */
-  const uint8_t* dsp_fw;      /* DSP (NEC / Hitachi) ROM filename */
+  const uint8_t* dsp_fw;      /* DSP (NEC / Hitachi) ROM filename: a string of card overlay 5,
+                                 read by that overlay only (ovl/ovl5.mk, OVL5_PTR_OK) */
   const uint8_t* fpga_conf;   /* FPGA config file to load (default: base) */
   uint8_t has_dspx;           /* DSP[1-4] presence flag */
   uint8_t has_st0010;         /* st0010 presence flag (additional to dspx) */
@@ -117,6 +118,20 @@ typedef struct __attribute__ ((__packed__)) {
 } snes_romprops_t;
 
 void smc_set_file_span(uint32_t rom_size);
+
+/* smc_id's state and its first and last steps, resident (smc.c); the rest of it is the
+   card overlay smcid.c */
+extern snes_romprops_t romprops;
+extern const uint32_t hdr_addr[6];
+extern uint8_t  smc_src_active;
+extern uint32_t smc_src_base, smc_src_size, smc_src_valid;
+extern uint32_t smc_file_span;
+#define SMC_FSIZE() \
+  (smc_src_active ? smc_src_size : (smc_file_span ? smc_file_span : file_handle.fsize))
+void smc_id_clear(snes_romprops_t* props);
+void smc_id_tail(snes_romprops_t* props, uint8_t score_idx);
+/* the menu image and the first-boot tour (ours): 1 = identified, as smc_id would */
+int smc_id_menu(snes_romprops_t* props);
 
 void smc_id(snes_romprops_t*, uint32_t file_offset);
 void smc_id_sdram(snes_romprops_t* props, uint32_t sram_base, uint32_t rom_size);

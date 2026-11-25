@@ -113,29 +113,18 @@ SRC += usbdesc.c usbcore.c usbuser.c cdcuser.c usbinterface.c
 # C library: newlib-nano (see LDFLAGS), with its malloc-backed strtok replaced.
 SRC += strtok.c
 
-# Card overlays (ovl.h): the loader is resident; OVL1_SRC are compiled into the card file
-# /sd2snes/ovl1.<img|im3|stm> instead of the firmware (rules at the end of this file).
+# Card overlays (ovl.h): the loader and the veneers are resident; each overlay N is a group
+# src/ovl/ovl<N>.mk (OVL<N>_SRC compiled into the card file /sd2snes/ovl<N>.<img|im3|stm>
+# instead of the firmware, OVL<N>_RENAME, OVL<N>_BSS, OVL<N>_KEEP) with its veneers in
+# src/ovl/stub<N>.c.  A group with no sources is not built.  Rules at the end of this file.
 SRC += ovl.c ovl_stub.c sysloop.c
-OVL1_SRC = theme.c sysinfo.c cover.c
-# helpers only the System Information screen uses: under LTO they lived inlined in it, and
-# left resident they would stay as out-of-line copies (~0.6 KB on the mk2)
-OVL1_SRC += sgbbios.c $(CONFIG_ARCH)/sdtacc.c
-# the SPC player's load and the random menu-music draw (menu only)
-OVL1_SRC += spcload.c
-# the info screen's loader and full description (the clip pump and the CRC job stay)
-OVL1_SRC += giload.c
-# OVL2_SRC go to /sd2snes/ovl2.<img|im3|stm>, loaded in place of ovl1 (one image at a time):
-# the patch dialog (scan, list, Slot B picker, the per-ROM patch sidecar) and the patch
-# restage of a list launch, the patched-ROM export and a deleted ROM's sidecars, the saves
-# screen's actions and its cloud column, the bootleg identification of a game load
-OVL2_SRC = patchui.c patchmeta.c patchexp.c savesop.c cloudidx.c
-# the copy-protected bootleg identification: a game load, after the patch query
-OVL2_SRC += bootleg.c
-OVL2_RENAME = query_ips_patches stage_patch_from_entry patchmeta_save patch_export_exists \
-              patch_export_write patch_export_copy_assets patch_unlink_rom_assets \
-              saves_command bootleg_identify_file bootleg_apply
-# -Wl,-u list of the firmware symbols the overlay uses (a link prerequisite: defined here)
-OVL_ULIST = $(if $(strip $(OVL1_SRC)),$(OBJDIR)/ovl1/ulist)
+OVL_IDS = 1 2 3 4 5 6 7 8
+OVL_MK := $(sort $(wildcard ovl/ovl[1-8].mk))
+include $(OVL_MK)
+OVL_N = $(foreach n,$(OVL_IDS),$(if $(strip $(OVL$(n)_SRC)),$(n)))
+SRC += $(foreach n,$(OVL_N),ovl/stub$(n).c)
+# -Wl,-u list of the firmware symbols the overlays use (a link prerequisite: defined here)
+OVL_ULIST = $(if $(strip $(OVL_N)),$(OBJDIR)/ovl/ulist)
 
 # Wedge diagnostic instrument (wdiag.h): only a private diagnostic config sets
 # GBC_WEDGE_DIAG = y; every shipped config leaves it out.
@@ -294,7 +283,8 @@ OPENOCDFLAGS = -s $(CONFIG_OPENOCD_SCRIPT_PATH) -f openocd.cfg
 #============================================================================
 
 # De-dupe the list of C source files
-CSRC := $(sort $(SRC))
+# a file a card overlay takes (ovl/ovl<N>.mk) is out of the firmware, wherever SRC lists it
+CSRC := $(sort $(filter-out $(foreach n,$(OVL_N),$(OVL$(n)_SRC)),$(SRC)))
 
 # Define all object files.
 OBJ := $(patsubst %,$(OBJDIR)/%,$(CSRC:.c=.o) $(ASRC:.S=.o))
@@ -538,8 +528,7 @@ clean_list :
 	  $(OBJDIR)/modules_build $(OBJDIR)/nsfplay.bin $(OBJDIR)/memtest.bin $(OBJDIR)/pcmplay.bin $(OBJDIR)/rtc7110.bin
 	$(Q)$(REMOVE) $(OBJDIR)/.DS_Store
 	$(Q)$(REMOVE) -r $(OBJDIR)/libc_full
-	$(Q)$(REMOVE) -r $(OBJDIR)/ovl1 $(OBJDIR)/ovl1.elf $(OBJDIR)/ovl1.map $(OBJDIR)/ovl1.raw $(OBJDIR)/ovl1.nm $(OBJDIR)/$(OVL1_FILE)
-	$(Q)$(REMOVE) -r $(OBJDIR)/ovl2 $(OBJDIR)/ovl2.elf $(OBJDIR)/ovl2.map $(OBJDIR)/ovl2.raw $(OBJDIR)/ovl2.nm $(OBJDIR)/$(OVL2_FILE)
+	$(Q)$(REMOVE) -r $(OBJDIR)/ovl $(foreach n,$(OVL_IDS),$(OBJDIR)/ovl$(n) $(addprefix $(OBJDIR)/ovl$(n).,elf map raw nm dis ptr $(OVL_SFX)))
 	$(Q)$(REMOVE) $(LST)
 	$(Q)$(REMOVE) $(CSRC:.c=.s)
 	$(Q)$(REMOVE) $(CSRC:.c=.d)
@@ -561,28 +550,21 @@ build elf hex lss sym clean clean_list
 # An overlay is compiled with the firmware's own flags minus LTO (no -fpic either: it runs
 # at a fixed address, ptrcache) and linked against the firmware ELF with --just-symbols, so
 # it calls resident functions and reads resident globals directly.  Its public functions are
-# renamed OVL_<name> so the resident veneers (ovl_stub.c) keep the real names.  Firmware and
+# renamed OVL_<name> so the resident veneers (ovl/stub<N>.c) keep the real names.  Firmware and
 # overlay come out of the same make; the overlay header carries the firmware image CRC
 # (fw.hdr + 12), and the loader refuses an image from any other build.
 OVL_SFX_mk2 = img
 OVL_SFX_mk3 = im3
 OVL_SFX_mk3-stm32 = stm
 OVL_SFX = $(OVL_SFX_$(patsubst config-%,%,$(notdir $(CONFIG))))
-OVL1_FILE = ovl1.$(OVL_SFX)
-OVL2_FILE = ovl2.$(OVL_SFX)
-ifneq ($(strip $(OVL1_SRC)),)
-OVL1_RENAME = theme_apply theme_font_edges_stale theme_font_edges theme_font_file font_select \
-              theme_clear theme_pick theme_select sysinfo_open load_cover load_cover_path \
-              sysinfo_pass load_spc menu_spc_pick_random gameinfo_load gameinfo_desc_full \
-              theme_music_load theme_info
-OVL_RENAME = $(OVL1_RENAME) $(OVL2_RENAME)
-# bootleg_scan stays resident (ovl_stub.c): the overlay's own definition is renamed away.
+ifneq ($(strip $(OVL_N)),)
+OVL_RENAME = $(foreach n,$(OVL_N),$(OVL$(n)_RENAME))
+OVL_KEEP = $(foreach n,$(OVL_N),$(OVL$(n)_KEEP))
 # Every overlay sees every rename: an overlay calling another overlay's entry fails to link.
+# The OVL<N>_KEEP globals stay resident (ovl/stub<N>.c): the overlay's own definition is
+# renamed away.
 OVL_CFLAGS = $(filter-out -flto,$(ALL_CFLAGS)) $(foreach f,$(OVL_RENAME),-D$(f)=OVL_$(f)) \
-             -Dbootleg_scan=ovl_unused_bootleg_scan
-OVL_N = 1 $(if $(strip $(OVL2_SRC)),2)
-# spcload.c streams 64 KB to the FPGA a byte at a time: the plain -Os code memory.c had
-$(OBJDIR)/ovl1/spcload.o: SIZE_CFLAGS :=
+             $(foreach v,$(OVL_KEEP),-D$(v)=ovl_unused_$(v))
 # One overlay: $(1) = its number, $(2) = where its .bss starts inside the resident ovl_bss
 # array (each overlay keeps its own slice: it survives the other one's loads), $(3) = the
 # slice's size in bytes
@@ -592,14 +574,17 @@ $$(OBJDIR)/ovl$(1)/%.o: %.c | $$(OBJDIRS) $$(OBJDIR)/autoconf.h $$(OBJDIR)/versi
 	@mkdir -p $$(@D)
 	$$(E) "  CC     $$< (ovl$(1))"
 	$$(Q)$$(CC) $$(OVL_CFLAGS) -MF $$(DEPDIR)/ovl$(1)-$$(@F).d -c $$< -o $$@
-$$(OBJDIR)/ovl$(1)/ovl_hdr$(1).o: ovl/ovl_hdr$(1).c | $$(OBJDIRS) $$(OBJDIR)/autoconf.h
+# the header, generated from OVL$(1)_RENAME (entry i = OVL_<name i>)
+$$(OBJDIR)/ovl$(1)/ovl_hdr$(1).c: ovl/ovl$(1).mk ovl/ovlhdr.py | $$(OBJDIRS)
 	@mkdir -p $$(@D)
+	$$(Q)python3 ovl/ovlhdr.py $(1) $$(OVL$(1)_RENAME) > $$@
+$$(OBJDIR)/ovl$(1)/ovl_hdr$(1).o: $$(OBJDIR)/ovl$(1)/ovl_hdr$(1).c | $$(OBJDIRS) $$(OBJDIR)/autoconf.h
 	$$(Q)$$(CC) $$(OVL_CFLAGS) -MF $$(DEPDIR)/ovl$(1)-$$(@F).d -c $$< -o $$@
 $$(OBJDIR)/ovl$(1)/imports.txt: $$(OVL$(1)_OBJ)
 	$$(Q)$$(NM) -u $$(OVL$(1)_OBJ) | awk 'NF==2{print $$$$2}' | sort -u > $$(OBJDIR)/ovl$(1)/undef.txt
 	$$(Q)$$(NM) -g --defined-only $$(OVL$(1)_OBJ) | awk 'NF==3{print $$$$3}' | sort -u > $$(OBJDIR)/ovl$(1)/def.txt
 	$$(Q)comm -23 $$(OBJDIR)/ovl$(1)/undef.txt $$(OBJDIR)/ovl$(1)/def.txt > $$@
-$$(OBJDIR)/ovl$(1).elf: $$(TARGET).elf $$(OVL$(1)_OBJ) ovl/ovl.ld
+$$(OBJDIR)/ovl$(1).elf: $$(TARGET).elf $$(OVL$(1)_OBJ) ovl/ovl.ld ovl/ovl$(1).mk
 	$$(E) "  LINK   $$@"
 	$$(Q)t=$$$$($$(NM) $$(TARGET).elf | awk '$$$$3=="ptrcache"{print $$$$1}'); \
 	  b=$$$$($$(NM) $$(TARGET).elf | awk '$$$$3=="ovl_bss"{print $$$$1}'); \
@@ -609,37 +594,54 @@ $$(OBJDIR)/ovl$(1).elf: $$(TARGET).elf $$(OVL$(1)_OBJ) ovl/ovl.ld
 	    -Wl,--defsym=__ovl_bss_max=$(3) \
 	    -Wl,--just-symbols=$$(TARGET).elf -Wl,--gc-sections -Wl,--no-undefined -Wl,--no-warn-rwx-segments \
 	    -Wl,-Map=$$(OBJDIR)/ovl$(1).map $$(OVL$(1)_OBJ) -lgcc -o $$@
-$$(OBJDIR)/$$(OVL$(1)_FILE): $$(OBJDIR)/ovl$(1).elf $$(OBJDIR)/fw.hdr ovl/ovlpack.py ovl/ovlentries.py
+$$(OBJDIR)/ovl$(1).$$(OVL_SFX): $$(OBJDIR)/ovl$(1).elf $$(OBJDIR)/fw.hdr ovl/ovlpack.py ovl/ovlentries.py ovl/ovlptr.py ovl/stub$(1).c
 	$$(Q)$$(OBJCOPY) -O binary -j .text $$< $$(OBJDIR)/ovl$(1).raw
 	$$(Q)$$(NM) -S $$< > $$(OBJDIR)/ovl$(1).nm
-	$$(Q)python3 ovl/ovlentries.py $$(OBJDIR)/ovl$(1).raw $$(OBJDIR)/ovl$(1).nm $(1) ovl_stub.c $$(OVL$(1)_RENAME)
+	$$(Q)$$(OBJDUMP) -d $$< > $$(OBJDIR)/ovl$(1).dis
+	$$(Q)python3 ovl/ovlptr.py $$< $$(OBJDIR)/ovl$(1).dis $$(OVL$(1)_PTR_OK) > $$(OBJDIR)/ovl$(1).ptr; \
+	  r=$$$$?; sed 's/^/  /' $$(OBJDIR)/ovl$(1).ptr; exit $$$$r
+	$$(Q)python3 ovl/ovlentries.py $$(OBJDIR)/ovl$(1).raw $$(OBJDIR)/ovl$(1).nm $(1) ovl/stub$(1).c $$(OVL$(1)_RENAME)
 	$$(Q)python3 ovl/ovlpack.py $$(OBJDIR)/ovl$(1).raw $$(OBJDIR)/fw.hdr $$@
 	@echo "  OVL$(1)   $$@ ($$$$(wc -c < $$@) bytes)"
 # Image + its AHB scratch must leave the loader's FIL room at the end of the block.
-ovlcheck$(1): $$(OBJDIR)/$$(OVL$(1)_FILE) elf
+ovlcheck$(1): $$(OBJDIR)/ovl$(1).$$(OVL_SFX) elf
 	$$(Q)e=$$$$($$(NM) $$(OBJDIR)/ovl$(1).elf | awk '$$$$3=="__ovl_scratch_end"{print $$$$1}'); \
 	  room=$$$$(( $$(MODCHECK_END) - $$(OVL_FIL_RESERVE) - 0x$$$$e )); \
-	  echo "  OVLCHECK $$(OVL$(1)_FILE): image+scratch end 0x$$$$e, $$$$room B before the loader's FIL"; \
-	  [ $$$$room -ge 0 ] || { echo "ovl: $$(OVL$(1)_FILE) does not fit the module block"; exit 1; }
+	  echo "  OVLCHECK ovl$(1).$$(OVL_SFX): image+scratch end 0x$$$$e, $$$$room B before the loader's FIL"; \
+	  [ $$$$room -ge 0 ] || { echo "ovl: ovl$(1).$$(OVL_SFX) does not fit the module block"; exit 1; }
 .PHONY: ovlcheck$(1)
 endef
-# the .bss slices come from ovl.h (OVL1_BSS / OVL2_BSS), which also sizes ovl_bss
-OVL1_BSS := $(shell awk '$$2=="OVL1_BSS"{print $$3}' ovl.h)
-OVL2_BSS := $(shell awk '$$2=="OVL2_BSS"{print $$3}' ovl.h)
-$(if $(OVL1_BSS),,$(error ovl: no OVL1_BSS in ovl.h))
-$(if $(OVL2_BSS),,$(error ovl: no OVL2_BSS in ovl.h))
-$(eval $(call OVL_RULES,1,0,$(OVL1_BSS)))
-$(if $(strip $(OVL2_SRC)),$(eval $(call OVL_RULES,2,$(OVL1_BSS),$(OVL2_BSS))))
+# Each built overlay's .bss slice, in id order: it starts at OVL<N>_BSS_AT, the sum of the
+# slices before it, inside the resident ovl_bss (OVL_BSS_TOTAL bytes)
+OVL_BSS_AT := $(shell set -- $(foreach n,$(OVL_N),$(n) '$(OVL$(n)_BSS)'); a=0; \
+                while [ -n "$$1" ]; do n=$$1; b=$$2; shift 2; \
+                  case "$$b" in (""|*[!0-9]*) echo bad:$$n; b=0;; esac; \
+                  [ $$((b % 4)) = 0 ] || echo bad:$$n; echo $$n:$$a; a=$$((a + b)); \
+                done; echo total:$$a)
+$(foreach n,$(patsubst bad:%,%,$(filter bad:%,$(OVL_BSS_AT))),\
+  $(error ovl: OVL$(n)_BSS in ovl/ovl$(n).mk is '$(OVL$(n)_BSS)': it must be a byte count, a multiple of 4))
+OVL_BSS_TOTAL := $(patsubst total:%,%,$(filter total:%,$(OVL_BSS_AT)))
+$(foreach n,$(OVL_N),$(eval $(call OVL_RULES,$(n),$(patsubst $(n):%,%,$(filter $(n):%,$(OVL_BSS_AT))),$(OVL$(n)_BSS))))
+# what the resident side needs to know: which overlays exist (ovl.c) and the .bss (ovl_stub.c)
+OVL_BUILT := $(shell printf 0x%x $$(( 0 $(foreach n,$(OVL_N),+ (1 << ($(n) - 1))) )))
+$(OBJDIR)/ovl.o: CDEFS += -DOVL_BUILT=$(OVL_BUILT)
+$(OBJDIR)/ovl_stub.o: CDEFS += -DOVL_BSS_TOTAL=$(OVL_BSS_TOTAL)
+$(OBJDIR)/ovl.o $(OBJDIR)/ovl_stub.o: $(OVL_MK) Makefile
 # The firmware symbols the overlays use: kept global (and out of LTO's reach) with -u
 $(OVL_ULIST): $(foreach n,$(OVL_N),$(OBJDIR)/ovl$(n)/imports.txt)
-	$(Q)sort -u $^ > $(OBJDIR)/ovl1/imports_all.txt
-	$(Q)(cat $(OBJDIR)/ovl1/imports_all.txt; echo ovl_bss) | sed 's/^/-Wl,-u,/' > $@
-# The link check (ovlreach.py), on the imports of every overlay and every veneer.
+	@mkdir -p $(@D)
+	$(Q)sort -u $^ > $(OBJDIR)/ovl/imports_all.txt
+	$(Q)(cat $(OBJDIR)/ovl/imports_all.txt; echo ovl_bss) | sed 's/^/-Wl,-u,/' > $@
+# The link check (ovlreach.py), on the imports of every overlay and every veneer; the game
+# loops' roots come from the sources (main.c from game_start: to snes_loop_out:, msu1_loop).
 ovl: $(foreach n,$(OVL_N),ovlcheck$(n))
-	$(Q)$(OBJDUMP) -d $(TARGET).elf > $(OBJDIR)/ovl1/fw.dis
-	$(Q)python3 ovl/ovlreach.py $(TARGET).elf $(OBJDIR)/ovl1/fw.dis $(OBJDIR)/ovl1/imports_all.txt $(OVL_RENAME) \
-	  > $(OBJDIR)/ovl1/reach.txt || { cat $(OBJDIR)/ovl1/reach.txt; exit 1; }
-	$(Q)grep -v 'ptrcache users' $(OBJDIR)/ovl1/reach.txt | sed 's/^/  /'
+	$(Q)$(OBJDUMP) -d $(TARGET).elf > $(OBJDIR)/ovl/fw.dis
+	$(Q)for n in $(OVL_N); do $(OBJDUMP) -d $(OBJDIR)/ovl$$n.elf; done > $(OBJDIR)/ovl/ovl.dis
+	$(Q)python3 ovl/ovlreach.py $(TARGET).elf $(OBJDIR)/ovl/fw.dis $(OBJDIR)/ovl/imports_all.txt \
+	  --ovl-dis $(OBJDIR)/ovl/ovl.dis --game main.c:game_start:snes_loop_out --game msu1.c:msu1_loop \
+	  $(OVL_RENAME) > $(OBJDIR)/ovl/reach.txt || { cat $(OBJDIR)/ovl/reach.txt; exit 1; }
+	$(Q)grep -v 'ptrcache users' $(OBJDIR)/ovl/reach.txt | sed 's/^/  /'
+	$(Q)printf '%s\n' $(foreach n,$(OVL_N),ovl$(n).$(OVL_SFX)) > $(OBJDIR)/ovl.list
 else
 ovl:
 endif

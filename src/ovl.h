@@ -4,7 +4,7 @@
    against this very firmware build -- fixed load address (ptrcache, the module block), direct
    calls into the firmware, no function table.
 
-   The firmware keeps one resident veneer per entry point (ovl_stub.c): it loads the overlay
+   The firmware keeps one resident veneer per entry point (ovl/stub<N>.c): it loads the overlay
    if needed and calls the entry, or returns what the function already answered on failure
    (theme baked, no cover, no sidecar...), so a missing or stale file degrades, never hangs.
 
@@ -23,18 +23,17 @@
 /* "SOV1", "SOV2"...: an image renamed to another overlay's file is refused */
 #define OVL_MAGIC(id) (0x30564f53UL + ((uint32_t)(id) << 24))
 
+/* Overlay N is the group src/ovl/ovl<N>.mk describes (its sources, entries and .bss slice),
+   with its resident veneers in src/ovl/stub<N>.c; the Makefile builds the ones whose group
+   has sources, and tells ovl.c which (OVL_BUILT, bit N-1 = overlay N).  The ids go up to
+   OVL_MAX: one digit in the file name, the magic and the menu's popup (OVL_NAME). */
 #define OVL_ID_MENU1   1           /* theme, sysinfo, cover, spcload, giload */
 #define OVL_ID_MENU2   2           /* patchui, patchmeta, patchexp, savesop, bootleg */
-#define OVL_COUNT      2
+#define OVL_MAX        8
 
 /* the loader's FIL sits at the end of the block (an overlay can be loaded while
    file_handle holds a ROM in load_rom); the build checks image + scratch against it */
 #define OVL_FIL_RESERVE  576
-
-/* each overlay's .bss slice inside the resident ovl_bss (ovl_stub.c), in bytes, overlay 2's
-   right after overlay 1's; the Makefile reads these two lines (OVL_RULES) */
-#define OVL1_BSS  48
-#define OVL2_BSS  16
 
 typedef struct {
   uint32_t magic;
@@ -49,12 +48,17 @@ typedef struct {
 #define OVL_ERR_MISSING  2   /* no file */
 #define OVL_ERR_REFUSED  7   /* present, but short, too big, corrupt or of another build */
 extern uint8_t ovl_err;
-extern const char ovl1_file[];     /* "/sd2snes/ovl1.<img|im3|stm>" */
-extern const char ovl2_file[];     /* "/sd2snes/ovl2.<img|im3|stm>" */
 extern uint8_t ovl_depth;          /* veneers running overlay code (nesting) */
+const char *ovl_file(uint8_t id);  /* "/sd2snes/ovl<id>.<img|im3|stm>", in a buffer of ovl.c
+                                      that the next call (and every load) rewrites */
 int  ovl_ensure(uint8_t id);       /* 1 = loaded and valid; a refused file is not read
                                       again (ovl_err = the same reason) until ovl_recheck */
+uint8_t ovl_check(void);           /* menu load: every built overlay's file, by its header
+                                      (magic, build, size) without loading it; the first
+                                      bad id (ovl_err = why) or 0 */
+int  ovl_enter(uint8_t id);        /* veneers (ovl_stub.c): ovl_ensure + ovl_depth++ */
 void ovl_forget(void);             /* ptrcache is about to be reused (sort, module, ZX0) */
+void ovl_retry(uint8_t id);         /* forget id's refusal: its next use reads the card again */
 void ovl_recheck(void);            /* menu load: forget the image and the refusals, re-read */
 #ifdef OVL_TIMING
 void ovl_timing_tick(void);        /* publish the load timing probe (ovl.c), once per loop pass */

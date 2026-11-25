@@ -7,8 +7,7 @@
    sms.c: .sms launch via the FPGA_SMS core. See sms.h for the model.
 
    mk3-only: on the mk2 (LPC1754, tight flash and no Spartan-3 build of the core)
-   everything below compiles to no-op stubs (sms_active stays 0) -- see CONFIG_MK2,
-   same as the Atari launch in atari.c.
+   nothing below is compiled; sms.h turns the launch into constants there.
 */
 
 #include <string.h>
@@ -21,9 +20,9 @@
 #include "util.h"
 #include "scratch.h"
 
-uint8_t sms_active = 0;
-
 #ifndef CONFIG_MK2
+
+uint8_t sms_active = 0;
 
 /* The .sms path, from sms_id to sms_load_rom within one load_rom: part of the game
    load's FRAME scratch (scratch.h), the same bytes atari.c uses for a .a26. */
@@ -64,20 +63,4 @@ void sms_load_rom(void) {
   load_sram_offload((uint8_t*)sms_rompath, SMS_ROM_PSRAM, 0);
 }
 
-#else /* CONFIG_MK2: no-op stubs -- the SMS core is mk3-only (no Spartan-3 build
-         of fpga_sms and the LPC1754 flash does not pay for the loader) */
-
-void sms_id(uint8_t *filename) {
-  (void)filename;
-  sms_active = 0;
-}
-
-uint8_t sms_update_file(uint8_t **filename_ref) {
-  (void)filename_ref;
-  return 1;
-}
-
-void sms_load_rom(void) {
-}
-
-#endif /* CONFIG_MK2 */
+#endif /* !CONFIG_MK2 */

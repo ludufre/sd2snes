@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""ovlentries.py <ovlN.raw> <ovlN.nm> <N> <ovl_stub.c> <names...>: the three lists of one
+"""ovlentries.py <ovlN.raw> <ovlN.nm> <N> <ovl/stubN.c> <names...>: the three lists of one
 card overlay agree (ovl.h).
 
-names is OVL<N>_RENAME (the Makefile).  The header the overlay was linked with
-(ovl/ovl_hdr<N>.c) must hold exactly len(names) entries, entry i being OVL_<names[i]>; and
-the resident veneers (ovl_stub.c) must call entry i of overlay N from the function named
-names[i], every index once.  A swap or an index out of range links clean and jumps into
+names is OVL<N>_RENAME (ovl/ovl<N>.mk).  The header the overlay was linked with (generated
+from it by ovl/ovlhdr.py) must hold exactly len(names) entries, entry i being
+OVL_<names[i]>; and the resident veneers (ovl/stub<N>.c) must call entry i of overlay N from
+the function named names[i], every index once, and nothing of another overlay.  A swap or an index out of range links clean and jumps into
 the wrong function at run time.  <ovlN.raw> is the .text of the overlay ELF (the header
 first), <ovlN.nm> its `nm -S`.  Exit 1 on any mismatch."""
 import re, struct, sys
@@ -46,7 +46,7 @@ src = re.sub(r'/\*.*?\*/', lambda m: '\n' * m.group(0).count('\n'), open(stub_pa
              flags=re.S)
 src = re.sub(r'//[^\n]*', '', src)
 fn_re = re.compile(r'^[A-Za-z_][\w \t*]*[\s*]([A-Za-z_]\w*)\s*$')
-tok_re = re.compile(r'\b[RV]\(\s*(M[12])\s*,\s*(\d+)|\bE\((\d+)\)|\b(M[12])\b')
+tok_re = re.compile(r'\b[RV]\(\s*(M[1-8])\s*,\s*(\d+)|\bE\((\d+)\)|\b(M[1-8])\b')
 fn, ovl, used = None, None, {}
 for ln, line in enumerate(src.split('\n'), 1):
     if line.startswith('#'):
@@ -63,9 +63,11 @@ for ln, line in enumerate(src.split('\n'), 1):
             ovl, idx = t.group(1), int(t.group(2))
         else:
             idx = int(t.group(3))
-        if ovl != 'M' + n:
-            continue
         where = '%s:%d (%s)' % (stub_path, ln, fn)
+        if ovl != 'M' + n:
+            err.append('%s calls E(%d) of %s: the veneers of overlay %s are ovl/stub%s.c\'s, of'
+                       ' no other overlay' % (where, idx, ovl or 'no overlay named before it', n, n))
+            continue
         if idx in used:
             err.append('%s calls entry %d, already called from %s' % (where, idx, used[idx]))
             continue

@@ -2,8 +2,10 @@
 # Card overlay loader (src/ovl.c, REAL) on the REAL FatFs and CRC-32, with images stamped by
 # the REAL packer (src/ovl/ovlpack.py): see ovl_cli.c.  Then three mutants of the loader
 # (no CRC / build id / size check, no ovl_depth / live module guard, id 0 taken as loaded)
-# must each fail the run.  Two overlays: one image in the block at a time, an image under
-# another overlay's name is refused (the magic carries the overlay number).
+# must each fail the run.  Two overlays built (OVL_BUILT=0x3): one image in the block at a
+# time, an image under another overlay's name is refused (the magic carries the overlay
+# number), an overlay that is not built is never loaded, and the menu load's check
+# (ovl_check) reads only the headers and leaves the block alone.
 #
 # Host build quirks as in run_fprintf.sh: integer.h at the MCU widths, _WORD_ACCESS off,
 # _USE_MKFS on in the build copy of ffconf.h.
@@ -45,7 +47,7 @@ EOI
 # the Mk.II/Mk.III module block: ptrcache (8 KB) + the free end of the AHB SRAM
 BLOCK=11344
 FIL_RESERVE=$(sed -n 's/^#define OVL_FIL_RESERVE[[:space:]]*\([0-9]*\).*/\1/p' "$S/ovl.h")
-DEFS="-DBLOCK_BYTES=$BLOCK -DOVL_END=((uintptr_t)ptrcache+BLOCK_BYTES)"
+DEFS="-DBLOCK_BYTES=$BLOCK -DOVL_END=((uintptr_t)ptrcache+BLOCK_BYTES) -DOVL_BUILT=0x3"
 
 # images: a header + entries + pseudo-random code, stamped by the packer; a fake fw.hdr
 "$PY" - "$B" "$BLOCK" "$FIL_RESERVE" <<'EOP' || exit 1
@@ -64,12 +66,13 @@ def raw(n, name, magic=0x31564f53):          # "SOV1"
     open(os.path.join(b, name), 'wb').write(d)
 raw(5168, 'good.raw')
 raw(3072, 'good2.raw', 0x32564f53)            # "SOV2": the second overlay
+raw(2048, 'good3.raw', 0x33564f53)            # "SOV3": an overlay this build does not have
 # the loader's FIL is sizeof(FIL) (<= the reserve - 8) below the end, 8-aligned: an image up to
 # block - reserve always fits, block - 16 never does
 raw(block - filres, 'fit.raw')
 raw(block - 16, 'over.raw')
 EOP
-for f in good good2 fit over; do
+for f in good good2 good3 fit over; do
   "$PY" "$S/ovl/ovlpack.py" "$B/$f.raw" "$B/fw.hdr" "$B/$f.ovl" || exit 1
 done
 "$PY" "$S/ovl/ovlpack.py" "$B/good.raw" "$B/fw2.hdr" "$B/other.ovl" || exit 1
@@ -85,7 +88,7 @@ build() {   # $1 = ovl.c to use, $2 = binary
   $CC -fsanitize=address,undefined "$B/ovl_cli.o" "$B/ff.o" "$B/ccsbcs.o" "$B/crc32.o" "$B/ovl.o" \
       -o "$2" || exit 1
 }
-ARGS="$B/good.ovl $B/fw.hdr $B/fit.ovl $B/over.ovl $B/other.ovl $B/good2.ovl"
+ARGS="$B/good.ovl $B/fw.hdr $B/fit.ovl $B/over.ovl $B/other.ovl $B/good2.ovl $B/good3.ovl"
 build "$B/ovl.c" "$B/ovl_cli"
 "./$B/ovl_cli" $ARGS || exit 1
 
@@ -100,12 +103,16 @@ mutant() {  # $1 = name, $2 = sed expression on ovl.c
     echo "ovl: mutant $1 caught ($(grep -c FAIL "$B/mutant.log") failures)"
   fi
 }
-mutant no-crc   's/|| crc32_finalize(crc) != h->crc//'
+mutant no-crc   's/if(crc32_finalize(crc) != h->crc)/if(0)/'
 mutant no-build 's/|| h->build != OVL_BUILD//'
 mutant no-depth 's/if(ovl_depth || /if(/'
 mutant no-live  's/ || module_live()//'
 mutant no-size  's/ || size > (uintptr_t)OVL_FIL - (uintptr_t)img//'
-mutant id-zero  's/if(!id || id > OVL_COUNT) return 0;//'
+mutant id-zero  's/if(!id || id > OVL_MAX || !((OVL_BUILT >> (id - 1)) \& 1))/if(0)/'
+mutant not-built 's/ || !((OVL_BUILT >> (id - 1)) \& 1)//'
+mutant check-body 's/n = dst == img ? size : sizeof(\*h);/n = size;/'
+mutant check-crc  's/if(dst != img) TM_RET(1);//'
+mutant check-loads 's/if(dst == img) {/if(1) {/'
 mutant why-missing 's/  ovl_err = OVL_ERR_REFUSED;//'
 mutant why-stale   's/  ovl_err = 0;//'
 mutant magic-id 's/OVL_MAGIC(id)/OVL_MAGIC(1)/'

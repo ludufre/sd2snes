@@ -640,6 +640,22 @@ static int mode_roundtrip(const char *in, const char *out) {
   return copy_file(host_path(CFG_FILE), out) == 0 ? 0 : 1;
 }
 
+/* cfg_load could not run (its card overlay missing): cfg_load_failed() leaves the defaults in
+   CFG, and no cfg_save() of the session may touch the user's config.yml -- not the one right
+   after the load, not one after the menu changed an option. */
+static int mode_degraded(const char *in, const char *out) {
+  if (copy_file(in, host_path(CFG_FILE)) != 0) return 1;
+  cfg_load_failed();
+  if (memcmp(&CFG, &CFG_DEFAULT, sizeof(cfg_t)) != 0) {
+    fprintf(stderr, "cfg_cli: cfg_load_failed() did not leave CFG on the defaults\n");
+    return 1;
+  }
+  cfg_save();
+  CFG.language ^= 1;
+  cfg_save();
+  return copy_file(host_path(CFG_FILE), out) == 0 ? 0 : 1;
+}
+
 int main(int argc, char **argv) {
   cfg_defaults(&CFG_DEFAULT_img);
   const char *mode;
@@ -647,7 +663,7 @@ int main(int argc, char **argv) {
   if (argc < 2) {
     fprintf(stderr, "usage: %s size|save-default <out.yml>|save-allchanged <out.yml>|"
                     "save-alternating <out.yml>|save-altoffset <out.yml>|"
-                    "load-dump <in.yml> <out.bin>|roundtrip <in.yml> <out.yml>\n", argv[0]);
+                    "load-dump <in.yml> <out.bin>|roundtrip <in.yml> <out.yml>|degraded <in.yml> <out.yml>\n", argv[0]);
     return 2;
   }
   mode = argv[1];
@@ -665,6 +681,7 @@ int main(int argc, char **argv) {
     return mode_save_alternating(argv[2], ALT_BY_OFFSET);
   if (!strcmp(mode, "load-dump") && argc == 4)       return mode_load_dump(argv[2], argv[3]);
   if (!strcmp(mode, "roundtrip") && argc == 4)       return mode_roundtrip(argv[2], argv[3]);
+  if (!strcmp(mode, "degraded") && argc == 4)        return mode_degraded(argv[2], argv[3]);
 
   fprintf(stderr, "%s: bad mode/arity\n", argv[0]);
   return 2;

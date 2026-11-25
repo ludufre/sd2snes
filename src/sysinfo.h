@@ -36,7 +36,7 @@
 #define SYSINFO_FLAG_U16             (0x10)  /* an Ultra16 was detected; u16_serial is valid */
 #define SYSINFO_FLAG_U16_AUTOBOOT    (0x20)  /* Ultra16 autoboot is on (only meaningful with SYSINFO_FLAG_U16) */
 #define SYSINFO_FLAG_ESP             (0x40)  /* a host on the USB port wrote NETBLK's host area (netblk.h); esp_str holds its line (v2+) */
-#define SYSINFO_FLAG_NOOVL           (0x80)  /* card overlay 1 missing or from another build: the block code did not run and every other field is zero (ovl_stub.c); the menu prints one line saying so */
+#define SYSINFO_FLAG_NOOVL           (0x80)  /* card overlay 1 missing or from another build: the block code did not run and every other field is zero (ovl/stub1.c); the menu prints one line saying so */
 
 /* Canonical SGB BIOS state, ordered by severity so the menu can index its word table
    directly. Deliberately NOT the SGB_BIOS_* order of sgb.h (CHECK=0 OK=1 MISMATCH=2

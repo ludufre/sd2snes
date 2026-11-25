@@ -25,9 +25,8 @@
 /* where the FPGA Z80 fetches the .sms ROM (matches sms_inst SMS_ROM base) */
 #define SMS_ROM_PSRAM   0x300000
 
-/* set by sms_id() when the booted file is a .sms. Always 0 under CONFIG_MK2: the
-   launch is compiled out there (sms.c) and load_rom aborts a .sms with the
-   "needs mk3" popup long before sms_id() runs. */
+#ifndef CONFIG_MK2
+/* set by sms_id() when the booted file is a .sms */
 extern uint8_t sms_active;
 
 /* detect a .sms by extension; sets sms_active and remembers the rom path */
@@ -36,5 +35,14 @@ void sms_id(uint8_t *filename);
 uint8_t sms_update_file(uint8_t **filename_ref);
 /* stage the .sms ROM into PSRAM (call after fpga_pgm, before the SNES boots) */
 void sms_load_rom(void);
+#else
+/* The SMS core is mk3-only: load_rom aborts a .sms with the "needs mk3" popup long
+   before sms_id() would run, so on the mk2 the launch is a set of constants and every
+   "is this a .sms" test in the load path folds away at compile time. */
+#define sms_active                    0
+#define sms_id(filename)              ((void)0)
+#define sms_update_file(filename_ref) 1
+#define sms_load_rom()                ((void)0)
+#endif
 
 #endif

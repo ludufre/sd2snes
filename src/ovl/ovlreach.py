@@ -1,18 +1,27 @@
 #!/usr/bin/env python3
-"""ovlreach.py <firmware.elf> <firmware.dis> <overlay undef list> <veneer names...>
+"""ovlreach.py <firmware.elf> <firmware.dis> <overlay undef list>
+              [--ovl-dis <overlays.dis>] [--game <file.c>:<label>:<label> | <file.c>:<function>]...
+              <veneer names...>
 
 Link-time check of the card overlay rules (ovl.h), on the final code (after LTO):
 
- 1. nothing reachable from the in-game command server (game_cmd_serve), from the USB
-    server (usbint_handler, which the game loop serves too) short of load_rom, from an
-    exception/interrupt handler, or from a function a card module reaches through its API
-    table (mod_api) may enter an overlay -- in a game the block can hold a session module,
-    and a module calling into an overlay would have its own code overwritten.  load_rom is
-    where a USB boot goes: it drops the session module before anything else.  (The game
-    loop itself is inside main, with msu1_loop inlined, so it cannot be a root of its own;
-    ovl_ensure refuses at run time while a module is live.);
+ 1. nothing reachable from the in-game command server (game_cmd_serve), from the game loops,
+    from the USB server (usbint_handler, which the game loop serves too) short of load_rom,
+    from an exception/interrupt handler, or from a function a card module reaches through
+    its API table (mod_api) may enter an overlay -- in a game the block can hold a session
+    module, and a module calling into an overlay would have its own code overwritten.
+    load_rom is where a USB boot goes: it drops the session module before anything else.
+    The game loops live inside main (msu1_loop inlined under LTO), so they cannot be found
+    as a function of the image: --game names them in the SOURCE, as the text between two
+    labels or a function's body.  Every function called there is a root, found in the image
+    by name; one the image lacks (inlined, static) is followed into its own body in the
+    sources of the --game file's directory, so whatever it calls is a root in its place.
+    (ovl_ensure also refuses at run time while a module is live.);
  2. nothing an overlay calls into may reuse ptrcache (READDIR sort, module loader, the
-    ZX0 window, the overlay loader itself): the running overlay would be overwritten.
+    ZX0 window, the overlay loader itself): the running overlay would be overwritten;
+ 3. an overlay makes no call through a pointer (--ovl-dis, the overlays' own code): its
+    target is out of sight of rules 1-2, and one into another overlay would be refused at
+    run time, the feature going quiet.
 
 "Enter an overlay" = reach a veneer (a resident function of the given names) or the
 loader.  "Reuse ptrcache" = a function whose literal pool holds an address inside
@@ -21,8 +30,18 @@ pointer are not (listed as a warning when a root's closure makes any).  Exit 1 o
 with the call path."""
 import re, struct, sys
 
+import os
 elf_path, dis_path, undef_path = sys.argv[1:4]
-veneers = set(sys.argv[4:])
+args, games, ovl_dis = sys.argv[4:], [], None
+while args and args[0].startswith('--'):
+    if args[0] == '--game':
+        games.append(args[1])
+    elif args[0] == '--ovl-dis':
+        ovl_dis = args[1]
+    else:
+        sys.exit('ovlreach: unknown option %s' % args[0])
+    args = args[2:]
+veneers = set(args)
 # never return: whatever runs under them never comes back to the caller's code
 NORETURN = {'led_panic'}
 # leaving the game: load_rom drops the session module (module_drop) before anything else
@@ -91,14 +110,16 @@ for line in open(dis_path):
         continue
     if mnem.startswith(('b', 'cb')):
         if mnem.startswith(('blx', 'bx')) and '<' not in line:
-            indirect.add(cur)
+            if not (len(parts) > 3 and parts[3].strip() == 'lr'):   # bx lr = a return
+                indirect.add(cur)
             continue
         m = ref_re.search(line)
         if m and m.group(1) != cur:
             calls[cur].add(m.group(1))
 
-enter = {f for f in calls if base(f) in veneers or base(f) == 'ovl_ensure'
-         or any(base(g) == 'ovl_ensure' for g in calls[f])}
+LOADER = {'ovl_ensure', 'ovl_read', 'ovl_enter'}
+enter = {f for f in calls if base(f) in veneers or base(f) in LOADER
+         or any(base(g) in LOADER for g in calls[f])}
 if not enter:
     sys.exit('ovlreach: no veneer found in the firmware (wrong names?)')
 
@@ -140,13 +161,80 @@ for n in api:
                 mod_fns.append(fn)
                 break
 roots['the module API table'] = sorted(set(mod_fns))
+# the game loops, from the sources (--game)
+C_KEYWORDS = {'if', 'while', 'for', 'switch', 'return', 'sizeof', 'do', 'else', 'case',
+              'goto', 'defined', '__attribute__', 'typeof', '_Static_assert'}
+src_cache = {}
+def c_text(path):
+    if path not in src_cache:
+        t = open(path, errors='replace').read()
+        t = re.sub(r'/\*.*?\*/', lambda m: '\n' * m.group(0).count('\n'), t, flags=re.S)
+        t = re.sub(r'//[^\n]*', '', t)
+        t = re.sub(r'"(\\.|[^"\\\n])*"', '""', t)
+        t = re.sub(r"'(\\.|[^'\\\n])+'", "0", t)
+        src_cache[path] = t
+    return src_cache[path]
+def body_at(t, i):
+    """the {...} block starting at the first brace at/after i"""
+    i = t.index('{', i)
+    depth = 0
+    for j in range(i, len(t)):
+        depth += {'{': 1, '}': -1}.get(t[j], 0)
+        if depth == 0:
+            return t[i:j + 1]
+    return t[i:]
+def fn_body(name, srcdir):
+    pat = re.compile(r'^[A-Za-z_][\w \t\*]*?\b%s\s*\([^;{]*\)\s*(__attribute__\s*\(\(.*?\)\)\s*)?\{'
+                     % re.escape(name), re.M | re.S)
+    for f in sorted(os.listdir(srcdir)):
+        if f.endswith('.c'):
+            m = pat.search(c_text(os.path.join(srcdir, f)))
+            if m:
+                return body_at(c_text(os.path.join(srcdir, f)), m.end() - 1)
+    return None
+def game_roots(spec):
+    parts = spec.split(':')
+    path, srcdir = parts[0], os.path.dirname(parts[0]) or '.'
+    t = c_text(path)
+    if len(parts) == 3:
+        a = re.search(r'^\s*%s\s*:' % re.escape(parts[1]), t, re.M)
+        b = re.search(r'^\s*%s\s*:' % re.escape(parts[2]), t, re.M)
+        if not a or not b or b.start() < a.start():
+            sys.exit('ovlreach: --game %s: labels not found in %s' % (spec, path))
+        text = t[a.end():b.start()]
+    else:
+        text = fn_body(parts[1], srcdir)
+        if text is None:
+            sys.exit('ovlreach: --game %s: no function %s in %s' % (spec, parts[1], srcdir))
+        if parts[1] in calls:
+            return {parts[1]}
+    found, seen_src, todo = set(), set(), [text]
+    while todo:
+        for name in set(re.findall(r'\b([A-Za-z_]\w*)\s*\(', todo.pop())):
+            if name in C_KEYWORDS or name in seen_src:
+                continue
+            seen_src.add(name)
+            hit = [f for f in calls if base(f) == name]
+            if hit:
+                found.update(hit)
+            else:
+                b = fn_body(name, srcdir)   # inlined or static: what it calls
+                if b:
+                    todo.append(b)
+    if not found:
+        sys.exit('ovlreach: --game %s: no function of the image called there' % spec)
+    return found
+if games:
+    roots['the game loops'] = sorted(set().union(*(game_roots(g) for g in games)))
+    if os.environ.get('OVLREACH_ROOTS'):
+        print('ovlreach: game loop roots: %s' % ' '.join(roots['the game loops']))
 # a root that vanished (inlined, renamed) would pass the check unchecked: only the
 # interrupt handlers may be absent
-REQUIRED = {'game_cmd_serve', 'usbint_handler', 'the module API table'}
+REQUIRED = {'game_cmd_serve', 'usbint_handler', 'the module API table', 'the game loops'}
 for what, r in roots.items():
     # the overlay entry points themselves are where a hit stops being interesting
     seen = closure(r, stop=enter | ({f for f in calls if base(f) in GAME_EXIT}
-                                    if what == 'usbint_handler' else set()))
+                                    if what in ('usbint_handler', 'the game loops') else set()))
     if not seen:
         if what in REQUIRED:
             print('ovlreach: ERROR %s not found in the image (inlined or renamed?), not checked'
@@ -173,5 +261,30 @@ print('ovlreach: %-30s %4d functions reached from %d overlay imports, %d through
 for h in hits:
     print('ovlreach: ERROR the overlay reaches a ptrcache user: %s' % path(seen, h))
     bad += 1
+# ---- rule 3 --------------------------------------------------------------------------
+if ovl_dis:
+    cur, n_fn, bad3 = None, 0, 0
+    for line in open(ovl_dis):
+        line = line.rstrip('\n')
+        m = fn_re.match(line)
+        if m:
+            cur, n_fn = m.group(1), n_fn + 1
+            continue
+        p = line.split('\t')
+        if cur is None or len(p) < 4:
+            continue
+        mnem, ops = p[2].strip(), p[3].strip()
+        # the linker's long-branch stubs into the firmware (__<name>_veneer: ldr pc, [pc])
+        # are direct calls to a named function
+        if re.match(r'__\w+_veneer$', cur):
+            continue
+        # blx/bx rN (bx lr is a return), or a load/move into pc (pop/ldm, ldr pc, [sp] return)
+        if (mnem.startswith(('blx', 'bx')) and '<' not in line and ops != 'lr') or \
+           (mnem.startswith(('ldr', 'mov')) and re.match(r'pc\s*,', ops)
+            and not re.match(r'pc\s*,\s*\[sp\]', ops)):
+            print('ovlreach: ERROR an overlay calls through a pointer: %s: %s %s' % (cur, mnem, ops))
+            bad3 += 1
+    print('ovlreach: %-30s %4d functions, %d calls through a pointer' % ('overlay code:', n_fn, bad3))
+    bad += bad3
 print('ovlreach: ptrcache users: %s' % ', '.join(sorted(uses_ptr)))
 sys.exit(1 if bad else 0)
