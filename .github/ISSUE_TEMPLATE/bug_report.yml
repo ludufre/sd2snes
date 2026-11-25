@@ -47,7 +47,7 @@ body:
       description: >-
         Main menu → System information, top line. Please give the full version,
         including the beta suffix if there is one.
-      placeholder: "1.11.2-br-2.16b10"
+      placeholder: "3.0b21"
     validations:
       required: true
 

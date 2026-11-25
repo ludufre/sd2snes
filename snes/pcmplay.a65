@@ -1632,10 +1632,23 @@ pcm_flush:
 
 ; ----------------------------------------------------------------------
 ;  radio_audio -- the internet radio's way into the audio path (Settings > Link > Radio,
-;  link.a65 in bank $C4, which reaches this by jsl).  A = 0: pcm_prepare_audio (music playing
-;  costs the warm reset, the screen dark meanwhile, then the browser list painted under the
-;  radio's window like under the players'); A = 1: the fade-in over the finished window, when
-;  that left the screen dark.  Any widths/DB/DP in, everything kept.
+;  link.a65 in bank $C4, which reaches this by jsl).  A = 0: the APU to a state in which the
+;  cartridge DAC is audible; A = 1: the fade-in over the finished window, when that left the
+;  screen dark.  Any widths/DB/DP in, everything kept.
+;
+;  The menu music playing costs the warm reset (pcm_prepare_audio), and the radio opens from
+;  the Link submenu, with the main menu under it: the warm boot's setup_gfx zeroes WRAM
+;  $7E8000-$7EFFFF, which holds the tile buffers AND those menus' tables and texts (FM_TAB*,
+;  LINK_TAB, the rows' texts in bank $C4's WRAM).  Left like that, the window opened over a bare
+;  list and closing it could only reload the whole menu, which threw the user back to the
+;  browser through a broken screen.  So the parts the menus use are copied out before the reset
+;  (rd_wkeep, RDK_BUF in PSRAM) and put back after it: the screen and the menus are whole again
+;  under the window, in the dark, and the radio closes onto them as it does with the music off.
+;  Not kept: $7E8000-$7E8FFF (the iris and the Ficha's scratch), the header rows of the tile
+;  buffers and $7EC000-$7ED1FF (the logo and the cover, which cover_init redid: a cover the header
+;  showed is gone from VRAM, and the browser asks for it again) and $7EE800 up (the scrolling
+;  background's state, whose cache in VRAM the reset cleared: it has to start over).  The music
+;  comes back when the browser is reached (bgm_update's state 3, as after the players).
 ; ----------------------------------------------------------------------
 radio_audio:
   php
@@ -1654,7 +1667,27 @@ radio_audio:
   stz media_dark              ; (WRAM is $55 at boot: a gate has to be cleared before use)
   jsl @ui_call_coversync      ; a cover still loading would answer the reset's command
   sep #$20 : rep #$10 : .as : .xl
-  jsr pcm_prepare_audio
+  lda @BGM_STATE
+  cmp #$01
+  beq ra_music
+  jsr pcm_prepare_audio       ; no music playing: no reset, nothing on the screen moves
+  bra ra_out
+ra_music:
+  .as : .xl
+  clc
+  jsl @rd_wkeep               ; out to PSRAM (link.a65: bank $C4, the caller's, so it is there)
+  jsr media_reset_dark        ; the warm reset, behind a fade to black
+  sec
+  jsl @rd_wkeep               ; and back: the menus and the screen as they were
+  sep #$20 : rep #$10 : .as : .xl
+  lda #$01
+  sta @filesel_dirty          ; the browser repaints itself once it is back
+  jsl @bgx_hint_all           ; the scrolling background looks at every row
+  jsl @bgx_flush_gate         ; and the NMI sends them before the stub's upload stops it
+  jsl @ui_call_dsp_unmute     ; the DSP running for the DAC (pcm_prepare_audio's last step)
+  sep #$20 : rep #$10 : .as : .xl
+  lda #$03
+  sta @BGM_STATE
   bra ra_out
 ra_light:
   .as : .xl

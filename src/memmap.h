@@ -296,7 +296,9 @@
 /* RESERVATION ONLY -- the firmware never reads or writes it.  Menu time, the snapshot bank above is idle (the
    trainer runs with a game, and every load starts its session over: trainer_stage), so the MENU builds the list of
    Settings > Link > Link Play there (snes/lpgames.a65: a show_menu table and one record a game, from the Link's
-   answers to WIFI_OP_LP_GAMES).  Lockstep with LPG_TAB / LPG_REC in snes/memmap.i65. */
+   answers to WIFI_OP_LP_GAMES), and in the same room the time zone's lists and the radio's stations (snes/link.a65,
+   WIFI_OP_TZ_LIST and WIFI_OP_RADIO_LIST: never open together with it).  Lockstep with LPG_TAB / LPG_REC / RLS_TAB in
+   snes/memmap.i65. */
 #define SRAM_LPGAMES_ADDR            (0xFB0000L)
 #define LPGAMES_BYTES                (0x4C00L)
 /* RESERVATION ONLY -- the firmware never reads or writes it.  Menu time the trainer's snapshot of WRAM $7F is

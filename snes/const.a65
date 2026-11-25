@@ -1162,6 +1162,11 @@ text_wifi_fw_cycle      .byt "Turn the console off and on to finish", 0
 text_wifi_fw_rest       .byt "The Link is restarting...", 0
 text_wifi_fw_back       .byt "The Link restarted with", 0
 text_wifi_fw_later      .byt "The Link comes back by itself in a moment", 0
+; Settings > Link > Restart the Link (fwdl.a65 rs_row_far / link_h_rst, WIFI_OP_RESTART, a Link 0.34.0 or later): the
+; row, and the line that is its description and the yes/no box's second line.  The power only: the Link keeps every
+; setting.  Its popups are text_wifi_fw_rest and text_wifi_fail.
+mtext_wifi_rst          .byt "Restart the Link", 0
+text_wifi_rst_keep      .byt "The settings stay as they are", 0
 text_wifi_fw_fail       .byt "The update failed", 0
 text_wifi_fw_edl        .byt "The download failed", 0
 text_wifi_fw_ewr        .byt "The card refused a file", 0
@@ -1222,6 +1227,10 @@ text_cdel_long          .byt "The name is too long for the cloud", 0
 ; Settings > Link > the LED row ("Enable LED: <on/off/none>", text_link_led), and the popup of a Link
 ; row pressed with no Link on the port
 text_link_led           .byt "Enable LED", 0
+; Settings > Link > LED, with a Link that has the LED's legend (link.a65 lgx_build): the submenu's row and
+; title (the same in every language; its description is the LED row's, mdesc_link_led); in it, the on / off row and
+; the legend's (the Link names it)
+mtext_link_ledsub       .byt "LED", 0
 text_link_ledon         .byt "On", 0
 text_link_ledoff        .byt "Off", 0
 ; Settings > Link > Firmware updates, with a Link that has the update's channels (fwchan.a65, bank
@@ -1253,12 +1262,10 @@ text_link_nat_pcp       .byt " (PCP)", 0
 text_link_nat_pmp       .byt " (NAT-PMP)", 0
 text_link_nat_upnp      .byt " (UPnP)", 0
 text_link_nat_cgnat     .byt ", CGNAT", 0
-; Settings > Link > the cloud account row ("<text_link_cl> <not paired / name / code>", a Link
-; 0.8.0 or later), the pairing screen (48 columns, centred: the page, its address, the code),
+; Settings > Link > the cloud account row (text_link_cl and the ellipsis, a Link 0.8.0 or later: the
+; state is on the screens it opens), the pairing screen (48 columns, centred: the page, its address, the code),
 ; and the unpair question.  text_link_cl_url is the same in every language.
-text_link_cl            .byt "Cloud account:", 0
-text_link_cl_none       .byt "Not paired", 0
-text_link_cl_code       .byt "Code", 0
+text_link_cl            .byt "Cloud account", 0
 text_link_cl_as         .byt "Paired as", 0
 text_link_cl_open       .byt "Open this page and type the code:", 0
 text_link_cl_url        .byt "sd2snes.ludufre.com/gamesdb/devices", 0
@@ -1268,7 +1275,7 @@ mdesc_link_cl           .byt "Your account at sd2snes.ludufre.com, where the Lin
 ; Settings > Link > Radio (link.a65, radio.h): the row and its description, the screen (48 columns)
 ; and what it says: the title of the window, the Link's and the cartridge's states, the buffer's label, the keys
 mtext_link_radio        .byt "Radio", 0
-mdesc_link_radio        .byt "Internet radio through the sd2snes+ Link: the stations come from the GameDB, the Link downloads the stream and the cartridge plays it", 0
+mdesc_lk3_radio        .byt "Internet radio through the sd2snes+ Link: the stations come from the GameDB, the Link downloads the stream and the cartridge plays it", 0
 text_link_radio_title   .byt "Radio", 0
 text_link_radio_wait    .byt "Waiting for the Link...", 0
 text_link_radio_conn    .byt "Connecting...", 0
@@ -1281,6 +1288,7 @@ text_link_radio_lost    .byt "The Link did not answer", 0
 text_link_radio_level   .byt "Buffer", 0
 text_link_radio_keys    .byt "A: Next station   B: Stop", 0
 text_link_radio_keys1   .byt "B: Stop", 0
+text_link_radio_keysl   .byt "A: Stations   B: Stop", 0   ; a Link that lists its stations (A opens the list)
 text_link_radio_end     .byt "The Link stopped the radio", 0
 ; Settings > Link > Satellaview (link.a65, a Link 0.18.0 or later): the row, the submenu's rows ("<label> <value>"),
 ; the grey line under Status (why nothing is on the air, or that the choice waits for the Town), the source list's card
@@ -1288,7 +1296,7 @@ text_link_radio_end     .byt "The Link stopped the radio", 0
 mtext_link_bsx          .byt "Satellaview", 0
 mdesc_link_bsx          .byt "Satellaview broadcasts through the sd2snes+ Link", 0
 text_link_bsx_src       .byt "Source", 0
-text_link_bsx_card      .byt "Card (/sd2snes/bsx/)", 0
+text_link_bsx_card      .byt "Card", 0
 mdesc_lk3_bsxcard       .byt "Saved on the card", 0
 mdesc_link_bsx_src      .byt "A GameDB transmission, or /sd2snes/bsx/ on the card (offline). It applies at the next start of the Town", 0
 text_link_bsx_st        .byt " ", 129, "Status", 0
@@ -1308,6 +1316,7 @@ mtext_link_bsx_sch      .byt "Schedule", 0
 mdesc_lk3_bsxsch        .byt "Today's programmes of the chosen transmission", 0
 text_link_sch_card      .byt "No schedule for the card", 0
 text_link_sch_none      .byt "No schedule for today", 0
+text_link_bsx_allday    .byt "All day", 0      ; a schedule entry of the whole day: 11 columns at most (the times' "HH:MM-HH:MM")
 text_link_sch_keys      .byt 241, 242, ":Scroll <>:Page L/R:Top/End B:Back", 0
 text_link_clk           .byt "Clock", 0
 mdesc_link_tzclk          .byt "The date and time the Link sets on the cartridge, from the internet, in your time zone", 0

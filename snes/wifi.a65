@@ -106,6 +106,8 @@
 #define WF_SAVE     $7E9C90     /* 11 B: the caller's window_* / listsel_* / menu_top.. */
 #define WF_BAR      $7E9C9C     /* 3 B: the caller's bar */
 #define WF_ST       $7E9C9F     /* the answer's raw status (WIFI_ST_*) */
+/* WF_BOX / WF_HOLD (the wait box's state) are memmap.i65's: read before they are written, so
+   they cannot share the file manager's table above */
 
 ; ======================================================================
 ;  link_row_c3: Settings' Wi-Fi row, appended at FM_TAB_CFG + FMX_TLEN (lock_menu_body, in
@@ -788,9 +790,14 @@ wft_out:
   plb
   rts
 
-; the wait box: the label WF_MSG centred, the bar parked
+; the wait box: the label WF_MSG centred, the bar parked.  A box held up (WF_HOLD) stays as it
+; is for the next request: a list asked a page at a time shows ONE box, not a box that goes and
+; comes back with the bar showing in between (the Clock's lists blinked so).
 wf_box_open:
   .as : .xl
+  lda !WF_BOX
+  bne wbo_out
+  inc !WF_BOX
   jsr fm_bar_park
   lda #WFB_X
   sta window_x
@@ -812,9 +819,19 @@ wf_box_open:
   ldx !WF_MSG
   jsr fm_str
   jmp fm_center
+wbo_out:
+  .as : .xl
+  rts
 
 wf_box_close:
   .as : .xl
+  lda !WF_HOLD
+  bne wbo_out
+wf_box_shut:
+  .as : .xl
+  lda !WF_BOX
+  beq wbo_out
+  stz !WF_BOX
   lda #WFB_X
   sta window_x
   lda #WFB_Y
@@ -1356,6 +1373,23 @@ wf_ask_far:
   ldx #$0000                ; WF_MSG = 0: fm_str takes FMX_PRE
   jsr wfk_time
   lda !WF_RES
+  rtl
+
+; wf_hold_far: A = 1: the wait box stays up from one request to the next (the first request
+; opens it, the next ones find it there); A = 0: it goes, if it is up.  Every A = 1 has its
+; A = 0 on every way out (a popup in between goes over the box).
+wf_hold_far:
+  sep #$20 : .as
+  rep #$10 : .xl
+  pha
+  jsr fm_env
+  .as : .xl
+  pla
+  sta !WF_HOLD
+  bne whf_out
+  jsr wf_box_shut
+whf_out:
+  .as : .xl
   rtl
 
 ; wf_kbd_far: the name keyboard on the field at $FF:X, at most A bytes before its NUL, with

@@ -140,6 +140,70 @@ fwcn_no:
   .as : .xl
   clc
   rtl
+; ======================================================================
+;  fwc_ctxt: a Link that does not say WQ_FWF_SHORTVER reads only the older form of the
+;  cartridge's version ("1.11.2-br-3.0b20") and takes this firmware's ("3.0b21") for a
+;  development build: what it offers the cartridge (a "release" over it, a downgrade) is wrong.
+;  The sd2snes row is then text_wifi_fw_old alone (grey: FW_CST = FW_CST_LOCKED, not
+;  AVAILABLE), and fwdl.a65 fw_act answers A with that text: nothing is installed through it.
+;  The Link row stays as it is (updating the Link is the way out).  Only while the cartridge's
+;  own version, as the firmware publishes it in NETBLK (NB_FWVER), is the short form (no "-br-"):
+;  a firmware of the older form is read right by such a Link, and installing through it works as
+;  it always did.  Carry SET with FW_CTXT written; CLEAR, nothing changed, with the bit or the
+;  older form (jsl from fwdl.a65 fw_texts, FW_LIM set for FW_CTXT).
+; ======================================================================
+fwc_ctxt:
+  .as : .xl
+  lda !FW_FLAGS
+  and #WQ_FWF_SHORTVER
+  bne fwcx_free
+  ldx #$0000                ; the firmware's version (NB_FWVER): "-br-" in it = the older form, which
+fwcx_scan:
+  .as : .xl                 ;   that Link reads right (installing through it works as it always did)
+  lda @NETBLK+NB_FWVER, x
+  beq fwcx_lock             ; its end: the short form
+  cmp #$2d                  ; '-'
+  bne fwcx_next
+  lda @NETBLK+NB_FWVER+1, x
+  cmp #$62                  ; 'b'
+  bne fwcx_next
+  lda @NETBLK+NB_FWVER+2, x
+  cmp #$72                  ; 'r'
+  bne fwcx_next
+  lda @NETBLK+NB_FWVER+3, x
+  cmp #$2d
+  beq fwcx_free
+fwcx_next:
+  .as : .xl
+  inx
+  cpx #NB_FWVER_LEN-3
+  bcc fwcx_scan
+fwcx_lock:
+  .as : .xl
+  lda #FW_CST_LOCKED
+  sta !FW_CST
+  ldx #!text_wifi_fw_old
+  jsl @fmf_str
+  ldx #!FW_CTXT
+  stz !$0000, x
+  ldy #$0000
+fwcx_loop:
+  .as : .xl
+  lda [print_src], y
+  cmp #$02
+  bcc fwcx_end
+  jsr fwc_at
+  iny
+  bra fwcx_loop
+fwcx_end:
+  .as : .xl
+  sec
+  rtl
+fwcx_free:
+  .as : .xl
+  clc
+  rtl
+
 ; fwc_at: the character A at $7E:X while X is below FW_LIM, X past it, a NUL after it
 fwc_at:
   .as : .xl

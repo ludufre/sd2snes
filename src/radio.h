@@ -164,7 +164,10 @@
    WIFI_OP_RADIO_START / WIFI_OP_RADIO_STOP (netblk.h) are answered with the usual WIFI_BLK
    answer, status OK, or FAIL for a start the host cannot do; what the host is doing is in RH_STATE.
    A host announces the feature with NB_HS_F_RADIO in its area, the firmware with NB_CAP_RADIO in
-   NETBLK +24; the menu shows its Radio row when both are there.
+   NETBLK +24; the menu shows its Radio row when both are there.  WIFI_OP_RADIO_LIST (netblk.h, a
+   host with LR_HC_RADIOLIST) gives the menu the stations' names, a page at a time, while a session
+   plays: the index WIFI_OP_RADIO_START takes is a place in that list, and a start picked from it says
+   the list's generation (WQ_REQ_RD_LMARK / WQ_REQ_RD_LGEN): a list that changed is refused, not played.
 */
 
 #ifndef RADIO_H

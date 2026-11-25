@@ -102,10 +102,10 @@
 ;  fw_row_far: the Firmware updates row at the end of LINK_TAB (link.a65 link_h_open, after the
 ;  Satellaview row; jsl, DB $7E, .as/.xl in and out).  Its text, FW_ROWTXT, is the label and a
 ;  submenu's ellipsis (the row is a function, show_menu adds the ellipsis only to submenus).
-;  Before it, the LED legend's row (link.a65 lg_h_open), when the status answer in WF_ANS names
-;  one (WQ_A_LG_LABEL, netblk.h: a Link that has a legend; the text and the description are the
-;  Link's, in the menu's language, kept in LG_ROWTXT and LG_DESC).  It is built here because
-;  bank $C4 has no room for it.
+;  Before it, when the status answer in WF_ANS names the LED legend's row (WQ_A_LG_LABEL,
+;  netblk.h: a Link that has a legend), the row's text and description, the Link's, in the menu's
+;  language, into LG_ROWTXT and LG_DESC; the row itself is link.a65's (lgx_build: in the LED
+;  submenu, under the LED's on / off).
 ; ======================================================================
 fw_row_far:
   .as : .xl
@@ -123,12 +123,6 @@ fw_row_far:
   ldy #!LG_DESC
   mvn $7e, $7e
   sep #$20 : .as
-  jsr fwr_end
-  bcs fwr_fw
-  ldx #!lk_lgrow
-  jsr fwr_copy
-  lda #$00
-  sta !$0000, y             ; the end of the table
 fwr_fw:
   .as : .xl
   rep #$20 : .al
@@ -151,6 +145,84 @@ fwr_fw:
   sta !$0000, y             ; the end of the table
 fwr_out:
   .as : .xl
+  rtl
+
+;  rs_row_far: the "Restart the Link" row at the end of LINK_TAB (link.a65 rs_row, after the
+; updates row, for a Link 0.34.0 or later; jsl, .as/.xl in and out).  Its handler, link_h_rst
+; (show_menu MTYPE_FUNC: any DBR/DP in, rtl out): the yes/no box ("No" first: the row's text and
+; that the settings stay), then WIFI_OP_RESTART.  OK: the Link restarts a second later, the
+; power only, and finds the cartridge again by itself (text_wifi_fw_rest); HOSTBUSY: it is writing
+; something a restart would cut (an update, a restore from the cloud, a file): the plain failure.
+; The submenu stays open: a row taken while the Link is away waits for it like any request.
+rs_row_far:
+  .as : .xl
+  jsr fm_env
+  .as : .xl
+  jsr fwr_end
+  bcs rsf_out               ; LINK_TAB is full (11 rows): no row
+  phy
+  ldx #!lk_rsrow
+  jsr fw_addrow
+  lda #$00
+  sta !$0000, y             ; the end of the table
+  ldx #!mtext_wifi_rst      ; the row's text too (fw_addrow resolves the description only)
+  jsr fm_str
+  plx
+  rep #$20 : .al
+  lda print_src
+  sta !$0001, x
+  sep #$20 : .as
+  lda print_bank
+  sta !$0003, x
+rsf_out:
+  .as : .xl
+  rtl
+
+link_h_rst:
+  php
+  phb
+  phd
+  jsr fm_env
+  .as : .xl
+  jsr fw_keep
+  stz !FMX_CN
+  ldx #!mtext_wifi_rst
+  jsr fm_str
+  jsr fm_cl_add
+  ldx #!text_wifi_rst_keep
+  jsr fm_str
+  jsr fm_cl_add
+  jsr fm_confirm            ; carry SET = Yes ("No" comes first)
+  jsr fm_env
+  .as : .xl
+  bcc lhr_back
+  lda #WIFI_OP_RESTART
+  jsr wf_ask
+  lda !WF_RES
+  cmp #WFR_CANCEL
+  beq lhr_back
+  cmp #WFR_NOANS
+  bne lhr_ans
+  jsr wf_noans
+  bra lhr_back
+lhr_ans:
+  .as : .xl
+  ldx #!text_wifi_fw_rest   ; "The Link is restarting..."
+  cmp #WFR_OK
+  beq lhr_pop
+  ldx #!text_wifi_fail
+  lda #$04                  ; error blip
+  sta @SFX_MAILBOX
+lhr_pop:
+  .as : .xl
+  stz !FMX_L2
+  jsr fm_popup
+lhr_back:
+  .as : .xl
+  jsr fw_back
+  pld
+  plb
+  plp
   rtl
 
 ; fwr_end: Y = the end of LINK_TAB (the row after its last); carry SET when it is full
@@ -303,6 +375,7 @@ lhf_menu:
   beq lhf_back
   cmp #FW_ACT_BETA
   bne lhf_inst
+  jsr fm_bar_park           ; (the closed submenu's bar off the Link submenu: fw_back puts it back)
   lda !FW_CHAN              ; the betas row: the other channel (WQ_FWC_STABLE 1 <-> WQ_FWC_BETA 2)
   eor #$03
   jsr fw_ask_chan
@@ -546,6 +619,8 @@ fw_texts:
   lda #!FW_CTXT+FW_TXTLIM
   sta !FW_LIM
   sep #$20 : .as
+  jsl @fwc_ctxt             ; carry SET: a Link that cannot update this cartridge (fwchan.a65)
+  bcs fwx_link
   ldx #!FW_CTXT
   ldy #!text_wifi_fw_sd
   jsr fw_lcat
@@ -655,6 +730,9 @@ fwa_st:
   .as : .xl
   cmp #WQ_FWS_AVAILABLE
   beq fwa_ask
+  ldx #!text_wifi_fw_old    ; a Link that cannot update this cartridge (fwchan.a65 fwc_ctxt)
+  cmp #FW_CST_LOCKED
+  beq fwa_pop
   ldx #!text_wifi_fw_cycle  ; the cartridge's installed already: the power-on is what is left
   cmp #WQ_FWS_DONE
   beq fwa_pop
@@ -1331,21 +1409,6 @@ fwe_out:
 ; ======================================================================
 ;  Templates (the descriptions are labels, resolved by fw_addrow)
 ; ======================================================================
-; the LED legend's row (fw_row_far): its text and its description are the Link's
-lk_lgrow:
- .byt  MTYPE_FUNC
- .word !LG_ROWTXT
- .byt  $7e
- .word !lg_h_open-1
- .byt  ^lg_h_open
- .byt  0
- .byt  0,0,0
- .word !LG_DESC
- .byt  $7e
- .byt  0,0,0
- .byt  0,0,0
- .byt  0,0,0
-
 ; the Link submenu's row (fw_row_far): its text is FW_ROWTXT
 lk_fwrow:
  .byt  MTYPE_FUNC
@@ -1357,6 +1420,21 @@ lk_fwrow:
  .byt  0,0,0
  .word !mdesc_wifi_fw
  .byt  ^mdesc_wifi_fw
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+
+; the Restart the Link row (rs_row_far): its text and description resolved there
+lk_rsrow:
+ .byt  MTYPE_FUNC
+ .word !mtext_wifi_rst
+ .byt  ^mtext_wifi_rst
+ .word !link_h_rst-1
+ .byt  ^link_h_rst
+ .byt  0
+ .byt  0,0,0
+ .word !text_wifi_rst_keep
+ .byt  ^text_wifi_rst_keep
  .byt  0,0,0
  .byt  0,0,0
  .byt  0,0,0

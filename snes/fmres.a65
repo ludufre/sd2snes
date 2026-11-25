@@ -252,8 +252,8 @@ fmh_l6:
   bne fmh_l7
   lda #SVW_LOCK
   bra fmh_list
-; The main menu gets the Link row, in front of Settings (link.a65 link_mm_c4, through the banks'
-; gate): the table goes to WRAM (mm_tab), or stays as it is.
+; The main menu gets the Link row, right after Favorite Games (link.a65 link_mm_c4, through the
+; banks' gate): the table goes to WRAM (mm_tab), or stays as it is.
 fmh_l7:
   .as : .xl
   cmp #^menu_enttab_mm

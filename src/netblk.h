@@ -138,7 +138,8 @@
    (0x10, filecrc.h): the size and CRC-32 of card files, read on the cart, while the menu runs
    (a game gets the error FILECRC_E_BUSY); a host without it reads the files over the USB.
    NB_CAP2_FONTTXT: the menu image loaded last advertises MENU_CAP_FEAT_FONTTXT: it prints the
-   names a host gives it (WQ_A_CLOUD_USER, LR_PEER, WQ_A_GBL_PEER) in the menu font's codes, the
+   names a host gives it (WQ_A_CLOUD_USER, LR_PEER, WQ_A_GBL_PEER, the WQ_A_BSX_LIST names) in the
+   menu font's codes, the
    bytes 0x80..0xF0 included (the accented letters, Cyrillic; the code page of the Ficha's
    transcoder, gameinfo.c gi_font_latin1 / gi_font_cyrillic), so the host sends them so; without
    it (a block read, an older menu) they stay ASCII, as before.  Written by netblk_menu() from the
@@ -370,11 +371,61 @@
                          slot from the firmware (SNES_CMD_SAVES, SAVES_OP_CLOUDPATH, memory.h).
      WIFI_OP_LED         the request payload's first byte (+2): 0 = the LED off, 1 = on, kept
                          by the host; answers OK with WQ_A_LED.
+     WIFI_OP_RESTART     restart the host (a host of version 0.34.0 or later): its power only,
+                         everything it keeps (the network, the accounts, the choices) stays.  OK
+                         at once, and the host restarts about a second later; it then finds the
+                         cartridge again and writes the host area anew, as at any boot.
+                         WIFI_ST_HOSTBUSY instead while it writes something a restart would leave
+                         half done (its own update or the cartridge's, a save restored from the
+                         cloud, a file being moved).
      WIFI_OP_RADIO_START internet radio on (a host with NB_HS_F_RADIO): the request payload's
                          first byte (+2) is the station, 0xFF the one used last.  Answers OK at
                          once, FAIL for a start the host cannot do; the rest is in RADIO_BLK
-                         (radio.h), which the firmware has ready before the event goes out.
+                         (radio.h), which the firmware has ready before the event goes out.  A
+                         station picked from the list (WIFI_OP_RADIO_LIST) comes with block +3
+                         (WQ_REQ_RD_LMARK) = WQ_RD_LMARK ($C7) and block +4 (WQ_REQ_RD_LGEN) = the
+                         WQ_A_RDL_GEN of the list it was picked from.  Any other value at +3 (an
+                         older menu leaves there whatever its last request had, never $C7) = no
+                         list: the index is taken as it always was.  With the mark and a
+                         generation that is not the host's list's any more, the host does NOT play
+                         that index: it answers FAIL with WIFI_ST_RDL_STALE and the 'T' answer of
+                         a RADIO_LIST page 0 (the new list), and goes on with the station it played
+                         (it serves the session the firmware opened for the start, RH_GEN and all,
+                         with RH_SEL that station's place in the new list); the menu asks the list
+                         again, once, and shows it.  The same generation: OK, as today.
      WIFI_OP_RADIO_STOP  internet radio off; answers OK.
+     WIFI_OP_RADIO_LIST  the radio's stations, a page at a time, for the menu's list (a host that
+                         answers it says so with LR_HC_RADIOLIST in LROOM's LR_HCAPS; the menu then
+                         shows "A: Stations" on its radio screen, and "A: Next station" with any
+                         other host, as it always did).  Request (offsets in the block, the
+                         BSX_SCHED's layout): +2 (WQ_REQ_RDL_PAGE) the page, the stations
+                         page * WQ_RDL_PER on; the rest of the payload is 0.  Answered OK at once
+                         from the list a WIFI_OP_RADIO_START would index right now (the user's
+                         stations first, in their order, then the GameDB's): no network, no card
+                         access (the menu asks while a session plays, so the rule that nothing
+                         is read from the card beside a session holds).  Like the BSX ops,
+                         without the LED and cloud fields.  From +51 on:
+                           +51    1  0
+                           +52    1  'T' (WQ_A_RDL_MAGIC), in an OK and in a FAIL alike: a FAIL
+                                     without it is a host that does not know the op
+                           +53    1  WQ_A_RDL_N: stations in the whole list, 0..WQ_RDL_MAX
+                           +54    1  WQ_A_RDL_PAGE: the page these are
+                           +55    1  WQ_A_RDL_GEN: the list's generation, 1..255 (never 0): it moves
+                                     whenever the list changes (the user's file read again, the
+                                     GameDB's list fetched again with a difference); the menu
+                                     takes the pages of one list only and starts over on another
+                           +56    4  0
+                           +60  192  WQ_A_RDL_LIST: WQ_RDL_PER names of WQ_RDL_ENT (32) B, the
+                                     station's name as RD_STATION shows it (the menu font's codes
+                                     with NB_CAP2_FONTTXT, ASCII and '?' otherwise), NUL-terminated,
+                                     31 bytes at most, zero-padded; zero past the list's end
+                           +252  10  0
+                         FAIL with the 'T' for a page past the list.  The index the menu then
+                         sends in WIFI_OP_RADIO_START (payload +0) is the station's place in that
+                         list, with the list's mark and generation (WQ_REQ_RD_LMARK, above): a
+                         list that changed in between is refused, not played.  Every answer is one
+                         VPUT of the answer area (437 B at the most), the radio's 4 KB PUTs keep
+                         their pace.
      WIFI_OP_BSX_STATUS  the Satellaview broadcast (a host 0.18.0 or later): the source, the
                          transmissions the host knows and the local copy.  Request +0
                          (WQ_REQ_BSX_REFRESH) = 1: the host also fetches the list again (at most
@@ -453,7 +504,8 @@
      +74   13  WQ_A_BSX_ORIG      ... the "original" one's
      +87    1  0
      +88  168  WQ_A_BSX_LIST      WQ_A_BSX_NMAX entries of WQ_A_BSX_ENT (21) B: +0 WQ_BSXT_*, +1 its
-                                  name, ASCII ('?' for what is not), NUL-terminated (20 at most)
+                                  name, ASCII ('?' for what is not; the menu font's codes with
+                                  NB_CAP2_FONTTXT), NUL-terminated (20 at most)
      +256   6  0
    and for BSX_SCHED:
      +51    1  0
@@ -466,7 +518,13 @@
      +88  168  WQ_A_SC_LIST       WQ_SC_PER entries of WQ_SC_ENT (42) B: +0 WQ_SCF_*, +1 start hour,
                                   +2 start minute, +3 end hour, +4 end minute (BCD, the cart's local
                                   time), +5 the program's name[21], +26 its building's name[16],
-                                  ASCII, NUL-terminated
+                                  ASCII, NUL-terminated.  WQ_SCF_ONAIR (bit 0): on the air now
+                                  (the menu shows it green).  WQ_SCF_ALLDAY (bit 1): the programme
+                                  runs the whole day; the menu shows its own "All day" in the
+                                  times' 11 columns and does not read +1..+4.  The host still
+                                  writes the programme's real window there (what an older menu
+                                  shows).  Bit 7 is clear in a schedule (WQ_SCF_TEXT is the
+                                  legend's).
    The firmware updates (a host that answers them; an older one answers FAIL without the 'F'):
      WIFI_OP_FW_STATUS   what the host knows of the two updates: the cartridge's firmware (the
                          latest of its channel, below, written to /sd2snes on the card) and the host's
@@ -506,9 +564,13 @@
      +58    1  WQ_A_FW_ERR        why an install failed (FAIL): WQ_FWE_*
      +59    1  WQ_A_FW_TICK       moves at every answer (an install's BUSY answers say the same thing for a
                                   while: the tick tells a live one from a stalled one)
-     +60   20  WQ_A_FW_CINST      the cartridge's version as the host shows it ("2.19b8": the part after
-                                  "-br-" of a release; a development build's version as it is), ASCII,
-                                  NUL-terminated; empty = the host has not read it
+     +60   20  WQ_A_FW_CINST      the cartridge's version as the host shows it, ASCII, NUL-terminated:
+                                  of the older form ("1.11.2-br-3.0b20") the part after "-br-"
+                                  ("3.0b20"); of the short form ("3.0b21") as it comes; a development
+                                  build's version as it is; empty = the host has not read it.  A host
+                                  that reads both forms says WQ_FWF_SHORTVER: the menu installs only
+                                  through such a host (one that does not would take a cartridge on the
+                                  short form for a development build and offer it a downgrade)
      +80   20  WQ_A_FW_CLAT       the latest of the channel, the same form; empty = not known
      +100  12  WQ_A_FW_HLAT       the host's latest version ("0.19.0"); empty = not known (the running
                                   one is the version text at +262)
@@ -951,7 +1013,9 @@
      +19   1  LR_HCAPS         host: LR_HC_*, what this host does on top of the rooms (an older one
                                leaves 0): LR_HC_LPGAMES it answers WIFI_OP_LP_GAMES, LR_HC_GBBOOT
                                it starts LR_PATH for a link cable room asked with WQ_RM_RF_PATH,
-                               LR_HC_TZ it answers WIFI_OP_TZ_LIST / WIFI_OP_TZ_SET
+                               LR_HC_PATCHES the cloud patches' ops, LR_HC_RADIOLIST it answers
+                               WIFI_OP_RADIO_LIST, LR_HC_TZ it answers WIFI_OP_TZ_LIST /
+                               WIFI_OP_TZ_SET
      +20   7  LR_CODE          host: the room's code, NUL-terminated
      +27  33  LR_PEER          host: the other side's name (ASCII; the menu font's codes with
                                NB_CAP2_FONTTXT)
@@ -1398,6 +1462,7 @@ _Static_assert(WQ_A_RG_CRC + 8 == WQ_A_RG_TICK && WQ_A_RG_TICK < WQ_A_RG_TEXT, "
 #define WQ_SC_PNAME_LEN     21
 #define WQ_SC_BNAME_LEN     16
 #define WQ_SCF_ONAIR        0x01
+#define WQ_SCF_ALLDAY       0x02      /* BSX_SCHED: the programme runs the whole day (the times say nothing) */
 #define WQ_SCF_TEXT         0x80      /* LED_LEGEND: the entry is a line of text at +1 */
 #define WQ_SCF_PAL          0x07      /* ... printed in this text palette of the menu */
 #define WQ_SCF_RGB          0x40      /* ... or, by a menu that knows it, in the color at WQ_SC_E_RGB */
@@ -1464,6 +1529,7 @@ _Static_assert(WQ_A_RG_CRC + 8 == WQ_A_RG_TICK && WQ_A_RG_TICK < WQ_A_RG_TEXT, "
 #define WQ_FWF_NONET        0x02      /* the host is not on a network: nothing can be looked for */
 #define WQ_FWF_RADIO        0x04      /* the internet radio plays: no install while it does */
 #define WQ_FWF_CHAN         0x08      /* the host has the update's channels: WIFI_OP_FW_CHAN, WQ_A_FW_CHAN, WQ_A_FW_SRC */
+#define WQ_FWF_SHORTVER     0x10      /* the host reads both forms of the cartridge's version ("1.11.2-br-3.0b20", "3.0b21"); a menu on the short form installs only through such a host */
 #define WQ_REQ_FW_CHAN      2         /* FW_CHAN: WQ_FWC_* */
 #define WQ_FWC_STABLE       1         /* WQ_REQ_FW_CHAN, WQ_A_FW_CHAN: the releases */
 #define WQ_FWC_BETA         2         /* the betas too */
@@ -1564,6 +1630,7 @@ _Static_assert(WQ_A_GBL_CODE + WQ_GBL_CODE_LEN <= WQ_A_GBL_HOST && WQ_A_GBL_HOST
 #define WIFI_OP_UNPAIR      12        /* forget the cloud account */
 #define WIFI_OP_RADIO_START 13        /* internet radio on (radio.h): payload +0 = the station, 0xFF = the last one */
 #define WIFI_OP_RADIO_STOP  14        /* internet radio off */
+#define WIFI_OP_RADIO_LIST  33        /* a page of the radio's stations (WQ_REQ_RDL_PAGE), a host with LR_HC_RADIOLIST */
 #define WIFI_OP_BSX_STATUS  15        /* the Satellaview broadcast: state and transmissions */
 #define WIFI_OP_BSX_SET     16        /* the Satellaview choices (WQ_REQ_BSX_*) */
 #define WIFI_OP_BSX_SCHED   17        /* a page of the chosen transmission's schedule */
@@ -1574,6 +1641,7 @@ _Static_assert(WQ_A_GBL_CODE + WQ_GBL_CODE_LEN <= WQ_A_GBL_HOST && WQ_A_GBL_HOST
 #define WIFI_OP_RA_GAME     23        /* the game sheet's RetroAchievements line for the ROM whose CRC32 is at WQ_REQ */
 #define WIFI_OP_GBL_STATUS  24        /* the Game Boy link cable: the mode and the state */
 #define WIFI_OP_GBL_SET     25        /* choose its mode (WQ_REQ_GBL_*) */
+#define WIFI_OP_RESTART     38        /* restart the host, its power only (a host 0.34.0 or later) */
 
 #define WIFI_ST_NONE        0         /* nothing answered yet */
 #define WIFI_ST_BUSY        1
@@ -1586,6 +1654,7 @@ _Static_assert(WQ_A_GBL_CODE + WQ_GBL_CODE_LEN <= WQ_A_GBL_HOST && WQ_A_GBL_HOST
 #define WIFI_ST_RA_OFF      8         /* RA_LOGIN: the host's RetroAchievements module is off */
 #define WIFI_ST_RA_NET      9         /* RA_LOGIN: the RetroAchievements server could not be reached */
 #define WIFI_ST_BSX_STALE   10        /* BSX_SET: the list changed since the menu read it */
+#define WIFI_ST_RDL_STALE   11        /* RADIO_START with WQ_RD_LMARK: the stations' list changed since the menu read it */
 
 #define WQ_RA_NOACCT        0         /* WQ_A_RA_STATE */
 #define WQ_RA_CONNECTED     1
@@ -1681,6 +1750,20 @@ _Static_assert(LP_FILL_DONE == 7 && LP_KEEP_CRC == 8 && LP_APPLY_CRC + 4 == LPAR
 #define WQ_TZ_NMAX          48        /* names in a list, at most */
 _Static_assert(WQ_A_TZ_NOW + WQ_A_TZ_NOW_LEN == WQ_A_TZ_NAMES && WQ_A_TZ_NAMES + WQ_A_TZ_NAMES_LEN <= WQ_A_VER,
                "the time zone answer's fields overlap");
+/* WIFI_OP_RADIO_LIST: the request's field is an offset in the block (the BSX_SCHED's), the answer's in its payload */
+#define WQ_REQ_RDL_PAGE     2         /* the page asked */
+#define WQ_A_RDL_MAGIC      52        /* 'T', in an OK and in a FAIL */
+#define WQ_A_RDL_N          53        /* stations in the whole list */
+#define WQ_A_RDL_PAGE       54        /* the page these are */
+#define WQ_A_RDL_GEN        55        /* the list's generation, 1..255 */
+#define WQ_A_RDL_LIST       60        /* WQ_RDL_PER names of WQ_RDL_ENT B */
+#define WQ_RDL_PER          6         /* stations a page */
+#define WQ_RDL_ENT          32        /* a name with its NUL, zero-padded (RD_STATION_LEN) */
+#define WQ_RDL_MAX          32        /* stations in a list, at most */
+#define WQ_REQ_RD_LMARK     3         /* RADIO_START: WQ_RD_LMARK = the station is a place in a RADIO_LIST list (offsets in the block) */
+#define WQ_REQ_RD_LGEN      4         /* ... that list's WQ_A_RDL_GEN */
+#define WQ_RD_LMARK         0xC7
+_Static_assert(WQ_A_RDL_LIST + WQ_RDL_PER * WQ_RDL_ENT <= WQ_A_VER, "a station page must end before the version text");
 _Static_assert(WQ_A_BSX_ORIG + WQ_A_BSX_VAL_LEN < WQ_A_BSX_LIST, "the speed row's values overlap the list");
 #define WQ_REQ_RM_KIND      10        /* WQ_RM_KIND_* */
 #define WQ_REQ_RM_POLICY    11        /* WQ_RM_POL_* */
@@ -1951,6 +2034,7 @@ _Static_assert(PXP_FILE + 16 + 8 * 32 + WQ_PX_COV_W * WQ_PX_COV_H + WQ_PX_COV_H 
 #define LR_HC_LPGAMES       0x01      /* LR_HCAPS: the host answers WIFI_OP_LP_GAMES */
 #define LR_HC_GBBOOT        0x02      /* ... it starts LR_PATH for a link cable room asked with WQ_RM_RF_PATH */
 #define LR_HC_PATCHES       0x04      /* ... it answers WIFI_OP_PATCH_LIST / _PIC / _GET (cloud patches) */
+#define LR_HC_RADIOLIST     0x08      /* ... it answers WIFI_OP_RADIO_LIST (the radio's stations as a list) */
 #define LR_HC_TZ            0x40      /* ... it answers WIFI_OP_TZ_LIST / WIFI_OP_TZ_SET (the time zone) */
 #define LR_G_OK             1
 #define LR_G_FAIL           2
