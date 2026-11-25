@@ -237,6 +237,7 @@ lmc_row:
   sep #$20 : .as
   bne lmc_copy
   jsr lmc_link
+  jsl @rx_mm_row            ; Search ROMs (romsrch.a65, bank $C6), after the Link row
 lmc_copy:
   .as : .xl
   lda #MENU_ENTRY_SIZE
@@ -1050,6 +1051,7 @@ lho_ans:
   jsr rd_row
   jsr bx_row
   jsr lpg_row               ; Link Play, its games (lpgames.a65)
+  jsl @rx_row_far           ; Index ROMs (romsrch.a65, bank $C6): a Link with the card's ROM index
   jsr ck_row
   jsl @fw_row_far           ; Firmware updates (fwdl.a65, bank $C3)
   jsr rs_row                ; Restart the Link, the last row
@@ -1058,8 +1060,9 @@ lho_open:
   .as : .xl
   ldx #!LK_SAVE             ; the window show_menu greyed, one step in (further left when its
   jsr lk_back               ;   labels and values would cross column 62: lk_menu), and one row
-  inc window_y              ;   lower: with ten rows the description box above it keeps the two
-  ldx #!LINK_TAB            ;   lines the Wi-Fi row's NAT text needs (rows 9..12)
+  inc window_y              ;   lower, and one more: the description box above it gets three lines
+  inc window_y              ;   (rows 9..13), and the eleven rows still end on DESC_BOTROW (26)
+  ldx #!LINK_TAB
   jsr lk_menu
 lho_back:
   .as : .xl

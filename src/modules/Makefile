@@ -15,7 +15,7 @@ CFLAGS := -mcpu=cortex-m3 -mthumb -mfloat-abi=soft -Os -fpic -fvisibility=hidden
           -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns \
           -ffunction-sections -fdata-sections -Wall -Wextra -Werror -I..
 
-MODULES := nsfplay memtest pcmplay rtc7110 fileops rmdir
+MODULES := nsfplay memtest pcmplay rtc7110 fileops rmdir romidx
 # the spare fopmod.c needs; the firmware's Makefile passes its own (its modcheck)
 FOP_SPARE_MIN ?= 1792
 nsfplay_SRC := nsfplay/nsfmod.c ../nsf.c ../nsfapu.c
@@ -31,6 +31,9 @@ fileops_INC := -DFOP_SPARE_MIN=$(FOP_SPARE_MIN)
 # the file manager's delete: fopmod.c again, with only FM_OP_RMDIR (rmdir/rmmod.c)
 rmdir_SRC := rmdir/rmmod.c
 rmdir_INC := -DFOP_SPARE_MIN=$(FOP_SPARE_MIN)
+# the search by name on the card's ROM index (romsrch.h): the Link's reader as it is
+romidx_SRC := romidx/rixmod.c ../romidx_rd.c
+romidx_INC :=
 
 all: $(MODULES:%=$(OUT)/%.bin)
 

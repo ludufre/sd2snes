@@ -9,7 +9,7 @@ IPS = header.ips
 # fonts/misaki_gothic_2nd.hex. The CJK languages (ja, zh: LAST on the command line) do not
 # go into the image: each column, with its glyphs, is a lang_<code>.bin that ships in
 # /sd2snes/lang/ and that the menu loads into WRAM when the language is selected.
-O65 = reset.o65 main.o65 font.o65 palette.o65 data.o65 const_lang.o65 const_lang_str.o65 const_lang_tab.o65 const_lang_cv.o65 cvstr.o65 const_lang_cjk.o65 cjk.o65 logo.o65 dma.o65 filesel.o65 cover.o65 gameinfo.o65 sfx.o65 pad.o65 time.o65 sysinfo.o65 sysinfo_render.o65 memtest.o65 pcmplay.o65 spcview.o65 nsfplay.o65 msufolder.o65 diricon.o65 gicrcres.o65 fmres.o65 spc700.o65 spcplay.o65 menu.o65 menudata.o65 contextdata.o65 fileman.o65 themeask.o65 const_lang_fm.o65 gameopt.o65 savesstub.o65 savesgate.o65 gicrc.o65 kvdata.o65 ui.o65 nmihook.o65 hookxlate.o65 mouse.o65 mouselegend.o65 common.o65 savestate.o65 savestate_cx4.o65 cheatoverlay.o65 manhost.o65 near.o65 patch.o65 stdlg.o65 ghlaunch.o65 expwarn.o65 cheatmenu.o65 cegate.o65 iris.o65 bootgate.o65 ovlwarn.o65 bootintro.o65 introclip.o65 ovlwtext.o65 gimusic.o65 gimenu.o65 lock.o65 wifi.o65 fwdl.o65 kbdcur.o65 menubg.o65 memtestscr.o65 menubggate.o65 onboarding/onboarding_res.o65 link.o65 const_lang_c4.o65 onboarding/onboarding_gate.o65 ralistm.o65 room.o65 gblink.o65 lpgames.o65 fwchan.o65 saves.o65 textc4.o65 c4end.o65 const_lang_c5.o65 cheatedit.o65 c5code.o65 patches.o65 const_lang_px.o65 savescv.o65 # gfx.o65 # vars.o65
+O65 = reset.o65 main.o65 font.o65 palette.o65 data.o65 const_lang.o65 const_lang_str.o65 const_lang_tab.o65 const_lang_cv.o65 cvstr.o65 const_lang_cjk.o65 cjk.o65 logo.o65 dma.o65 filesel.o65 cover.o65 gameinfo.o65 sfx.o65 pad.o65 time.o65 sysinfo.o65 sysinfo_render.o65 memtest.o65 pcmplay.o65 spcview.o65 nsfplay.o65 msufolder.o65 diricon.o65 gicrcres.o65 fmres.o65 spc700.o65 spcplay.o65 menu.o65 menudata.o65 contextdata.o65 fileman.o65 themeask.o65 const_lang_fm.o65 gameopt.o65 savesstub.o65 savesgate.o65 gicrc.o65 kvdata.o65 ui.o65 nmihook.o65 hookxlate.o65 mouse.o65 mouselegend.o65 common.o65 savestate.o65 savestate_cx4.o65 cheatoverlay.o65 manhost.o65 near.o65 patch.o65 stdlg.o65 ghlaunch.o65 expwarn.o65 cheatmenu.o65 cegate.o65 iris.o65 bootgate.o65 ovlwarn.o65 bootintro.o65 introclip.o65 ovlwtext.o65 gimusic.o65 gimenu.o65 lock.o65 wifi.o65 fwdl.o65 kbdcur.o65 menubg.o65 memtestscr.o65 menubggate.o65 onboarding/onboarding_res.o65 link.o65 const_lang_c4.o65 onboarding/onboarding_gate.o65 ralistm.o65 room.o65 gblink.o65 lpgames.o65 fwchan.o65 saves.o65 textc4.o65 c4end.o65 c5magic.o65 cheatedit.o65 c5code.o65 patches.o65 const_lang_px.o65 savescv.o65 const_lang_c6.o65 romsrch.o65 lpglist.o65 const_lang_rx.o65 # gfx.o65 # vars.o65
 
 OBJS = $(IPS) $(O65)
 # stopgap measure to create both files as long as they are identical...
@@ -18,7 +18,7 @@ OUT = menu.bin m3nu.bin
 # igmenu.bin: the in-game TAB menu shell, linked SEPARATELY from the menu (org bank $C8,
 # loaded by the MCU to PSRAM $C80000 at game-load). NOT part of m3nu.bin.
 IGMENU = igmenu.bin
-# 6 banks ($C0-$C5). The font and the theme regions stay in $C0, which is what
+# 7 banks ($C0-$C6). The font and the theme regions stay in $C0, which is what
 # THEME_MENU_SIZE in src/theme.c (3 banks) bounds. $C3 is the file manager's bank
 # (fileman.a65 + its strings, const_lang_fm): it is loaded with the rest at boot, but the
 # Ficha's guide viewer borrows $C3 for its tiles, so nothing outside $C3 may depend on it
@@ -36,11 +36,16 @@ IGMENU = igmenu.bin
 # the bank's last object, back into the $FF that check wants); src/memmap.h asserts the viewer's side.  c4_bank_ok
 # (fileman.a65) still checks the magic: an old image, an old firmware, or a viewer that one
 # day reaches lower.  FM_OP_BANK restages $C3, $C4 and $C5 together.
-# $C5 (const_lang_c5: magic LNK5, then the pool of bank $C4's strings) is borrowed whole: the
-# guide viewer's 2x page takes all of it (MANUAL_ZTILES_A).  c4_bank_ok checks its magic with
-# $C4's, so whatever passes that gate may read both banks. Other code there (cheatedit.a65,
-# c5code.a65) is entered through gates that check the magics (cegate.a65, gira_gate).
-MENU_SIZE = 393216
+# $C5 (c5magic.a65: magic LNK5, then code: cheatedit.a65, c5code.a65, the cloud patches and the
+# saves screen's restore) is borrowed whole: the guide viewer's 2x page takes all of it
+# (MANUAL_ZTILES_A).  c4_bank_ok checks its magic with $C4's (and $C6's), so whatever passes that
+# gate may read the three banks. The code there is entered through gates that check the magics
+# (cegate.a65, gira_gate, c4_bank_ok).
+# $C6 (const_lang_c6: magic LNK6, then the pool of bank $C4's strings; then the ROM index's search
+# and indexing screens and the Link Play list, romsrch.a65 / lpglist.a65, and their own strings,
+# const_lang_rx) is borrowed whole as well (the 2x page's MANUAL_ZTILES_A / _B run to $C7FFFF):
+# c4_bank_ok checks LNK6 too, and FM_OP_BANK restages $C3..$C6 together.
+MENU_SIZE = 458752
 
 # onboarding.bin: the first-boot tour ROM (sources in onboarding/). A SEPARATE HiROM
 # image with its own $C0-$C2 namespace, booted by the firmware IN PLACE OF the menu
@@ -113,7 +118,7 @@ $(ONB_OUT): $(ONB_O65)
 # for the banks whose code reads its strings itself: const_lang_fm ($C3, fm_str) and
 # const_lang_c4 ($C4, c4_str), const_lang_px ($C5, px_str: the cloud patches screens) and
 # const_lang_cv ($C1, cvstr.a65 cv_str: the saves screen's deletes from the cloud, read from $C5).
-const_lang.a65 const_lang_str.a65 const_lang_tab.a65 const_lang_cjk.a65 const_lang_fm.a65 const_lang_c4.a65 const_lang_c5.a65 const_lang_px.a65 const_lang_cv.a65 lang_ja.bin lang_zh.bin &: const.a65 utils/build_const.py fonts/misaki_gothic_2nd.hex fonts/fusion8_zh_hans.hex utils/lang_ptbr.py utils/lang_es.py utils/lang_de.py utils/lang_fr.py utils/lang_it.py utils/lang_ru.py utils/lang_nl.py utils/lang_ja.py utils/lang_zh.py
+const_lang.a65 const_lang_str.a65 const_lang_tab.a65 const_lang_cjk.a65 const_lang_fm.a65 const_lang_c4.a65 const_lang_c6.a65 const_lang_px.a65 const_lang_cv.a65 const_lang_rx.a65 lang_ja.bin lang_zh.bin &: const.a65 utils/build_const.py fonts/misaki_gothic_2nd.hex fonts/fusion8_zh_hans.hex utils/lang_ptbr.py utils/lang_es.py utils/lang_de.py utils/lang_fr.py utils/lang_it.py utils/lang_ru.py utils/lang_nl.py utils/lang_ja.py utils/lang_zh.py
 	python3 utils/build_const.py const.a65 utils/lang_ptbr.py utils/lang_es.py utils/lang_de.py utils/lang_fr.py utils/lang_it.py utils/lang_ru.py utils/lang_nl.py utils/lang_ja.py utils/lang_zh.py -o const_lang.a65
 
 # The firmware's CJK fonts (src/gameinfo.c draws a game's Japanese/Chinese title and
@@ -155,7 +160,8 @@ $(OUT): $(OBJS)
 	@python3 utils/bankcheck.py $@ $(MENU_SIZE)
 	@python3 -c "import sys; d=open('$@','rb').read(); sys.exit(0 if d[0x30000:0x30004]==b'FMB1' else 'bank \$$C3 must start with fileman.a65 (fm_bank_magic, FMB1): an object linked into \$$C3 sits before it in O65')"
 	@python3 -c "import sys; d=open('$@','rb').read(); sys.exit(0 if d[0x40000:0x40004]==b'LNK1' else 'bank \$$C4 must start with link.a65 (c4_bank_magic, LNK1): an object linked into \$$C4 sits before it in O65')"
-	@python3 -c "import sys; d=open('$@','rb').read(); sys.exit(0 if d[0x50000:0x50004]==b'LNK5' else 'bank \$$C5 must start with const_lang_c5.a65 (c5_bank_magic, LNK5): an object linked into \$$C5 sits before it in O65')"
+	@python3 -c "import sys; d=open('$@','rb').read(); sys.exit(0 if d[0x50000:0x50004]==b'LNK5' else 'bank \$$C5 must start with c5magic.a65 (c5_bank_magic, LNK5): an object linked into \$$C5 sits before it in O65')"
+	@python3 -c "import sys; d=open('$@','rb').read(); sys.exit(0 if d[0x60000:0x60004]==b'LNK6' else 'bank \$$C6 must start with const_lang_c6.a65 (c6_bank_magic, LNK6): an object linked into \$$C6 sits before it in O65')"
 
 # igmenu.bin: separate $C2 link -> HiROM smc -> slice from the "IGMN" magic + patch the
 # crc16(body). Same loud guard as the menu (the `| tee` masks sneslink's exit code, so a
@@ -192,7 +198,7 @@ link.log: $(OBJS)
 	  echo "*** snescom FAILED on $< (see $(@:.log=).log)"; rm -f $(@:.log=); exit 1; fi
 
 clean:
-	rm -f -- *~ *.ips *.o65 const_lang.a65 const_lang_str.a65 const_lang_tab.a65 const_lang_cjk.a65 const_lang_fm.a65 const_lang_c4.a65 const_lang_c5.a65 const_lang_px.a65 const_lang_cv.a65 lang_*.bin lang_*.fnt igmenu_lang.i65 $(OUT) *.o65.log *.ips.log $(IGMENU) igmenu_raw.smc igmenu.link.log
+	rm -f -- *~ *.ips *.o65 const_lang.a65 const_lang_str.a65 const_lang_tab.a65 const_lang_cjk.a65 const_lang_fm.a65 const_lang_c4.a65 const_lang_c6.a65 const_lang_px.a65 const_lang_cv.a65 const_lang_rx.a65 lang_*.bin lang_*.fnt igmenu_lang.i65 $(OUT) *.o65.log *.ips.log $(IGMENU) igmenu_raw.smc igmenu.link.log
 	rm -f -- onboarding/*.o65 onboarding/*.ips onboarding/*.o65.log onboarding/*.ips.log onboarding/onb_const_lang.a65 onboarding/onb_const_lang_b.a65 onboarding/onb_const_lang_t.a65 onboarding/onb_str_*.a65 onboarding/onb_cjk_sheets.a65 onboarding/onb_cjk_sheets_zh.a65 onboarding/onb_font.a65 $(ONB_OUT) onb_link.log
 
 -include $(info $(DEPDIR)) $(shell mkdir $(DEPDIR) 2>/dev/null) $(wildcard $(DEPDIR)/*)

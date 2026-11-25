@@ -464,8 +464,8 @@ def main():
     # strings of the code in bank $C4 (link.a65 and what follows it), in const_lang_c4.a65:
     # tables [c4tab_lo, c4tab_hi) + their own pool, read through c4_str (link.a65).  Same rule
     # as $C3: never reached from $C0-$C2.  The pool itself (the strings the tables name) is
-    # linked into bank $C5, in const_lang_c5.a65, behind that bank's magic: $C4 has no room
-    # for it below $C47000.  The tables, the plain labels (c4_str takes a label outside the
+    # linked into bank $C6, in const_lang_c6.a65, behind that bank's magic (LNK6): $C4 has no
+    # room for it below $C47000 (it was $C5's until that bank filled up).  The tables, the plain labels (c4_str takes a label outside the
     # tables for a string of bank $C4) and c4pool_bank stay in $C4.
     # text_svc_* / text_cdel_*: the saves screen's cloud column and its delete (saves.a65 asks
     # link.a65 for them), the same rule.
@@ -479,6 +479,10 @@ def main():
     # list, all of a game's files), with their tables AND their pool in $C1 (const_lang_cv.a65): $C4 and $C5
     # have no room for them.  Read through cv_str (cvstr.a65, $C1, a far entry), never resolve_str.
     CV_PREFIXES = ("text_cvd_",)
+    # text_rx_* / mtext_rx_* / mdesc_rx_*: the search on the card's ROM index, the indexing screen and the Link Play
+    # list (romsrch.a65 / lpglist.a65, bank $C6), with their tables AND their pool in $C6 (const_lang_rx.a65, after
+    # the bank's code).  Read through rx_str (romsrch.a65), never from another bank.
+    RX_PREFIXES = ("text_rx_", "mtext_rx_", "mdesc_rx_")
     # the banks with a string pool of their own: tag (the labels' prefix), its label
     # prefixes, the bank, the generated file's suffix, the comment on its first line
     SIDE = (("fm", FM_PREFIXES, "$c3", "_fm",
@@ -488,10 +492,12 @@ def main():
             ("px", PX_PREFIXES, "$c5", "_px",
              "the cloud patches strings (build_const.py: text_px_* / mtext_px_* / mdesc_px_*)"),
             ("cv", CV_PREFIXES, "$c1", "_cv",
-             "the saves screen's cloud delete strings (build_const.py: text_cvd_*)"))
+             "the saves screen's cloud delete strings (build_const.py: text_cvd_*)"),
+            ("rx", RX_PREFIXES, "$c6", "_rx",
+             "the ROM index strings (build_const.py: text_rx_* / mtext_rx_* / mdesc_rx_*)"))
     # a side bank whose pool is another file's: tag -> (the pool's bank, its file's suffix, the
     # label and the text of the magic that file starts with)
-    SIDE_POOL = {"c4": ("$c5", "_c5", "c5_bank_magic", "LNK5")}
+    SIDE_POOL = {"c4": ("$c6", "_c6", "c6_bank_magic", "LNK6")}
     side = {tag: {"neutral": [], "tabledefs": [], "plaindefs": [], "pool": {}, "pool_order": []}
             for tag, *_ in SIDE}
 

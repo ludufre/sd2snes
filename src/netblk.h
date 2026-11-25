@@ -866,6 +866,78 @@
                          ASCII (quotes, dashes, the ellipsis -> "...", TM), anything else '?', cut
                          at 59 bytes after that; an empty name is the game's key.  The menu shows
                          any byte outside $20..$7E as '?' all the same.
+                         THE CARD (a host with a ROM index of this card, /sd2snes/romindex.rix,
+                         romidx_fmt.h; WQ_LPGF_CARD in the flags says so): +51 (WQ_A_LPG_CARD)
+                         carries, for the page's entries, bit i (WQ_LPG_CARD_ON << i) = entry i of
+                         the page is on the card (a file of the index whose CRC32, read on the
+                         cart, is the entry's crc) and bit 4 + i (WQ_LPG_CARD_CHK << i) = the host
+                         is still looking for entry i (the walk, or files being read by CRC32);
+                         WQ_LPGF_CHECKING = some entry of the list is still being looked for, so a
+                         menu may ask its pages again later for more bits.  Without WQ_LPGF_CARD
+                         (+51 is 0 then) the host knows nothing of the card.  An entry on the card
+                         can be played with no file picked: ROOM_SET with WQ_RM_RF_BYCRC (below).
+                         The bits are what the host knew when it answered: a card changed since
+                         (files moved by a computer) is found out by the room (WQ_RM_R_NOROM).
+   WQ_RM_RF_BYCRC (Link Play rooms, with WQ_LPGF_CARD): the request's WQ_REQ_RM_CRC is an entry of
+   the list, and the host starts the file its ROM index has for it instead of LR_PATH (which the
+   menu leaves alone: SNES_CMD_LINK_GAME is not sent).  With both flags BYCRC wins.  No file for
+   that crc, or one the card does not have any more: FAIL with WQ_RM_R_NOROM at once, no room; the
+   host walks the card again.  Everything else of the room is as with WQ_RM_RF_PATH.
+     WIFI_OP_ROMIDX      the host's ROM index of the card (/sd2snes/romindex.rix, romidx_fmt.h: the
+                         file the menu reads for its search by name, and what the Link Play list's
+                         card bits come from).  Request: +2 (WQ_REQ_RIX_CMD) WQ_RIX_CMD_STATUS (0)
+                         = how it stands; WQ_RIX_CMD_BUILD (1) = walk the card and write the file
+                         again (a walk that runs goes on: no second one); WQ_RIX_CMD_CANCEL (2) =
+                         stop a walk (the file on the card stays as it was).  Answered at once, OK
+                         (a FAIL without 'I' at +52 is a host that does not know the op), like the
+                         BSX ops without the LED and cloud fields.  The walk lists every folder of
+                         the card (LS, a folder at a time, only while the menu runs and nothing
+                         else holds the cart: a game, the radio, a Link Play session or the link
+                         cable pause it) and writes the index in parts as the walk fills them
+                         (romidx_fmt.h: one PUT a part, the master last): ~15 to 40 s for 10,000
+                         ROMs in 500 folders.  It reads no file of the card for it (no ROM, no game
+                         info file).  A cartridge without NB_CAP2_RIXPARTS is refused: BUILD
+                         answers OK with WQ_RIX_ST_ERROR and WQ_RIX_E_CARTFW ("update the
+                         cartridge's firmware"), nothing walked, nothing written.
+                         THE INDEX'S SCREEN.  While the walk lists folders, writes the file or
+                         reads CRC32s the cart serves the USB and not the menu (a big folder's LS
+                         ~0.25 s, the file's PUT ~1.5 s, a CRC32 seconds), so the walk runs only
+                         with the menu parked on its indexing screen, which asks for this op
+                         (any command) at least every WQ_RIX_POLL_MS: a host that gets none for
+                         WQ_RIX_ATTEND_MS pauses the job (WQ_RIX_ST_PAUSED) and gives it up
+                         WQ_RIX_GIVEUP_MS later (WQ_RIX_E_MENU).  The menu sends BUILD and stays
+                         on the screen until the state is IDLE or ERROR again (B: CANCEL).  A walk
+                         asked for elsewhere (the Link's web page, its API) with the cart in the
+                         menu sets LROOM's LR_RIX to LR_RIX_WANT: a menu that knows the screen
+                         opens it by itself (from the browser) and asks this op, which starts the
+                         walk (LR_RIX_RUN until the job ends); no request within WQ_RIX_WANT_MS
+                         (an older menu, or one inside some other screen) = the job is given up
+                         with WQ_RIX_E_MENU, and the web page says why.  No walk ever starts on
+                         its own (WQ_RIXF_AUTO stays clear).  From +51 on:
+                           +51    1  0
+                           +52    1  'I' (WQ_A_RIX_MAGIC)
+                           +53    1  WQ_A_RIX_REASON: 0; with FAIL (no memory for the walk)
+                                     WQ_RM_R_UNKNOWN
+                           +54    1  WQ_A_RIX_STATE: WQ_RIX_ST_IDLE, _WALKING, _WRITING, _CHECKING
+                                     (files read by CRC32 for the Link Play list), _PAUSED (waits
+                                     for the menu, or for the cart), _ERROR (the last walk failed:
+                                     WQ_A_RIX_ERR)
+                           +55    1  WQ_A_RIX_FLAGS: WQ_RIXF_FILE = the card has an index this host
+                                     wrote or read (WQ_A_RIX_GEN); WQ_RIXF_STALE = the host changed
+                                     ROM files of the card since (a walk is due); WQ_RIXF_PARTIAL =
+                                     the file's walk did not see the whole card (RIX_HF_PARTIAL);
+                                     WQ_RIXF_AUTO = the host walks on its own
+                           +56    4  WQ_A_RIX_GEN: the file's RIX_H_GEN, 0 = none known
+                           +60    4  WQ_A_RIX_FILES: the ROMs in it (walking: found so far)
+                           +64    4  WQ_A_RIX_FOLDERS: the folders the walk listed
+                           +68    4  WQ_A_RIX_BUILT: the file's RIX_H_BUILT (Unix seconds, 0 = unknown)
+                           +72    2  WQ_A_RIX_CRC_DONE, +74 2 WQ_A_RIX_CRC_TOTAL: files read by CRC32
+                                     for the Link Play list / to read
+                           +76    1  WQ_A_RIX_LP_ON: games of the Link Play list found on the card
+                           +77    1  WQ_A_RIX_ERR: the last walk's error, WQ_RIX_E_* (0 = none; a
+                                     menu that has no text for a number says the indexing stopped)
+                           +78    1  WQ_A_RIX_PCT: the walk's progress, 0..100 (a guess: the folders
+                                     listed against the last walk's)
      WIFI_OP_PATCH_LIST  the romhacks and translations the cloud has for a ROM (the GameDB's GET
      WIFI_OP_PATCH_PIC   /api/link-cloud/v1/patches*, with the paired device token or, without
      WIFI_OP_PATCH_GET   pairing, the host's anonymous one), one entry's picture, and installing an
@@ -1107,7 +1179,9 @@
                                LR_HC_PATCHES the cloud patches' ops, LR_HC_RADIOLIST it answers
                                WIFI_OP_RADIO_LIST, LR_HC_CLOUDVER the restore's ops, LR_HC_CLOUDDEL the
                                deletes of one copy and of a whole game (WIFI_OP_CLOUD_VDEL / _GDEL),
-                               LR_HC_TZ it answers WIFI_OP_TZ_LIST / WIFI_OP_TZ_SET
+                               LR_HC_TZ it answers WIFI_OP_TZ_LIST / WIFI_OP_TZ_SET, LR_HC_ROMIDX
+                               it keeps a ROM index of the card (WIFI_OP_ROMIDX, the card bits of
+                               WIFI_OP_LP_GAMES, WQ_RM_RF_BYCRC)
      +20   7  LR_CODE          host: the room's code, NUL-terminated
      +27  33  LR_PEER          host: the other side's name (ASCII; the menu font's codes with
                                NB_CAP2_FONTTXT)
@@ -1116,10 +1190,16 @@
      +81   1  LR_RES_REASON    host: how the last one ended, WQ_RM_R_*
      +82   2  LR_RES_SECS      host: how long it lasted, seconds
      +84   1  LR_RES_KIND      host: its kind
-     +85  11  0
+     +85   1  LR_RIX           host (with LR_HC_ROMIDX): LR_RIX_WANT = a walk of the card was asked
+                               for elsewhere (the Link's web page, its API) and waits for the menu's
+                               indexing screen; LR_RIX_RUN = a walk (or its CRC32 reads) runs with
+                               that screen up; 0 = none (WIFI_OP_ROMIDX, "the index's screen")
+     +86  10  0
      +96   1  LR_SEEN          menu: the LR_RES_GEN it has shown the user
      +97   1  LR_POLICY        menu: the policy the user chose (the row's own byte)
-     +98   6  0
+     +98   1  LR_RIXSEEN       menu: the LR_GEN of the last LR_RIX_WANT its browser opened the
+                               indexing screen for (zeroed with the block at boot)
+     +99   5  0
      +104  1  LR_G_RES         SNES_CMD_LINK_GAME: the menu writes LR_G_PENDING, the firmware
                                LR_G_OK or LR_G_FAIL (an older firmware leaves it as it was)
      +105  1  LR_G_CLASS       firmware: LR_CLASS_* of the file, by its name
@@ -1408,6 +1488,7 @@
 #define NB_CAP2_FWCHAN      0x02      /* CAPS2: the menu loaded last has the update channel's row (MENU_CAP_FEAT_FWCHAN) */
 #define NB_CAP2_FILECRC     0x04      /* CAPS2: the USB server's CRC opcode (0x10): card files hashed on the cart, in the menu */
 #define NB_CAP2_FONTTXT     0x08      /* CAPS2: the menu loaded last takes the host's names in its font's codes (MENU_CAP_FEAT_FONTTXT) */
+#define NB_CAP2_RIXPARTS    0x80      /* CAPS2: this firmware's release reads the ROM index in parts (romidx_fmt.h): a host writes one only then */
 
 #define NB_EV_MENU_READY    1
 #define NB_EV_GAME_START    2
@@ -1734,6 +1815,7 @@ _Static_assert(WQ_A_GBL_CODE + WQ_GBL_CODE_LEN <= WQ_A_GBL_HOST && WQ_A_GBL_HOST
 #define WIFI_OP_GBL_STATUS  24        /* the Game Boy link cable: the mode and the state */
 #define WIFI_OP_GBL_SET     25        /* choose its mode (WQ_REQ_GBL_*) */
 #define WIFI_OP_RESTART     38        /* restart the host, its power only (a host 0.34.0 or later) */
+#define WIFI_OP_ROMIDX      39        /* the host's ROM index of the card (WQ_REQ_RIX_CMD): its state, a walk, a cancel */
 
 #define WIFI_ST_NONE        0         /* nothing answered yet */
 #define WIFI_ST_BUSY        1
@@ -1863,6 +1945,7 @@ _Static_assert(WQ_A_BSX_ORIG + WQ_A_BSX_VAL_LEN < WQ_A_BSX_LIST, "the speed row'
 #define WQ_RM_CRC_LEN       9         /* 8 hex digits and the NUL */
 #define WQ_REQ_RM_FLAGS     21        /* WQ_RM_RF_* */
 #define WQ_RM_RF_PATH       0x01      /* LROOM's LR_PATH names the file to start (Link Play; the link cable: a Game Boy file) */
+#define WQ_RM_RF_BYCRC      0x02      /* Link Play: the host starts the file its ROM index has for WQ_REQ_RM_CRC (WQ_LPGF_CARD) */
 #define WQ_RM_KIND_GBLINK   0         /* WQ_REQ_RM_KIND, WQ_A_RM_KIND, LR_KIND, LR_RES_KIND */
 #define WQ_RM_KIND_LINKPLAY 1
 #define WQ_RM_KIND_NONE     0xFF      /* LR_KIND: no room */
@@ -1914,7 +1997,8 @@ _Static_assert(WQ_A_BSX_ORIG + WQ_A_BSX_VAL_LEN < WQ_A_BSX_LIST, "the speed row'
                                          the cloud gave): trying again may do */
 #define WQ_RM_R_SAVE        33        /* Link Play: the shared save did not go through (or did not reach the console's RAM):
                                          the session did not start, nothing was changed on either card */
-#define WQ_RM_R_LAST        33
+#define WQ_RM_R_NOROM       34        /* Link Play, WQ_RM_RF_BYCRC: the card has no file of that crc (any more) */
+#define WQ_RM_R_LAST        34
 #define WQ_RM_R_UNKNOWN     WQ_GBL_R_UNKNOWN   /* 255: a reason the host has no code for */
 _Static_assert(WQ_REQ_GBL_CODE + WQ_GBL_CODE_LEN <= WQ_REQ_RM_KIND && WQ_REQ_RM_POLICY < WQ_REQ_RM_CRC
                && WQ_REQ_RM_CRC + WQ_RM_CRC_LEN <= WQ_REQ_RM_FLAGS && WQ_REQ_RM_FLAGS < WQ_REQ_PASS,
@@ -1942,6 +2026,51 @@ _Static_assert(WQ_RM_R_BUSY == WQ_GBL_R_LAST + 1 && WQ_RM_ST_STARTING == WQ_GBL_
 #define WQ_LPG_NAME_LEN     60        /* with its NUL */
 #define WQ_LPG_MAX          255       /* games the list holds at most */
 #define WQ_LPGF_PARTIAL     0x01      /* the GameDB had more games than WQ_LPG_MAX */
+#define WQ_LPGF_CARD        0x02      /* the host has a ROM index of the card: +51 carries the card's bits, ROOM_SET takes WQ_RM_RF_BYCRC */
+#define WQ_LPGF_CHECKING    0x04      /* ... and is still looking for some entry of the list (walking, reading CRC32s) */
+#define WQ_A_LPG_CARD       51        /* WQ_LPG_CARD_ON << i, WQ_LPG_CARD_CHK << i: entry i of the page (with WQ_LPGF_CARD) */
+#define WQ_LPG_CARD_ON      0x01      /* ... is on the card */
+#define WQ_LPG_CARD_CHK     0x10      /* ... is still being looked for */
+_Static_assert(WQ_LPG_PER <= 4 && WQ_A_LPG_CARD < WQ_A_LPG_MAGIC, "the card's bits: one byte for a page");
+/* WIFI_OP_ROMIDX: the request's field is an offset in the block, the answer's in its payload */
+#define WQ_REQ_RIX_CMD      2         /* WQ_RIX_CMD_* */
+#define WQ_RIX_CMD_STATUS   0
+#define WQ_RIX_CMD_BUILD    1
+#define WQ_RIX_CMD_CANCEL   2
+#define WQ_A_RIX_MAGIC      52        /* 'I', in an OK and in a FAIL */
+#define WQ_A_RIX_REASON     53
+#define WQ_A_RIX_STATE      54        /* WQ_RIX_ST_* */
+#define WQ_A_RIX_FLAGS      55        /* WQ_RIXF_* */
+#define WQ_A_RIX_GEN        56        /* u32 */
+#define WQ_A_RIX_FILES      60        /* u32 */
+#define WQ_A_RIX_FOLDERS    64        /* u32 */
+#define WQ_A_RIX_BUILT      68        /* u32 */
+#define WQ_A_RIX_CRC_DONE   72        /* u16 */
+#define WQ_A_RIX_CRC_TOTAL  74        /* u16 */
+#define WQ_A_RIX_LP_ON      76
+#define WQ_A_RIX_ERR        77        /* WQ_RIX_E_* */
+#define WQ_A_RIX_PCT        78
+#define WQ_RIX_ST_IDLE      0
+#define WQ_RIX_ST_WALKING   1
+#define WQ_RIX_ST_WRITING   2
+#define WQ_RIX_ST_CHECKING  3
+#define WQ_RIX_ST_PAUSED    4
+#define WQ_RIX_ST_ERROR     5
+#define WQ_RIXF_FILE        0x01
+#define WQ_RIXF_STALE       0x02
+#define WQ_RIXF_PARTIAL     0x04
+#define WQ_RIXF_AUTO        0x08
+#define WQ_RIX_E_USB        1         /* the cart stopped answering the walk */
+#define WQ_RIX_E_MEMORY     2         /* no memory for the index */
+#define WQ_RIX_E_WRITE      3         /* the card did not take the file */
+#define WQ_RIX_E_ROOT       4         /* the card's root could not be listed */
+#define WQ_RIX_E_MENU       5         /* the menu's indexing screen did not come (or went away) */
+#define WQ_RIX_E_CARTFW     6         /* the cart's firmware reads no index in parts (no NB_CAP2_RIXPARTS): nothing walked, nothing written */
+#define WQ_RIX_POLL_MS      2000      /* the indexing screen asks WIFI_OP_ROMIDX at least this often */
+#define WQ_RIX_ATTEND_MS    8000      /* ... a host without a request for this long pauses the job */
+#define WQ_RIX_GIVEUP_MS    60000     /* ... and gives it up this much later (WQ_RIX_E_MENU) */
+#define WQ_RIX_WANT_MS      120000    /* LR_RIX_WANT: the menu's first request has this long to come (a menu open on the TV first has to be closed: the browser at rest takes the request) */
+_Static_assert(WQ_A_RIX_PCT < WQ_A_VER, "the index's answer ends before the version text");
 _Static_assert(WQ_LPG_E_NAME + WQ_LPG_NAME_LEN == WQ_LPG_ENT && WQ_LPG_E_CRC + WQ_LPG_CRC_LEN == WQ_LPG_E_NAME,
                "a game entry is its crc and its name");
 _Static_assert(WQ_A_LPG_LIST + WQ_LPG_PER * WQ_LPG_ENT <= WQ_A_VER, "a page of games must end before the version text");
@@ -2193,6 +2322,7 @@ _Static_assert(CVL_RECS + (long)CV_MAX * CVR_SIZEOF <= CLOUDVER_SIZE, "CLOUDVER 
 #define LR_HOST_LEN         96        /* +0..+95: the host's */
 #define LR_SEEN             96        /* the menu's */
 #define LR_POLICY           97        /* WQ_RM_POL_* */
+#define LR_RIXSEEN          98        /* the menu's: the LR_GEN of the last LR_RIX_WANT it acted on */
 #define LR_G_RES            104       /* LR_G_* */
 #define LR_G_CLASS          105       /* LR_CLASS_* */
 #define LR_G_FLAGS          106       /* LR_GF_* */
@@ -2215,6 +2345,10 @@ _Static_assert(CVL_RECS + (long)CV_MAX * CVR_SIZEOF <= CLOUDVER_SIZE, "CLOUDVER 
 #define LR_HC_CLOUDVER      0x10      /* ... it answers WIFI_OP_CLOUD_VERS / WIFI_OP_CLOUD_GET (restoring a save from the cloud) */
 #define LR_HC_CLOUDDEL      0x20      /* ... it answers WIFI_OP_CLOUD_VDEL / WIFI_OP_CLOUD_GDEL (deleting a copy, a game's files) */
 #define LR_HC_TZ            0x40      /* ... it answers WIFI_OP_TZ_LIST / WIFI_OP_TZ_SET (the time zone) */
+#define LR_HC_ROMIDX        0x80      /* ... it keeps a ROM index of the card: WIFI_OP_ROMIDX, WQ_LPGF_CARD, WQ_RM_RF_BYCRC */
+#define LR_RIX              85        /* host: LR_RIX_*, its index job and the menu's indexing screen */
+#define LR_RIX_WANT         1         /* a walk asked for by the web page / the API waits for the menu's screen */
+#define LR_RIX_RUN          2         /* the walk (or its CRC32 reads) runs, the screen up */
 #define LR_G_OK             1
 #define LR_G_FAIL           2
 #define LR_G_PENDING        0xFF      /* what the menu writes before the command */
@@ -2224,8 +2358,9 @@ _Static_assert(CVL_RECS + (long)CV_MAX * CVR_SIZEOF <= CLOUDVER_SIZE, "CLOUDVER 
 #define LR_GF_PATCH         0x01      /* the list entry carries a patch */
 _Static_assert(LR_POLICY_NOW + 1 == LR_HCAPS && LR_HCAPS + 1 == LR_CODE, "LROOM's host capabilities sit between the policy and the code");
 _Static_assert(LR_CODE + WQ_GBL_CODE_LEN == LR_PEER && LR_PEER + WQ_A_GBL_PEER_LEN == LR_PEERHW
-               && LR_PEERHW + WQ_RM_PEERHW_LEN == LR_RES_GEN && LR_RES_KIND < LR_HOST_LEN && LR_SEEN == LR_HOST_LEN
-               && LR_POLICY < LR_G_RES && LR_G_RES + LR_G_LEN == LR_PATH && LR_PATH + LR_PATH_LEN <= LROOM_SIZE,
+               && LR_PEERHW + WQ_RM_PEERHW_LEN == LR_RES_GEN && LR_RES_KIND < LR_RIX && LR_RIX < LR_HOST_LEN
+               && LR_SEEN == LR_HOST_LEN
+               && LR_POLICY < LR_RIXSEEN && LR_RIXSEEN < LR_G_RES && LR_G_RES + LR_G_LEN == LR_PATH && LR_PATH + LR_PATH_LEN <= LROOM_SIZE,
                "LROOM's fields overlap");
 _Static_assert(LR_F_PAIRED == WQ_GBLF_PAIRED && LR_F_NOGAME == WQ_GBLF_NOGAME && LR_F_ALTERN == WQ_GBLF_ALTERN,
                "LROOM's flags are the answer's");

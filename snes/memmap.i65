@@ -1100,6 +1100,7 @@
 #define CMD_MOD_OPEN                $4d /* open a card module (src/module.h) on the selected file: MCU_PARAM = cwd+direntry like CMD_PLAY_PCM, MCU_PARAM+7 = MODULE_ID_*. Lockstep with src/snes.h. */
 #define CMD_MOD_CTL                 $4e /* the open module's control: MCU_PARAM+0..1 as is (the NSF player: NSF_CTL_*, MCU_PARAM+1 = the song for NSF_CTL_SONG). Lockstep with src/snes.h. */
 #define MODULE_ID_NSF               1   /* src/module.h */
+#define MODULE_ID_ROMIDX            7   /* src/module.h: romidx.bin, the search on the card's ROM index (src/romsrch.h) */
 #define MODULE_STATUS               $FF4E80 /* what the last CMD_MOD_OPEN did: 0 ok, MODULE_ST_MISSING = no usable module file. Lockstep with SRAM_MODULE_STATUS in src/memmap.h */
 #define MODULE_ST_MISSING           1
 #define CMD_FM                      $50 /* the browser's file manager: MCU_PARAM+8 = FM_OP_*. Lockstep with SNES_CMD_FM in src/snes.h and with src/fileman.h */
@@ -1231,6 +1232,41 @@
 #define WIFI_OP_BACKUP_DEL          10   /* delete the cloud copy of the file whose card path is at WQ_REQ (BUSY, then the answer) */
 #define WIFI_OP_LED                 11   /* WQ_REQ+0 = 0 the Link's LED off, 1 on */
 #define WIFI_OP_RESTART             38   /* restart the Link, its power only (a Link 0.34.0 or later): OK, or WIFI_ST_HOSTBUSY while it writes */
+#define WIFI_OP_ROMIDX              39   /* the Link's ROM index of the card (src/netblk.h): its state, a walk, a cancel (a Link with LR_HC_ROMIDX) */
+#define WQ_REQ_RIX_CMD              2    /* WQ_RIX_CMD_* */
+#define WQ_RIX_CMD_STATUS           0
+#define WQ_RIX_CMD_BUILD            1
+#define WQ_RIX_CMD_CANCEL           2
+#define WQ_A_RIX_MAGIC              52   /* 'I', in an OK and in a FAIL */
+#define WQ_A_RIX_REASON             53
+#define WQ_A_RIX_STATE              54   /* WQ_RIX_ST_* */
+#define WQ_A_RIX_FLAGS              55   /* WQ_RIXF_* */
+#define WQ_A_RIX_GEN                56   /* u32 */
+#define WQ_A_RIX_FILES              60   /* u32: the ROMs (walking: found so far) */
+#define WQ_A_RIX_FOLDERS            64   /* u32: the folders listed */
+#define WQ_A_RIX_BUILT              68   /* u32: Unix seconds, 0 = unknown */
+#define WQ_A_RIX_CRC_DONE           72   /* u16 */
+#define WQ_A_RIX_CRC_TOTAL          74   /* u16 */
+#define WQ_A_RIX_LP_ON              76   /* games of the Link Play list found on the card */
+#define WQ_A_RIX_ERR                77   /* WQ_RIX_E_* */
+#define WQ_A_RIX_PCT                78   /* 0..100, a guess */
+#define WQ_RIX_ST_IDLE              0
+#define WQ_RIX_ST_WALKING           1
+#define WQ_RIX_ST_WRITING           2
+#define WQ_RIX_ST_CHECKING          3
+#define WQ_RIX_ST_PAUSED            4
+#define WQ_RIX_ST_ERROR             5
+#define WQ_RIXF_FILE                $01
+#define WQ_RIXF_STALE               $02
+#define WQ_RIXF_PARTIAL             $04
+#define WQ_RIXF_AUTO                $08
+#define WQ_RIX_E_USB                1
+#define WQ_RIX_E_MEMORY             2
+#define WQ_RIX_E_WRITE              3
+#define WQ_RIX_E_ROOT               4
+#define WQ_RIX_E_MENU               5    /* the indexing screen did not come (or went away) */
+#define WQ_RIX_E_CARTFW             6    /* the cart's firmware reads no index in parts: the Link writes none */
+#define WQ_RIX_POLL_FR              90   /* frames: the indexing screen asks WIFI_OP_ROMIDX this often (WQ_RIX_POLL_MS 2000 at most) */
 #define WIFI_OP_UNPAIR              12   /* forget the Link's cloud account */
 #define WIFI_OP_BSX_STATUS          15   /* the Satellaview broadcast: state and transmissions (a Link 0.18.0 or later) */
 #define WIFI_OP_BSX_SET             16   /* the Satellaview choices (WQ_REQ_BSX_*) */
@@ -1508,6 +1544,11 @@
 #define LR_RES_REASON               81   /* how the last one ended, WQ_RM_R_* */
 #define LR_RES_SECS                 82   /* u16: how long it lasted */
 #define LR_RES_KIND                 84
+#define LR_RIX                      85   /* LR_RIX_*: the Link's index job and the menu's indexing screen (src/netblk.h) */
+#define LR_RIX_WANT                 1    /* a walk asked for on the Link's web page waits for the indexing screen */
+#define LR_RIX_RUN                  2    /* the walk runs, the screen up */
+#define LR_RIXSEEN                  98   /* MENU: the LR_GEN of the last LR_RIX_WANT the browser opened the indexing screen for (fmres.a65 rx_idle_gate) */
+#define RM_BYCRC                    $7ED960 /* room.a65: 1 = the room is for the Link Play list's entry in RM_CRC (WQ_RM_RF_BYCRC, rm_h_bycrc); any other value = a file of the browser */
 #define LR_HOST_LEN                 96   /* +0..+95: the Link's */
 #define LR_SEEN                     96   /* MENU: the LR_RES_GEN already shown */
 #define LR_POLICY                   97   /* MENU: WQ_RM_POL_*, the connection row's byte */
@@ -1527,6 +1568,7 @@
 #define LR_HC_LPGAMES               $01  /* LR_HCAPS: the Link answers WIFI_OP_LP_GAMES (Settings > Link > Link Play) */
 #define LR_HC_RADIOLIST             $08  /* ... it answers WIFI_OP_RADIO_LIST (Main menu > Link > Radio: A opens the list of stations) */
 #define LR_HC_TZ                    $40  /* ... it answers WIFI_OP_TZ_LIST / WIFI_OP_TZ_SET (Main menu > Link > Clock) */
+#define LR_HC_ROMIDX                $80  /* ... it keeps a ROM index of the card: WIFI_OP_ROMIDX, WQ_LPGF_CARD, WQ_RM_RF_BYCRC */
 #define LR_HC_GBBOOT                $02  /* ... it starts LR_PATH for a link cable room asked with WQ_RM_RF_PATH (a Game Boy game's context row) */
 #define LR_G_OK                     1
 #define LR_G_FAIL                   2
@@ -1569,9 +1611,11 @@
    blanks, "CRC32" and the 8 digits, the NUL).  Lockstep with SRAM_LPGAMES_ADDR in src/memmap.h (a reservation). */
 #define LPG_TAB                     $FB0000
 #define LPG_REC                     $FB1000
-#define LPG_RECSZ                   128
-#define LPG_DESC                    48   /* the record's description */
-#define LPG_MAX                     120  /* games the menu shows: 4 + 120 x 23 + 1 B of table below LPG_REC, 120 records to $FB4C00 */
+#define LPG_RECSZ                   192
+#define LPG_DESC                    48   /* the record's description (the name, the CRC32, what the card has of it) */
+#define LPG_RCRC                    176  /* the record's CRC32: 8 digits and a NUL (A on the row: WQ_RM_RF_BYCRC) */
+#define LPG_RCARD                   185  /* the record's card bits, WQ_LPG_CARD_ON / WQ_LPG_CARD_CHK at bit 0 / 4 (lpglist.a65) */
+#define LPG_MAX                     120  /* games the menu shows: 4 + 120 x 23 + 1 B of table below LPG_REC, 120 records to $FB6A00 (LPGAMES_BYTES) */
 #define WIFI_OP_TZ_LIST             30   /* a page of the time zones' regions or of a region's cities (src/netblk.h) */
 #define WIFI_OP_TZ_SET              31   /* choose the time zone */
 #define WQ_REQ_TZ_REGION            2    /* TZ_LIST, TZ_SET: a region's index; TZ_LIST: WQ_TZ_REGIONS */
@@ -1805,6 +1849,12 @@
 #define WQ_A_LPG_FLAGS              57
 #define WQ_A_LPG_LIST               58   /* WQ_LPG_PER entries of WQ_LPG_ENT B */
 #define WQ_LPG_PER                  3
+#define WQ_A_LPG_CARD               51   /* with WQ_LPGF_CARD: WQ_LPG_CARD_ON << i, WQ_LPG_CARD_CHK << i for entry i of the page */
+#define WQ_LPG_CARD_ON              $01  /* ... is on the card */
+#define WQ_LPG_CARD_CHK             $10  /* ... is still being looked for */
+#define WQ_LPGF_PARTIAL             $01  /* WQ_A_LPG_FLAGS: the GameDB had more games than the list holds */
+#define WQ_LPGF_CARD                $02  /* ... the Link has a ROM index of the card: +51 carries the card's bits, ROOM_SET takes WQ_RM_RF_BYCRC */
+#define WQ_LPGF_CHECKING            $04  /* ... and is still looking for some entry of the list */
 #define WQ_LPG_ENT                  68
 #define WQ_LPG_E_CRC                0    /* 8 hex digits in capitals, no NUL */
 #define WQ_LPG_CRC_LEN              8
@@ -1815,6 +1865,7 @@
 #define WQ_REQ_RM_CRC               12   /* Link Play: char[9] NUL, GI_CRC's 8 digits */
 #define WQ_REQ_RM_FLAGS             21   /* WQ_RM_RF_* */
 #define WQ_RM_RF_PATH               $01  /* LR_PATH names the file to start (Link Play; the link cable: a Game Boy file, LR_HC_GBBOOT) */
+#define WQ_RM_RF_BYCRC              $02  /* Link Play: the Link starts the file its ROM index has for WQ_REQ_RM_CRC (WQ_LPGF_CARD) */
 #define WQ_RM_KIND_GBLINK           0
 #define WQ_RM_KIND_LINKPLAY         1
 #define WQ_RM_KIND_NONE             $ff
@@ -1860,7 +1911,8 @@
 #define WQ_RM_R_STOP                31
 #define WQ_RM_R_DAMAGED             32   /* the game's image came damaged from the cloud */
 #define WQ_RM_R_SAVE                33   /* the shared save did not go through: nothing was changed */
-#define WQ_RM_R_LAST                33
+#define WQ_RM_R_NOROM               34   /* WQ_RM_RF_BYCRC: the card has no file of that crc (any more) */
+#define WQ_RM_R_LAST                34
 #define WQ_RM_R_UNKNOWN             255  /* = WQ_GBL_R_UNKNOWN: a reason the Link has no code for */
 /* $FF43F8..$FF43FF: RA_SFX (src/netblk.h), the RetroAchievements unlock sound's mailbox between the Link and
    the firmware; the menu never touches it.  Lockstep with SRAM_RA_SFX_ADDR in src/memmap.h (a reservation). */
@@ -2171,6 +2223,50 @@
 #define FM_STAT                     $FFA800 /* fm_stat_t (fileops.bin). Lockstep with SRAM_FM_STAT_ADDR */
 #define FM_NAME                     $FFA900 /* the new name for rename / new folder (SNES-written). Lockstep with SRAM_FM_NAME_ADDR */
 #define FM_CLIPINFO                 $FFAA00 /* 'F','C',version,mode,count(u16),err. Lockstep with SRAM_FM_CLIPINFO_ADDR */
+/* The search by name on the card's ROM index (src/romsrch.h, the card module romidx.bin). Lockstep with
+   SRAM_RIXS_ADDR / SRAM_RIXS_TAB_ADDR / SRAM_RIXS_REC_ADDR in src/memmap.h and with the RIXS_* of src/romsrch.h. */
+#define RIXS_BLK                    $FFAC00 /* 256 B: the menu's query and request, the module's state */
+#define RIXS_TAB                    $E80000 /* the results' show_menu table (menu mode only) */
+#define RIXS_REC                    $E81000 /* ... a record of RIXS_RECSZ a result */
+#define RIXS_MAGIC                  0    /* 'R','S' */
+#define RIXS_STATE                  2    /* RIXS_ST_* */
+#define RIXS_SEQ                    3    /* the seq of the last request served, written last */
+#define RIXS_COUNT                  4
+#define RIXS_FLAGS                  5    /* RIXS_F_* */
+#define RIXS_PCT                    6
+#define RIXS_PICK                   7    /* RIXS_PK_* */
+#define RIXS_GEN                    8    /* u32 */
+#define RIXS_BUILT                  12   /* u32, Unix seconds */
+#define RIXS_FILES                  16   /* u32 */
+#define RIXS_DIRS                   20   /* u32 */
+#define RIXS_HFLAGS                 24   /* u16, RIX_H_FLAGS */
+#define RIXS_QUERY                  32   /* 64 B, menu */
+#define RIXS_TPLHDR                 96   /* 4 B, menu: the table's header */
+#define RIXS_TPLROW                 100  /* MENU_ENTRY_SIZE, menu: a result's row */
+#define RIXS_DPRE                   128  /* 24 B, menu: what a result's description starts with ("Folder: "), NUL */
+#define RIXS_DPRE_LEN               24
+#define RIXS_CTL_SEARCH             1
+#define RIXS_CTL_STOP               2
+#define RIXS_CTL_PICK               3
+#define RIXS_CTL_INFO               4
+#define RIXS_ST_IDLE                0
+#define RIXS_ST_BUSY                1
+#define RIXS_ST_DONE                2
+#define RIXS_ST_NOINDEX             3
+#define RIXS_ST_BAD                 4
+#define RIXS_ST_ERROR               5
+#define RIXS_F_MORE                 $01
+#define RIXS_F_STOPPED              $02
+#define RIXS_PK_OK                  1
+#define RIXS_PK_GONE                2
+#define RIXS_PK_BAD                 3
+#define RIXS_MAX                    120
+#define RIXS_RECSZ                  512
+#define RIXR_TEXT                   0
+#define RIXR_DESC                   48
+#define RIXR_CON                    208
+#define RIXR_LEAF                   209
+#define RIXR_PATH                   256
 #define FM_VIEW                     $E40000 /* the viewer's lines, 64 B each. Lockstep with SRAM_FM_VIEW_ADDR */
 #define FM_VERSION                  1
 #define FM_VIEW_STRIDE              64
@@ -2250,3 +2346,4 @@
 #define FM_BANK_MAGIC               $C30000 /* "FMB1": bank $C3 is the file manager's (fileman.a65) */
 #define C4_BANK_MAGIC               $C40000 /* "LNK1": bank $C4 is the menu's (link.a65), checked by c4_bank_ok (fileman.a65) */
 #define C5_BANK_MAGIC               $C50000 /* "LNK5": bank $C5 is the menu's (const_lang_c5.a65: the pool of bank $C4's strings), checked by c4_bank_ok with $C4's; the guide viewer's 2x page takes the whole bank (MANUAL_ZTILES_A) */
+#define C6_BANK_MAGIC               $C60000 /* "LNK6": bank $C6 is the menu's (const_lang_c6.a65: the pool of bank $C4's strings; then romsrch.a65 / lpglist.a65), checked by c4_bank_ok with $C4's and $C5's; the guide viewer's 2x page takes the whole bank (MANUAL_ZTILES_A / _B) */

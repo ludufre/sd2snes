@@ -313,6 +313,44 @@ link_mm_gate:
 lmg_out:
   rtl
 
+; rx_mm_gate: the main menu's Search ROMs row (show_menu MTYPE_FUNC_CLOSE, any DBR/DP in, rtl out):
+; banks $C3..$C6 checked (and staged again when the guide viewer had them), then romsrch.a65
+; rx_mm_open.  Without the banks: nothing (the main menu closes, as after the screen).
+rx_mm_gate:
+  jsl @fm_bank_ok
+  bcc rxg_out
+  jsl @c4_bank_okf
+  bcc rxg_out
+  jmp @rx_mm_open
+rxg_out:
+  rtl
+
+; rx_idle_gate: the browser's loop at rest (filesel.a65 fileselloop): a walk of the card asked for on
+; the Link's web page waits for the menu's indexing screen (LROOM LR_RIX = LR_RIX_WANT, src/netblk.h
+; "THE INDEX'S SCREEN"): the screen opens (romsrch.a65 rx_attend), once for each publication of the
+; Link's (LR_GEN, kept in LR_RIXSEEN, the menu's byte).  Any widths in, kept.
+rx_idle_gate:
+  php
+  sep #$20 : .as
+  lda @LROOM+LR_RIX
+  cmp #LR_RIX_WANT
+  bne rig_out
+  lda @LROOM+LR_GEN
+  cmp @LROOM+LR_RIXSEEN
+  beq rig_out
+  sta @LROOM+LR_RIXSEEN
+  lda @LROOM+LR_HCAPS
+  and #LR_HC_ROMIDX
+  beq rig_out
+  jsl @fm_bank_ok
+  bcc rig_out
+  jsl @c4_bank_okf
+  bcc rig_out
+  jsl @rx_attend
+rig_out:
+  plp
+  rtl
+
 ; ======================================================================
 ;  show_menu's three hooks for the Link's value rows (link.a65: rows of bank $C4's tables, so the
 ;  banks are only looked at, gira_gate, like every other caller in a menu's own loop).

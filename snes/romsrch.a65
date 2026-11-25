@@ -1,0 +1,1336 @@
+; ======================================================================
+;  The ROM index of the card (bank $C6, linked after const_lang_c6.a65, whose magic LNK6 has to stay
+;  first): the search by name and the indexing screen.  The index is /sd2snes/romindex.rix, which the
+;  sd2snes+ Link writes after a walk of the card (src/romidx_fmt.h); the search is the card module
+;  romidx.bin (src/romsrch.h: CMD_MOD_OPEN with MODULE_ID_ROMIDX, CMD_MOD_CTL, the block RIXS_BLK and
+;  the results RIXS_TAB / RIXS_REC, a show_menu table the module builds from this file's template).
+;
+;  SEARCH ROMS (Main menu, the row after Link: rx_mm_row, from link.a65 lmc_link; its handler is
+;  fmres.a65 rx_mm_gate, which looks at the banks' magics first).  The words on the name keyboard
+;  (wifi.a65 wf_kbd_far, on RIXS_QUERY), the module opened again and asked (a box while it reads the
+;  index; B stops it), the names found in a list (show_menu over RIXS_TAB, its description the
+;  file's folder); A on one: the module checks the file is still on the card and stages its folder
+;  and name in BROWSER_DIR / BROWSER_FILE, the main menu closes (the row is MTYPE_FUNC_CLOSE) and the
+;  browser walks to it (ui.a65 ui_call_gofile: filesel_init + filesel_nav_restore), so A there is the
+;  file's own (the game info screen, patches...).  B on the list: the keyboard again with the words;
+;  B on the keyboard: back to the browser.  No index (or a damaged one): a question to index the card
+;  now.  No module file: a popup.
+;
+;  INDEX ROMS (Settings > Link, the row after Link Play: rx_row_far, a Link that says LR_HC_ROMIDX;
+;  and from the search).  WIFI_OP_ROMIDX BUILD, then the screen stays up (a box: what the Link is at,
+;  the folders and ROMs so far) asking STATUS every WQ_RIX_POLL_FR frames, which is what keeps the
+;  Link walking (src/netblk.h "THE INDEX'S SCREEN": the cart serves the USB and not the menu while it
+;  lists folders, so the walk runs only with the menu parked here).  B sends CANCEL.  The end: a
+;  popup with the ROMs, or why it stopped.  A walk asked for on the Link's web page (LROOM LR_RIX =
+;  LR_RIX_WANT) opens the same screen from the browser by itself (fmres.a65 rx_idle_gate -> rx_attend),
+;  which asks STATUS only.  Requests wait for the firmware's ready as long as it takes (rx_cmd): a
+;  folder's listing or the index's PUT keeps the cart off the menu for a second or more.
+;
+;  Runs like bank $C4's screens: DP 0, DB $7E, .as/.xl; bank $C4's helpers through their far entries
+;  (room.a65 px4_*), $C3's (fmf_*, wf_kbd_far), $C0's (ui_call_* / gi_call_*).  The state is in WRAM
+;  PX_VARS (the cloud patches screens', never open with these).  Every label here starts with rx_.
+; ======================================================================
+.link page $c6
+#include "memmap.i65"
+; memmap.i65 re-asserts '.link page $c0' on include; re-declare $c6 AFTER it.
+.link page $c6
+
+/* the state (PX_VARS, 112 B) */
+#define RX_SEQ      PX_VARS+0   /* the module request's seq (MCU_PARAM+1) */
+#define RX_GO       PX_VARS+1   /* 1 = a result was picked: the browser walks to it */
+#define RX_MODE     PX_VARS+2   /* rx_index: 1 = BUILD first, 0 = the Link's own walk (attend) */
+#define RX_WSEQ     PX_VARS+3   /* the WIFI request's seq */
+#define RX_CXL      PX_VARS+4   /* 1 = CANCEL was sent */
+#define RX_SAW      PX_VARS+5   /* 1 = an answer showed the job running */
+#define RX_CMD      PX_VARS+6   /* the WIFI_OP_ROMIDX command to send */
+#define RX_ST       PX_VARS+7   /* the last answer's state */
+#define RX_TO       PX_VARS+8   /* word: frames since the request */
+#define RX_POLL     PX_VARS+10  /* word: frames until the next STATUS */
+#define RX_STRT     PX_VARS+12  /* word: rx_str's scratch */
+#define RX_N        PX_VARS+14  /* word: a number being written */
+#define RX_I        PX_VARS+16  /* word: scratch */
+#define RX_IDLE     PX_VARS+18  /* attend: STATUS answers that said IDLE before the job showed */
+#define RX_TOOK     PX_VARS+19  /* 1 = the answer of RX_WSEQ was taken */
+#define RX_SAVE     PX_VARS+20  /* 14 B: px4_keep / px4_back of the caller's window, list and bar */
+#define RX_PRE      PX_VARS+34  /* 3 B: a resolved string kept (word, bank) */
+#define RX_LINE     PX_VARS+48  /* 64 B: a line being composed */
+#define RX_W        40          /* the box's lines, in columns */
+/* the box (x, y, w, h): its title, a status line, the keys */
+#define RXB_X       10
+#define RXB_Y       11
+#define RXB_W       44
+#define RXB_H       5
+/* the waits */
+#define RX_SRCHMAX  3600        /* frames a search may take */
+#define RX_ANSMAX   900         /* frames an index request waits for its answer */
+#define RX_ATTMAX   8           /* attend: IDLE answers before the screen gives up waiting for the job */
+#define RX_KBDMAX   40          /* bytes the keyboard takes */
+#define WFR_OK      0           /* wifi.a65's WFR_* (lockstep) */
+
+; ======================================================================
+;  rx_str: label X of this bank's side (const_lang_rx: text_rx_*) in the menu's language ->
+;  print_src / print_bank.  A pointer outside the tables is a plain string of this bank.
+; ======================================================================
+rx_str:
+  .as : .xl
+  cpx #!rxtab_lo
+  bcc rxs_plain
+  cpx #!rxtab_hi
+  bcs rxs_plain
+  lda cur_lang
+  cmp @rxtab_nlang
+  bcc rxs_lang
+  lda #$00
+rxs_lang:
+  .as : .xl
+  rep #$20 : .al
+  and #$00ff
+  pha
+  asl
+  sta !RX_STRT
+  txa
+  clc
+  adc !RX_STRT
+  tax
+  lda @$c60000, x
+  sta print_src
+  plx
+  sep #$20 : .as
+  lda @rxpool_bank, x
+  sta print_bank
+  rts
+rxs_plain:
+  .as : .xl
+  stx print_src
+  lda #$c6
+  sta print_bank
+  rts
+
+; rx_pre: FMX_PRE = print_src / print_bank (the $C3 helpers' label 0)
+rx_pre:
+  .as : .xl
+  rep #$20 : .al
+  lda print_src
+  sta !FMX_PRE
+  sep #$20 : .as
+  lda print_bank
+  sta !FMX_PRE+2
+  rts
+
+; the popups: rx_pop = label X of this bank, rx_popc = of bank $C4, rx_popp = print_src, each with the
+; error blip; rx_popok = print_src with the confirm blip.  rx_noans / rx_fail: wifi.a65's texts.
+rx_popc:
+  .as : .xl
+  jsl @px4_str
+  .as : .xl
+  bra rx_popp
+rx_pop:
+  .as : .xl
+  jsr rx_str
+rx_popp:
+  .as : .xl
+  lda #$04
+rx_popb:
+  .as : .xl
+  sta @SFX_MAILBOX
+  jsr rx_pre
+  jsl @fmf_popup
+  .as : .xl
+  rts
+rx_popok:
+  .as : .xl
+  lda #$02
+  bra rx_popb
+rx_noans:
+  .as : .xl
+  ldx #!text_wifi_noans
+  bra rxna_go
+rx_fail:
+  .as : .xl
+  ldx #!text_wifi_fail
+rxna_go:
+  .as : .xl
+  lda #$04
+  sta @SFX_MAILBOX
+  jsl @fmf_popx
+  .as : .xl
+  rts
+
+; rx_ask: the yes/no box, print_src / print_bank over label X of this bank.  Carry SET = Yes.
+rx_ask:
+  .as : .xl
+  phx
+  jsl @fmf_cl_first
+  .as : .xl
+  plx
+  jsr rx_str
+  jsl @fmf_cl_add
+  .as : .xl
+  jsl @fmf_confirm
+  .as : .xl
+  rts
+
+; rx_frame: a frame: bgx_loop_gate while it waits, at most 65536 looks at isr_done, then the clock and
+; the pad.  fm_env out.
+rx_frame:
+  .as : .xl
+  ldy #$0000
+rxf_l:
+  .as : .xl
+  phy
+  jsl @bgx_loop_gate
+  ply
+  lda isr_done
+  bne rxf_go
+  dey
+  bne rxf_l
+rxf_go:
+  .as : .xl
+  stz isr_done
+  jsl @ui_call_time
+  jsl @ui_call_pad
+  jsl @fmf_env
+  .as : .xl
+  rts
+
+; rx_cmd: the command A to the firmware, waiting for its ready again (the handler done) -- as long as
+; it takes, bounded: the cart may be busy serving the USB for seconds.  Carry SET = done, CLEAR = $aa
+; or no answer.  MCU_CMD left 0 (never $55).
+rx_cmd:
+  .as : .xl
+  pha
+  lda #$00
+  sta @SNES_CMD
+  pla
+  sta @MCU_CMD
+  ldx #$0030
+rxc_o:
+  .as : .xl
+  ldy #$0000
+rxc_i:
+  .as : .xl
+  lda @SNES_CMD
+  cmp #CMD_MCU_RDY
+  beq rxc_ok
+  cmp #$aa
+  beq rxc_no
+  dey
+  bne rxc_i
+  dex
+  bne rxc_o
+rxc_no:
+  .as : .xl
+  lda #$00
+  sta @MCU_CMD
+  clc
+  rts
+rxc_ok:
+  .as : .xl
+  lda #$00
+  sta @MCU_CMD
+  sec
+  rts
+
+; rx_send: the request WIFI_OP A (its payload as written) to the Link.  Carry SET = numbered, A = its seq.
+rx_send:
+  .as : .xl
+  sta @WIFI_BLK+WQ_OP
+  lda #CMD_WIFI_GET
+  jsr rx_cmd
+  bcc rxsd_o
+  lda @WIFI_BLK+WQ_SEQ
+  sec
+rxsd_o:
+  .as : .xl
+  rts
+
+; rx_wipe: the request's payload zeroed
+rx_wipe:
+  .as : .xl
+  ldx #WQ_REQ_LEN-1
+  lda #$00
+rxw_l:
+  .as : .xl
+  sta @WIFI_BLK+WQ_REQ, x
+  dex
+  bpl rxw_l
+  rts
+
+; ======================================================================
+;  The box: rx_box opens it (the bar off the screen) with label X of this bank as its title (rx_boxp:
+;  the string at print_src / print_bank) and the keys;
+;  rx_bline prints print_src / print_bank on its line A (0 title, 1 status, 2 keys), the rest of the
+;  line blank; rx_bclose shuts it.
+; ======================================================================
+rx_box:
+  .as : .xl
+  jsr rx_str
+; rx_boxp: the same with the string at print_src / print_bank as its title
+rx_boxp:
+  .as : .xl
+  rep #$20 : .al
+  lda print_src
+  sta !RX_PRE
+  sep #$20 : .as
+  lda print_bank
+  sta !RX_PRE+2
+  jsr rx_bgeo
+  lda #$ff
+  sta bar_xl
+  sta bar_yl
+  sta bar_wl
+  lda #^zero
+  sta window_tbank
+  ldx #!zero
+  stx window_taddr
+  jsl @ui_call_wopen
+  jsl @fmf_env
+  .as : .xl
+  rep #$20 : .al
+  lda !RX_PRE
+  sta print_src
+  sep #$20 : .as
+  lda !RX_PRE+2
+  sta print_bank
+  lda #$00
+  jsr rx_bline
+  ldx #!text_rx_bcancel
+  jsr rx_str
+  lda #$02
+  jmp rx_bline
+rx_bgeo:
+  .as : .xl
+  lda #RXB_X
+  sta window_x
+  lda #RXB_Y
+  sta window_y
+  lda #RXB_W
+  sta window_w
+  lda #RXB_H
+  sta window_h
+  rts
+rx_bclose:
+  .as : .xl
+  jsr rx_bgeo
+  jsl @ui_call_wclose
+  jsl @fmf_env
+  .as : .xl
+  rts
+; rx_bline: line A of the box = the string at print_src / print_bank, RX_W columns, blank-padded
+rx_bline:
+  .as : .xl
+  pha
+  ldx #$0000
+  jsr rx_cat
+  pla
+  ; fall through
+; rx_bput: line A of the box = RX_LINE[0..X), blank-padded to RX_W
+rx_bput:
+  .as : .xl
+  pha
+  lda #$20
+rxbp_pad:
+  .as : .xl
+  cpx #RX_W
+  bcs rxbp_end
+  sta !RX_LINE, x
+  inx
+  bra rxbp_pad
+rxbp_end:
+  .as : .xl
+  lda #$00
+  sta !RX_LINE, x
+  pla
+  clc
+  adc #RXB_Y+1
+  sta print_y
+  stz print_y+1
+  lda #RXB_X+2
+  sta print_x
+  stz print_x+1
+  lda #RX_W
+  sta print_count
+  stz print_count+1
+  stz print_pal
+  stz print_pal+1
+  ldx #!RX_LINE
+  stx print_src
+  lda #^RX_LINE
+  sta print_bank
+  jsl @gi_call_hiprint
+  jsl @fmf_env
+  .as : .xl
+  rts
+
+; rx_cat: the string at print_src / print_bank appended to RX_LINE at X (X past it; RX_W at most)
+rx_cat:
+  .as : .xl
+  rep #$20 : .al
+  lda print_src
+  sta print_ptr
+  sep #$20 : .as
+  lda print_bank
+  sta print_ptr+2
+  ldy #$0000
+rxct_l:
+  .as : .xl
+  cpx #RX_W
+  bcs rxct_o
+  lda [print_ptr], y
+  cmp #$02                  ; 0 and 1 end a string
+  bcc rxct_o
+  sta !RX_LINE, x
+  inx
+  iny
+  bra rxct_l
+rxct_o:
+  .as : .xl
+  rts
+
+; rx_catl: label X of this bank appended to RX_LINE at Y (Y past it, in X out: the index)
+rx_catl:
+  .as : .xl
+  phy
+  jsr rx_str
+  plx
+  jmp rx_cat
+
+; rx_dec: RX_N (16 bits) in decimal appended to RX_LINE at X (X past it)
+rx_dec:
+  .as : .xl
+  stx !RX_STRT              ; the line's index
+  stz !RX_I                 ; 1 = a digit was written (no leading zeros)
+  ldx #$0000                ; the power's (word)
+rxd_p:
+  .as : .xl
+  lda #$30
+  sta !RX_I+1               ; the digit
+rxd_c:
+  .as : .xl
+  rep #$20 : .al
+  lda !RX_N
+  cmp @rx_pow, x
+  bcc rxd_dg
+  sbc @rx_pow, x
+  sta !RX_N
+  sep #$20 : .as
+  inc !RX_I+1
+  bra rxd_c
+rxd_dg:
+  .al : .xl
+  sep #$20 : .as
+  lda !RX_I+1
+  cmp #$30
+  bne rxd_put
+  lda !RX_I
+  bne rxd_put0
+  cpx #$0008                ; the ones: a zero is written all the same
+  bne rxd_nx
+rxd_put0:
+  .as : .xl
+  lda #$30
+rxd_put:
+  .as : .xl
+  phx
+  ldx !RX_STRT
+  sta !RX_LINE, x
+  inx
+  stx !RX_STRT
+  plx
+  lda #$01
+  sta !RX_I
+rxd_nx:
+  .as : .xl
+  inx
+  inx
+  cpx #$000a
+  bcc rxd_p
+  ldx !RX_STRT
+  rts
+rx_pow .word 10000, 1000, 100, 10, 1
+
+; rx_sp: a blank at RX_LINE + X (X past it)
+rx_sp:
+  .as : .xl
+  lda #$20
+  sta !RX_LINE, x
+  inx
+  rts
+
+; ======================================================================
+;  The main menu's row (link.a65 lmc_link, after the Link row): rx_mm_row writes it at $7E:X (mm_tab),
+;  X past it.  Its text and description resolved here, its handler the resident gate (fmres.a65
+;  rx_mm_gate).  jsl, .as/.xl, DB $7E, keeps Y.
+; ======================================================================
+rx_mm_row:
+  .as : .xl
+  phy
+  rep #$20 : .al
+  phx                       ; the row's offset in mm_tab
+  txa
+  clc
+  adc #!mm_tab
+  sta !RX_I                 ; its address
+  tay
+  lda #MENU_ENTRY_SIZE-1
+  ldx #!rx_t_mmrow
+  phb
+  mvn $7e, $c6
+  plb
+  sep #$20 : .as
+  ldx #!mtext_rx_search
+  ldy #$0001
+  jsr rx_rowstr
+  ldx #!mdesc_rx_search
+  ldy #$000b
+  jsr rx_rowstr
+  rep #$20 : .al
+  pla
+  clc
+  adc #MENU_ENTRY_SIZE
+  tax
+  sep #$20 : .as
+  ply
+  rtl
+
+; rx_rowstr: label X of this bank, resolved, into the row at RX_I + Y (word and bank)
+rx_rowstr:
+  .as : .xl
+  phy
+  jsr rx_str
+  rep #$20 : .al
+  pla
+  clc
+  adc !RX_I
+  tax
+  lda print_src
+  sta !$0000, x
+  sep #$20 : .as
+  lda print_bank
+  sta !$0002, x
+  rts
+
+; rx_row_far: Settings > Link's "Index ROMs" row at the end of LINK_TAB (link.a65 link_h_open, after
+; Link Play), with a Link that says LR_HC_ROMIDX and while LINK_TAB has room (11 rows).  jsl, DB $7E,
+; .as/.xl in and out.
+rx_row_far:
+  .as : .xl
+  jsl @fmf_env
+  .as : .xl
+  jsr rx_haslink
+  bcc rxr_out
+  ldx #!LINK_TAB+4
+  stz !RX_N
+rxr_end:
+  .as : .xl
+  lda !$0000, x
+  beq rxr_at
+  inc !RX_N
+  rep #$20 : .al
+  txa
+  clc
+  adc #MENU_ENTRY_SIZE
+  tax
+  sep #$20 : .as
+  bra rxr_end
+rxr_at:
+  .as : .xl
+  lda !RX_N
+  cmp #11-3                 ; the clock, the updates and Restart the Link come after this one
+  bcs rxr_out
+  stx !RX_I
+  rep #$20 : .al
+  txy
+  lda #MENU_ENTRY_SIZE-1
+  ldx #!rx_t_lrow
+  phb
+  mvn $7e, $c6
+  plb
+  sep #$20 : .as
+  ldx #!mtext_rx_index
+  ldy #$0001
+  jsr rx_rowstr
+  ldx #!mdesc_rx_index
+  ldy #$000b
+  jsr rx_rowstr
+  rep #$20 : .al
+  lda !RX_I
+  clc
+  adc #MENU_ENTRY_SIZE
+  tax
+  sep #$20 : .as
+  lda #$00
+  sta !$0000, x             ; the end of the table
+rxr_out:
+  .as : .xl
+  rtl
+
+; rx_haslink: carry SET = a Link on the port ('H','S') that publishes LROOM and says LR_HC_ROMIDX.
+; X = the label of bank $C4 that says why not.  Long reads only.
+rx_haslink:
+  .as : .xl
+  ldx #!text_link_nodev
+  rep #$20 : .al
+  lda @NETBLK+NB_HOST_MAGIC
+  cmp #$5348                ; 'H','S'
+  bne rxhl_no
+  ldx #!text_link_rm_r19    ; "update the Link's firmware"
+  lda @LROOM+LR_MAGIC
+  cmp #$524c                ; 'L','R'
+  bne rxhl_no
+  sep #$20 : .as
+  lda @LROOM+LR_HCAPS
+  and #LR_HC_ROMIDX
+  beq rxhl_n8
+  sec
+  rts
+rxhl_no:
+  .al
+  sep #$20 : .as
+rxhl_n8:
+  .as : .xl
+  clc
+  rts
+
+; ======================================================================
+;  The handlers
+; ======================================================================
+; rx_h_index: Settings > Link > Index ROMs (show_menu MTYPE_FUNC: any DBR/DP in, rtl out)
+rx_h_index:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  ldx #!RX_SAVE
+  jsl @px4_keep
+  .as : .xl
+  lda #$01
+  jsr rx_index
+  ldx #!RX_SAVE
+  jsl @px4_back
+  .as : .xl
+  pld
+  plb
+  plp
+  rtl
+
+; rx_attend: the browser saw LR_RIX_WANT (fmres.a65 rx_idle_gate, banks checked): the screen for the
+; Link's own walk.  jsl, any DBR/DP/widths in, kept.
+rx_attend:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  jsl @fmf_bar_park
+  .as : .xl
+  lda #$00
+  jsr rx_index
+  jsl @fmf_bar_back
+  .as : .xl
+  pld
+  plb
+  plp
+  rtl
+
+; rx_mm_open: Main menu > Search ROMs (show_menu MTYPE_FUNC_CLOSE, from fmres.a65 rx_mm_gate)
+rx_mm_open:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  ldx #!RX_SAVE
+  jsl @px4_keep
+  .as : .xl
+  jsl @ui_call_coversync    ; nothing of a cover in flight under the commands
+  jsl @fmf_env
+  .as : .xl
+  stz !RX_GO
+  jsr rx_search
+  ldx #!RX_SAVE
+  jsl @px4_back
+  .as : .xl
+  lda !RX_GO
+  beq rxmo_out
+  jsl @ui_call_gofile       ; the browser walks to the file (BROWSER_DIR / BROWSER_FILE)
+rxmo_out:
+  .as : .xl
+  pld
+  plb
+  plp
+  rtl
+
+; ======================================================================
+;  rx_search: the keyboard, the module, the list, until a result is picked (RX_GO) or B
+; ======================================================================
+rx_search:
+  .as : .xl
+  jsr rx_open
+  bcs rxsr_q
+  rts
+rxsr_q:
+  .as : .xl
+  jsr rx_qcheck             ; the last search's words, or an empty field
+rxsr_kbd:
+  .as : .xl
+  ldx #!text_rx_prompt
+  jsr rx_str
+  jsr rx_pre
+  lda #RX_KBDMAX
+  ldx #!RIXS_BLK+RIXS_QUERY
+  jsl @wf_kbd_far
+  .as : .xl
+  bcs rxsr_go
+  rts
+rxsr_go:
+  .as : .xl
+  jsr rx_open               ; the module again (a request to the Link in between unloads it)
+  bcs rxsr_ask
+  rts
+rxsr_ask:
+  .as : .xl
+  inc !RX_SEQ
+  lda #RIXS_CTL_SEARCH
+  sta @MCU_PARAM
+  lda !RX_SEQ
+  sta @MCU_PARAM+1
+  lda #$00
+  sta @MCU_PARAM+2
+  sta @MCU_PARAM+3
+  lda #CMD_MOD_CTL
+  jsr rx_cmd
+  bcs rxsr_sent
+  jmp rx_fail
+rxsr_sent:
+  .as : .xl
+  ldx #!text_rx_searching
+  jsr rx_box
+  rep #$20 : .al
+  stz !RX_TO
+  sep #$20 : .as
+  stz !RX_CXL
+rxsr_wait:
+  .as : .xl
+  jsr rx_frame
+  lda @RIXS_BLK+RIXS_SEQ
+  cmp !RX_SEQ
+  bne rxsr_tick
+  lda @RIXS_BLK+RIXS_STATE
+  cmp #RIXS_ST_BUSY
+  bne rxsr_done
+rxsr_tick:
+  .as : .xl
+  lda pad_b
+  beq rxsr_to
+  lda !RX_CXL
+  bne rxsr_to
+  inc !RX_CXL
+  lda #RIXS_CTL_STOP
+  sta @MCU_PARAM
+  lda !RX_SEQ
+  sta @MCU_PARAM+1
+  lda #CMD_MOD_CTL
+  jsr rx_cmd
+rxsr_to:
+  .as : .xl
+  rep #$20 : .al
+  inc !RX_TO
+  lda !RX_TO
+  cmp #RX_SRCHMAX
+  sep #$20 : .as
+  bcc rxsr_wait
+  jsr rx_bclose
+  jmp rx_fail
+rxsr_done:
+  .as : .xl
+  jsr rx_bclose
+  lda @RIXS_BLK+RIXS_STATE
+  cmp #RIXS_ST_DONE
+  beq rxsr_list
+  jsr rx_noidx              ; the index went (or broke) since the module opened
+  bcs rxsr_kbd
+  rts
+rxsr_list:
+  .as : .xl
+  lda @RIXS_BLK+RIXS_COUNT
+  bne rxsr_some
+  ldx #!text_rx_none
+  jsr rx_pop
+  jmp rxsr_kbd
+rxsr_some:
+  .as : .xl
+  lda @RIXS_BLK+RIXS_FLAGS
+  and #RIXS_F_MORE
+  beq rxsr_show
+  ldx #!text_rx_results_more  ; the title says the list stops at the first ones
+  jsr rx_str
+  rep #$20 : .al
+  lda print_src
+  sta @RIXS_TAB+1
+  sep #$20 : .as
+  lda print_bank
+  sta @RIXS_TAB+3
+rxsr_show:
+  .as : .xl
+  ldx #!RX_SAVE             ; the window show_menu greyed, one step in
+  jsl @px4_back
+  .as : .xl
+  lda window_x
+  inc
+  inc
+  cmp #9+1
+  bcc rxsr_x
+  lda #9
+rxsr_x:
+  .as : .xl
+  sta window_x
+  lda window_y
+  inc
+  cmp #13+1
+  bcc rxsr_y
+  lda #13
+rxsr_y:
+  .as : .xl
+  sta window_y
+  lda #^RIXS_TAB
+  pha
+  plb
+  ldx #!RIXS_TAB
+  jsl @ui_call_show_menu
+  jsl @fmf_env
+  .as : .xl
+  lda !RX_GO
+  bne rxsr_out
+  jmp rxsr_kbd
+rxsr_out:
+  .as : .xl
+  rts
+
+; rx_qcheck: RIXS_QUERY is the last search's words only if it reads as the keyboard makes them: printable
+; ASCII ($20-$7E) and its NUL within RX_KBDMAX+1 bytes.  Anything else empties it: the block is not
+; cleared by anyone, so at power-on it holds what the PSRAM came up with ($55 everywhere on a Mk.II:
+; forty 'U' in the field), and the memory test leaves its address pattern over it.
+rx_qcheck:
+  .as : .xl
+  ldx #$0000
+rxqc_loop:
+  .as : .xl
+  lda @RIXS_BLK+RIXS_QUERY, x
+  beq rxqc_ok
+  cmp #$20
+  bcc rxqc_bad
+  cmp #$7f
+  bcs rxqc_bad
+  inx
+  cpx #RX_KBDMAX+1
+  bcc rxqc_loop
+rxqc_bad:
+  .as : .xl
+  lda #$00
+  sta @RIXS_BLK+RIXS_QUERY
+rxqc_ok:
+  .as : .xl
+  rts
+
+; rx_open: the module opened on the index (its header read again), the template staged first.
+; Carry SET = an index to search; CLEAR = a popup said why (no module, no index and no indexing now).
+rx_open:
+  .as : .xl
+  lda #$00
+  sta @RIXS_BLK+RIXS_MAGIC
+  sta @RIXS_BLK+RIXS_MAGIC+1
+  ldx #!text_rx_results     ; the table's header: one line a row, its title
+  jsr rx_str
+  lda #$01
+  sta @RIXS_BLK+RIXS_TPLHDR
+  rep #$20 : .al
+  lda print_src
+  sta @RIXS_BLK+RIXS_TPLHDR+1
+  sep #$20 : .as
+  lda print_bank
+  sta @RIXS_BLK+RIXS_TPLHDR+3
+  ldx #MENU_ENTRY_SIZE-1    ; a result's row
+rxo_tpl:
+  .as : .xl
+  lda @rx_t_res, x
+  sta @RIXS_BLK+RIXS_TPLROW, x
+  dex
+  bpl rxo_tpl
+  ldx #!text_nav_folder     ; a result's description: "Folder: " (the browser's word), then its folder
+  stx print_src
+  lda #^text_nav_folder
+  sta print_bank
+  jsl @ui_call_resolve
+  jsl @fmf_env
+  .as : .xl
+  ldx #$0000
+  jsr rx_cat
+  lda #$3a                  ; ':'
+  sta !RX_LINE, x
+  inx
+  jsr rx_sp
+  cpx #RIXS_DPRE_LEN-1
+  bcc rxo_dpe
+  ldx #RIXS_DPRE_LEN-1      ; a word too long: cut (the module stops at the NUL)
+rxo_dpe:
+  .as : .xl
+  stz !RX_LINE, x
+rxo_dp:
+  .as : .xl
+  lda !RX_LINE, x
+  sta @RIXS_BLK+RIXS_DPRE, x
+  dex
+  bpl rxo_dp
+  lda #MODULE_ID_ROMIDX
+  sta @MCU_PARAM+7
+  lda #CMD_MOD_OPEN
+  jsr rx_cmd
+  bcc rxo_nomod
+  lda @MODULE_STATUS
+  bne rxo_nomod
+  rep #$20 : .al
+  lda @RIXS_BLK+RIXS_MAGIC
+  cmp #$5352                ; 'R','S'
+  sep #$20 : .as
+  bne rxo_nomod
+  lda @RIXS_BLK+RIXS_STATE
+  cmp #RIXS_ST_IDLE
+  bne rxo_noidx
+  sec
+  rts
+rxo_noidx:
+  .as : .xl
+  jsr rx_noidx
+  bcs rx_open               ; indexed: open it again
+  rts
+rxo_nomod:
+  .as : .xl
+  ldx #!text_rx_nomod
+  jsr rx_pop
+  clc
+  rts
+
+; rx_noidx: the module says the card has no index it can read (RIXS_STATE): the question to index the
+; card now, with a Link that can.  Carry SET = it was indexed (search again), CLEAR = not.
+rx_noidx:
+  .as : .xl
+  ldx #!text_rx_noindex
+  lda @RIXS_BLK+RIXS_STATE
+  cmp #RIXS_ST_NOINDEX
+  beq rxn_t
+  ldx #!text_rx_bad
+rxn_t:
+  .as : .xl
+  phx
+  jsr rx_haslink
+  plx
+  bcs rxn_ask
+  jsr rx_pop                ; no Link to do it: what is wrong, then who does it
+  ldx #!text_rx_needlink
+  jsr rx_pop
+  clc
+  rts
+rxn_ask:
+  .as : .xl
+  jsr rx_str
+  ldx #!text_rx_ask
+  jsr rx_ask
+  bcc rxn_o
+  lda #$01
+  jsr rx_index
+  lda !RX_ST                ; a walk that ended well: search again
+  cmp #WQ_RIX_ST_IDLE
+  bne rxn_no
+  lda !RX_CXL
+  bne rxn_no
+  sec
+  rts
+rxn_no:
+  .as : .xl
+  clc
+rxn_o:
+  .as : .xl
+  rts
+
+; rx_pick: A on a result (show_menu MTYPE_FUNC_CLOSE: any DBR/DP in, rtl out): the module checks the
+; file is still there and stages its folder and name (RIXS_CTL_PICK); RX_GO = 1 then.
+rx_pick:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  inc !RX_SEQ
+  lda #RIXS_CTL_PICK
+  sta @MCU_PARAM
+  lda !RX_SEQ
+  sta @MCU_PARAM+1
+  lda listsel_sel
+  sta @MCU_PARAM+2
+  lda #$00
+  sta @RIXS_BLK+RIXS_PICK
+  lda #CMD_MOD_CTL
+  jsr rx_cmd
+  bcc rxp_fail
+  lda @RIXS_BLK+RIXS_SEQ
+  cmp !RX_SEQ
+  bne rxp_fail
+  lda @RIXS_BLK+RIXS_PICK
+  cmp #RIXS_PK_OK
+  bne rxp_gone
+  lda #$01
+  sta !RX_GO
+  bra rxp_out
+rxp_gone:
+  .as : .xl
+  cmp #RIXS_PK_GONE
+  bne rxp_fail
+  ldx #!text_rx_gone
+  jsr rx_pop
+  bra rxp_out
+rxp_fail:
+  .as : .xl
+  jsr rx_fail
+rxp_out:
+  .as : .xl
+  pld
+  plb
+  plp
+  rtl
+
+; ======================================================================
+;  rx_index: the indexing screen.  A = 1: WIFI_OP_ROMIDX BUILD first; 0: STATUS only (the Link's own
+;  walk, LR_RIX_WANT).  Until the Link says IDLE or ERROR after the job showed; B = CANCEL (once).
+;  RX_ST = the last state, RX_CXL = cancelled.  .as/.xl, fm_env.
+; ======================================================================
+rx_index:
+  .as : .xl
+  sta !RX_MODE
+  stz !RX_CXL
+  stz !RX_SAW
+  stz !RX_IDLE
+  lda #WQ_RIX_ST_ERROR
+  sta !RX_ST
+  jsr rx_haslink
+  bcs rxi_go
+  jmp rx_popc
+rxi_go:
+  .as : .xl
+  ldx #!text_rx_indexing
+  jsr rx_box
+  ldx #!text_rx_waiting
+  jsr rx_str
+  lda #$01
+  jsr rx_bline
+  lda #WQ_RIX_CMD_STATUS
+  ldx !RX_MODE
+  beq rxi_cmd
+  lda #WQ_RIX_CMD_BUILD
+rxi_cmd:
+  .as : .xl
+  sta !RX_CMD
+rxi_send:
+  .as : .xl
+  jsr rx_wipe
+  lda !RX_CMD
+  sta @WIFI_BLK+WQ_REQ_RIX_CMD
+  lda #WIFI_OP_ROMIDX
+  jsr rx_send
+  bcs rxi_sent
+  jsr rx_bclose
+  jmp rx_fail
+rxi_sent:
+  .as : .xl
+  sta !RX_WSEQ
+  stz !RX_TOOK
+  rep #$20 : .al
+  stz !RX_TO
+  lda #WQ_RIX_POLL_FR
+  sta !RX_POLL
+  sep #$20 : .as
+  lda #WQ_RIX_CMD_STATUS    ; what goes next
+  sta !RX_CMD
+rxi_wait:
+  .as : .xl
+  jsr rx_frame
+  lda pad_b
+  beq rxi_ans
+  lda !RX_CXL
+  bne rxi_ans
+  inc !RX_CXL
+  ldx #!text_rx_cancelled
+  jsr rx_str
+  lda #$01
+  jsr rx_bline
+  lda #WQ_RIX_CMD_CANCEL
+  sta !RX_CMD
+  bra rxi_send
+rxi_ans:
+  .as : .xl
+  rep #$20 : .al
+  inc !RX_TO
+  lda !RX_TO
+  cmp #RX_ANSMAX
+  sep #$20 : .as
+  bcc rxi_look
+  jsr rx_bclose             ; nobody answers
+  jmp rx_noans
+rxi_look:
+  .as : .xl
+  lda !RX_TOOK
+  bne rxi_next
+  lda @WIFI_BLK+WQ_ANS_SEQ
+  cmp !RX_WSEQ
+  beq rxi_mine
+  jmp rxi_next
+rxi_mine:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS_STATUS
+  cmp #WIFI_ST_OK
+  beq rxi_ok
+  bcs rxi_bad               ; >= FAIL (NONE / BUSY: not yet)
+  jmp rxi_wait
+rxi_bad:
+  .as : .xl
+  jsr rx_bclose
+  lda @WIFI_BLK+WQ_ANS+WQ_A_RIX_MAGIC
+  cmp #$49                  ; 'I': a Link that knows the op and could not
+  beq rxi_fail
+  ldx #!text_link_rm_r19    ; "update the Link's firmware"
+  jmp rx_popc
+rxi_fail:
+  .as : .xl
+  jmp rx_fail
+rxi_ok:
+  .as : .xl
+  lda #$01                  ; taken: the next request after WQ_RIX_POLL_FR frames
+  sta !RX_TOOK
+  lda @WIFI_BLK+WQ_ANS+WQ_A_RIX_STATE
+  sta !RX_ST
+  cmp #WQ_RIX_ST_IDLE
+  beq rxi_end
+  cmp #WQ_RIX_ST_ERROR
+  beq rxi_end
+  lda #$01
+  sta !RX_SAW
+  jsr rx_progress
+  bra rxi_next
+rxi_end:
+  .as : .xl
+  lda !RX_SAW               ; the job's end, or a Link that has not started it yet
+  ora !RX_CXL
+  bne rxi_done
+  lda !RX_MODE
+  bne rxi_done              ; BUILD answered IDLE: nothing to wait for
+  inc !RX_IDLE
+  lda !RX_IDLE
+  cmp #RX_ATTMAX
+  bcs rxi_done
+rxi_next:
+  .as : .xl
+  rep #$20 : .al
+  dec !RX_POLL
+  sep #$20 : .as
+  beq rxi_poll
+  jmp rxi_wait
+rxi_poll:
+  .as : .xl
+  jmp rxi_send
+rxi_done:
+  .as : .xl
+  jsr rx_bclose
+  lda !RX_CXL
+  beq rxi_res
+  ldx #!text_rx_cancelled
+  jsr rx_str
+  jmp rx_popok
+rxi_res:
+  .as : .xl
+  lda !RX_ST
+  cmp #WQ_RIX_ST_ERROR
+  beq rxi_err
+  ldx #!text_rx_done        ; "ROM index ready: N ROMs"
+  ldy #$0000
+  jsr rx_catl
+  jsr rx_sp
+  jsr rx_files
+  jsr rx_dec
+  jsr rx_sp
+  txy
+  ldx #!text_rx_roms
+  jsr rx_catl
+  lda #$00
+  sta !RX_LINE, x
+  ldx #!RX_LINE
+  stx print_src
+  lda #^RX_LINE
+  sta print_bank
+  jmp rx_popok
+rxi_err:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS+WQ_A_RIX_ERR
+  dec
+  cmp #WQ_RIX_E_CARTFW
+  bcc rxi_eknown
+  lda #4                    ; a reason this menu has no text for: "the indexing stopped"
+rxi_eknown:
+  .as : .xl
+  rep #$20 : .al
+  and #$00ff
+  asl
+  tax
+  lda @rx_t_err, x
+  tax
+  sep #$20 : .as
+  jmp rx_pop
+
+; rx_files: RX_N = the answer's ROMs (65535 at the most)
+rx_files:
+  .as : .xl
+  rep #$20 : .al
+  lda @WIFI_BLK+WQ_ANS+WQ_A_RIX_FILES+2
+  bne rxfl_max
+  lda @WIFI_BLK+WQ_ANS+WQ_A_RIX_FILES
+  bra rxfl_set
+rxfl_max:
+  .al : .xl
+  lda #$ffff
+rxfl_set:
+  .al : .xl
+  sta !RX_N
+  sep #$20 : .as
+  rts
+
+; rx_progress: the status line from the answer in WIFI_BLK: "<folders> folders  <ROMs> ROMs  <pct>%",
+; "Checking ROMs <done>/<total>" while the Link reads CRC32s, the waiting text while it pauses
+rx_progress:
+  .as : .xl
+  lda !RX_CXL
+  bne rxpg_o                ; the line says "cancelled" until the end
+  lda !RX_ST
+  cmp #WQ_RIX_ST_PAUSED
+  bne rxpg_ck
+  ldx #!text_rx_waiting
+  jsr rx_str
+  lda #$01
+  jmp rx_bline
+rxpg_ck:
+  .as : .xl
+  cmp #WQ_RIX_ST_CHECKING
+  bne rxpg_walk
+  ldx #!text_rx_checking
+  ldy #$0000
+  jsr rx_catl
+  jsr rx_sp
+  rep #$20 : .al
+  lda @WIFI_BLK+WQ_ANS+WQ_A_RIX_CRC_DONE
+  sta !RX_N
+  sep #$20 : .as
+  jsr rx_dec
+  lda #$2f                  ; '/'
+  sta !RX_LINE, x
+  inx
+  rep #$20 : .al
+  lda @WIFI_BLK+WQ_ANS+WQ_A_RIX_CRC_TOTAL
+  sta !RX_N
+  sep #$20 : .as
+  jsr rx_dec
+  lda #$01
+  jmp rx_bput
+rxpg_walk:
+  .as : .xl
+  rep #$20 : .al
+  lda @WIFI_BLK+WQ_ANS+WQ_A_RIX_FOLDERS
+  sta !RX_N
+  sep #$20 : .as
+  ldx #$0000
+  jsr rx_dec
+  jsr rx_sp
+  txy
+  ldx #!text_rx_folders
+  jsr rx_catl
+  jsr rx_sp
+  jsr rx_sp
+  phx
+  jsr rx_files
+  plx
+  jsr rx_dec
+  jsr rx_sp
+  txy
+  ldx #!text_rx_roms
+  jsr rx_catl
+  jsr rx_sp
+  jsr rx_sp
+  lda @WIFI_BLK+WQ_ANS+WQ_A_RIX_PCT
+  rep #$20 : .al
+  and #$00ff
+  sta !RX_N
+  sep #$20 : .as
+  jsr rx_dec
+  lda #$25                  ; '%'
+  sta !RX_LINE, x
+  inx
+  lda #$01
+  jmp rx_bput
+rxpg_o:
+  .as : .xl
+  rts
+
+; the texts of WQ_RIX_E_USB .. WQ_RIX_E_CARTFW
+rx_t_err:
+ .word !text_rx_e_usb
+ .word !text_rx_e_mem
+ .word !text_rx_e_write
+ .word !text_rx_e_root
+ .word !text_rx_e_menu
+ .word !text_rx_e_fw
+
+; ======================================================================
+;  The templates
+; ======================================================================
+; the main menu's row (rx_mm_row writes its text and description)
+rx_t_mmrow:
+ .byt  MTYPE_FUNC_CLOSE
+ .word 0
+ .byt  0
+ .word !rx_mm_gate-1
+ .byt  ^rx_mm_gate
+ .byt  0
+ .byt  0,0,0
+ .word 0
+ .byt  0
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+
+; Settings > Link's row (rx_row_far writes its text and description)
+rx_t_lrow:
+ .byt  MTYPE_FUNC
+ .word 0
+ .byt  0
+ .word !rx_h_index-1
+ .byt  ^rx_h_index
+ .byt  0
+ .byt  0,0,0
+ .word 0
+ .byt  0
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+
+; a result's row: the module writes its text (+1) and description (+11), the result's record
+rx_t_res:
+ .byt  MTYPE_FUNC_CLOSE
+ .word 0
+ .byt  0
+ .word !rx_pick-1
+ .byt  ^rx_pick
+ .byt  0
+ .byt  0,0,0
+ .word 0
+ .byt  0
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0

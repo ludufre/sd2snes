@@ -3321,8 +3321,8 @@ c4_bank_okf:
   jsr c4_bank_ok
   rtl
 
-; carry set = bank $C4 starts with "LNK1" and bank $C5, which holds the strings of $C4's
-; tables, with "LNK5".  .as in and out.
+; carry set = bank $C4 starts with "LNK1", bank $C5 with "LNK5" and bank $C6, which holds the
+; strings of $C4's tables, with "LNK6".  .as in and out.
 c4b_magic:
   .as
   rep #$20 : .al
@@ -3337,6 +3337,12 @@ c4b_magic:
   bne c4m_no
   lda @C5_BANK_MAGIC+2
   cmp #$354b                ; "K5"
+  bne c4m_no
+  lda @C6_BANK_MAGIC        ; and $C6, the pool of $C4's strings and the ROM index's screens
+  cmp #$4e4c                ; "LN"
+  bne c4m_no
+  lda @C6_BANK_MAGIC+2
+  cmp #$364b                ; "K6"
   bne c4m_no
   sep #$20 : .as
   sec

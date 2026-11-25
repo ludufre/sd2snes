@@ -992,6 +992,26 @@ rm_h_kd:
   plb
   plp
   rtl
+; rm_h_bycrc: a Link Play room for the Link Play list's entry whose CRC32 the caller put in RM_CRC
+; (lpglist.a65 lpgx_play, bank $C6: A on a game the card has).  The same submenu and steps as the
+; context row's, with no file picked: ROOM_SET carries WQ_RM_RF_BYCRC (rm_req_game), CMD_LINK_GAME is
+; not sent (rm_start).  jsl, any DBR/DP in, kept.
+rm_h_bycrc:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  lda #$01
+  sta !RM_BYCRC
+  ldx #!rm_k_lp
+  jsr rm_kind
+  jsr rm_play
+  stz !RM_BYCRC
+  pld
+  plb
+  plp
+  rtl
 ; the link cable's row of a Game Boy game, the same three
 rm_h_gbb:
   php
@@ -1209,8 +1229,13 @@ rm_start:
   rts
 rm_start_p:
   .as : .xl
+  lda !RM_BYCRC             ; the Link Play list's entry (rm_h_bycrc): its CRC32 is in RM_CRC, no file
+  cmp #$01
+  beq rm_start_c
   jsr rm_game
   bcc rm_start_no
+rm_start_c:
+  .as : .xl
   lda !RM_PICK
   cmp #$02
   bne rm_start_host
@@ -1545,7 +1570,16 @@ rm_req_d:
   sta @WIFI_BLK+WQ_REQ_RM_CRC, x
   dex
   bpl rm_req_d
+  lda !RM_BYCRC             ; the list's entry: the Link starts the file its ROM index has for the CRC32
+  cmp #$01
+  bne rm_req_pf
+  lda #WQ_RM_RF_BYCRC
+  bra rm_req_f
+rm_req_pf:
+  .as : .xl
   lda #WQ_RM_RF_PATH
+rm_req_f:
+  .as : .xl
   sta @WIFI_BLK+WQ_REQ_RM_FLAGS
 rm_req_go:
   .as : .xl
@@ -2831,6 +2865,7 @@ rm_t_reasons:
  .word 0
  .word !text_link_rm_r32
  .word !text_link_rm_r33
+ .word !text_link_rm_r34
 
 ; ======================================================================
 ;  The templates (copied to WRAM, then resolved: link.a65 lk_fix)

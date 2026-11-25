@@ -106,6 +106,7 @@ static uint8_t is_card_data_ext(const char *name) {
     "cov", "gcv", "gss", "fmv", "man",  /* box art, info screen, clip, manual */
     "qoa",                              /* clip soundtrack (a .pcm one is TYPE_PCM) */
     "msu",                              /* MSU-1 marker (its tracks are TYPE_PCM) */
+    "rix",                              /* the ROM index (romindex.rix): the Link builds it again */
   };
   const char *ext = strrchr(name, '.');
   if(!ext) return 0;

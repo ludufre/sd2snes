@@ -1,0 +1,9 @@
+; ======================================================================
+;  Bank $C5's first bytes (the first object linked there): the magic c4_bank_ok (fileman.a65
+;  c4b_magic) checks before anything of the bank is used.  The guide viewer's 2x page takes the
+;  whole bank (MANUAL_ZTILES_A) and FM_OP_BANK brings it back.  The pool of bank $C4's strings,
+;  which carried this magic until it moved, is $C6's now (const_lang_c6.a65, LNK6).
+; ======================================================================
+.link page $c5
+
+c5_bank_magic .byt "LNK5"

@@ -1422,6 +1422,41 @@ text_link_rm_r33b       .byt "Nothing was changed. Try again.", 0
 mtext_link_lpg          .byt "Link Play", 127, 128, 0
 mdesc_link_lpg          .byt "The games two consoles can play together over the internet, as the server lists them", 0
 text_link_lpg_empty     .byt "No Link Play games on the server yet", 0
+; The ROM index of the card (romsrch.a65 / lpglist.a65, bank $C6: rx_str): Main menu > Search ROMs, the
+; indexing screen (Settings > Link > Index ROMs, and from the search), the Link Play list's card marks.
+mtext_rx_search         .byt "Search ROMs", 127, 128, 0
+mdesc_rx_search         .byt "Finds a game on the card by words of its name, in the ROM index the sd2snes+ Link builds", 0
+text_rx_prompt          .byt "Words of the ROM's name:", 0
+text_rx_searching       .byt "Searching the ROM index", 127, 128, 0
+text_rx_results         .byt "ROMs found", 0
+text_rx_results_more    .byt "The first 120 ROMs found", 0
+text_rx_none            .byt "No ROM has these words", 0
+text_rx_noindex         .byt "The card has no ROM index yet", 0
+text_rx_bad             .byt "The card's ROM index is damaged", 0
+text_rx_ask             .byt "Index the card's ROMs now?", 0
+text_rx_needlink        .byt "The sd2snes+ Link indexes the card", 0
+text_rx_gone            .byt "This file is gone: index the card again", 0
+text_rx_nomod           .byt "romidx.bin is missing: update the firmware", 0
+mtext_rx_index          .byt "Index ROMs", 127, 128, 0
+mdesc_rx_index          .byt "Lists the card's ROMs for the search and for the Link Play list. The Link does it while this screen waits", 0
+text_rx_indexing        .byt "Indexing the card's ROMs", 127, 128, 0
+text_rx_waiting         .byt "Waiting for the sd2snes+ Link", 127, 128, 0
+text_rx_folders         .byt "folders", 0
+text_rx_roms            .byt "ROMs", 0
+text_rx_checking        .byt "Checking ROMs", 0
+text_rx_bcancel         .byt "B: cancel", 0
+text_rx_done            .byt "ROM index ready:", 0
+text_rx_cancelled       .byt "Indexing cancelled", 0
+text_rx_e_usb           .byt "The cartridge stopped answering the Link", 0
+text_rx_e_mem           .byt "The Link ran out of memory", 0
+text_rx_e_write         .byt "The card did not take the index", 0
+text_rx_e_root          .byt "The card could not be read", 0
+text_rx_e_menu          .byt "The indexing stopped", 0
+text_rx_e_fw            .byt "Update the cartridge's firmware", 0
+text_rx_lp_on           .byt "On the card: A plays it online", 0
+text_rx_lp_off          .byt "Not on the card", 0
+text_rx_lp_chk          .byt "Looking for it on the card", 127, 128, 0
+text_link_rm_r34        .byt "This game is not on the card any more", 0
 ; The Game Boy link cable of a Game Boy game's context menu (room.a65's row, gblink.a65): its title,
 ; the row with the ellipsis (mtext_link_gblx, described by mdesc_link_gbl), Local: host / Local:
 ; connect and their descriptions, the address popup (mdesc_link_gbl_myaddr), the row that turns a

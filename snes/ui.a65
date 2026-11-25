@@ -228,6 +228,16 @@ ui_call_wpush:
   jsr push_window
   rtl
 
+; ui_call_gofile: the browser from the root to the file staged in BROWSER_DIR / BROWSER_FILE (the
+; search's pick, romsrch.a65): filesel_init and filesel_nav_restore, as the menu's boot does after a
+; reload that restores the browser.  The listing is drawn again when the menus above it close.
+ui_call_gofile:
+  php
+  jsr filesel_init
+  jsr filesel_nav_restore
+  plp
+  rtl
+
 ; resolve_yx: resolve_str for a (Y=addr, A=bank) pointer (as used by strlen).
 ; Entry .as/.xl. Exit same widths, A=resolved bank, Y=resolved addr.
 resolve_yx:
