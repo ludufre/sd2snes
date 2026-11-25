@@ -3388,7 +3388,7 @@ rdb_blank:
 ;    Save the last transmission   On / Off (the Link's local copy in /sd2snes/bsx/): A toggles.
 ;    Download speed   Fast / Original (a Link that says WQ_BSXF_SPEED): A toggles.  The row's
 ;               text and description are the Link's, printed from LINKTXT where it wrote them
-;               (the row and its handler's entry are gicrcres.a65's: bx_spd_row, bx_h_spd).
+;               (the row and its handler's entry are c5code.a65's: bx_spd_row, bx_h_spd).
 ;    Schedule   today's programmes of the chosen transmission (bxs_screen).
 ;  The submenu's state is the answer of WIFI_OP_BSX_STATUS (asked when the row is opened, with
 ;  the list fetched again by the Link) or of a BSX_SET; the list's indexes go back to the Link

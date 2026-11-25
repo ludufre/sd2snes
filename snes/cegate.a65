@@ -1,0 +1,61 @@
+; The cheat editor's entries (cheatedit.a65 lives in bank $C5, which the guide viewer borrows
+; whole; $C0 and $C1 have no room for it).  Each looks at the banks first and, when they are not
+; the menu's, has the firmware put them back (fm_bank_ok, then c4_bank_okf: the magics of $C3,
+; $C4 and $C5, FM_OP_BANK).  Without them the editor does not open: an error blip, and the caller
+; sees what it would after a cancel.  Bank $C1: reached by jsl, like the editor was.
+.link page $c1
+#include "memmap.i65"
+; memmap.i65 re-asserts '.link page $c0' on include; re-declare $c1 AFTER it.
+.link page $c1
+
+; carry SET = $C3..$C5 are the menu's (restaged when they were not).  Any widths in, kept.
+ceg_banks:
+  jsl @fm_bank_ok
+  bcc ceg_b_out
+  jsl @c4_bank_okf
+ceg_b_out:
+  .as : .xl                 ; (no width-dependent code: the widths are the caller's)
+  rts
+
+; cheat_edit_new / cheat_edit_existing (cheatmenu.a65): ce_edit_new / ce_edit_existing.  Refused:
+; carry SET when the list is empty (as after a cancel there), CLEAR otherwise.
+cheat_edit_new:
+  jsr ceg_banks
+  bcc ceg_refused
+  jmp @ce_edit_new
+cheat_edit_existing:
+  jsr ceg_banks
+  bcc ceg_refused
+  jmp @ce_edit_existing
+ceg_refused:
+  .as : .xl
+  php
+  sep #$20 : .as
+  lda #$04                    ; the error blip
+  sta @SFX_MAILBOX
+  rep #$20 : .al
+  lda @cm_total
+  beq ceg_r_empty
+  plp
+  clc
+  rtl
+ceg_r_empty:
+  .al
+  plp
+  sec
+  rtl
+
+; ce_kbd_field (fileman.a65, wifi.a65): ce_kbd_field_c5.  Refused: carry CLEAR, a cancel.
+ce_kbd_field:
+  jsr ceg_banks
+  bcc ceg_kf_no
+  jmp @ce_kbd_field_c5
+ceg_kf_no:
+  .as : .xl
+  clc
+  rtl
+
+; second line of the "no cheats" popup (cheatmenu_show_empty_popup): "Select:" + text_add
+; (neutral; here so the list shows it whatever bank $C5 holds)
+ce_sel_hint:
+  .byt "Select:", 0

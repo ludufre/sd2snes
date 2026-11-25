@@ -1,0 +1,87 @@
+; ======================================================================
+;  Bank $C5 (linked after const_lang_c5.a65, whose magic LNK5 has to stay first): what has no room
+;  in the banks the menu always has.  $C5 is borrowed whole by the guide viewer's 2x page and
+;  restaged with $C3/$C4 (FM_OP_BANK), so nothing here is entered without a look at the magics
+;  first (gira_gate, gicrcres.a65; c4_bank_ok on the Link's screens; cegate.a65 for the cheat
+;  editor, cheatedit.a65, linked here too).
+;
+;  lat1_c5     a byte of an .spc's ID666 tag or an .nsf's header as the menu font shows it.
+;  bx_spd_row / bx_h_spd   the Satellaview submenu's download speed row (link.a65).
+; ======================================================================
+.link page $c5
+#include "memmap.i65"
+; memmap.i65 re-asserts '.link page $c0' on include; re-declare $c5 AFTER it.
+.link page $c5
+
+; lat1_c5 (media_lat1, pcmplay.a65): A = a tag's byte, $7F or above, read as Latin-1 -> A = the
+; glyph the font has for it: its own (the accents of ACCENTS), else a look-alike (the letter
+; without its mark, the Ficha's typographic stand-ins), '?' when there is none; $7F-$9F are '?'.
+; X kept; .as/.xl in and out.
+lat1_c5:
+  .as : .xl
+  phx
+  sec
+  sbc #$a0
+  bcc l1c_q
+  rep #$20 : .al
+  and #$00ff                ; (tax with X 16-bit takes B along)
+  tax
+  sep #$20 : .as
+  lda @lat1_tbl, x
+  plx
+  rtl
+l1c_q:
+  .as : .xl
+  lda #$3f                  ; '?'
+  plx
+  rtl
+
+; U+00A0..U+00FF -> font code.  tests/test_i18n_parity.py rebuilds it from build_const.ENCODE,
+; src/gameinfo.c gi_font_latin1 and the letters' decompositions, and fails on any difference.
+lat1_tbl:
+  .byt  32, 159,  99,  76,  63,  89, 124,  63,  34,  67,  97,  34,  45,  45,  82,  45   ; U+00A0
+  .byt 111,  43,  50,  51,  39, 117,  63,  46,  44,  49, 111,  34,  63,  63,  63, 158   ; U+00B0
+  .byt 143, 142, 144, 145, 239,  65,  65, 153, 232, 146, 147,  69, 233, 148,  73,  73   ; U+00C0
+  .byt  68, 155, 234, 149, 150, 151, 240, 120,  79, 235, 152,  85, 157,  89,  80, 238   ; U+00D0
+  .byt 131, 130, 132, 133, 236,  97,  97, 141, 224, 134, 135, 228, 230, 136, 226, 227   ; U+00E0
+  .byt 100, 154, 231, 137, 138, 139, 237,  63, 111, 225, 140, 229, 156, 121, 112, 121   ; U+00F0
+
+; ======================================================================
+;  The Satellaview submenu's download speed row (link.a65, bank $C4): the row, with its text
+;  and its description where the Link wrote them (LINKTXT, netblk.h), and the entry of its
+;  handler.  Here because $C1 and $C4 have no room; the Link's screens run past c4_bank_ok,
+;  which makes sure of $C5 too.
+; ======================================================================
+; bx_spd_row (bx_tabbuild, by jsl): the row at $7E:Y when the Link's answer says it has the
+; setting (WQ_BSXF_SPEED, bit 6 of SV_FLAGS = SV_VARS+0); Y past it.  .as/.xl, DB = $7E.
+bx_spd_row:
+  .as : .xl
+  bit !SV_VARS
+  bvc bsr_out
+  rep #$20 : .al
+  lda #MENU_ENTRY_SIZE-1
+  ldx #!bx_spd_tmpl
+  mvn $7e, $c5
+  sep #$20 : .as
+bsr_out:
+  .as : .xl
+  rtl
+; the row's handler (show_menu MTYPE_FUNC): bx_h_keep's body with the speed's WQ_BSX_SET_*
+bx_h_spd:
+  php
+  sep #$20 : .as
+  lda #WQ_BSX_SET_SPEED
+  jmp @bshk_go
+bx_spd_tmpl:
+ .byt  MTYPE_FUNC
+ .word !LINKTXT+LT_BSXSPD_ROW
+ .byt  ^LINKTXT
+ .word !bx_h_spd-1
+ .byt  ^bx_h_spd
+ .byt  0
+ .byt  0,0,0
+ .word !LINKTXT+LT_BSXSPD_DESC
+ .byt  ^LINKTXT
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0

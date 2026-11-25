@@ -555,7 +555,7 @@ msu_inside      .byt 0     ; 1 = the current listing is a folder opened as its M
 gi_nav_mcu      .byt 0     ; != 0 = an info-screen Up/Down step talked to the MCU (READDIR or
                            ;   CMD_MSU_PROBE) -- long enough to trip the FMV idle watchdog
 
-;----------cheat editor (snes/cheatedit.a65, bank $C1) ----------
+;----------cheat editor (snes/cheatedit.a65, bank $C5; entries in cegate.a65) ----------
 ; Cursor state only: the text being edited lives in the CHEAT_EDIT block ($FF0800),
 ; which is the request payload as well.  Zeroed by the editor on entry ($55 fill).
 ce_isnew        .byt 0     ; 1 = adding a cheat, 0 = editing the one under the list cursor

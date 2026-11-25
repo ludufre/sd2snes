@@ -771,7 +771,7 @@ cheatmenu_in_b:
   rts
 
 ; Y = edit the cheat under the cursor, Select = add a new one (snes/cheatedit.a65,
-; bank $C1).  Both come back with cm_total/cm_visible/cm_top/cm_sel/bar_yl already
+; bank $C5, through the gates of cegate.a65).  Both come back with cm_total/cm_visible/cm_top/cm_sel/bar_yl already
 ; recomputed and carry SET when the list is empty now -- then leave through the B
 ; path (the save is harmless, the pop puts the browser back).
 cheatmenu_in_y:
@@ -1089,7 +1089,7 @@ cheatmenu_show_empty_popup:
 ; two (popup_fitw, filesel.a65: translated, a fixed width let them run through the border).
 ; cm_tmp low byte = "a cheat was added" for the carry we return.
   stz cm_tmp
-  lda #^ce_sel_hint          ; "Select:" (neutral, lives with the editor in $C1)
+  lda #^ce_sel_hint          ; "Select:" (neutral, cegate.a65 in $C1)
   sta print_bank
   ldx #!ce_sel_hint
   stx print_src

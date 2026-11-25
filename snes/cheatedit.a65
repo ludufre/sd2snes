@@ -24,22 +24,25 @@
 ;             (Game Genie, hex alphabet), the two forms cheat_str2bin understands.
 ;   confirm   the browser's confirm_delete, prompt "Delete" + the cheat's name.
 ;
-; WHY $C1: this is a couple of KB and $C0 is nearly full.  Only `jsr X : rtl`
+; WHY $C5: this is a few KB, and $C0 and $C1 are full.  $C5 is borrowed whole by the guide
+; viewer, so it is entered only through the gates of cegate.a65 ($C1: fm_bank_ok + c4_bank_okf,
+; which restage the banks when they are not the menu's).  Only `jsr X : rtl`
 ; trampolines are used from $C0 (ui_call_wopen/wclose/pad/resolve, gi_call_hiprint and
 ; the new ui_call_confirm).  Vblank wait = isr_done; sound = a store to SFX_MAILBOX.
 ;
 ; ENTRY POINTS (both jsl, both self-contained: DP=0 and DB=$7E are forced, see
 ; show_memtest for the unwind-order gotcha):
-;   cheat_edit_new       Select on the list / on the empty popup: add a cheat
-;   cheat_edit_existing  Y on the list: edit the cheat under the cursor (cm_top+cm_sel)
+;   ce_edit_new       Select on the list / on the empty popup: add a cheat
+;   ce_edit_existing  Y on the list: edit the cheat under the cursor (cm_top+cm_sel)
+; (reached through cegate.a65's cheat_edit_new / cheat_edit_existing, which check the banks)
 ; Both return with CARRY SET when the list is EMPTY afterwards (the caller leaves the
 ; list), CARRY CLEAR otherwise -- and then cm_total/cm_visible/cm_top/cm_sel/bar_yl are
 ; already recomputed for the new count, so the caller only redraws.
-.link page $c1
+.link page $c5
 #include "memmap.i65"
-; memmap.i65 re-asserts '.link page $c0' on include; re-declare $c1 AFTER it (last
+; memmap.i65 re-asserts '.link page $c0' on include; re-declare $c5 AFTER it (last
 ; '.link page' wins and they emit no bytes).  Same pattern as memtest.a65.
-.link page $c1
+.link page $c5
 
 #define CE_LIST_ROWS    10      /* == CHEATS_PER_SCREEN in cheatmenu.a65 */
 #define CE_ROWS         12      /* editor items visible: window_y+2 .. window_y+13 */
@@ -73,7 +76,7 @@
 ; ======================================================================
 ;  Entry points
 ; ======================================================================
-cheat_edit_new:
+ce_edit_new:
   jsl @lock_ask               ; the parental lock (fmres.a65): refused = the list as it was
   bcc cen_go
   clc
@@ -101,7 +104,7 @@ cen_go:
   lsr                         ; bit0 -> carry: 1 = the list is empty now
   rtl
 
-cheat_edit_existing:
+ce_edit_existing:
   jsl @lock_ask
   bcc cee_go
   clc
@@ -1184,7 +1187,7 @@ ce_kbd_out:
 ; new folder (fileman.a65, bank $C3) and the Link's passwords (wifi.a65).  X = the field's
 ; offset in $FF, A = the most bytes it takes (bit 7 set: a password, its text drawn as '*',
 ; ce_kmode 2).  Carry set = OK (the field holds the text).  Any DBR/DP in.
-ce_kbd_field:
+ce_kbd_field_c5:
   php
   phb
   phd
@@ -1873,6 +1876,3 @@ ce_fmt_gg:
   .byt "Game Genie:  XXXX-YYYY", 0
 ce_fmt_par:
   .byt "PAR / raw:   AAAAAADD", 0
-; second line of the "no cheats" popup (cheatmenu_show_empty_popup): "Select:" + text_add
-ce_sel_hint:
-  .byt "Select:", 0

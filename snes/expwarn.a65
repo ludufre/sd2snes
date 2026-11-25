@@ -1,7 +1,10 @@
-.link page $c0
+.link page $c1
 #include "memmap.i65"
-; Bank $C0 since the saves screen (saves.a65) filled $C1: everything here is reached by
-; jsl and calls out by jsl, so the bank it sits in does not matter to it.
+; memmap.i65 re-asserts '.link page $c0' on include; re-declare $c1 AFTER it.
+.link page $c1
+; Bank $C1 (it was in $C0 while $C1 was full; the cheat editor going to $C5 made room):
+; everything here is reached by jsl and calls out by jsl, so the bank it sits in does not
+; matter to it.
 
 ; ===========================================================================
 ; expwarn.a65 -- the experimental-core warning (NES, Master System, Atari 2600 and
