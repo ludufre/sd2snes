@@ -65,8 +65,9 @@ uint32_t load_game_gate(uint8_t flags) {
    stays at the call site, where the difference is visible.
    Returns 1 when everything the game needs is on the card, 0 after a NACK. */
 /* NES, Master System, Atari 2600 and the Game Boy Color core: experimental, and without
-   savestates or the in-game menu.  On the Mk.II a .nes / .sms is refused earlier and a .gbc
-   runs on the Super Game Boy, so there it is true for a .a26 only (the sd2snes_atari core). */
+   savestates or the in-game menu.  On the Mk.II a .sms is refused earlier and a .gbc runs on
+   the Super Game Boy, so there it is true for a .a26 (the sd2snes_atari core) and a .nes (the
+   sd2snes_nesmk2_* cores). */
 static int load_is_experimental(void) {
   return nes_romprops.has_nes || sms_active || a26_romprops.has_a26
       || (sgb_romprops.has_sgb && SGB_CORE_IS_GBC);

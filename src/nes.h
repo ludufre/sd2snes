@@ -28,8 +28,9 @@
    filename for a tiny SNES-side LoROM stub (NES_SNES_STUB), reconfigures the FPGA
    to fpga_nes, then streams the *.nes PRG/CHR data straight into PSRAM at the
    fixed offsets the vendored fpganes core expects (see nes_wrap.v's header
-   comment): PRG at NES_PSRAM_PRG_ADDR, CHR at NES_PSRAM_CHR_ADDR. mk3-only (no
-   fpga_nes.bit exists or is planned for the mk2 Spartan-3 -- see nes_id()). */
+   comment): PRG at NES_PSRAM_PRG_ADDR, CHR at NES_PSRAM_CHR_ADDR.  That is the mk3; the
+   mk2 runs another core (the STormNes core, one per family of mappers) behind the same
+   hooks -- nesmk2.h. */
 
 #ifndef NES_H
 #define NES_H
@@ -38,7 +39,13 @@
    (fpga_nes) grinds on the *.nes image in PSRAM.  Unlike SGB's sgbN_boot.bin/
    sgbN_snes.bin (proprietary Nintendo binaries the user must supply), this is
    entirely fork-authored and versionless -- see utils/gen_nes_snes_stub.py. */
+#ifdef CONFIG_MK2
+/* Mk.II: the player of the nesmk2 cores (snes/nesmk2); a name of its own, so it never meets
+   the Mk.III stub on a card that serves both boards */
+#define NES_SNES_STUB ((const uint8_t*)"/sd2snes/nesmk2_snes.bin")
+#else
 #define NES_SNES_STUB ((const uint8_t*)"/sd2snes/nes_snes.bin")
+#endif
 
 /* PSRAM layout the vendored NES core (nes_wrap.v) expects -- see its header
    comment and NES-CORE-CONTRACT.md.  Lockstep with nes_wrap.v; do not move
@@ -208,12 +215,14 @@ typedef struct __attribute__ ((__packed__)) _nes_romprops {
   uint16_t mapper_flags16;
   uint8_t  error;            /* MENU_ERR_NOIMPL on unsupported mapper / four-screen, else MENU_ERR_OK */
   const uint8_t *error_param;
-#ifndef CONFIG_MK2
   /* Timing the header declares: NES_REGION_NTSC (also "multi-region" and "not stated"),
      NES_REGION_PAL or NES_REGION_DENDY.  INFORMATIONAL: the core has the NTSC pacer only, so a
      PAL or Dendy image runs with NTSC timing (about 20 % fast, audio 7.7 % sharp).  It is
-     recorded in the NESL breadcrumb and in nesdbg.log, and never refuses the load. */
+     recorded in the NESL breadcrumb and in nesdbg.log (mk3), handed to the player for its
+     notice (mk2), and never refuses the load. */
   uint8_t  region;
+#ifdef CONFIG_MK2
+  const uint8_t *mk2_core;   /* the core file of the mapper's family (FPGA_NESMK2_*, nesmk2.c) */
 #endif
 } nes_romprops_t;
 
@@ -221,16 +230,10 @@ typedef struct __attribute__ ((__packed__)) _nes_romprops {
 #define NES_REGION_PAL    1
 #define NES_REGION_DENDY  2
 
-#ifndef CONFIG_MK2
 extern nes_romprops_t nes_romprops;
+/* mk2: nes_id and nes_load_prg are card overlay 3 (nesmk2.c), behind the veneers of
+   ovl/stub3.c; a load whose overlay is missing refuses the .nes (error = the popup code) */
 void nes_id(nes_romprops_t*, uint8_t *filename);
-#else
-/* No NES core on the Mk.II (load_rom refuses a .nes with the "needs mk3" popup before
-   any detect runs): the record stays all zero, read-only, so every "is this a .nes"
-   test in the load path folds away at compile time and nes_id has nothing to do. */
-extern const nes_romprops_t nes_romprops;
-#define nes_id(props, filename) ((void)0)
-#endif
 uint8_t nes_update_file(uint8_t **filename_ref);
 uint8_t nes_update_romprops(snes_romprops_t*, uint8_t *nes_filename);
 uint32_t nes_load_prg(uint8_t *nes_filename);

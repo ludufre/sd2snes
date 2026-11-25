@@ -325,6 +325,10 @@ FPGA_FILE_DEF(sms)   FPGA_FILE_DEF(spc7110)  FPGA_FILE_DEF(a26)      FPGA_FILE_D
 FPGA_FILE_DEF(gbc)   FPGA_FILE_DEF(base)     FPGA_FILE_DEF(basex)    FPGA_FILE_DEF(bsx)
 FPGA_FILE_DEF(dsp)   FPGA_FILE_DEF(dspx)     FPGA_FILE_DEF(st0011)   FPGA_FILE_DEF(st0018)
 FPGA_FILE_DEF(xc)    FPGA_FILE_DEF(bootleg)  FPGA_FILE_DEF(mini)     FPGA_FILE_DEF(test)
+FPGA_FILE_DEF(nesmk2_d)   FPGA_FILE_DEF(nesmk2_m1)  FPGA_FILE_DEF(nesmk2_c6)  FPGA_FILE_DEF(nesmk2_m1k)
+FPGA_FILE_DEF(nesmk2_ck)  FPGA_FILE_DEF(nesmk2_m3k) FPGA_FILE_DEF(nesmk2_m3r) FPGA_FILE_DEF(nesmk2_k1a)
+FPGA_FILE_DEF(nesmk2_k1b) FPGA_FILE_DEF(nesmk2_k1c) FPGA_FILE_DEF(nesmk2_k1e) FPGA_FILE_DEF(nesmk2_k2b)
+FPGA_FILE_DEF(nesmk2_m3v)
 
 /* Does a file exist on the SD card? (lfname=NULL like main.c:stage_patch_from_entry) */
 int file_exists(const char *path) {
@@ -643,7 +647,6 @@ static uint8_t spc7110_rtc_have_core;
 static void load_saveram(const load_ctx_t *c) {
   uint8_t  *filename = c->filename;
   uint32_t  rammask  = c->rammask;
-#ifndef CONFIG_MK2                  /* no NES core on the Mk.II: that build stays byte-identical */
   if(nes_romprops.has_nes) {
     /* the PRG-RAM battery lives in the core's own PSRAM window, not in SRAM_SAVE_ADDR
        (romprops.sramsize_bytes is 0 for a .nes); nes_load_prg already cleared it */
@@ -651,7 +654,6 @@ static void load_saveram(const load_ctx_t *c) {
                   nes_romprops.header.flags10);
     return;
   }
-#endif
   if(romprops.has_sufami) {
     /* Slot A is cleared over the WHOLE mapped window, scratch included, or the ST
        BIOS inherits the previous game's leftovers and hangs. */
@@ -740,14 +742,15 @@ static void load_set_features(const load_ctx_t *c) {
   /* Atari: the chipfeat (0xef) carries scheme/superchip/size_class/video width
      (a26_feat_out; ATARI-CORE-CONTRACT sec. 7).  Same invariant as the NES above --
      written BEFORE the reset below, never with the core already running. */
-  /* mk2 (sd2snes_atari): no CHIPFEAT -- the scheme travels in the player image
-     (load_setup_masks) and the player writes it to register 3 of the core. */
+  /* mk2 (sd2snes_atari, sd2snes_nesmk2_*): no CHIPFEAT -- the Atari scheme travels in the
+     player image (load_setup_masks) and the player writes it to register 3 of the core; the
+     NES mapper goes to the player in its config block (nesmk2.c). */
   fpga_set_chipfeat(
 #ifndef CONFIG_MK2
                     a26_romprops.has_a26 ? a26_romprops.feat16 :
+                    nes_romprops.has_nes ? nes_romprops.mapper_flags16 :
 #endif
-                      nes_romprops.has_nes ? nes_romprops.mapper_flags16
-                    : sgb_romprops.has_sgb ? sgb_romprops.fpga_sgbfeat
+                      sgb_romprops.has_sgb ? sgb_romprops.fpga_sgbfeat
                                            : romprops.fpga_dspfeat);
   nes_dbg_log("POST_CHIPFEAT");        /* nesdbg: no-op fora de um load .nes */
   fpga_set_dac_boost(CFG.msu_volume_boost);
@@ -914,7 +917,13 @@ static void load_setup_masks(load_ctx_t *c) {
     romprops.srambase       = 0;
     romprops.sramsize_bytes = 0;
     rammask = 0;
+#ifdef CONFIG_MK2
+    /* nesmk2: 4 MB mask, so the LoROM map shows the core's frame buffers (PSRAM $380000)
+       at $70:8000-$FFFF, like the Atari core; the player stays at $00:8000 */
+    rommask = 0x3FFFFFL;
+#else
     rommask = nes_romprops.prgsize_bytes ? (nes_romprops.prgsize_bytes - 1) : 0;
+#endif
   }
 
   /* Atari 2600 update local file properties (mirrors the NES block above) */
@@ -1145,16 +1154,14 @@ static uint32_t load_stage_consoles(load_ctx_t *c) {
     return 0;
   }
 #ifdef CONFIG_MK2
-  /* NES/SMS cores are mk3-only (no Spartan-3 build; a .a26 has its own mk2 core,
-     sd2snes_atari, and goes through). The files ARE listed in
-     the browser on mk2 so the user gets a clear "needs mk3" popup here instead
-     of .nes silently missing from the listing, or a .sms dying later with a
-     misleading missing-file popup for fpga_sms.bit / booting the header as a
+  /* The SMS core is mk3-only (no Spartan-3 build; a .a26 and a .nes have mk2 cores of their
+     own, sd2snes_atari and sd2snes_nesmk2_*, and go through). The file IS listed in the
+     browser on mk2 so the user gets a clear "needs mk3" popup here instead of a .sms dying
+     later with a misleading missing-file popup for fpga_sms.bit / booting the header as a
      SNES ROM. Abort before any detect/stage work touches state. */
   {
     char *mk2_ext = strrchr((char*)filename, '.');
-    if (mk2_ext && (!strcasecmp(mk2_ext + 1, "nes")
-                 || !strcasecmp(mk2_ext + 1, "sms"))) {
+    if (mk2_ext && !strcasecmp(mk2_ext + 1, "sms")) {
       file_close();
       a26_romprops.has_a26 = 0;   /* returning before a26_id() would leave it stale */
       return load_abort_missing(flags, MENU_ERR_NOHW,
@@ -1186,15 +1193,15 @@ static uint32_t load_stage_consoles(load_ctx_t *c) {
     return load_abort_missing(flags, MENU_ERR_SUPPLFILE, path_leaf(SGBSR));
   }
 
-  /* NES detect and file management (espelha o fluxo SGB acima; nes_id e' stub
-     no-op no mk2 -> has_nes fica 0 e nada disto dispara).  Mapper fora do
-     conjunto v0 / header iNES invalido -> popup NOIMPL + NACK ANTES do ACK
-     (mesma regra do pre-check: o menu fica vivo, sem reset). */
+  /* NES detect and file management (espelha o fluxo SGB acima; no mk2 o nes_id e' o do
+     nesmk2.c, overlay 3).  Mapper sem core / header iNES invalido -> popup NOIMPL + NACK
+     ANTES do ACK (mesma regra do pre-check: o menu fica vivo, sem reset); no mk2, sem o
+     overlay, o popup do arquivo que falta. */
   uint8_t *nes_filename = filename;
   nes_id(&nes_romprops, nes_filename);
-  if (nes_romprops.has_nes && nes_romprops.error == MENU_ERR_NOIMPL) {
+  if (nes_romprops.has_nes && nes_romprops.error) {
     file_close();
-    return load_abort_missing(flags, MENU_ERR_NOIMPL,
+    return load_abort_missing(flags, nes_romprops.error,
                               (const char*)nes_romprops.error_param);
   }
   /* stub SNES-side (nes_snes.bin) ausente -> message + NACK */
@@ -1466,9 +1473,7 @@ uint32_t load_rom(uint8_t* filename, uint32_t base_addr, uint8_t flags) {
   /* An internet radio session also belongs to what ran before: a load that is not the menu's own
      (a BOOT or a MENU_RESET by USB) must not leave the host writing PCM into the ROM area. */
   if(radio_active()) { menu_sfx_stop(); radio_shutdown(); }
-#ifndef CONFIG_MK2
   nesave_detach();                    /* the previous game's battery must not follow this load */
-#endif
 
   /* NB: menu SFX teardown (menu_sfx_shutdown) is deferred all the way down to just
      before the FPGA reconfig, past the prerequisite check AND past the 0x55 that

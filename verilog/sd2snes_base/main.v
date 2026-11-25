@@ -83,6 +83,15 @@
   `define SFX_GAME_SLOT
  `endif
 `endif
+// BOOTLEG_CHIP: the copy-protection chip of the sd2snes_bootleg variant (bootleg.v and its
+// wiring in this file).  The Mk.II NES variants (sd2snes_nesmk2_*, NESMK2 macro) are built
+// with BOOTLEG too, for the LoROM-only decoder of address.v and the mcu_cmd.v that goes with
+// it, but carry no protection chip: the BOOTLEG blocks of this file test BOOTLEG_CHIP.
+`ifdef BOOTLEG
+ `ifndef NESMK2
+  `define BOOTLEG_CHIP
+ `endif
+`endif
 module main(
 `ifdef MK2
   /* Bus 1: PSRAM, 128Mbit, 16bit, 70ns */
@@ -229,7 +238,7 @@ wire [3:0] SRTC_SNES_DATA_IN;
 wire [7:0] SRTC_SNES_DATA_OUT;
 
 wire [15:0] featurebits;
-`ifdef BOOTLEG
+`ifdef BOOTLEG_CHIP
 wire [15:0] chipfeat;
 `endif
 wire feat_cmd_unlock = featurebits[5];
@@ -319,7 +328,7 @@ wire [7:0] SNES_PA = (SNES_PAr[5] & SNES_PAr[4]);
 
 wire [7:0] SNES_DATA_IN = (SNES_DATAr[3] & SNES_DATAr[2]);
 
-`ifdef BOOTLEG
+`ifdef BOOTLEG_CHIP
 /* KOF98 bootleg bank switch (sd2snes_bootleg/bootleg.v): while active, ROM accesses see
    A19..A16 replaced before address decoding.  Declared here because SNES_ADDR_early
    (ISE wants declare-before-use) feeds address.v.  Only ROM accesses (A15, or
@@ -565,6 +574,20 @@ a26_i2s snes_dac(
   .lrck_out(DAC_LRCK),
   .sclk_out()
 );
+`elsif NESMK2
+// sd2snes_nesmk2_* (Mk.II NES, the STormNes core): the audio is the NES APU mix, through
+// a26_i2s on the same MCLK/LRCK/SDOUT pins.
+wire [4:0]         nes_aud_mix;
+wire signed [15:0] nes_aud_sample;
+assign DAC_STATUS = 1'b0;
+a26_i2s snes_dac(
+  .clkin(CLK2),
+  .sample(nes_aud_sample),
+  .sdout(DAC_SDOUT),
+  .mclk_out(DAC_MCLK),
+  .lrck_out(DAC_LRCK),
+  .sclk_out()
+);
 `else
 dac snes_dac(
   .clkin(CLK2),
@@ -763,6 +786,46 @@ a26_top snes_a26 (
 
   .aud_mix(a26_aud_mix),
   .aud_sample(a26_aud_sample)
+);
+`elsif NESMK2
+// sd2snes_nesmk2_*: the NES sits where the FPGA copier was (same ports, plus the SNES
+// master clock that paces the NES CPU, the audio, and the U511 SRAM the NES runs PRG/CHR
+// from: the RAM_* pins, whose LOCs the variant's ucf.extra adds).  The $2020-$202F window
+// (dma_enable) and the MCU_DMA_* path are its register window, the DMA_* slot carries the
+// image copy from PSRAM and the frame-buffer writes.  NESMK2_FAM (a Verilog macro of the
+// variant's project) is the mapper family of the core.
+nes_top #(.FAM(`NESMK2_FAM), .CPU_SEL(1), .ILLEGAL(1)) snes_nes (
+  .clkin(CLK2),
+  .snes_sysclk(SNES_SYSCLK),
+  .reset(SNES_reset_strobe),
+  .enable(MCU_DMA_ACTIVE | dma_enable),
+
+  .reg_addr(MCU_DMA_ACTIVE ? MCU_DMA_ADDR : SNES_ADDR[3:0]),
+  .reg_data_in(MCU_DMA_ACTIVE ? MCU_DMA_DATA : DMA_SNES_DATA_IN),
+  .reg_data_out(DMA_SNES_DATA_OUT),
+
+  .reg_oe_falling(SNES_RD_start),
+  .reg_we_rising(MCU_DMA_ACTIVE ? MCU_DMA_WE : SNES_WR_end),
+
+  .loop_enable(DMA_LOOP_ENABLE),
+  .busy(DMA_BUSY),
+
+  .BUS_RDY(DMA_RDY),
+  .BUS_RRQ(DMA_RRQ),
+  .BUS_WRQ(DMA_WRQ),
+
+  .ROM_ADDR(DMA_ADDR),
+  .ROM_DATA_OUT(DMA_DOUT),
+  .ROM_DATA_IN(DMA_DINr),
+  .ROM_WORD_ENABLE(DMA_WORD),
+
+  .aud_mix(nes_aud_mix),
+  .aud_sample(nes_aud_sample),
+
+  .sram_a(RAM_ADDR),
+  .sram_d(RAM_DATA),
+  .sram_oe_n(RAM_OE),
+  .sram_we_n(RAM_WE)
 );
 `else
 dma snes_dma (
@@ -1038,7 +1101,7 @@ mcu_cmd snes_mcu_cmd(
   .mcu_wrq(MCU_WRQ),
   .mcu_rq_rdy(MCU_RDY),
   .region_out(mcu_region),
-`ifdef BOOTLEG
+`ifdef BOOTLEG_CHIP
   .chipfeat_out(chipfeat),
 `endif
   .snescmd_addr_out(snescmd_addr_mcu),
@@ -1123,7 +1186,7 @@ address snes_addr(
   .map_enable(map_enable)
 );
 
-`ifdef BOOTLEG
+`ifdef BOOTLEG_CHIP
 /* Bootleg copy-protection (the sd2snes_bootleg variant of this core, see its bootleg.v).
    The MCU picks the variant from the ROM CRC32 and sends it as chipfeat[2:0] (CMD 0xef)
    before the SNES leaves reset. */
@@ -1252,7 +1315,7 @@ assign SNES_DATA = (r213f_enable & ~SNES_PARD) ? (r213f_forceread ? 8'bZ : r213f
                                   // put spinloop below cheat so we don't overwrite jmp target after NMI
                                   :loop_enable ? loop_data
                                   :((snescmd_unlock | feat_cmd_unlock | map_snescmd_rd_unlock_r) & snescmd_enable) ? snescmd_dout
-`ifdef BOOTLEG
+`ifdef BOOTLEG_CHIP
                                   :bootleg_rd_hit ? BOOTLEG_SNES_DATA_OUT
 `endif
                                   :(ROM_ADDR0 ? ROM_DATA[7:0] : ROM_DATA[15:8])
@@ -1855,7 +1918,7 @@ assign ROM_BLE = ~ROM_ADDR0 & ~(~SD_DMA_TO_ROM & CTX_HIT & CTX_ROM_WORDr) & ~(~S
 reg ReadOrWrite_r; always @(posedge CLK2) ReadOrWrite_r <= ~(SNES_READr[1] & SNES_READr[0] & SNES_WRITEr[1] & SNES_WRITEr[0]);
 
 assign SNES_DATABUS_OE =
-`ifdef BOOTLEG
+`ifdef BOOTLEG_CHIP
                          bootleg_open_bus ? 1'b1 :   // protection "open bus" windows
                          (bootleg_rd_hit & ReadOrWrite_r) ? 1'b0 :   // incl. non-ROM port 6xxx
 `endif

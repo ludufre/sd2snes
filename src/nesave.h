@@ -14,9 +14,14 @@
 #include <stdint.h>
 
 /* The core's PRG-RAM lives in PSRAM at this address (lockstep with nes.h
-   NES_PSRAM_CARTRAM_ADDR and the CART-RAM map in nes_wrap.v) and is 8 KB wide:
+   NES_PSRAM_CARTRAM_ADDR and the CART-RAM map in nes_wrap.v; on the mk2 with the
+   WRAM_ADDR of nes_top.v in verilog/sd2snes_nesmk2: ROM_BASE + $C2000) and is 8 KB wide:
    every save is a prefix of this window. */
+#ifdef CONFIG_MK2
+#define NESAVE_WINDOW_ADDR   (0x0CA000L)
+#else
 #define NESAVE_WINDOW_ADDR   (0x3C0000L)
+#endif
 #define NESAVE_WINDOW_SIZE   (8192UL)
 
 /* Autosave pacing.  The core owns the PSRAM bus while it renders, so the scan is
@@ -28,13 +33,6 @@
 #define NESAVE_PERIOD_MS     (200)
 #define NESAVE_STABLE_PASSES (3)
 
-#ifdef CONFIG_MK2
-/* No NES core on the Mk.II: everything compiles away. */
-#define nesave_attach(f, b, n, h)  ((void)0)
-#define nesave_detach()            ((void)0)
-#define nesave_tick(f)             ((void)0)
-#define nesave_flush_inreset(f)    ((void)0)
-#else
 /* Bytes of PRG-RAM a cart persists: 0 = no battery.  iNES 1.0 does not say, so a
    battery means the whole 8 KB window; NES 2.0 byte 10 high nibble (PRG-NVRAM
    shift) narrows it, capped at the window. */
@@ -57,6 +55,5 @@ void nesave_tick(uint8_t *filename);
 /* Reset to menu / MSU short reset: the SNES is already held in reset, so read raw
    and write anything not yet on the card.  Checks the FPGA is alive itself. */
 void nesave_flush_inreset(uint8_t *filename);
-#endif
 
 #endif

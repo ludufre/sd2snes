@@ -62,7 +62,11 @@ extern const uint8_t fpga_file_cx4[], fpga_file_obc1[], fpga_file_col20[], fpga_
                      fpga_file_atari[], fpga_file_gbc[], fpga_file_base[], fpga_file_basex[],
                      fpga_file_bsx[], fpga_file_dsp[], fpga_file_dspx[], fpga_file_st0011[],
                      fpga_file_st0018[], fpga_file_xc[], fpga_file_bootleg[], fpga_file_mini[],
-                     fpga_file_test[];
+                     fpga_file_test[], fpga_file_nesmk2_d[], fpga_file_nesmk2_m1[],
+                     fpga_file_nesmk2_c6[], fpga_file_nesmk2_m1k[], fpga_file_nesmk2_ck[],
+                     fpga_file_nesmk2_m3k[], fpga_file_nesmk2_m3r[], fpga_file_nesmk2_k1a[],
+                     fpga_file_nesmk2_k1b[], fpga_file_nesmk2_k1c[], fpga_file_nesmk2_k1e[],
+                     fpga_file_nesmk2_k2b[], fpga_file_nesmk2_m3v[];
 #define FPGA_CX4 FPGA_FILE(cx4)
 #define FPGA_OBC1 FPGA_FILE(obc1)
 #define FPGA_COL20 FPGA_FILE(col20)
@@ -74,7 +78,7 @@ extern const uint8_t fpga_file_cx4[], fpga_file_obc1[], fpga_file_col20[], fpga_
 #define FPGA_SDD1 FPGA_FILE(sdd1)
 #define FPGA_SGB FPGA_FILE(sgb)
 /* NES core (fpganes adaptado, verilog/sd2snes_nes) -- mk3-only: so existe
-   fpga_nes.bi3; nenhum .bit mk2 e' planejado (ver nes.c). */
+   fpga_nes.bi3.  O mk2 roda outro core, FPGA_NESMK2_* abaixo (ver nesmk2.h). */
 #define FPGA_NES FPGA_FILE(nes)
 /* The other two NES cores: same sources and renderer, each with the mapper families of
    the others compiled out (verilog/sd2snes_nes_mmc3, sd2snes_nes_k).  nes_core_for()
@@ -94,6 +98,24 @@ extern const uint8_t fpga_file_cx4[], fpga_file_obc1[], fpga_file_col20[], fpga_
    different core with its own contract -- ROM read from PSRAM, mapper/run in register 3
    of the $2020-$202F window (a26_regs.v), written by the player.  See atari.h. */
 #define FPGA_ATARI FPGA_FILE(atari)
+/* NES on the mk2 (verilog/sd2snes_nesmk2_<family>, the STormNes core by AndinhoNFS): one
+   core per family of mappers, picked by nes_id (nesmk2.c) from the iNES header.  Another
+   contract than the mk3 NES cores above: PRG/CHR in PSRAM at NESMK2_ROM_BASE, copied by the
+   core into its own SRAM; the player (snes/nesmk2) drives the $2020-$202F window.  The
+   bitstream of the BNROM family keeps the name of its first release (c6). */
+#define FPGA_NESMK2_D   FPGA_FILE(nesmk2_d)
+#define FPGA_NESMK2_M1  FPGA_FILE(nesmk2_m1)
+#define FPGA_NESMK2_C   FPGA_FILE(nesmk2_c6)
+#define FPGA_NESMK2_M1K FPGA_FILE(nesmk2_m1k)
+#define FPGA_NESMK2_CK  FPGA_FILE(nesmk2_ck)
+#define FPGA_NESMK2_M3K FPGA_FILE(nesmk2_m3k)
+#define FPGA_NESMK2_M3R FPGA_FILE(nesmk2_m3r)
+#define FPGA_NESMK2_K1A FPGA_FILE(nesmk2_k1a)
+#define FPGA_NESMK2_K1B FPGA_FILE(nesmk2_k1b)
+#define FPGA_NESMK2_K1C FPGA_FILE(nesmk2_k1c)
+#define FPGA_NESMK2_K1E FPGA_FILE(nesmk2_k1e)
+#define FPGA_NESMK2_K2B FPGA_FILE(nesmk2_k2b)
+#define FPGA_NESMK2_M3V FPGA_FILE(nesmk2_m3v)
 /* Game Boy Color core (verilog/sd2snes_gbc, the SGB core promoted to CGB) -- mk3-only:
    only fpga_gbc.bi3 exists, no mk2 .bit is planned (see gbc.c; on the mk2 a .gb/.gbc
    keeps booting the SGB core).  Selected by gbc_id() through sgb_update_romprops. */

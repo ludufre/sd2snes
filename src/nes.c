@@ -63,8 +63,9 @@
    (main.sdc false-path): o firmware escreve o chipfeat ANTES do
    deassert_reset() -- nunca reprograma com o core NES rodando.
 
-   mk3-only: no mk2 (LPC1754, flash apertada + sem fpga_nes.bit pro Spartan-3)
-   tudo compila como stubs no-op (has_nes fica 0) -- ver #ifdef CONFIG_MK2. */
+   mk3: este arquivo.  No mk2 (LPC1754) o NES e' outro core (STormNes, um por familia de
+   mappers): nes_id/nes_load_prg moram no nesmk2.c (overlay 3) e o ramo CONFIG_MK2 no fim
+   deste arquivo so' troca o arquivo pelo player e escolhe o core. */
 
 #include <ctype.h>
 
@@ -90,11 +91,7 @@ _Static_assert(NESAVE_WINDOW_ADDR == NES_PSRAM_CARTRAM_ADDR,
 
 /* ~64B como o sgb_romprops: pequeno demais pra justificar AHB (o gotcha de
    .bss mira buffers de centenas de bytes); espelha o precedente do SGB. */
-#ifndef CONFIG_MK2
 nes_romprops_t nes_romprops;
-#else
-const nes_romprops_t nes_romprops;
-#endif
 
 #ifndef CONFIG_MK2
 
@@ -1558,22 +1555,35 @@ uint32_t nes_load_prg(uint8_t *nes_filename) {
   return prg_done + chr_done;
 }
 
-#else /* CONFIG_MK2: stubs no-op -- suporte NES e' mk3-only (sem fpga_nes.bit
-         pro Spartan-3 e a flash de 128KB do LPC1754 nao paga o loader) */
+#else /* CONFIG_MK2: the STormNes cores (nesmk2.h).  nes_id and nes_load_prg are card
+         overlay 3 (nesmk2.c); these two are what the rest of load_rom calls between them,
+         and the nesdbg hooks below stay no-ops. */
 
+/* a .nes boots the player (the SNES side of every nesmk2 core) instead of the image */
 uint8_t nes_update_file(uint8_t **filename_ref) {
-  (void)filename_ref;
+  if(nes_romprops.has_nes) {
+    file_close();
+    *filename_ref = (uint8_t*)NES_SNES_STUB;
+    file_open(*filename_ref, FA_READ);
+    if(file_res) { nes_romprops.has_nes = 0; return 0; }
+  }
   return 1;
 }
 
+/* the core of the mapper's family; like the Atari core, FEAT_DMA1 opens the $2020-$202F
+   window to the player and FEAT_CMD_UNLOCK the snescmd window for its reset commands
+   (there is no NMI hook under the player), and nothing the LoROM header of the player could
+   fake survives (the prerequisite check would ask for a chip BIOS) */
 uint8_t nes_update_romprops(snes_romprops_t *romprops, uint8_t *nes_filename) {
-  (void)romprops; (void)nes_filename;
-  return 1;
-}
-
-uint32_t nes_load_prg(uint8_t *nes_filename) {
   (void)nes_filename;
-  return 0;
+  if(nes_romprops.has_nes) {
+    romprops->fpga_conf = nes_romprops.mk2_core;
+    romprops->fpga_features |= FEAT_DMA1 | FEAT_CMD_UNLOCK;
+    romprops->has_dspx = 0; romprops->has_gsu = 0; romprops->has_sa1 = 0;
+    romprops->fpga_dspfeat = 0;
+    romprops->error = MENU_ERR_OK;
+  }
+  return 1;
 }
 
 void nes_dbg_log(const char *tag) {

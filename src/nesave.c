@@ -21,8 +21,6 @@
 
 #include "config.h"
 
-#ifndef CONFIG_MK2
-
 #include "uart.h"
 #include "cfg.h"
 #include "crc32.h"
@@ -314,4 +312,3 @@ void nesave_flush_inreset(uint8_t *filename) {
   }
 }
 
-#endif /* !CONFIG_MK2 */

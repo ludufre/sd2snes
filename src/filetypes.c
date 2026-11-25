@@ -181,7 +181,7 @@ static uint8_t type_shown(SNES_FTYPE type, const SNES_FTYPE *filetypes) {
     case TYPE_NSF:    /* .nsf (NES music) -- listed like a .spc, played by the menu NSF player */
     case TYPE_TEXT:   /* a text file -- the file manager's viewer */
     case TYPE_SKIN:   /* theme files (.thm/.skin) are listed like ROMs */
-    case TYPE_NES:    /* .nes (core NES, mk3-only) -- listado como ROM */
+    case TYPE_NES:    /* .nes (core NES; mk2: sd2snes_nesmk2_*) -- listado como ROM */
     case TYPE_FILE:   /* system file inside /sd2snes -- shown with its size, inert */
     case TYPE_DATA:   /* user's card data -- same, plus Delete in the Y context menu */
     case TYPE_SUBDIR:
@@ -505,9 +505,8 @@ SNES_FTYPE filetype_by_ext(const char *name) {
   if(!strcasecmp(ext+1, "SKIN") || !strcasecmp(ext+1, "THM") || !strcasecmp(ext+1, "SFN")) {
     return TYPE_SKIN;   /* menu theme file, or a font on its own (.sfn; see theme.c) */
   }
-  /* .nes (iNES) -- core NES, mk3-only. Listed on mk2 too: load_rom() aborts
-     there with a clear MENU_ERR_NOHW popup instead of the file silently not
-     appearing in the browser (looked like a scan bug to users). */
+  /* .nes (iNES) -- the NES cores: sd2snes_nes on the mk3, the STormNes cores
+     (sd2snes_nesmk2_*, nesmk2.c) on the mk2. */
   if(!strcasecmp(ext+1, "NES")) {
     return TYPE_NES;
   }
