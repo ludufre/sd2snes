@@ -94,6 +94,12 @@ static uint16_t  dbgreg_addr;
 static uint8_t   dbgreg_last;
 static unsigned  dbgreg_n;
 static uint64_t  clk_stall_pend;   /* m_clock_stall, applied in clk_advance */
+static int       modem;            /* m_modem_mode */
+static uint8_t  *mdm_e0, *mdm_70, *mdm_bram;
+static uint8_t (*mdm_fred_rd)(uint32_t);
+static void    (*mdm_fred_wr)(uint32_t, uint8_t);
+static unsigned  mdm_sfr_n;
+static int       m_stp;
 static uint64_t  clk_mc, clk_line_start, clk_pend, clk_depth0;
 static int       clk_line, clk_lines = 262;
 static int       clk_in_dma, clk_io, clk_waiting, clk_depth;
@@ -143,6 +149,7 @@ void m_reset_memory(void) {
   clk_stall_pend = 0;
   cpu_rev = 2; cpu_pal = 0; dma_start_mc = dma_end_mc = 0;
   line_fn = NULL; int_fn = NULL; wwatch_fn = NULL;
+  modem = 0; mdm_e0 = mdm_70 = mdm_bram = NULL; mdm_fred_rd = NULL; mdm_fred_wr = NULL; mdm_sfr_n = 0; m_stp = 0;
   memset(bg_hofs, 0, sizeof(bg_hofs));
   memset(bg_vofs, 0, sizeof(bg_vofs));
   m_forced_blank = 0;
@@ -171,6 +178,8 @@ static uint8_t *mem_ptr(uint32_t a, int write) {
   uint16_t off = (uint16_t)a;
   if(bank == 0x7e) return &wram[off];
   if(bank == 0x7f) return &wram[0x10000 + off];
+  if(modem && bank == 0xe0 && mdm_e0) return &mdm_e0[off];
+  if(modem && bank == 0x70 && mdm_70) return &mdm_70[off];
   if(bank <= 0x3f || (bank >= 0x80 && bank <= 0xbf)) {
     if(off < 0x2000) return &wram[off];              /* LowRAM mirror */
     if(off >= 0x8000) {
@@ -526,8 +535,23 @@ static uint8_t reg_read(uint16_t off) {
 /* The GBC address window sits in FRONT of mem_ptr: banks $E0-$E3 and $EF are
  * not memory in this chassis, they are the FPGA's view/write ports, and
  * mem_ptr would abort on them (correctly, for the NES gate). */
+static int mdm_bram_at(uint32_t a) {
+  uint8_t bank = (uint8_t)(a >> 16);
+  uint16_t off = (uint16_t)a;
+  return modem && mdm_bram && (bank <= 0x3f || (bank >= 0x80 && bank <= 0xbf)) && off >= 0x2a00 && off < 0x2e00;
+}
 static uint8_t bus_read(uint32_t a) {
   if(clk_on && !clk_in_dma) clk_pend += (uint64_t)acc_cost(a);
+  if(modem) {
+    uint8_t bank = (uint8_t)(a >> 16);
+    uint16_t off = (uint16_t)a;
+    if(mdm_bram_at(a)) return mdm_bram[off - 0x2a00];
+    if(bank == 0xfb) {
+      if(!mdm_fred_rd) M_DIE("FRED read $%06X with no callback\n", a);
+      return mdm_fred_rd(a);
+    }
+    if((bank <= 0x3f || (bank >= 0x80 && bank <= 0xbf)) && (off == 0x3030 || off == 0x3031)) return 0;
+  }
   if(rw_fn) {                 /* m_set_read_watch: the bridge model catches up */
     int i;
     for(i = 0; i < rw_n; i++) if(a >= rw_lo[i] && a <= rw_hi[i]) { rw_fn(a); break; }
@@ -555,6 +579,16 @@ static uint8_t bus_read(uint32_t a) {
 static void bus_write(uint32_t a, uint8_t v) {
   if(clk_on && !clk_in_dma) clk_pend += (uint64_t)acc_cost(a);
   if(wwatch_fn && !clk_in_dma) wwatch_fn(a);
+  if(modem) {
+    uint8_t bank = (uint8_t)(a >> 16);
+    uint16_t off = (uint16_t)a;
+    if(mdm_bram_at(a)) { mdm_bram[off - 0x2a00] = v; return; }
+    if(bank == 0xfb) {
+      if(!mdm_fred_wr) M_DIE("FRED write $%06X with no callback\n", a);
+      mdm_fred_wr(a, v); return;
+    }
+    if((bank <= 0x3f || (bank >= 0x80 && bank <= 0xbf)) && (off == 0x3030 || off == 0x3031)) { mdm_sfr_n++; return; }
+  }
   if(gbc) {
     uint8_t bank = (uint8_t)(a >> 16);
     if(ef_len && a >= ef_base && a < ef_base + ef_len) {
@@ -1093,6 +1127,9 @@ static void exec_one(void) {
       if(!clk_on) M_DIE("WAI sem relogio: nada acordaria a CPU (m_clock_start)\n");
       clk_waiting = 1; break;
     case 0x42: (void)fetch8(); break;                   /* WDM */
+    case 0xdb:                                          /* STP (modem mode only) */
+      if(!modem) M_DIE("STP\n");
+      m_stp = 1; m_cpu.pc = (uint16_t)(m_cpu.pc - 1); break;
     default: M_DIE("opcode not implemented $%02X\n", op);
   }
 }
@@ -1508,6 +1545,7 @@ void m_call(uint32_t addr24, int is_long) {
   for(;;) {
     step();
     if(m_cpu.pc == trap && m_cpu.s == s0) return;
+    if(m_stp) return;
     if(m_cpu.instrs - start > m_instr_budget)
       M_DIE("orcamento de %llu instrucoes estourado em $%06X\n",
             (unsigned long long)m_instr_budget, addr24);
@@ -1536,6 +1574,7 @@ static int step_run(uint64_t max) {
   for(;;) {
     step();
     if(m_cpu.pc == trap && m_cpu.s == step_s0) { step_live = 0; return 0; }
+    if(m_stp) return 2;
     if(m_cpu.instrs - start >= max) return 1;
     if(m_cpu.instrs - start > m_instr_budget)
       M_DIE("orcamento de %llu instrucoes estourado em $%06X\n",
@@ -1562,6 +1601,19 @@ int m_step_resume(uint64_t max) {
 }
 
 uint16_t m_step_sp(void) { return step_s0; }
+
+/* --- modem mode (m65816.h) --- */
+void m_modem_mode(int on) { modem = on ? 1 : 0; mdm_sfr_n = 0; m_stp = 0; }
+void m_modem_banks(uint8_t *e0, uint8_t *b70, uint8_t *bram) { mdm_e0 = e0; mdm_70 = b70; mdm_bram = bram; }
+void m_modem_fred(uint8_t (*rd)(uint32_t), void (*wr)(uint32_t, uint8_t)) { mdm_fred_rd = rd; mdm_fred_wr = wr; }
+unsigned m_modem_sfr_writes(void) { return mdm_sfr_n; }
+int m_stopped(void) { return m_stp; }
+void m_ctx_save(m_ctx_t *c) {
+  c->cpu = m_cpu; c->step_live = step_live; c->step_s0 = step_s0; c->step_addr = step_addr; c->stp = m_stp;
+}
+void m_ctx_load(const m_ctx_t *c) {
+  m_cpu = c->cpu; step_live = c->step_live; step_s0 = c->step_s0; step_addr = c->step_addr; m_stp = c->stp;
+}
 
 void m_dbgreg_sink(uint16_t addr) { dbgreg_on = 1; dbgreg_addr = addr; dbgreg_n = 0; dbgreg_last = 0; }
 unsigned m_dbgreg_writes(void) { return dbgreg_n; }

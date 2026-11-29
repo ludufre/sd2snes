@@ -446,6 +446,7 @@ int main(void) {
       echo_mcu_cmd();
       printf("cmd: %d\n", cmd);
       status_save_from_menu();
+      netblk_pal_refresh();   /* NB_CAP2_PAL from the STS just read (a menu that booted writes ST_IS_PAL) */
       uart_putc('-');
       menucmd_fmv_gate(cmd);
       module_gate(cmd);    /* a card module borrows the sort cache: any other command unloads it */

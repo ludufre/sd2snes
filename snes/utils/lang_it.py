@@ -872,6 +872,8 @@ TRANSLATIONS = {
     'text_link_rm_r32b': 'Riprova.',
     'text_link_rm_r33': 'Impossibile condividere il salvataggio.',
     'text_link_rm_r33b': 'Nulla è stato modificato. Riprova.',
+    'text_lk3_rm35': 'Aggiorna il firmware della cartuccia',
+    'text_lk3_rm36': 'Standard video diversi (PAL e NTSC)',
     'mdesc_link_lpg': 'I giochi che due console possono giocare insieme via internet, secondo il server',
     'text_link_lpg_empty': 'Ancora nessun gioco Link Play',
     'mtext_link_gbl': 'Cavo Link',

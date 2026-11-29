@@ -15,6 +15,10 @@
  *             changed, and every way out that must not (no KEEP, a KEEP of the game before)
  *   room      the rooms' contract (LROOM, the room ops' fields) and what SNES_CMD_LINK_GAME
  *             says of a selected file: its class by name, the patch tag of a list entry
+ *   map       the Link Play map a GAME_START publishes (NB_H_LPMAP): by core class and by the GSU
+ *             core's answer to the probe; FPGA_GSU3 never; the Mk.II's fpga_gsulp only in the mode
+ *             and only when the card has it (without it the plain core, whose probe says 0); the
+ *             GSU's speed bit fixed in the mode and back at the next load; the PAL bit of CAPS2
  */
 
 #include <stdio.h>
@@ -23,6 +27,7 @@
 #include <stdlib.h>
 #include "crc32.h"
 #include "linkplay.h"
+#include "memmap.h"
 
 static int fails;
 #define CHECK(c) do { if(!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); fails++; } } while(0)
@@ -588,7 +593,7 @@ static void t_room(void) {
   CHECK(WQ_A_RM_KINDS == 75 && WQ_A_RM_PEERHW == 184);
   CHECK(WQ_RM_KINDS_GBLINK == 1 << WQ_RM_KIND_GBLINK && WQ_RM_KINDS_LINKPLAY == 1 << WQ_RM_KIND_LINKPLAY);
   CHECK(WQ_RM_ST_STARTING == 5 && WQ_RM_ST_ENDED == 6);
-  CHECK(WQ_RM_R_BUSY == 15 && WQ_RM_R_STOP == 31 && WQ_RM_R_DAMAGED == 32 && WQ_RM_R_SAVE == 33 && WQ_RM_R_NOROM == 34 && WQ_RM_R_LAST == 34 && WQ_RM_R_UNKNOWN == 255);
+  CHECK(WQ_RM_R_BUSY == 15 && WQ_RM_R_STOP == 31 && WQ_RM_R_DAMAGED == 32 && WQ_RM_R_SAVE == 33 && WQ_RM_R_NOROM == 34 && WQ_RM_R_LAST == 36 && WQ_RM_R_UNKNOWN == 255);
   CHECK(WQ_RM_RF_PATH == 0x01 && WQ_RM_RF_BYCRC == 0x02 && WIFI_OP_ROMIDX == 39 && WQ_A_LPG_CARD == 51 && WQ_LPGF_CARD == 0x02);
   CHECK(WQ_GBLF_PAIRED == 0x01 && WQ_GBLF_NOGAME == 0x02 && LR_F_NOGAME == 0x02);
   CHECK(NB_CAP_ROOM == 0x40);
@@ -647,7 +652,111 @@ static void t_room(void) {
   CHECK(lr_entry_cut(e) == 0 && !e[0]);
 }
 
+/* ---- the map (netblk.h, "Link Play", THE MAP) ---- */
+
+/* the core classes netblk.c's lp_core_now sorts the core files into, by name */
+static uint8_t core_class(const char *file) {
+  static const char *ident[] = { "base", "basex", "bsx", "dsp", "dspx", "st0011", "st0018", "sms", "a26", "bootleg" };
+  for(unsigned i = 0; i < sizeof(ident) / sizeof(ident[0]); i++) if(!strcmp(file, ident[i])) return LP_CORE_IDENT;
+  if(!strcmp(file, "gsu") || !strcmp(file, "gsulp")) return LP_CORE_GSU;
+  return LP_CORE_OTHER;
+}
+
+/* a model of the cart's FPGA: which file it was configured with, what its probe answers */
+static struct { const char *file; uint8_t has_map; uint8_t bram_map; } fpga;
+static uint8_t probe(uint8_t group, uint8_t index) {     /* FPGA_CMD_CONFIG_READ */
+  if(group == LP_PROBE_GROUP && index == LP_PROBE_INDEX) return fpga.has_map ? LP_PROBE_GSU : 0;
+  return 0;                                              /* a group the core does not know */
+}
+
+/* load_chip_core + linkplay_core: the core a GSU game gets (fpga_gsulp on the Mk.II, in the mode, when
+   the card has it) and the map it publishes.  A model: run_netblk.sh runs the real linkplay_core. */
+static uint8_t gsu_load(uint8_t mk2, uint8_t on, uint8_t gsulp_there, uint8_t gsu_has_map) {
+  fpga.file = (mk2 && on && gsulp_there) ? "gsulp" : "gsu";
+  fpga.has_map = !strcmp(fpga.file, "gsulp") || gsu_has_map;
+  fpga.bram_map = 0x0f;                                  /* what a session before left */
+  uint8_t core = core_class(fpga.file);
+  uint8_t map = lp_map_kind(core, core == LP_CORE_GSU ? probe(LP_PROBE_GROUP, LP_PROBE_INDEX) : 0);
+  if(map != NB_LPMAP_NONE) fpga.bram_map = 0;           /* snescmd_writebyte(0, SNESCMD_MAP) */
+  return map;
+}
+
+struct mini_cfg { uint8_t enable_ingame_hook, enable_autosave, enable_autosave_msu1, gsu_speed, vidmode_game, other; };
+
+static void t_map(void) {
+  /* the contract's numbers */
+  CHECK(NB_H_STATE == 26 && NB_H_LPMAP == 27 && NB_H_LPMAP == NB_H_STATE + 1);
+  CHECK(NB_LPMAP_NONE == 0 && NB_LPMAP_IDENT == 1 && NB_LPMAP_GSU == 2);
+  CHECK(NB_CAP2_LPMAP == 0x10 && NB_CAP2_LPGSU == 0x20 && NB_CAP2_PAL == 0x40);
+  CHECK(!(NB_CAP2_LPMAP & (NB_CAP2_LPSAVE | NB_CAP2_FWCHAN | NB_CAP2_FILECRC | NB_CAP2_FONTTXT | NB_CAP2_LPGSU | NB_CAP2_PAL)));
+  CHECK(!(NB_CAP2_LPGSU & NB_CAP2_PAL));
+  CHECK(WQ_RM_R_CARTFW == 35 && WQ_RM_R_VIDEO == 36 && WQ_RM_R_LAST == 36);
+  CHECK(WQ_RM_R_NOROM + 1 == WQ_RM_R_CARTFW && WQ_RM_R_LAST < WQ_RM_R_UNKNOWN);
+  CHECK(LP_PROBE_GROUP == 'L' && LP_PROBE_INDEX == 0 && LP_PROBE_GSU == 0x02);
+  CHECK(SRAM_LP_WIN_GSU_ADDR == 0xE80000L && SRAM_LP_WIN_GSU_BIAS == 0x080000L);
+
+  /* by core class: the identity cores whatever the probe would say, never one without the map */
+  static const char *ident[] = { "base", "basex", "bsx", "dsp", "dspx", "st0011", "st0018", "sms", "a26", "bootleg" };
+  static const char *other[] = { "sa1", "cx4", "sdd1", "obc1", "spc7110", "sgb", "gbc", "nes", "atari", "xc",
+                                 "col20", "gsu3" };
+  for(unsigned i = 0; i < sizeof(ident) / sizeof(ident[0]); i++) {
+    CHECK(lp_map_kind(core_class(ident[i]), 0) == NB_LPMAP_IDENT);
+    CHECK(lp_map_kind(core_class(ident[i]), LP_PROBE_GSU) == NB_LPMAP_IDENT);
+  }
+  for(unsigned i = 0; i < sizeof(other) / sizeof(other[0]); i++) {
+    CHECK(lp_map_kind(core_class(other[i]), 0) == NB_LPMAP_NONE);
+    CHECK(lp_map_kind(core_class(other[i]), LP_PROBE_GSU) == NB_LPMAP_NONE);   /* never asked; a stray value changes nothing */
+  }
+  CHECK(core_class("gsu3") == LP_CORE_OTHER);            /* FPGA_GSU3: the FX3 core is always 0 */
+  /* the GSU core: by its answer to the probe, and only the exact one */
+  CHECK(lp_map_kind(LP_CORE_GSU, LP_PROBE_GSU) == NB_LPMAP_GSU);
+  CHECK(lp_map_kind(LP_CORE_GSU, 0) == NB_LPMAP_NONE);
+  CHECK(lp_map_kind(LP_CORE_GSU, 0xff) == NB_LPMAP_NONE);   /* a floating SPI line */
+  CHECK(lp_map_kind(LP_CORE_GSU, 0x01) == NB_LPMAP_NONE);
+  CHECK(lp_map_kind(LP_CORE_GSU, 0x03) == NB_LPMAP_NONE);
+  CHECK(probe(0x03, 0) == 0 && probe(LP_PROBE_GROUP, 1) == 0);
+
+  /* the Mk.III: fpga_gsu with the map, in the mode or not */
+  CHECK(gsu_load(0, 1, 0, 1) == NB_LPMAP_GSU && !strcmp(fpga.file, "gsu") && fpga.bram_map == 0);
+  CHECK(gsu_load(0, 0, 0, 1) == NB_LPMAP_GSU);
+  CHECK(gsu_load(0, 1, 1, 1) == NB_LPMAP_GSU && !strcmp(fpga.file, "gsu"));   /* no variant on the Mk.III */
+  /* an older fpga_gsu on the card: 0, and $2BB2 is not touched (a core without the register) */
+  CHECK(gsu_load(0, 1, 0, 0) == NB_LPMAP_NONE && fpga.bram_map == 0x0f);
+  /* the Mk.II, step 2: fpga_gsulp in the mode when the card has it */
+  CHECK(gsu_load(1, 1, 1, 0) == NB_LPMAP_GSU && !strcmp(fpga.file, "gsulp") && fpga.bram_map == 0);
+  CHECK(gsu_load(1, 0, 1, 0) == NB_LPMAP_NONE && !strcmp(fpga.file, "gsu"));  /* out of the mode: the plain core */
+  /* ... and without it the plain fpga_gsu, whose probe says 0: a refusal (WQ_RM_R_CARTFW), no black screen */
+  CHECK(gsu_load(1, 1, 0, 0) == NB_LPMAP_NONE && !strcmp(fpga.file, "gsu"));
+  /* the Mk.II, step 1: fpga_gsu itself has the map, no variant on the card */
+  CHECK(gsu_load(1, 1, 0, 1) == NB_LPMAP_GSU && !strcmp(fpga.file, "gsu"));
+  /* NB_CAP2_LPGSU: the Mk.III always; the Mk.II only with fpga_gsulp.bit on the card */
+  CHECK(lp_cap2_gsu(0, 0) == NB_CAP2_LPGSU && lp_cap2_gsu(0, 1) == NB_CAP2_LPGSU);
+  CHECK(lp_cap2_gsu(1, 0) == 0 && lp_cap2_gsu(1, 1) == NB_CAP2_LPGSU);
+
+  /* the GSU's speed bit: 0 in the mode, over the game's own option; the user's again at the next load
+     (gameopt_restore puts every field back: run_gameopt.sh checks it over the real gameopt.c) */
+  struct mini_cfg glob = { 1, 1, 1, 1, 0 /* VIDMODE_60 */, 7 }, c = glob;
+  LP_MODE_CFG(&c);
+  CHECK(c.enable_ingame_hook == 0 && c.enable_autosave == 0 && c.enable_autosave_msu1 == 0 && c.gsu_speed == 0);
+  CHECK(c.vidmode_game == LP_VIDMODE_GAME && LP_VIDMODE_GAME == 2);   /* VIDMODE_AUTO: the ROM's region */
+  CHECK(c.other == 7);                                   /* nothing else */
+  /* (the next load's globals back: run_gameopt.sh, over the real gameopt_restore) */
+
+  /* NB_CAP2_PAL without pair mode: the console's own, only from a menu that reports it */
+  CHECK(lp_cap2_pal(0, LP_REGION_NONE, 1, 0x10) == NB_CAP2_PAL);
+  CHECK(lp_cap2_pal(0, LP_REGION_NONE, 1, 0) == 0);
+  CHECK(lp_cap2_pal(0, LP_REGION_NONE, 0, 0x10) == 0);   /* an older menu: whatever the byte holds */
+  CHECK(lp_cap2_pal(0, LP_REGION_NONE, 0, 0x55) == 0);
+  CHECK(lp_cap2_pal(0, 1, 1, 0) == 0 && lp_cap2_pal(0, 0, 1, 0x10) == NB_CAP2_PAL);   /* the ROM's region does not count */
+  /* ... with pair mode: the ROM's region, whatever the menu read or reports */
+  CHECK(lp_cap2_pal(1, 1, 0, 0) == NB_CAP2_PAL && lp_cap2_pal(1, 1, 1, 0) == NB_CAP2_PAL);
+  CHECK(lp_cap2_pal(1, 0, 1, 0x10) == 0 && lp_cap2_pal(1, 0, 0, 0x10) == 0);
+  /* ... and no ROM known yet: the menu's reading */
+  CHECK(lp_cap2_pal(1, LP_REGION_NONE, 1, 0x10) == NB_CAP2_PAL && lp_cap2_pal(1, LP_REGION_NONE, 1, 0) == 0);
+}
+
 int main(void) {
+  t_map();
   t_room();
   t_block();
   t_key();

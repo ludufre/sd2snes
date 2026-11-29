@@ -56,7 +56,7 @@ extern uint8_t fpga_boot_led;
    (ovl/ovlptr.py fails the build on an overlay that stores an address of its own). */
 #define FPGA_FILE(n) ((const uint8_t*)fpga_file_##n)
 extern const uint8_t fpga_file_cx4[], fpga_file_obc1[], fpga_file_col20[], fpga_file_gsu[],
-                     fpga_file_gsu3[], fpga_file_sa1[], fpga_file_sdd1[], fpga_file_sgb[],
+                     fpga_file_gsu3[], fpga_file_gsulp[], fpga_file_sa1[], fpga_file_sdd1[], fpga_file_sgb[],
                      fpga_file_nes[], fpga_file_nes_mmc3[], fpga_file_nes_k[],
                      fpga_file_nes_mmc5[], fpga_file_spc7110[], fpga_file_sms[], fpga_file_a26[],
                      fpga_file_atari[], fpga_file_gbc[], fpga_file_base[], fpga_file_basex[],
@@ -74,6 +74,15 @@ extern const uint8_t fpga_file_cx4[], fpga_file_obc1[], fpga_file_col20[], fpga_
 /* FX3-only GSU variant (pipelined FX3 CPU), both boards; on the Mk.II it also
    drops the MSU-1 audio DAC.  Selected by smc.c for every Super FX 3 cart. */
 #define FPGA_GSU3 FPGA_FILE(gsu3)
+/* mk2-only variant of the GSU core (verilog/sd2snes_gsulp: the same source with LPMAP and GSU_LP):
+   the Link Play map (netblk.h, "Link Play", THE MAP) without the in-game hook, for a Spartan-3 whose
+   fpga_gsu.bit has no room for the map.  Chosen by load_chip_core() for a game in the Link Play mode
+   when the file is on the card -- romprops.fpga_conf stays FPGA_GSU, so every "is this the GSU core"
+   test still sees the GSU core.  A missing file is safe (fpga_gsu.bit loads, its probe answers 0 and
+   the host refuses with WQ_RM_R_CARTFW); a file that is there but does not configure the FPGA (cut
+   short, corrupt) is not: fpga_pgm retries and ends in led_panic(LED_PANIC_FPGA_NOCONF), as with any
+   other core file.  NB_CAP2_LPGSU on the Mk.II says the file is on the card (netblk.c nb_caps). */
+#define FPGA_GSULP FPGA_FILE(gsulp)
 #define FPGA_SA1 FPGA_FILE(sa1)
 #define FPGA_SDD1 FPGA_FILE(sdd1)
 #define FPGA_SGB FPGA_FILE(sgb)

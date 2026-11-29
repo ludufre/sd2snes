@@ -1027,7 +1027,8 @@
 #define MENU_CAP_FEAT_RA            $08 /* bit 3 of MENU_CAP_FEAT: the menu has the RetroAchievements settings (CFG_RA_ENABLE / CFG_RA_HARDCORE): the firmware lets them, not the Link, decide the mode (NB_CAP_RA_CFG). Lockstep with MENU_CAP_FEAT_RA in src/memmap.h. */
 #define MENU_CAP_FEAT_FWCHAN        $10 /* bit 4 of MENU_CAP_FEAT: the menu has the update channel's row (fwchan.a65): the firmware publishes NB_CAP2_FWCHAN, and the Link offers a menu without it the betas. Lockstep with MENU_CAP_FEAT_FWCHAN in src/memmap.h. */
 #define MENU_CAP_FEAT_FONTTXT       $20 /* bit 5 of MENU_CAP_FEAT: the menu takes the host's names (WQ_A_CLOUD_USER, LR_PEER, WQ_A_GBL_PEER, the WQ_A_BSX_LIST names) in its font's codes, bytes $80-$F0 included (link.a65, room.a65, gblink.a65): the firmware publishes NB_CAP2_FONTTXT, and the Link sends them so instead of ASCII. Lockstep with MENU_CAP_FEAT_FONTTXT in src/memmap.h. */
-#define MENU_CAP_FEAT               MENU_CAP_FEAT_HXPAD|MENU_CAP_FEAT_EXPWARN|MENU_CAP_FEAT_GOPT|MENU_CAP_FEAT_RA|MENU_CAP_FEAT_FWCHAN|MENU_CAP_FEAT_FONTTXT /* the feature bitmask the header stamps at $C0FF05 (the marker's old reserved byte). Add new bits here; never reuse one. */
+#define MENU_CAP_FEAT_VIDEO         $40 /* bit 6 of MENU_CAP_FEAT: the menu writes the console's video standard ($213F bit 4) to ST_IS_PAL at every boot (main.a65 detect_satellaview): the firmware publishes NB_CAP2_PAL, which a Link Play room compares. Lockstep with MENU_CAP_FEAT_VIDEO in src/memmap.h. */
+#define MENU_CAP_FEAT               MENU_CAP_FEAT_HXPAD|MENU_CAP_FEAT_EXPWARN|MENU_CAP_FEAT_GOPT|MENU_CAP_FEAT_RA|MENU_CAP_FEAT_FWCHAN|MENU_CAP_FEAT_FONTTXT|MENU_CAP_FEAT_VIDEO /* the feature bitmask the header stamps at $C0FF05 (the marker's old reserved byte). Add new bits here; never reuse one. */
 #define MENU_GOPT_PTRS              $C0FF09 /* MENU_CAP_FEAT_GOPT: one bank byte ($C1, all five live there; utils/hdrcheck.py checks it at build), then the words of menu_enttab_cfg, strtab_lo, strtab_hi, strpool_bank, strtab_nlang_latin (snes/header.a65). */
 #define MENU_ADDR_HXPAD             $C0FF06 /* DOCUMENTAL: 3-byte far address of hx_pad, valid only when MENU_CAP_FEAT bit 0 is set. Lockstep with MENU_ADDR_HXPAD in src/memmap.h. */
 #define MENU_HXPAD_BANK             $C1 /* the bank hookxlate.a65 is linked into, stamped as a LITERAL into the far address at MENU_ADDR_HXPAD because header.a65 assembles to IPS and snescom refuses a segment-type extern (`^label`) there. If hookxlate.a65 ever changes banks this literal must change with it -- the link would stay silent, and the firmware would `jsl` into the wrong bank. Lockstep with MENU_HXPAD_BANK in src/memmap.h and with the `.link page` in snes/hookxlate.a65. */
@@ -1912,7 +1913,9 @@
 #define WQ_RM_R_DAMAGED             32   /* the game's image came damaged from the cloud */
 #define WQ_RM_R_SAVE                33   /* the shared save did not go through: nothing was changed */
 #define WQ_RM_R_NOROM               34   /* WQ_RM_RF_BYCRC: the card has no file of that crc (any more) */
-#define WQ_RM_R_LAST                34
+#define WQ_RM_R_CARTFW              35   /* the cartridge's firmware (or a core file on its card) is too old for this game */
+#define WQ_RM_R_VIDEO               36   /* the two consoles have different video standards (PAL and NTSC) */
+#define WQ_RM_R_LAST                36
 #define WQ_RM_R_UNKNOWN             255  /* = WQ_GBL_R_UNKNOWN: a reason the Link has no code for */
 /* $FF43F8..$FF43FF: RA_SFX (src/netblk.h), the RetroAchievements unlock sound's mailbox between the Link and
    the firmware; the menu never touches it.  Lockstep with SRAM_RA_SFX_ADDR in src/memmap.h (a reservation). */
@@ -2178,6 +2181,7 @@
 #define ST_IS_U16                   ST_SNES_ADDR+$0000
 #define ST_U16_CFG                  ST_SNES_ADDR+$0001
 #define ST_HAS_SATELLAVIEW          ST_SNES_ADDR+$0002
+#define ST_IS_PAL                   ST_SNES_ADDR+$0003 /* $213F bit 4 at the menu's boot ($10 = a 50 Hz console, 0 = 60 Hz), for NB_CAP2_PAL (MENU_CAP_FEAT_VIDEO). Lockstep with snes_status_t.is_pal in src/snes.h. */
 
 #define MTYPE_FUNC                  $01
 #define MTYPE_SUBMENU               $02

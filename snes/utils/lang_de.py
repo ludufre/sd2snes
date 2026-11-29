@@ -871,6 +871,8 @@ TRANSLATIONS = {
     'text_link_rm_r32b': 'Versuche es erneut.',
     'text_link_rm_r33': 'Der Spielstand konnte nicht geteilt werden.',
     'text_link_rm_r33b': 'Nichts wurde geändert. Versuche es erneut.',
+    'text_lk3_rm35': 'Aktualisiere die Firmware des Moduls',
+    'text_lk3_rm36': 'Verschiedene Videonormen (PAL und NTSC)',
     'mdesc_link_lpg': 'Die Spiele, die zwei Konsolen zusammen über das Internet spielen können, laut Server',
     'text_link_lpg_empty': 'Noch keine Spiele für Link Play',
     'mtext_link_gbl': 'Linkkabel',

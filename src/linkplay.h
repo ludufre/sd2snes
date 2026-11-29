@@ -114,6 +114,71 @@ static inline uint8_t lp_must_leave(uint8_t flags, uint8_t host_gone) {
   return host_gone || !(flags & LP_F_ARM);
 }
 
+/* ---- The map (netblk.h, "Link Play", THE MAP: NB_H_LPMAP) ---- */
+
+/* What the configured core is, for the map: one of the cores whose $2BB2 opens the windows on PSRAM
+   at their own address, the GSU core (it says itself whether it has the map: the probe), or any
+   other.  netblk.c sorts the core files into these (lp_core_now). */
+#define LP_CORE_OTHER 0
+#define LP_CORE_IDENT 1
+#define LP_CORE_GSU   2
+
+/* The probe: FPGA_CMD_CONFIG_READ of group 'L', index 0.  A GSU core built with the map (LPMAP)
+   answers LP_PROBE_GSU; every other bitstream answers 0 to a group it does not know. */
+#define LP_PROBE_GROUP 0x4C
+#define LP_PROBE_INDEX 0
+#define LP_PROBE_GSU   0x02
+
+/* NB_LPMAP_* of a game on core class `core`, whose probe answered `probe` (read only on the GSU core). */
+static inline uint8_t lp_map_kind(uint8_t core, uint8_t probe) {
+  if(core == LP_CORE_IDENT) return NB_LPMAP_IDENT;
+  if(core == LP_CORE_GSU && probe == LP_PROBE_GSU) return NB_LPMAP_GSU;
+  return NB_LPMAP_NONE;
+}
+
+/* The video mode the mode gives a game on a console whose SuperCIC is in pair mode: VIDMODE_AUTO
+   (cfg.h; netblk.c asserts the two agree), the game's own region (load_set_features:
+   cic_pair(romprops.region)).  Two consoles of a session run the same ROM, so in pair mode they
+   run it alike whatever their users chose for it; and the firmware knows it in the menu, before
+   the room is asked for, from the ROM's header (netblk_room_game). */
+#define LP_VIDMODE_GAME 2
+
+/* What the mode changes in a game's settings (cfg_t `c`, over the game's own options at
+   linkplay_load): every field is a game option (gameopt.c), so the next load's gameopt_restore puts
+   the globals back and config.yml never sees any of it.  The GSU's speed bit is fixed so that two
+   consoles of a session run the GSU alike; the game's video mode so that NB_CAP2_PAL, published in
+   the menu, is the one the game runs at (lp_cap2_pal). */
+#define LP_MODE_CFG(c) do {                                                          \
+    (c)->enable_ingame_hook = 0; (c)->enable_autosave = 0;                           \
+    (c)->enable_autosave_msu1 = 0; (c)->gsu_speed = 0;                               \
+    (c)->vidmode_game = LP_VIDMODE_GAME;                                             \
+  } while(0)
+
+/* The video standard of the ROM a room is asked for (netblk_room_game): its header's region, 0 =
+   NTSC (60 Hz), 1 = PAL (50 Hz), as smc_id gives romprops.region; LP_REGION_NONE = no SNES ROM
+   known (no SNES_CMD_LINK_GAME since the boot, or one that failed, or a file of another console). */
+#define LP_REGION_NONE 0xff
+
+/* NB_CAP2_PAL: the video standard the game of a session will run at.
+   - The SuperCIC in pair mode (`pair`: the CIC state a game load tests, CIC_PAIR) sets it: in the
+     mode that is the ROM's region (LP_VIDMODE_GAME), known for the ROM of the room (`region`).
+   - Otherwise the console's own: what a menu that reports it (MENU_CAP_FEAT_VIDEO, `reports`) read
+     at its boot ($213F bit 4 into ST_IS_PAL, `pal`).  An older menu does not: 0, as a 60 Hz one.
+   In pair mode with no ROM known the menu's reading is all there is (a room always comes after a
+   SNES_CMD_LINK_GAME, so a host never meets that case for a session). */
+static inline uint8_t lp_cap2_pal(uint8_t pair, uint8_t region, uint8_t reports, uint8_t pal) {
+  if(pair && region != LP_REGION_NONE) return region ? NB_CAP2_PAL : 0;
+  return reports && pal ? NB_CAP2_PAL : 0;
+}
+
+/* NB_CAP2_LPGSU on this board (netblk.c nb_caps): the Mk.III's fpga_gsu.bi3 carries the map in its
+   release (`mk2` = 0, nothing to look at: a bitstream file says nothing of itself until it is
+   configured; an older file on the card shows as NB_H_LPMAP = 0 at the load); the Mk.II's only in
+   fpga_gsulp.bit (`gsulp` = the file is on the card; the 3A's step 2: fpga_gsu.bit has no room). */
+static inline uint8_t lp_cap2_gsu(uint8_t mk2, uint8_t gsulp) {
+  return !mk2 || gsulp ? NB_CAP2_LPGSU : 0;
+}
+
 /* ---- Rooms (netblk.h, LROOM): the game SNES_CMD_LINK_GAME is told about ---- */
 
 /* LR_CLASS_* of a file, by its name alone: the images a Link Play room can be for (a Super NES

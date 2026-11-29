@@ -74,6 +74,9 @@
 #define MENU_CAP_FEAT_FONTTXT        (0x20) /* the menu prints the host's names (the cloud account's, a room's other player,
                                                     the link cable's) in its font's codes, not ASCII alone: netblk_menu publishes
                                                     it as NB_CAP2_FONTTXT. Lockstep with memmap.i65 */
+#define MENU_CAP_FEAT_VIDEO          (0x40) /* the menu writes the console's video standard at every boot ($213F bit 4 into
+                                                    ST_IS_PAL, SRAM_SNES_STATUS_ADDR +3, snes_status_t.is_pal): netblk.c publishes
+                                                    it as NB_CAP2_PAL. Lockstep with memmap.i65 */
 #define MENU_ADDR_HXPAD              (0xFF06)
 #define MENU_HXPAD_BANK              (0xC1) /* bank byte the menu stamps at MENU_ADDR_HXPAD+2; a literal on that side too (IPS output cannot carry a segment-type extern). Only read here to sanity-check the pointer. Lockstep with MENU_HXPAD_BANK in snes/memmap.i65. */
 
@@ -84,6 +87,14 @@
    derives the same base by ORing bit 19 into SAVERAM_ADDR, which has it hardwired
    to 0.  Lockstep with ST_SAVERAM_B in verilog/sd2snes_base/address.v. */
 #define SUFAMI_SLOTB_SAVE_ADDR       (0xE80000L)
+/* The Link Play window of the GSU core (netblk.h, "Link Play", THE MAP, NB_LPMAP_GSU): with $2BB2's Ex
+   bits the game's $E0-$EF reads and writes PSRAM $E8-$EF (the RTL ORs in bit 19: $E8-$EF mirrors
+   $E0-$E7), so a host reaches what the game sees at $Ex:yyyy at the USB address
+   $Ex:yyyy | SRAM_LP_WIN_GSU_BIAS (the same as + the BIAS for $E0-$E7 only).  The same PSRAM as
+   SUFAMI_SLOTB_SAVE_ADDR: the two never meet, a Sufami Turbo cart runs on the base core and a GSU game
+   has no Slot B.  Lockstep with the GSU core's address.v (verilog/sd2snes_gsu, LPMAP). */
+#define SRAM_LP_WIN_GSU_ADDR         (0xE80000L)
+#define SRAM_LP_WIN_GSU_BIAS         (0x080000L)
 /* Minicart ROM windows, one megabyte each, on boundaries the FPGA can OR in rather
    than add.  The BIOS sits at 0 masked to its own 256 KB.
    Lockstep with the 24'h100000 / 24'h700000 constants in address.v. */
@@ -793,5 +804,10 @@ _Static_assert(SRAM_BSX_DL_RING_ADDR + 0x8100L + 0x800L <= SRAM_BSX_DL_RING_ADDR
    constants cannot drift apart without the FPGA and the MCU disagreeing. */
 _Static_assert(SUFAMI_SLOTB_SAVE_ADDR == (SRAM_SAVE_ADDR | 0x80000L),
                "Sufami Slot B SaveRAM must be SRAM_SAVE_ADDR | bit19 (address.v)");
+/* the GSU core's Link Play window is the same bit 19 over the save RAM's base, on another core */
+_Static_assert(SRAM_LP_WIN_GSU_ADDR == (SRAM_SAVE_ADDR | 0x80000L) && SRAM_LP_WIN_GSU_ADDR == SRAM_SAVE_ADDR + SRAM_LP_WIN_GSU_BIAS,
+               "the GSU core's Link Play window is SRAM_SAVE_ADDR | bit19 (address.v), the BIAS above $E00000");
+_Static_assert(SRAM_LP_WIN_GSU_ADDR == SUFAMI_SLOTB_SAVE_ADDR,
+               "the GSU core's Link Play window shares Slot B's PSRAM (never the same core)");
 
 #endif

@@ -867,6 +867,8 @@ TRANSLATIONS = {
     'text_link_rm_r32b': 'Tente de novo.',
     'text_link_rm_r33': 'O save não pôde ser compartilhado.',
     'text_link_rm_r33b': 'Nada foi alterado. Tente de novo.',
+    'text_lk3_rm35': 'Atualize o firmware do cartucho',
+    'text_lk3_rm36': 'Padrões de vídeo diferentes (PAL e NTSC)',
     'mdesc_link_lpg': 'Os jogos que dois consoles podem jogar juntos pela internet, segundo o servidor',
     'text_link_lpg_empty': 'Nenhum jogo de Link Play no servidor',
     'mtext_link_gbl': 'Cabo link',

@@ -872,6 +872,8 @@ TRANSLATIONS = {
     'text_link_rm_r32b': 'Probeer het opnieuw.',
     'text_link_rm_r33': 'De savegame kon niet worden gedeeld.',
     'text_link_rm_r33b': 'Er is niets gewijzigd. Probeer het opnieuw.',
+    'text_lk3_rm35': 'Werk de firmware van de cartridge bij',
+    'text_lk3_rm36': 'Verschillende videonormen (PAL en NTSC)',
     'mdesc_link_lpg': 'De spellen die twee consoles samen via internet kunnen spelen, volgens de server',
     'text_link_lpg_empty': 'Nog geen Link Play-spellen op de server',
     'mtext_link_gbl': 'Linkkabel',

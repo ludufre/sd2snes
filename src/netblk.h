@@ -50,7 +50,9 @@
      +24   1  caps                       NB_CAP_* (v2), rewritten at every menu load  firmware
      +25   1  caps2                      NB_CAP2_* (v2; 0 from an older firmware), with +24  firmware
      +26   1  state                      NB_ST_* (0 from an older firmware)       firmware
-     +27   5  reserved, 0
+     +27   1  NB_LPMAP_*: the Link Play map of the core this game runs on ("Link Play", THE MAP
+              below), with the game flags                                  firmware
+     +28   4  reserved, 0
      +32  64  event queue: NB_EV_N entries of 8 B                                firmware
      +96  64  last save written: the file's name (leaf), NUL-terminated          firmware
      +160 32  firmware version (CONFIG_VERSION), NUL-terminated                  firmware
@@ -155,6 +157,33 @@
    it (a block read, an older menu) they stay ASCII, as before.  Written by netblk_menu() from the
    image just loaded, like NB_CAP2_FWCHAN.
    Written with +24, at every menu load and SNES_CMD_SAVE_CFG.
+   NB_CAP2_LPMAP: this firmware writes NB_H_LPMAP (+27) with every GAME_START ("Link Play", THE MAP
+   below); without it (an older firmware) +27 is the reserved 0 and says nothing.  NB_CAP2_LPGSU:
+   this board can run a GSU game with the Link Play map (NB_LPMAP_GSU).  On the Mk.III: always (the
+   release's fpga_gsu.bi3 has it; a bitstream file says nothing of itself until it is configured, so
+   an older fpga_gsu.bi3 on the card shows only at the load, as NB_H_LPMAP = 0, which a host takes as
+   WQ_RM_R_CARTFW).  On the Mk.II: only when /sd2snes/fpga_gsulp.bit is on the card (fpga_gsu.bit has
+   no room for the map), looked at with the caps, again at every GAME_START and before the event of
+   the menu's request of a Link Play room (WIFI_OP_ROOM_SET, WQ_RM_KIND_LINKPLAY) or of the Link Play
+   list (WIFI_OP_LP_GAMES) -- a file put on the card while the menu runs counts from there -- and
+   never per turn.  NB_CAP2_PAL: the game of a session
+   will run at 50 Hz (PAL): what a host tells a room, which refuses two consoles of different video
+   standards (WQ_RM_R_VIDEO).  With the SuperCIC in pair mode it is the region of the ROM that
+   SNES_CMD_LINK_GAME named (LR_PATH's header, as the load will find it): the mode gives the game the
+   video mode "auto", its region, whatever the user chose (VideoModeGame, a game option, back at the
+   next load).  Without pair mode it is the console's own standard (PPU2's $213F bit 4, as the menu
+   read it at its boot), and only from a menu image that says it reports it (MENU_CAP_FEAT_VIDEO): an
+   older menu leaves the bit 0, so a 50 Hz console without pair mode under an older menu reads as a
+   60 Hz one (the menu update that brings the reasons 35 and 36 brings MENU_CAP_FEAT_VIDEO too).
+   Rewritten with +24, after every command of the menu when it moved, when SNES_CMD_LINK_GAME names
+   a game, and before every NB_EV_WIFI_REQ of the menu: a host reading the event reads it as the game
+   of the room will run.
+   NB_CAP2_RIXPARTS: this firmware's release reads the card's ROM index in parts (romidx_fmt.h: the
+   master /sd2snes/romindex.rix and its romindexNNN.rix, through the card module romidx.bin that ships
+   with it).  A host writes an index only then: without the bit (an older firmware, whose search
+   takes the index of a single file and calls the master "damaged") it refuses the walk with
+   WQ_RIX_E_CARTFW and leaves the card as it is.  A constant of this firmware, written with +24.
+   +25's eight bits are all taken with it: a later capability goes in a byte of its own (+28).
 
    RetroAchievements, with CONFIG_RA_SNAP (the rule lives in ra_snap_reset, cheat.c):
      NB_CAP_RA_CFG set     off (no capture, NB_GF_RA_OFF) unless the game's CFG.ra_enable;
@@ -301,6 +330,34 @@
        lowest free slot (LP_BK_SLOT1..), else to "<file>.bak" (LP_BK_BAK), and wrote nothing when
        that failed (LP_BK_FAIL).  LP_KEEP_ON echoes the latch; every load clears it.  The KEEP is latched only
        on a look, so a host that sets it waits for LP_KEEP_ON before it counts on it.
+
+   THE MAP (NB_H_LPMAP, NETBLK +27, with NB_CAP2_LPMAP): how the host's service reaches the game's
+   memory while a session runs.  Decided at every game load, in the mode or not, from the core the
+   load configured -- for the GSU core, from the core's own answer to the probe (FPGA_CMD_CONFIG_READ,
+   group $4C 'L', index 0: $02 = this bitstream has the map; an older one answers 0) -- and written
+   before the GAME_START, with its flags:
+     NB_LPMAP_NONE  0  the core has no Link Play map (sa1, cx4, sdd1, spc7110, the Game Boy and NES
+                       cores, gsu3, a GSU core without it): a host installs nothing there
+     NB_LPMAP_IDENT 1  $2BB2 (bits 1-0: the SNESCMD BRAM, read / write; 3-2: $E0-$EF; 5-4: $F0-$FF)
+                       opens those windows to the game, each on PSRAM at its own address: base, dsp,
+                       st0011, st0018, sms, a26, bootleg (and the Mk.II's basex, bsx, dspx)
+     NB_LPMAP_GSU   2  the GSU core with the map: $2BB2 as above, but bits 5-4 are kept and do nothing
+                       ($F0-$FF stays the GSU RAM's mirror); the BRAM's second half, $2C00-$2DFF, is the
+                       game's with the cmd bits (a 512-byte BRAM: the same cells as $2A00-$2BFF, so the
+                       game never writes $2DB2-$2DFF); and $E0-$EF reads and writes PSRAM $E8-$EF (the
+                       core ORs in address bit 19): $E8-$EF is a mirror of $E0-$E7, and what the game
+                       sees at $Ex:yyyy is at the USB address $Ex:yyyy | SRAM_LP_WIN_GSU_BIAS ($080000,
+                       memmap.h) -- "+ the BIAS" only for $E0-$E7.  The window answers in SlowROM time
+                       only (2.68 MHz): a game image that uses it runs its code and data there as SlowROM.
+   Every load of a core with a map (1 or 2) writes $2BB2 = 0 (BRAM cell $1B2) before the console
+   leaves reset, whatever a session before left there -- but a combo cart's game (loaded from its base
+   ROM's menu) keeps the unlock its base ROM wrote, as before the map.  In the mode the firmware also fixes the GSU's
+   speed bit (CFG.gsu_speed = 0, a game option: the next load has the user's again), so that every
+   console of a session runs the GSU alike; and on a Mk.II it configures /sd2snes/fpga_gsulp.bit, the
+   GSU core with the map and without the in-game hook, in place of fpga_gsu.bit when that file is on
+   the card (without it: fpga_gsu.bit, whose probe says what it has).  A host that needs map 2 and
+   finds NB_H_LPMAP != 2 after the GAME_START refuses the session with WQ_RM_R_CARTFW (the file on
+   the card is older than the firmware), never installs on it.
 
    VERSION RULE (as for SYSINFO_BLK): fields are only ever APPENDED inside the reserved bytes
    or after the host area's end, never moved; a reader gates a new field on +2.
@@ -1439,6 +1496,7 @@
 #define NB_H_CAPS           24        /* v2 */
 #define NB_H_CAPS2          25        /* v2: 0 from a firmware before it */
 #define NB_H_STATE          26        /* NB_ST_*: 0 from a firmware before it */
+#define NB_H_LPMAP          27        /* v2: NB_LPMAP_* of the game's core, with the GAME_START (NB_CAP2_LPMAP) */
 #define NB_EVQ              32
 #define NB_EV_SIZE          8
 #define NB_LASTSAVE         96
@@ -1501,7 +1559,14 @@
 #define NB_CAP2_FWCHAN      0x02      /* CAPS2: the menu loaded last has the update channel's row (MENU_CAP_FEAT_FWCHAN) */
 #define NB_CAP2_FILECRC     0x04      /* CAPS2: the USB server's CRC opcode (0x10): card files hashed on the cart, in the menu */
 #define NB_CAP2_FONTTXT     0x08      /* CAPS2: the menu loaded last takes the host's names in its font's codes (MENU_CAP_FEAT_FONTTXT) */
+#define NB_CAP2_LPMAP       0x10      /* CAPS2: this firmware writes NB_H_LPMAP with every GAME_START ("Link Play", THE MAP) */
+#define NB_CAP2_LPGSU       0x20      /* CAPS2: this board has a GSU core with the map (NB_LPMAP_GSU): Mk.III always, Mk.II with fpga_gsulp.bit on the card */
+#define NB_CAP2_PAL         0x40      /* CAPS2: the session's game will run at 50 Hz: the ROM's region in pair mode, else the console's (MENU_CAP_FEAT_VIDEO) */
 #define NB_CAP2_RIXPARTS    0x80      /* CAPS2: this firmware's release reads the ROM index in parts (romidx_fmt.h): a host writes one only then */
+
+#define NB_LPMAP_NONE       0         /* NB_H_LPMAP: the core has no Link Play map (or an older firmware) */
+#define NB_LPMAP_IDENT      1         /* ... $2BB2 opens the BRAM and $E0-$EF on PSRAM at the same address */
+#define NB_LPMAP_GSU        2         /* ... the GSU core: USB address = the 65816's | SRAM_LP_WIN_GSU_BIAS ($E8-$EF mirrors $E0-$E7); SlowROM */
 
 #define NB_EV_MENU_READY    1
 #define NB_EV_GAME_START    2
@@ -2011,7 +2076,12 @@ _Static_assert(WQ_A_BSX_ORIG + WQ_A_BSX_VAL_LEN < WQ_A_BSX_LIST, "the speed row'
 #define WQ_RM_R_SAVE        33        /* Link Play: the shared save did not go through (or did not reach the console's RAM):
                                          the session did not start, nothing was changed on either card */
 #define WQ_RM_R_NOROM       34        /* Link Play, WQ_RM_RF_BYCRC: the card has no file of that crc (any more) */
-#define WQ_RM_R_LAST        34
+#define WQ_RM_R_CARTFW      35        /* Link Play: the cartridge's firmware (or a core file on its card) is too old for this
+                                         game: only with NB_CAP2_LPMAP (an older cartridge gets WQ_RM_R_CART, whose text
+                                         its menu has) */
+#define WQ_RM_R_VIDEO       36        /* Link Play: the two consoles have different video standards (PAL and NTSC,
+                                         NB_CAP2_PAL) */
+#define WQ_RM_R_LAST        36
 #define WQ_RM_R_UNKNOWN     WQ_GBL_R_UNKNOWN   /* 255: a reason the host has no code for */
 _Static_assert(WQ_REQ_GBL_CODE + WQ_GBL_CODE_LEN <= WQ_REQ_RM_KIND && WQ_REQ_RM_POLICY < WQ_REQ_RM_CRC
                && WQ_REQ_RM_CRC + WQ_RM_CRC_LEN <= WQ_REQ_RM_FLAGS && WQ_REQ_RM_FLAGS < WQ_REQ_PASS,
@@ -2441,6 +2511,8 @@ void netblk_bsx_wait(void);                                   /* BS-X: the host'
 void netblk_host_watch(void);                                 /* menu loop: clears the area of a host gone quiet */
 void netblk_gblink_watch(void);                               /* game loop: a host gone quiet lets go of the Game Boy link port */
 void netblk_cfg(void);                                        /* SNES_CMD_SAVE_CFG: the caps again, NB_EV_CFG_CHANGED */
+void netblk_pal_refresh(void);                                /* menu: NB_CAP2_PAL again when it moved (every menu command) */
+void netblk_room_game(const uint8_t *path);                   /* SNES_CMD_LINK_GAME: the region of LR_PATH's ROM, the CIC */
 void netblk_ra_sfx_game(void);                                /* RA_SFX: a game starts, older requests done */
 void netblk_ra_sfx_poll(void);                                /* RA_SFX: both game loops, every turn (~100 ms gate) */
 void netblk_ra_sfx_reset(void);                               /* RA_SFX: the console's reset line moved */
@@ -2448,6 +2520,7 @@ void netblk_ra_sfx_reset(void);                               /* RA_SFX: the con
 /* Link Play (LPARM) */
 extern uint8_t linkplay_on;                                   /* the game running was loaded in the mode */
 void linkplay_load(uint8_t is_menu);                          /* load_rom: decides the mode, CFG's part of it */
+void linkplay_core(uint8_t close);                            /* load_rom, the core configured: the map (NB_H_LPMAP); close: $2BB2 = 0 */
 void linkplay_fill(void);                                     /* the cart's RAM filled with LP_FILL */
 uint8_t linkplay_poll(void);                                  /* both game loops, every turn: 1 = leave the game */
 uint8_t linkplay_stage_wanted(void);                          /* the load's block asked for the save staged (LP_F_SAVE) */

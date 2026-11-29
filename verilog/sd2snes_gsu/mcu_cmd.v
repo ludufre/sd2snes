@@ -489,6 +489,12 @@ always @(posedge clk) begin
         end
         32'h4: begin
           if (group_read_buf == 8'h03) MCU_DATA_IN_BUF <= gsu_config_data_in;
+`ifdef LPMAP
+          // capability probe (group 'L' = $4C, index 0): $02 = this bitstream has the
+          // gsu Link Play map ($E0-$EF -> PSRAM $E8-$EF, USB = 65816 + $080000).  Cores
+          // without it answer 0 here, like for any unknown group.
+          else if (group_read_buf == 8'h4C && index_read_buf == 8'h00) MCU_DATA_IN_BUF <= 8'h02;
+`endif
           else                         MCU_DATA_IN_BUF <= 0;
         end
       endcase 

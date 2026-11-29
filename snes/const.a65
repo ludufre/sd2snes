@@ -1416,6 +1416,10 @@ text_link_rm_r32        .byt "The game image arrived damaged.", 0
 text_link_rm_r32b       .byt "Try again.", 0
 text_link_rm_r33        .byt "The save could not be shared.", 0
 text_link_rm_r33b       .byt "Nothing was changed. Try again.", 0
+; the reasons 35 and 36 (room.a65 rm_reason_c3): text_lk3_*, so in bank $C3's pool, read through fmf_str --
+; $C4 and $C5 have no room left for them
+text_lk3_rm35          .byt "Update the cartridge's firmware", 0
+text_lk3_rm36          .byt "Different video standards (PAL and NTSC)", 0
 ; Settings > Link > Link Play (lpgames.a65): the row (its text the same in every language) and its
 ; description, and the popup of a list with no game.  The window's title is text_link_rm_title, the
 ; list's rows and descriptions the Link's names (and "CRC32", which no language changes).

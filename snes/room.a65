@@ -1665,7 +1665,8 @@ rm_leave:
 ;  blip; none for 0 and for WQ_RM_R_STOP (the player's own choice); the Link's plain failure for
 ;  BADARG; with "no direct connection" and the Connection row on Direct, a second line that
 ;  says what to try; a damaged game image and a shared save that did not go through always in two lines
-;  (text_link_rm_r32 / _r32b, text_link_rm_r33 / _r33b).  rm_reason_lbl: X = the reason's label of this bank ("not available"
+;  (text_link_rm_r32 / _r32b, text_link_rm_r33 / _r33b); a cartridge firmware too old for the game
+;  and two consoles of different video standards (35, 36) from bank $C3's pool (rm_reason_c3).  rm_reason_lbl: X = the reason's label of this bank ("not available"
 ;  for one this menu has no text for); the two that name the kind come from its descriptor.
 ; ======================================================================
 rm_reason_pop:
@@ -1679,6 +1680,8 @@ rm_reason_pop:
   jmp ra_fail
 rm_reason_pop_l:
   .as : .xl
+  jsr rm_reason_c3          ; 35, 36: bank $C3's texts, one line each
+  bcs rm_reason_pop_3
   pha
   jsr rm_reason_lbl
   pla
@@ -1707,8 +1710,31 @@ rm_reason_pop_2:
 rm_reason_pop_1:
   .as : .xl
   jmp ra_pop
+rm_reason_pop_3:
+  .as : .xl
+  jsr ra_pre
+  jmp ra_pop_pre
 rm_reason_pop_o:
   .as : .xl
+  rts
+
+; rm_reason_c3: carry set = reason A is WQ_RM_R_CARTFW or WQ_RM_R_VIDEO, its text (text_lk3_rm35 /
+; _rm36, bank $C3's pool: $C4 and $C5 have no room for them) in print_src / print_bank; carry
+; clear = any other (X clobbered, A kept).  rm_reason_lbl's table stops at WQ_RM_R_NOROM.
+rm_reason_c3:
+  .as : .xl
+  ldx #!text_lk3_rm35
+  cmp #WQ_RM_R_CARTFW
+  beq rm_rc3_f
+  ldx #!text_lk3_rm36
+  cmp #WQ_RM_R_VIDEO
+  clc
+  bne rm_rc3_o
+rm_rc3_f:
+  .as : .xl
+  jsl @fmf_str
+  sec
+rm_rc3_o:
   rts
 
 rm_reason_lbl:
@@ -1720,7 +1746,7 @@ rm_reason_lbl:
   cmp #WQ_RM_R_BUSY
   beq rm_reason_lbl_o
   ldx #!text_link_gbl_na
-  cmp #WQ_RM_R_LAST+1
+  cmp #WQ_RM_R_NOROM+1      ; the table's end: 35 and 36 are rm_reason_c3's, the rest "not available"
   bcs rm_reason_lbl_o
   rep #$20 : .al
   and #$00ff
@@ -2755,6 +2781,8 @@ rm_boot_pop:
   beq rm_boot_pop_d
   cmp #WQ_RM_R_STOP
   beq rm_boot_pop_d
+  jsr rm_reason_c3
+  bcs rm_boot_pop_s
   jsr rm_reason_lbl
   jsr c4_str
   bra rm_boot_pop_s
@@ -2827,7 +2855,7 @@ rm_k_gbg:
  .word !text_link_gbl_s2
  .word 0
 
-; the reasons' labels, WQ_GBL_R_* / WQ_RM_R_* 0..WQ_RM_R_LAST: 0 = this menu has no text for it (12
+; the reasons' labels, WQ_GBL_R_* / WQ_RM_R_* 0..WQ_RM_R_NOROM (35 and 36: rm_reason_c3): 0 = this menu has no text for it (12
 ; and 15 are the descriptor's, 14 the Link's plain failure, 31 no popup at all); one past the table is
 ; "not available" (rm_reason_lbl)
 rm_t_reasons:

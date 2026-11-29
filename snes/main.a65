@@ -1153,6 +1153,9 @@ detect_ultra16_out:
 detect_satellaview:
   php
   sep #$20 : .as
+  lda $213f                 ; the video standard, for the firmware (ST_IS_PAL, MENU_CAP_FEAT_VIDEO)
+  and #$10
+  sta @ST_IS_PAL
   lda #$aa
   sta $2188
   cmp $2188

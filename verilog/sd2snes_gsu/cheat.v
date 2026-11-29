@@ -140,6 +140,14 @@ wire rst_addr_match = |rst_match_bits;
 
 wire hook_enable = ~|hook_enable_count;
 
+`ifdef GSU_LP
+// gsulp (Mk.II, Link Play mode only): no in-game hook, so only the reset redirect to the
+// BRAM stub at $2A7D stays (and with it the unlock / $2BFD relock below).  Everything
+// the NMI/IRQ hook needed (vector detection, auto-select, button commands, branch
+// offsets, the 10 s holdoff) has no reader left and is trimmed by synthesis.
+assign data_out = rst_match_bits[1] ? 8'h7D : 8'h2a;
+assign cheat_hit = reset_unlock & rst_addr_match;
+`else
 assign data_out = cheat_match_bits[0] ? cheat_data[0]
                 : cheat_match_bits[1] ? cheat_data[1]
                 : cheat_match_bits[2] ? cheat_data[2]
@@ -161,6 +169,7 @@ assign cheat_hit = (snescmd_unlock & hook_enable_sync & (nmicmd_enable | return_
                    | (cheat_enable & cheat_addr_match)
                    | (hook_enable_sync & (((auto_nmi_enable_sync & nmi_enable) & nmi_addr_match & vector_unlock)
                                            |((auto_irq_enable_sync & irq_enable) & irq_addr_match & vector_unlock)));
+`endif
 
 // irq/nmi detect based on CPU access pattern
 // 4 writes (mirrored to B bus) signify that the CPU pushes PB, PC and
@@ -232,6 +241,10 @@ always @(posedge clk) begin
     savestate_force_entry_disable_strobe <= 0;
     if(SNES_rd_strobe) begin
       // *** GAME -> INGAME HOOK ***
+`ifdef GSU_LP
+      if(1'b0) begin
+      end
+`else
       if(hook_enable_sync
         & ((auto_nmi_enable_sync & nmi_enable & nmi_match_bits[1])
           |(auto_irq_enable_sync & irq_enable & irq_match_bits[1]))
@@ -243,6 +256,7 @@ always @(posedge clk) begin
         snescmd_unlock_disable <= 0;
         snescmd_unlock_disable_countdown <= 0;
       end
+`endif
       else if(rst_match_bits[1] & |reset_unlock_r) begin
         snescmd_unlock_r <= 1;
         // clear unlock countdown if we are entering the snescmd region.  this is to avoid a prior snescmd lock countdown re-locking before we are done

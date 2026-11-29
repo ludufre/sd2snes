@@ -871,6 +871,8 @@ TRANSLATIONS = {
     'text_link_rm_r32b': 'Inténtalo de nuevo.',
     'text_link_rm_r33': 'No se pudo compartir la partida guardada.',
     'text_link_rm_r33b': 'No se cambió nada. Inténtalo de nuevo.',
+    'text_lk3_rm35': 'Actualiza el firmware del cartucho',
+    'text_lk3_rm36': 'Normas de vídeo distintas (PAL y NTSC)',
     'mdesc_link_lpg': 'Los juegos que dos consolas pueden jugar juntas por internet, según el servidor',
     'text_link_lpg_empty': 'Aún no hay juegos de Link Play',
     'mtext_link_gbl': 'Cable Link',

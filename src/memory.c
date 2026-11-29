@@ -329,7 +329,7 @@ FPGA_FILE_DEF(xc)    FPGA_FILE_DEF(bootleg)  FPGA_FILE_DEF(mini)     FPGA_FILE_D
 FPGA_FILE_DEF(nesmk2_d)   FPGA_FILE_DEF(nesmk2_m1)  FPGA_FILE_DEF(nesmk2_c6)  FPGA_FILE_DEF(nesmk2_m1k)
 FPGA_FILE_DEF(nesmk2_ck)  FPGA_FILE_DEF(nesmk2_m3k) FPGA_FILE_DEF(nesmk2_m3r) FPGA_FILE_DEF(nesmk2_k1a)
 FPGA_FILE_DEF(nesmk2_k1b) FPGA_FILE_DEF(nesmk2_k1c) FPGA_FILE_DEF(nesmk2_k1e) FPGA_FILE_DEF(nesmk2_k2b)
-FPGA_FILE_DEF(nesmk2_m3v)
+FPGA_FILE_DEF(nesmk2_m3v) FPGA_FILE_DEF(gsulp)
 
 /* Does a file exist on the SD card? (lfname=NULL like main.c:stage_patch_from_entry) */
 int file_exists(const char *path) {
@@ -1377,11 +1377,16 @@ const uint8_t *load_base_core(const load_ctx_t *c) {
 /* The chip core file this cartridge runs on: romprops.fpga_conf, except on the mk2 for
    the event carts (Campus Challenge '92 / PowerFest '94), whose map, select latch and
    round timer live in fpga_dspx so that the plain dsp core meets timing (see
-   sd2snes_dsp/address.v). */
+   sd2snes_dsp/address.v), and for a GSU game in the Link Play mode, fpga_gsulp when the card
+   has it (the Link Play map of a Spartan-3 that has no room for it in fpga_gsu). */
 const uint8_t *load_chip_core(void) {
 #ifdef CONFIG_MK2
   if(romprops.fpga_conf == FPGA_DSP
      && (romprops.fpga_features & (FEAT_CC92 | FEAT_PF94))) return FPGA_DSPX;
+  /* the GSU core with the Link Play map, in the mode, when the card has it (fpga.h); the card is
+     asked only in the mode */
+  if(romprops.fpga_conf == FPGA_GSU && linkplay_on && file_exists((const char*)FPGA_GSULP))
+    return FPGA_GSULP;
 #endif
   return romprops.fpga_conf;
 }
@@ -1659,6 +1664,12 @@ uint32_t load_rom(uint8_t* filename, uint32_t base_addr, uint8_t flags) {
   }
 
   set_mapper(sgb_romprops.has_sgb ? sgb_romprops.mapper_id : romprops.mapper_id);
+
+  /* the Link Play map of the core just configured, and $2BB2 closed on it (netblk.h, THE MAP);
+     before the combo below, which opens it again for its base ROM.  A combo cart's game (the load
+     LOADROM_WITH_COMBO, from its base ROM's menu) keeps $2BB2 as its base ROM left it, as it did
+     before the map: the base ROM's own unlock is what the game runs under. */
+  if(!c.is_menu) linkplay_core(!(flags & LOADROM_WITH_COMBO));
 
   if (romprops.has_combo) {
     static uint32_t combo_srambase = 0;

@@ -851,6 +851,8 @@ TRANSLATIONS = {
     'text_link_rm_r32b': '请重试.',
     'text_link_rm_r33': '存档无法同步.',
     'text_link_rm_r33b': '没有更改. 请重试.',
+    'text_lk3_rm35': '请更新卡带固件',
+    'text_lk3_rm36': '主机的视频制式不同 (PAL与NTSC)',
     'mdesc_link_lpg': '可以通过Link Play在线游戏的游戏列表',
     'text_link_lpg_empty': '暂无Link Play游戏',
     'mtext_link_gbl': '连接线',

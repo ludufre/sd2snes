@@ -585,6 +585,9 @@ def main():
                     ("text_cvd_", 40),    # the deletes from the cloud: the row and the yes/no box's lines
                     # the online rooms (room.a65): a line of the lobby or a popup, 48 columns
                     ("text_link_rm_", 48), ("text_link_", 40),
+                    # the reasons 35 and 36 (room.a65 rm_reason_c3), bank $C3's pool: the same
+                    # 48-column popup / lobby line as text_link_rm_ (fileman.a65 fm_center)
+                    ("text_lk3_rm3", 48),
                     ("text_ce_kbd_keys_", 42), ("text_ce_", 6))
     WIDTH_DEFAULT = 56
 

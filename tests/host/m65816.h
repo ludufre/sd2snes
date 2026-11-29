@@ -268,4 +268,29 @@ void    m_nesdev_cb_set(int off, uint8_t v);
 void    m_bus_write(uint32_t a24, uint8_t v);
 uint8_t m_bus_read(uint32_t a24);
 
+/* ===========================================================================
+ * MODEM MODE (a game's own modem code next to Link Play's, run side by side in one
+ * process).  Off by default; nothing above changes while it is off.
+ *
+ * What it opens:
+ *   bank  $E0       64 KB of RAM (the modem's SRAM / the Link Play window): read,
+ *                   written and executed
+ *   bank  $70       64 KB of RAM (the GSU's): read and written
+ *   $2A00-$2DFF     the SNESCMD BRAM (banks $00-$3F/$80-$BF), 1 KB as given
+ *   bank  $FB       the FRED: every access goes to the callbacks (the modem)
+ *   $3030/$3031     the GSU's SFR: written (counted), read 0 (the GSU stopped)
+ *   STP             stops: m_stopped() says so, m_call / m_call_stepped return
+ * and the state a driver swaps to run several consoles in one process: the CPU,
+ * the suspended call and the STP flag (WRAM is not swapped: give each console
+ * its own stack page).
+ * =========================================================================== */
+void     m_modem_mode(int on);
+void     m_modem_banks(uint8_t *e0, uint8_t *b70, uint8_t *bram1k);
+void     m_modem_fred(uint8_t (*rd)(uint32_t a24), void (*wr)(uint32_t a24, uint8_t v));
+unsigned m_modem_sfr_writes(void);
+int      m_stopped(void);
+typedef struct { m_cpu_t cpu; int step_live; uint16_t step_s0; uint32_t step_addr; int stp; } m_ctx_t;
+void     m_ctx_save(m_ctx_t *c);
+void     m_ctx_load(const m_ctx_t *c);
+
 #endif /* M65816_H */

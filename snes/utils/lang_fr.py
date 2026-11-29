@@ -868,6 +868,8 @@ TRANSLATIONS = {
     'text_link_rm_r32b': 'Réessayez.',
     'text_link_rm_r33': "La sauvegarde n'a pas pu être partagée.",
     'text_link_rm_r33b': "Rien n'a été modifié. Réessayez.",
+    'text_lk3_rm35': 'Mettez à jour le firmware de la cartouche',
+    'text_lk3_rm36': 'Normes vidéo différentes (PAL et NTSC)',
     'mdesc_link_lpg': 'Les jeux que deux consoles peuvent jouer ensemble par internet, selon le serveur',
     'text_link_lpg_empty': 'Pas encore de jeux Link Play',
     'mtext_link_gbl': 'Câble Link',

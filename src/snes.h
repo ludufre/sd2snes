@@ -248,6 +248,9 @@ typedef struct __attribute__ ((__packed__)) _snes_status {
   uint8_t is_u16;
   uint8_t u16_cfg;
   uint8_t has_satellaview;
+  uint8_t is_pal;                  /* +3. $213F bit 4 as the menu read it at its boot: non-zero = a 50 Hz
+                                      console.  Only from a menu with MENU_CAP_FEAT_VIDEO (an older one
+                                      never writes it).  Lockstep with ST_IS_PAL in snes/memmap.i65. */
 } snes_status_t;
 
 extern uint8_t crc_valid;

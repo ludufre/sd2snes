@@ -24,6 +24,7 @@
 #include "memory.h"
 #include "smc.h"
 #include "sgb.h"
+#include "snes.h"
 #include "fpga.h"
 #include "util.h"
 #include "cheat.h"
@@ -35,11 +36,18 @@
 #include "msu1.h"
 #include "fpga_spi.h"
 #include "crc32.h"
+#include "cic.h"
+#include "fileops.h"
+#include "loadctx.h"   /* file_exists */
 #include "linkplay.h"
 
 extern cfg_t CFG;
 extern snes_romprops_t romprops;
 extern uint32_t sram_crc_romsize;
+extern snes_status_t STS;
+
+/* the game's video mode in the Link Play mode is VIDMODE_AUTO, the ROM's region (linkplay.h) */
+_Static_assert(LP_VIDMODE_GAME == VIDMODE_AUTO, "LP_VIDMODE_GAME is cfg.h's VIDMODE_AUTO");
 
 #define NB(off) (SRAM_NETBLK_ADDR + (off))
 #define LP(off) (SRAM_LPARM_ADDR + (off))
@@ -49,6 +57,9 @@ static uint8_t  nb_mode;
 
 /* Link Play (netblk.h, LPARM; the rules are linkplay.h's) */
 uint8_t linkplay_on;
+static uint8_t lp_map;                /* NB_LPMAP_* of the core the last game load configured (linkplay_core) */
+static uint8_t lp_room_region = LP_REGION_NONE;   /* the region of LR_PATH's SNES ROM (netblk_room_game) */
+static uint8_t lp_pair;               /* the SuperCIC was in pair mode at the last look (lp_pair_look) */
 static struct {
   uint32_t key;                       /* the image the two below are of (lp_image_key), 0 = none */
   uint32_t off;                       /* its bytes summed so far */
@@ -107,6 +118,7 @@ void netblk_init(void) {
   sram_memset(SRAM_LPARM_ADDR, SRAM_RA_SFX_ADDR + RA_SFX_SIZE - SRAM_LPARM_ADDR, 0);
   _Static_assert(SRAM_LROOM_ADDR + LROOM_SIZE == SRAM_LPFP_ADDR, "one memset clears LROOM and LPFP");
   sram_memset(SRAM_LROOM_ADDR, LROOM_SIZE + LPFP_SIZE, 0);   /* the rooms block, whole, and the host's fingerprints (netblk.h) */
+  lp_room_region = LP_REGION_NONE;    /* with LR_PATH */
   radio_init();
 }
 
@@ -155,6 +167,31 @@ static uint32_t lp_size(void) {
   return lp_image_size(sram_crc_romsize, romprops.romsize_bytes);
 }
 
+/* NB_CAP2_LPGSU (netblk.h, CAPS2), linkplay.h lp_cap2_gsu: the Mk.III's fpga_gsu.bi3 has the map in
+   its release; the Mk.II's GSU core has it only in fpga_gsulp.bit, so there the bit says that file is
+   on the card.  Looked at with the other caps (a menu load, a SAVE_CFG) and by nb_gsu_refresh, never
+   per turn. */
+static uint8_t nb_cap2_gsu(void) {
+#ifdef CONFIG_MK2
+  return lp_cap2_gsu(1, file_exists((const char*)FPGA_GSULP));
+#else
+  return lp_cap2_gsu(0, 0);
+#endif
+}
+
+/* NB_CAP2_LPGSU looked at again (the Mk.II's; the Mk.III's never moves): fpga_gsulp.bit comes and goes
+   while the menu runs (a USB host's PUT and MV, the file manager), and with only the menu load's look
+   the bit stayed 0 until the menu loaded again, while load_chip_core, which looks at the file at the
+   load, already ran the game on it -- the host refused that session for a core without the map
+   (WQ_RM_R_CARTFW).  So the bit is looked at again where a host judges it: every GAME_START, and the
+   menu's request of a Link Play room or of the Link Play list (netblk_wifi_req), before their events. */
+static void nb_gsu_refresh(void) {
+#ifdef CONFIG_MK2
+  uint8_t c2 = sram_readbyte(NB(NB_H_CAPS2));
+  sram_writebyte((c2 & ~NB_CAP2_LPGSU) | nb_cap2_gsu(), NB(NB_H_CAPS2));
+#endif
+}
+
 /* A game is running: path, flags and the CRC when it is the image of before, then the mode and
    the event. */
 void netblk_game(const uint8_t *path) {
@@ -192,10 +229,60 @@ void netblk_game(const uint8_t *path) {
 #endif
     f |= NB_GF_GBCORE;
   sram_writebyte(f, NB(NB_H_GFLAGS));
+  sram_writebyte(lp_map, NB(NB_H_LPMAP));   /* the map of this game's core (netblk.h, THE MAP) */
   sram_writelong(f & NB_GF_CRC ? lp.crc : 0, NB(NB_H_CRC));
   sram_writeshort(0, SRAM_RALIST_ADDR);   /* the list of the game before (netblk.h, RALIST) */
   netblk_ra_sfx_game();
+  nb_gsu_refresh();   /* the core this load chose by its own look at the card (load_chip_core) */
   netblk_mode(NB_MODE_GAME, NB_EV_GAME_START, f);
+}
+
+/* Is the SuperCIC in pair mode now: the test a game load makes before it sets the video mode
+   (load_set_features: get_cic_state() == CIC_PAIR; STM.pairmode is 1 also for a SuperCIC that is
+   not in pair mode, CIC_SCIC, whose console runs at its own standard).  About 10 ms of sampling:
+   only where a room's game is chosen or a Link Play room asked for. */
+static void lp_pair_look(void) {
+  lp_pair = get_cic_state() == CIC_PAIR;
+}
+
+/* NB_CAP2_PAL (linkplay.h lp_cap2_pal): the video standard the game of a session will run at -- in
+   pair mode the region of the room's ROM, otherwise the console's own as the menu read it at its boot
+   (ST_IS_PAL, in STS since the menu's last command). */
+static uint8_t nb_cap2_pal(void) {
+  return lp_cap2_pal(lp_pair, lp_room_region, menu_cap_feat() & MENU_CAP_FEAT_VIDEO, STS.is_pal);
+}
+
+/* NB_CAP2_PAL rewritten when what it is made of moved, in the menu (netblk.h, CAPS2): after every
+   command of the menu (status_save_from_menu read STS again: a menu that just booted wrote ST_IS_PAL
+   with its first command), when a room's game is chosen, and before every SNES_CMD_WIFI_* event. */
+void netblk_pal_refresh(void) {
+  uint8_t c2;
+  if(nb_mode != NB_MODE_MENU) return;
+  c2 = sram_readbyte(NB(NB_H_CAPS2));
+  if((c2 & NB_CAP2_PAL) != nb_cap2_pal()) sram_writebyte(c2 ^ NB_CAP2_PAL, NB(NB_H_CAPS2));
+}
+
+/* SNES_CMD_LINK_GAME, after link_game_from (card overlay 2) wrote LR_PATH = `path`: the region of
+   that ROM, as the load that the host's USB BOOT makes of it will find it (smc_id on the file, the
+   way gameopt_classify asks it in the menu; card overlay 5), and the CIC's state.  A file that is not
+   a SNES ROM, or a failed command: no region.  NB_CAP2_PAL then says what that game will run at. */
+void netblk_room_game(const uint8_t *path) {
+  uint8_t g[LR_G_CLASS - LR_G_RES + 1];
+  lp_room_region = LP_REGION_NONE;
+  sram_readblock(g, SRAM_LROOM_ADDR + LR_G_RES, sizeof(g));
+  if(g[0] == LR_G_OK && g[LR_G_CLASS - LR_G_RES] == LR_CLASS_SNES) {
+    snes_romprops_t p;
+    file_open((uint8_t *)path, FA_READ);
+    if(!file_res) {
+      smc_set_file_span(0);
+      smc_id(&p, 0);
+      lp_room_region = p.region;
+    }
+    file_close();
+    file_res = 0;
+  }
+  lp_pair_look();
+  netblk_pal_refresh();
 }
 
 /* The caps (netblk.h, CAPS): from the menu image loaded last and the settings.  Every menu
@@ -213,9 +300,10 @@ static void nb_caps(void) {
                   | (menu_cap_feat() & MENU_CAP_FEAT_RA ? NB_CAP_RA_CFG : 0)
 #endif
                   | (CFG.link_clock ? 0 : NB_CAP_CLOCK_MANUAL)
-                  | (NB_CAP2_LPSAVE | NB_CAP2_FILECRC | NB_CAP2_RIXPARTS) << 8   /* +25, CAPS2 */
+                  | (NB_CAP2_LPSAVE | NB_CAP2_FILECRC | NB_CAP2_LPMAP | NB_CAP2_RIXPARTS | nb_cap2_gsu()) << 8   /* +25, CAPS2 */
                   | (menu_cap_feat() & MENU_CAP_FEAT_FWCHAN ? NB_CAP2_FWCHAN << 8 : 0)
                   | (menu_cap_feat() & MENU_CAP_FEAT_FONTTXT ? NB_CAP2_FONTTXT << 8 : 0)
+                  | nb_cap2_pal() << 8
                   , NB(NB_H_CAPS));
 }
 
@@ -274,8 +362,8 @@ void netblk_saved(uint8_t kind, uint8_t slot, const char *path) {
 /* ---- Link Play (netblk.h, LPARM) ---- */
 
 /* load_rom, at every load, right after the game's own options went over CFG's globals
-   (gameopt_apply): the three fields are among those, so the next load's gameopt_restore puts
-   the globals back and config.yml never sees the mode.  The hook goes first of all: on most
+   (gameopt_apply): the fields LP_MODE_CFG sets are among those, so the next load's gameopt_restore
+   puts the globals back and config.yml never sees the mode.  The hook goes first of all: on most
    chip cores the host's service lives in the cells of its code.  The autosave's scans stop
    with their setting; what else could write the card asks linkplay_on. */
 __attribute__((noinline)) void linkplay_load(uint8_t is_menu) {
@@ -285,16 +373,47 @@ __attribute__((noinline)) void linkplay_load(uint8_t is_menu) {
   linkplay_on = !is_menu && (f & LP_F_ARM);
   lp.save = linkplay_on && (f & LP_F_SAVE);
   lp.keep = lp.applied = 0;           /* a KEEP is a session's, never the next game's */
+  lp_map = NB_LPMAP_NONE;             /* until linkplay_core knows this load's core */
   if(linkplay_on) {
-    CFG.enable_ingame_hook = 0;
-    CFG.enable_autosave = 0;
-    CFG.enable_autosave_msu1 = 0;
+    LP_MODE_CFG(&CFG);                /* the hook, the autosaves, the GSU's speed bit (linkplay.h) */
     linkplay_staged(LP_SV_NONE, 0, 0);   /* this load's own answer, before its game runs */
     /* a KEEP or an LP_APPLY in the block now is a session's before this load (a host that armed it
        anew wrote them as 0): gone, so neither reaches this game */
     sram_memset(LP(LP_KEEP_CRC), LP_HOST_V2_END - LP_KEEP_CRC, 0);
     if(f & LP_F_KEEP) sram_writebyte(b[LP_FLAGS] & ~LP_F_KEEP, LP(LP_FLAGS));
   }
+}
+
+/* The class of the core the FPGA holds, for the map (linkplay.h, LP_CORE_*): the cores whose $2BB2
+   opens the windows on PSRAM at their own address, and the GSU core.  fpga_bootleg is the base core's
+   source with BOOTLEG (verilog/sd2snes_bootleg): the same $2BB2 register and IS_PATCH windows, and its
+   protection unit's windows all stand back for IS_PATCH (bootleg.v, ~is_patch). */
+static uint8_t lp_core_now(void) {
+  const uint8_t *c = fpga_config;
+  if(c == FPGA_BASE || c == FPGA_DSP || c == FPGA_ST0011 || c == FPGA_ST0018 || c == FPGA_BOOTLEG
+#ifdef CONFIG_MK2
+     || c == FPGA_BASEX || c == FPGA_BSX || c == FPGA_DSPX   /* the Mk.II has no sms / a26 core */
+#else
+     || c == FPGA_SMS || c == FPGA_A26
+#endif
+    ) return LP_CORE_IDENT;
+#ifdef CONFIG_MK2
+  if(c == FPGA_GSU || c == FPGA_GSULP) return LP_CORE_GSU;
+#else
+  if(c == FPGA_GSU) return LP_CORE_GSU;
+#endif
+  return LP_CORE_OTHER;
+}
+
+/* load_rom, at every game load, once the game's core is configured and before the console runs it
+   (netblk.h, "Link Play", THE MAP): the map that netblk_game publishes in NB_H_LPMAP -- the GSU core
+   asked by the probe -- and, on a core with one and with `close`, $2BB2 closed (a session before may
+   have left it open).  load_rom passes `close` = 0 for a combo cart's game, which runs under the
+   unlock its base ROM wrote. */
+void linkplay_core(uint8_t close) {
+  uint8_t core = lp_core_now();
+  lp_map = lp_map_kind(core, core == LP_CORE_GSU ? fpga_read_config(LP_PROBE_GROUP, LP_PROBE_INDEX) : 0);
+  if(close && lp_map != NB_LPMAP_NONE) snescmd_writebyte(0, SNESCMD_MAP);
 }
 
 /* The firmware's bytes of the block (v2), all at once: what the load did of LP_F_SAVE; the KEEP
@@ -413,9 +532,21 @@ uint8_t linkplay_poll(void) {
    answer.  The USB host is served from this same loop, so no answer lands in between. */
 void netblk_wifi_req(void) {
   uint8_t s = sram_readbyte(SRAM_WIFI_ADDR + WQ_SEQ) + 1;
+  uint8_t op = sram_readbyte(SRAM_WIFI_ADDR + WQ_OP);
+  /* NB_CAP2_PAL as the game of the room will run (a room compares it): before the event; a Link Play
+     room asked for looks at the CIC again, and with the Link Play list at the GSU core's file
+     (nb_gsu_refresh: the host leaves out of both what CAPS2 says this cart cannot run) */
+  if(nb_mode == NB_MODE_MENU) {
+    if(op == WIFI_OP_ROOM_SET && sram_readbyte(SRAM_WIFI_ADDR + WQ_REQ_RM_KIND) == WQ_RM_KIND_LINKPLAY) {
+      lp_pair_look();
+      nb_gsu_refresh();
+    }
+    if(op == WIFI_OP_LP_GAMES) nb_gsu_refresh();
+  }
+  netblk_pal_refresh();
   sram_writebyte(s - 1, SRAM_WIFI_ADDR + WQ_ANS_SEQ);
   sram_writebyte(s, SRAM_WIFI_ADDR + WQ_SEQ);
-  netblk_event(NB_EV_WIFI_REQ, sram_readbyte(SRAM_WIFI_ADDR + WQ_OP) | (uint32_t)s << 8);
+  netblk_event(NB_EV_WIFI_REQ, op | (uint32_t)s << 8);
 }
 
 /* BS-X (netblk.h): a host with NB_HS_F_BSX writes the Town's page window while the cart loads.

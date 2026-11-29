@@ -37,6 +37,28 @@
   `define GSU3_HALF
  `endif
 `endif
+// GSU_MK2_PLAIN: the plain Mk.II fpga_gsu.bit (neither the Link Play map nor FX3).
+`ifdef MK2
+ `ifndef GSU3
+  `ifndef LPMAP
+   `define GSU_MK2_PLAIN
+  `endif
+ `endif
+`endif
+// PSRAM_RFSH (experimental, the plain Mk.II fpga_gsu.bit only): the refresh watch below.
+`ifdef GSU_MK2_PLAIN
+ `define PSRAM_RFSH
+`endif
+`ifdef GSU_LP
+// gsulp (Mk.II, loaded only in the Link Play mode, where the in-game hooks, the overlay
+// and the savestate are off): the Link Play map without the hook-side extras, for room
+// on the Spartan-3.  No register shadow (the same cut as the gsu3 variant), no overlay
+// pause; cheat.v keeps only the reset path, address.v drops the savestate window.
+ `ifndef LPMAP
+  GSU_LP_needs_LPMAP build_stops_here();   // unknown module: elaboration error
+ `endif
+ `define GSU3_NOSHADOW
+`endif
 
 module main(
 `ifdef MK2
@@ -223,6 +245,18 @@ wire SNES_WR_end = (SNES_WRITEr[6:1] == 6'b000001);
 wire SNES_cycle_start = (SNES_CPU_CLKr[6:1] == 6'b000001);
 wire SNES_cycle_end = (SNES_CPU_CLKr[6:1] == 6'b111110);
 wire SNES_WRITE = SNES_WRITEr[2] & SNES_WRITEr[1];
+`ifdef LPMAP
+// /WR for the rd/wr bit of the Link Play window (address.v): low from the first CLK2 that
+// sees /WR low (ahead of SNES_WRITE, so the translation is in place before WE falls) until
+// SNES_WRITEr[3] is high again, one CLK2 after SNES_WRITE rises (WE is high by then) and
+// before SNES_ADDR moves to the next cycle.  With a single Ex bit the window opens or
+// closes with /WR: if it followed /WR up as fast as down, the translation would drop on
+// the edge WE rises (a hold race on the PSRAM with Ex_wr only, on the GSU RAM with Ex_rd only).
+wire SNES_WRITE_early = &SNES_WRITEr[3:0];
+// banks $Ex with only one of Ex_rd/Ex_wr set: the decode (window or GSU RAM mirror) waits
+// for /WR, so the SNES_cycle_start grants below must not trust it (assigned further down)
+wire lp_win_1bit;
+`endif
 wire SNES_READ = SNES_READr[2] & SNES_READr[1];
 wire SNES_READ_late = SNES_READr[5] & SNES_READr[4];
 wire SNES_READ_narrow = SNES_READ | SNES_READ_late;
@@ -333,7 +367,13 @@ always @(posedge CLK2) begin
 `ifdef GSU3
   else if (fx3_rom_own) free_strobe <= 1;
 `endif
+`ifdef LPMAP
+  // a $Ex access with one Ex bit only may still turn into a window write after this point
+  // (its decode follows /WR): no grant, or a GSU slot starts on the edge WE falls
+  else if (SNES_cycle_start) free_strobe <= (~ROM_HIT | IS_SAVERAM) & ~lp_win_1bit;
+`else
   else if (SNES_cycle_start) free_strobe <= ~ROM_HIT | IS_SAVERAM;
+`endif
   else free_strobe <= 1'b0;
 end
 
@@ -387,6 +427,11 @@ parameter SNES_DEAD_TIMEOUT = 17'd85867; // 1ms
 
 parameter ROM_CYCLE_LEN = 4'd7; // Increased from 6 due to tight timing on some sd2snes.
 
+`ifdef GSU_MK2_PLAIN
+// One-hot, as XST picked for this build before the MCU write delay: left to itself it now
+// picks a gray code, and the decode costs more slices than the Spartan-3 has left.
+(* fsm_encoding = "one-hot" *)
+`endif
 reg [10:0] STATE;
 initial STATE = ST_IDLE;
 
@@ -706,6 +751,23 @@ mcu_cmd snes_mcu_cmd(
   .dsp_feat_out(dsp_feat)
 );
 
+`ifdef LPMAP
+// Link Play map, $2BB2 (the register of sd2snes_base/main.v:1972-1973, same bits):
+// {Fx_rd, Fx_wr, Ex_rd, Ex_wr, cmd_rd, cmd_wr}.  Written by the SNES (BRAM writable) and
+// by the MCU (its write to BRAM cell $1B2).  Fx is kept for the bit layout but has no
+// effect in this core ($F0-$FF stay GSU RAM).  Born 0: the FPGA is configured on every
+// core load.  The game reads $2BB2 back from the BRAM cell, as on the other cores.
+wire IS_LPWIN;
+wire map_enable;
+wire snescmd_enable_lo;
+reg [5:0] map_r; initial map_r = 6'b0;
+wire map_Ex_rd   = map_r[3];
+wire map_Ex_wr   = map_r[2];
+wire map_cmd_rd  = map_r[1];
+wire map_cmd_wr  = map_r[0];
+wire map_cmd_any = map_r[1] | map_r[0];
+`endif
+
 address snes_addr(
   .CLK(CLK2),
   .MAPPER(MAPPER),
@@ -720,6 +782,15 @@ address snes_addr(
   .IS_WRITABLE(IS_WRITABLE),
   .IS_PATCH(IS_PATCH),
   .gsu_ss_enable(gsu_ss_enable),
+`ifdef LPMAP
+  .map_Ex_rd(map_Ex_rd),
+  .map_Ex_wr(map_Ex_wr),
+  .map_cmd_any(map_cmd_any),
+  .SNES_WRITE_early(SNES_WRITE_early),
+  .IS_LPWIN(IS_LPWIN),
+  .map_enable(map_enable),
+  .snescmd_enable_lo(snescmd_enable_lo),
+`endif
   .snescmd_unlock(snescmd_unlock),
 `ifdef GSU3
   .fx3(IS_FX3),
@@ -753,7 +824,11 @@ cheat snes_cheat(
   .SNES_reset_strobe(SNES_reset_strobe),
   .SNES_wr_strobe(SNES_WR_end),
   .SNES_rd_strobe(SNES_RD_start),
+`ifdef LPMAP
+  .snescmd_enable(snescmd_enable_lo),   // never the $2C00 twin: hook commands stay at $2A00/$2BFD
+`else
   .snescmd_enable(snescmd_enable),
+`endif
   .nmicmd_enable(nmicmd_enable),
   .return_vector_enable(return_vector_enable),
   .branch1_enable(branch1_enable),
@@ -771,6 +846,31 @@ cheat snes_cheat(
 );
 
 wire [7:0] snescmd_dout;
+
+`ifdef LPMAP
+reg snescmd_addr_map_r; always @(posedge CLK2) snescmd_addr_map_r <= (snescmd_addr_mcu == 9'h1B2);
+always @(posedge CLK2) begin
+`ifdef LPMAP_CHEAP
+  // exploration only (fit probe): no Fx, one Ex bit
+  if      (SNES_WR_end & (snescmd_unlock | feat_cmd_unlock | map_cmd_wr) & map_enable)
+    map_r <= {2'b00, SNES_DATA[3] | SNES_DATA[2], 1'b0, SNES_DATA[1:0]};
+  else if (snescmd_we_mcu & snescmd_addr_map_r)
+    map_r <= {2'b00, snescmd_data_out_mcu[3] | snescmd_data_out_mcu[2], 1'b0, snescmd_data_out_mcu[1:0]};
+`else
+  if      (SNES_WR_end & (snescmd_unlock | feat_cmd_unlock | map_cmd_wr) & map_enable) map_r <= SNES_DATA[5:0];
+  else if (snescmd_we_mcu & snescmd_addr_map_r)                                         map_r <= snescmd_data_out_mcu[5:0];
+`endif
+end
+// SNES-side BRAM write enable.  The $2C00 twin of cell $1B2 ($2DB2) is not writable from
+// the SNES: a write there would change the cell the game reads back as $2BB2 without
+// touching map_r (the layout never uses $2DB2-$2DFF; lpgen.py also refuses it).
+`ifdef LPMAP_CHEAP
+wire snescmd_wea = SNES_WR_end & ((snescmd_unlock | feat_cmd_unlock | map_cmd_wr) & snescmd_enable);
+`else
+wire lp_twin_1b2 = ~SNES_ADDR[22] & (SNES_ADDR[15:0] == 16'h2DB2);
+wire snescmd_wea = SNES_WR_end & ((snescmd_unlock | feat_cmd_unlock | map_cmd_wr) & snescmd_enable) & ~lp_twin_1b2;
+`endif
+`endif
 
 parameter ST_R213F_ARMED     = 4'b0001;
 parameter ST_R213F_WAITBUS   = 4'b0010;
@@ -808,6 +908,9 @@ wire rs_snoop_pawr_oe  = ~SNES_PAWR & (SNES_PA < 8'h40);
 // CX4 cores): freezes the GSU execution clock-enable; memory FSMs drain (gsu.v).
 // This is the ONLY producer of the execution freeze -- the in-game hook itself
 // yields the bus but leaves the GSU running (see gsu_hook_yield below).
+`ifdef GSU_LP
+wire snapshot_pause = 1'b0;   // no overlay in the Link Play mode
+`else
 reg snapshot_pause; initial snapshot_pause = 1'b0;
 always @(posedge CLK2) begin
   if(SNES_reset_strobe)
@@ -815,6 +918,7 @@ always @(posedge CLK2) begin
   else if(SNES_WR_end & ~SNES_ADDR[22] & (SNES_ADDR[15:0] == 16'h202C))
     snapshot_pause <= SNES_DATA[0];
 end
+`endif
 
 // While the in-game hook executes (snescmd_unlock: vector redirect until shortly
 // after hook exit) the CPU MAY fetch the savestate/overlay handler from the
@@ -889,7 +993,37 @@ always @(posedge CLK2) begin
   if(~snescmd_unlock) gsu_hook_psram_r <= 1'b0;
   else if(IS_PATCH)   gsu_hook_psram_r <= 1'b1;
 end
+`ifdef LPMAP
+// Link Play window: the same yield, but not latched for a whole session (the Doom reads
+// its textures from ROM through the GSU all the time).  Every access to the window
+// re-arms a count of 16 SNES cycles: code running from the window keeps the yield (no
+// 65816 instruction goes 8 cycles without an opcode fetch; MVN/MVP and DMA out of the
+// window touch it every iteration), code in WRAM that only reads a variable at $E0
+// yields for 16 cycles and gives the bus back.  The yield and the count go by the address
+// alone (any Ex bit, banks $Ex), not by IS_LPWIN: with only Ex_wr set IS_LPWIN rises with
+// /WR, which is too late to keep a GSU slot from starting under a write that is the first
+// access (the gate then holds most of the pulse).  The rd/wr bits only pick the
+// translation (address.v).  WAI/STP executed from the window hold the yield (lpgen.py
+// keeps them out of layer code).
+wire lp_win_adr = (map_Ex_rd | map_Ex_wr) & (SNES_ADDR[23:20] == 4'hE);
+assign lp_win_1bit = lp_win_adr & ~(map_Ex_rd & map_Ex_wr);
+`ifdef LPMAP_CHEAP
+reg [3:0] lp_yield_cnt; initial lp_yield_cnt = 4'd0;
+always @(posedge CLK2) begin
+  if (lp_win_adr)                            lp_yield_cnt <= 4'd15;
+  else if (SNES_cycle_end & |lp_yield_cnt)   lp_yield_cnt <= lp_yield_cnt - 1'b1;
+end
+`else
+reg [4:0] lp_yield_cnt; initial lp_yield_cnt = 5'd0;
+always @(posedge CLK2) begin
+  if (lp_win_adr)                            lp_yield_cnt <= 5'd16;
+  else if (SNES_cycle_end & |lp_yield_cnt)   lp_yield_cnt <= lp_yield_cnt - 1'b1;
+end
+`endif
+assign gsu_hook_yield = snapshot_pause | IS_PATCH | lp_win_adr | gsu_hook_psram_r | (|lp_yield_cnt);
+`else
 assign gsu_hook_yield = snapshot_pause | IS_PATCH | gsu_hook_psram_r;
+`endif
 assign gsu_exec_pause = snapshot_pause;
 wire r4016_enable = {SNES_ADDR[22], SNES_ADDR[15:0]} == 17'h04016;
 
@@ -973,7 +1107,11 @@ assign SNES_DATA = (r213f_enable & ~SNES_PARD & ~r213f_forceread) ? r213fr
                                 ? ( msu_enable ? MSU_SNES_DATA_OUT
                                   : gsu_data_enable ? GSU_SNES_DATA_OUT  // GSU MMIO read
                                   : (cheat_hit & ~feat_cmd_unlock) ? cheat_data_out
+`ifdef LPMAP
+                                  : ((snescmd_unlock | feat_cmd_unlock | map_cmd_rd) & snescmd_enable) ? snescmd_dout
+`else
                                   : ((snescmd_unlock | feat_cmd_unlock) & snescmd_enable) ? snescmd_dout
+`endif
                                   // in-game overlay register shadow read-backs: a
                                   // stride-2 entry is a PAIR, not a duplicate -- even
                                   // byte = 1st write (prev), odd byte = 2nd write
@@ -1004,6 +1142,27 @@ reg RQ_MCU_RDYr;
 initial RQ_MCU_RDYr = 1'b1;
 
 wire MCU_WE_HIT = |(STATE & ST_MCU_WR_ADDR);
+`ifndef GSU3
+// MCU write slot, address setup (bench, 2026-11-24).  Upstream drops ROM_WE on the same CLK2
+// edge that puts the MCU address out (tAS = 0).  In the gsulp fit of 014886a4 STATE -> ROM_WE
+// starts at 10.5 ns and STATE -> ROM_ADDR at 11.9 ns: WE reached the PSRAM before ANY address
+// bit left the SNES's current address, and every MCU write also wrote the bus (mostly $00) at
+// whatever the SNES was presenting (DP, stack, WRAM code fetches, masked to the ROM): ROM
+// corrupted with the map open or closed.  WE now waits two CLK2 into the slot (6 of its 8
+// CLK2 stay, 70 ns against tWP 45), as the SNES arm waits after a slot.  The MCU byte goes on
+// ROM_DATA with WE, not at the slot's start: ROM_OE/ROM_CE are tied low, so with WE still
+// high the PSRAM drives the bus too (bench, single-bit flips in the ROM with the USB busy).
+// mcu_we_dly[1] stays 1 through ST_MCU_WR_END, so tDW (6 CLK2) and tDH are as before.
+// Every gsu build but the FX3 one: the plain Mk.II fpga_gsu.bit has the same slot (its fit
+// had WE 3.7 ns ahead of the address, and a Doom run outside the Link Play mode corrupted
+// the ROM within minutes); the gsu3 fits were validated on hardware as they are and keep
+// the old slot.
+reg [1:0] mcu_we_dly; initial mcu_we_dly = 2'b00;
+always @(posedge CLK2) mcu_we_dly <= {mcu_we_dly[0] & MCU_WE_HIT, MCU_WE_HIT};
+`define LP_MCU_WE_OK & mcu_we_dly[1]
+`else
+`define LP_MCU_WE_OK
+`endif
 wire MCU_WR_HIT = |(STATE & (ST_MCU_WR_ADDR | ST_MCU_WR_END));
 wire MCU_RD_HIT = |(STATE & (ST_MCU_RD_ADDR | ST_MCU_RD_END));
 wire MCU_HIT = MCU_WR_HIT | MCU_RD_HIT;
@@ -1020,6 +1179,34 @@ assign GSU_ROM_RDY = RQ_GSU_ROM_RDYr;
 
 wire GSU_ROM_HIT = |(STATE & ST_GSU_ROM_RD_ADDR);
 
+`ifdef PSRAM_RFSH
+// PSRAM refresh watch (Mk.II, experimental).  The Mk.II PSRAM (MT45W8MW16BGX, a DRAM with
+// hidden refresh) gets ROM_CE tied low, so it only sees new accesses through address
+// changes.  With the 65816 stopped (STP) and nothing else on the bus the address stays put
+// for seconds and the chip loses bits (bench: 1 to 15 single-bit flips in the ROM within
+// 15 s to 2 min, on any core; none with the 65816 spinning in WRAM).  The CellularRAM family
+// limits the CE# low time for refresh (tCEM, a few us).  Every 256 CLK2 (~3 us) ROM_CE goes
+// high for two CLK2, in a slot the arbiter grants like an MCU slot (free_slot or the SNES
+// dead), only with no GSU/MCU request pending and no SD DMA, and no slot starts until CE is
+// low again.  It holds the bus for less than an MCU read slot does (the address does not
+// move; CE low again 2 CLK2 after the grant, tCE 70 ns), so an SNES access that survives an
+// MCU slot granted at the same point survives this too.  Lowest priority: under steady GSU
+// or MCU traffic the address moves anyway.
+reg [7:0] rfsh_cnt;  initial rfsh_cnt  = 8'd0;
+reg       rfsh_due;  initial rfsh_due  = 1'b0;
+reg       rfsh_ce_r; initial rfsh_ce_r = 1'b0;   // drives ROM_CE (straight from a flip-flop)
+reg       rfsh_ph;   initial rfsh_ph   = 1'b0;   // second CLK2 of the pulse
+wire rfsh_go = rfsh_due & STATE[0] & (free_slot | SNES_DEADr) & ~SD_DMA_TO_ROM & ~rfsh_ce_r
+             & ~GSU_ROM_RD_PENDr & ~MCU_RD_PENDr & ~MCU_WR_PENDr;
+always @(posedge CLK2) begin
+  rfsh_cnt  <= rfsh_cnt + 1'b1;
+  if (rfsh_go) rfsh_due <= 1'b0;
+  else if (&rfsh_cnt) rfsh_due <= 1'b1;
+  rfsh_ce_r <= rfsh_go | (rfsh_ce_r & ~rfsh_ph);
+  rfsh_ph   <= rfsh_ce_r & ~rfsh_ph;
+end
+`endif
+
 `ifdef MK2
 my_dcm snes_dcm(
   .CLKIN(CLKIN),
@@ -1030,13 +1217,21 @@ my_dcm snes_dcm(
 
 assign ROM_ADDR  = (SD_DMA_TO_ROM) ? MCU_ADDR[23:1] : GSU_ROM_HIT ? GSU_ROM_ADDRr[23:1] : MCU_HIT ? ROM_ADDRr[23:1] : MAPPED_SNES_ADDR[23:1];
 assign ROM_ADDR0 = (SD_DMA_TO_ROM) ? MCU_ADDR[0]    : GSU_ROM_HIT ? GSU_ROM_ADDRr[0]    : MCU_HIT ? ROM_ADDRr[0]    : MAPPED_SNES_ADDR[0];
+`ifdef PSRAM_RFSH
+assign ROM_CE = rfsh_ce_r & ~SD_DMA_TO_ROM;
+`else
 assign ROM_CE = 1'b0;
+`endif
 
 assign p113_out = 1'b0;
 
 snescmd_buf snescmd (
   .clka(CLK2), // input clka
+`ifdef LPMAP
+  .wea(snescmd_wea), // input [0 : 0] wea (map term + $2DB2 guard)
+`else
   .wea(SNES_WR_end & ((snescmd_unlock | feat_cmd_unlock) & snescmd_enable)), // input [0 : 0] wea
+`endif
   .addra(SNES_ADDR[8:0]), // input [8 : 0] addra
   .dina(SNES_DATA), // input [7 : 0] dina
   .douta(snescmd_dout), // output [7 : 0] douta
@@ -1066,7 +1261,11 @@ assign ROM_2CE = ~ROM_ADDR22;
 
 snescmd_buf snescmd (
   .clock(CLK2), // input clka
+`ifdef LPMAP
+  .wren_a(snescmd_wea), // input [0 : 0] wea (map term + $2DB2 guard)
+`else
   .wren_a(SNES_WR_end & ((snescmd_unlock | feat_cmd_unlock) & snescmd_enable)), // input [0 : 0] wea
+`endif
   .address_a(SNES_ADDR[8:0]), // input [8 : 0] addra
   .data_a(SNES_DATA), // input [7 : 0] dina
   .q_a(snescmd_dout), // output [7 : 0] douta
@@ -1140,7 +1339,11 @@ always @(posedge CLK2) begin
   case(STATE)
     ST_IDLE: begin
       STATE <= ST_IDLE;
+`ifdef PSRAM_RFSH
+      if((free_slot | SNES_DEADr) & ~rfsh_ce_r) begin   // no slot while the refresh pulse holds CE high
+`else
       if(free_slot | SNES_DEADr) begin
+`endif
 `ifdef GSU3
         if (GSU_ROM_RD_PENDr | (fx3_fast & GSU_ROM_RRQ)) begin
 `else
@@ -1266,10 +1469,54 @@ always @(posedge CLK2) MCU_WRITE_1<= MCU_WRITE;
 // IS_WRITABLE & ~IS_SAVERAM === IS_PATCH here).  The hook-scoped arbiter yield
 // above keeps the GSU off the bus on every cycle that addresses the window, so
 // the write cannot fight an active GSU access.
+`ifdef LPMAP
+// Write gate (R1.1).  The yield above is not enough for the FIRST access after the SNES
+// left the window alone: with RON and no yield free_strobe is 1, so a GSU (or MCU) slot
+// may start up to one CLK2 after IS_PATCH rises and holds ROM_ADDR for ~8 more CLK2
+// (ROM_CYCLE_LEN).  The SNES arm of ROM_WE/ROM_DATA used to open on IS_PATCH alone:
+// a window write then landed at the GSU's address (ROM corrupted), fought the PSRAM on
+// ROM_DATA and fed the SNES byte to GSU_ROM_DINr.  The SNES arm now opens only with the
+// bus free of GSU/MCU slots, and TWO CLK2 after the last one: ROM_ADDR goes back to the
+// SNES address on the edge that ends the slot, and with one stage WE fell on the next
+// edge, ~3 ns after the slowest address pin in the gsulp fit (STATE -> ROM_ADDR up to
+// 20.1 ns, bus_busy_d -> ROM_WE from 11.7 ns; the Spartan-3 trce models no jitter).
+// The second stage gives the address a whole CLK2 more.  The combinational
+// GSU_ROM_HIT | MCU_HIT terms close the gate on the very edge a slot starts, which only
+// matters for a slot starting under a window write already asserted: the yield (armed
+// by the address) rules that out unless the address shows up more than ~95 ns after
+// PHI2 falls, so they are a cheap guard the 65816 timing never reaches.  This applies to
+// the hook window as well: it only removes a fight that was already possible with an MCU
+// slot, and an MCU write is no longer cancelled by a window read in the same cycle.
+reg bus_busy_d;  initial bus_busy_d  = 1'b0;
+reg bus_busy_d2; initial bus_busy_d2 = 1'b0;
+always @(posedge CLK2) begin
+  bus_busy_d  <= GSU_ROM_HIT | MCU_HIT;
+  bus_busy_d2 <= bus_busy_d;
+end
+wire snes_win_wr_ok = ~(GSU_ROM_HIT | MCU_HIT | bus_busy_d | bus_busy_d2);
+// One Ex bit only: the decode of a $Ex write (window or GSU RAM mirror) follows /WR, so the
+// translated address goes out on the CLK2 that first sees /WR low, one CLK2 before
+// SNES_WRITE -- in the gsulp fit that path reaches 24.4 ns against 11.0 ns from SNES_WRITE
+// to ROM_WE.  WE (PSRAM, and the GSU RAM with Ex_rd only) waits one CLK2 more there, and the
+// SNES byte with it (RAM_OE is tied low: driving it earlier would fight the RAM's output).
+wire lp_1bit_wr_wait = lp_win_1bit & SNES_WRITEr[2];
+`define LP_WR_OK & snes_win_wr_ok & ~lp_1bit_wr_wait
+`define LP_RAM_WR_OK & ~lp_1bit_wr_wait
+// The SNES byte goes on ROM_DATA / RAM_DATA with the WE it belongs to, not with /WR alone:
+// ROM_OE and RAM_OE are tied low, and when /WR falls with PHI2 rising SNES_WRITE is seen a
+// CLK2 before SNES_CPU_CLK (which opens WE), so the FPGA fought the memory's output for a
+// CLK2 (upstream, the hook path and every SAVERAM write).  SNES_CPU_CLKr[3] keeps the byte
+// on for up to two CLK2 after PHI2 falls, so tDH is what it was (until SNES_WRITE rises).
+`define LP_DATA_ON & (SNES_CPU_CLK | SNES_CPU_CLKr[3])
+`else
+`define LP_WR_OK
+`define LP_RAM_WR_OK
+`define LP_DATA_ON
+`endif
 assign ROM_DATA[7:0] = (ROM_ADDR0)
                        ?(SD_DMA_TO_ROM ? (!MCU_WRITE_1 ? MCU_DOUT : 8'bZ)
-                                       : (IS_PATCH & ~SNES_WRITE) ? SNES_DATA
-                                       : MCU_WR_HIT ? MCU_DOUT : 8'bZ
+                                       : (IS_PATCH & ~SNES_WRITE `LP_DATA_ON `LP_WR_OK) ? SNES_DATA
+                                       : MCU_WR_HIT `LP_MCU_WE_OK ? MCU_DOUT : 8'bZ
                         )
                        :8'bZ;
 
@@ -1277,15 +1524,15 @@ assign ROM_DATA[7:0] = (ROM_ADDR0)
 assign ROM_DATA[15:8] = (ROM_ADDR0)
                         ? 8'bZ
                         :(SD_DMA_TO_ROM ? (!MCU_WRITE_1 ? MCU_DOUT : 8'bZ)
-                                        : (IS_PATCH & ~SNES_WRITE) ? SNES_DATA
-                                        : MCU_WR_HIT ? MCU_DOUT
+                                        : (IS_PATCH & ~SNES_WRITE `LP_DATA_ON `LP_WR_OK) ? SNES_DATA
+                                        : MCU_WR_HIT `LP_MCU_WE_OK ? MCU_DOUT
                                         : 8'bZ
                          );
 
 assign ROM_WE = SD_DMA_TO_ROM
                 ?MCU_WRITE
-                : (ROM_HIT & IS_WRITABLE & ~IS_SAVERAM & SNES_CPU_CLK & (~GSU_RONr | IS_PATCH)) ? SNES_WRITE
-                : MCU_WE_HIT ? 1'b0
+                : (ROM_HIT & IS_WRITABLE & ~IS_SAVERAM & SNES_CPU_CLK & (~GSU_RONr | IS_PATCH) `LP_WR_OK) ? SNES_WRITE
+                : MCU_WE_HIT `LP_MCU_WE_OK ? 1'b0
                 : 1'b1;
 
 assign ROM_BHE =  ROM_ADDR0 && !(!SD_DMA_TO_ROM && GSU_ROM_HIT && GSU_ROM_WORDr);
@@ -1317,7 +1564,12 @@ always @(posedge CLK2) begin
 `ifdef GSU3
   else if (fx3_ram_own) ram_free_strobe <= 1;
 `endif
+`ifdef LPMAP
+  // the same for the GSU RAM: with Ex_rd only a $Ex write turns into a GSU RAM write at /WR
+  else if (SNES_cycle_start) ram_free_strobe <= (~ROM_HIT | ~IS_SAVERAM) & ~lp_win_1bit;
+`else
   else if (SNES_cycle_start) ram_free_strobe <= ~ROM_HIT | ~IS_SAVERAM;
+`endif
   else ram_free_strobe <= 1'b0;
 end
 
@@ -1447,13 +1699,13 @@ end
 assign RAM_ADDR = GSU_RAM_HIT ? GSU_RAM_ADDRr[18:0] : MCU_RAM_HIT ? RAM_ADDRr[18:0] : MAPPED_SNES_ADDR[18:0];
 
 assign RAM_DATA[7:0] = ( GSU_RAM_WR_HIT ? GSU_RAM_DATAr[7:0]
-                       : (ROM_HIT & IS_SAVERAM & ~SNES_WRITE & ~GSU_RANr) ? SNES_DATA
+                       : (ROM_HIT & IS_SAVERAM & ~SNES_WRITE & ~GSU_RANr `LP_DATA_ON `LP_RAM_WR_OK) ? SNES_DATA
                        : MCU_RAM_WR_HIT ? MCU_DOUT
                        : 8'bZ
                        );
 
 assign RAM_WE = ( GSU_RAM_WE_HIT ? 1'b0
-                : (ROM_HIT & IS_SAVERAM & SNES_CPU_CLK & ~GSU_RANr) ? SNES_WRITE
+                : (ROM_HIT & IS_SAVERAM & SNES_CPU_CLK & ~GSU_RANr `LP_RAM_WR_OK) ? SNES_WRITE
                 : MCU_RAM_WE_HIT ? 1'b0
                 : 1'b1
                 );
@@ -1476,7 +1728,13 @@ assign MCU_RDY = RQ_MCU_RDYr & RQ_RAM_MCU_RDYr;
 
 assign SNES_DATABUS_OE = msu_enable ? 1'b0 :
                          gsu_enable & ~(SNES_READ & SNES_WRITE) ? 1'b0 :
+`ifdef LPMAP
+                         snescmd_enable & ~(SNES_READ & SNES_WRITE) ? ~(snescmd_unlock | feat_cmd_unlock
+                                                                       | (map_cmd_wr & ~SNES_WRITE)
+                                                                       | (map_cmd_rd & ~SNES_READ)) :
+`else
                          snescmd_enable & ~(SNES_READ & SNES_WRITE) ? ~(snescmd_unlock | feat_cmd_unlock) :
+`endif
                          (r213f_enable & !SNES_PARD) ? 1'b0 :
                          (r2100_enable & ~SNES_PAWR) ? 1'b0 :
                          // regshadow write snoop: enable the shifter (receive) during

@@ -9,7 +9,7 @@ CC="${CC:-cc}"
 . ./sanitizers.sh   # ASAN_OPTIONS/UBSAN_OPTIONS + san_report(); see the file
 B=build/linkplay
 mkdir -p "$B"
-cp ../../src/crc32.c ../../src/crc32.h ../../src/linkplay.h ../../src/netblk.h "$B/" || exit 1
+cp ../../src/crc32.c ../../src/crc32.h ../../src/linkplay.h ../../src/netblk.h ../../src/link_abi.h ../../src/memmap.h "$B/" || exit 1
 $CC -O1 -Wall -Wextra -fsanitize=address,undefined -I "$B" -I shim_fileops \
     linkplay_cli.c "$B/crc32.c" -o "$B/linkplay_cli" || exit 1
 exec "./$B/linkplay_cli"

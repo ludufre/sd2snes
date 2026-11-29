@@ -851,6 +851,8 @@ TRANSLATIONS = {
     'text_link_rm_r32b': 'もう一度お試しください。',
     'text_link_rm_r33': 'セーブを共有できませんでした。',
     'text_link_rm_r33b': '何も変更されていません。もう一度お試しください。',
+    'text_lk3_rm35': 'カートリッジのファームウェアを更新してください',
+    'text_lk3_rm36': '本体の映像の種類が違います (PALとNTSC)',
     'mdesc_link_lpg': 'インターネットで別の本体と遊べるゲームの一覧',
     'text_link_lpg_empty': 'Link Playのゲームはまだありません',
     'mtext_link_gbl': '通信ケーブル',

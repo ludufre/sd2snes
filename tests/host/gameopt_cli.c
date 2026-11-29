@@ -26,6 +26,7 @@
 #include "smc.h"
 #include "fpga_spi.h"
 #include "gameopt.h"
+#include "linkplay.h"   /* LP_MODE_CFG: what the Link Play mode sets over a game's options */
 
 extern cfg_t CFG;
 void cfg_defaults(cfg_t *c);
@@ -353,6 +354,35 @@ int main(void) {
         CHECK(!(b[GAMEOPT_OFF + 2 * ihook + 1] & 0x60));
       }
     }
+  }
+
+  /* ---- the Link Play mode (linkplay_load, after gameopt_apply): LP_MODE_CFG over the game's
+     values, the GSU's speed bit among them; the next load's gameopt_restore gives the user's back,
+     the game's own GSUSpeed included, and config.yml never sees the mode ---- */
+  {
+    cfg_t glob;
+    memcpy(&CFG, &CFG_DEFAULT, sizeof(cfg_t));
+    CFG.gsu_speed = 1;
+    CFG.enable_ingame_hook = 1;
+    CFG.enable_autosave = 1;
+    CFG.enable_autosave_msu1 = 1;
+    CFG.vidmode_game = VIDMODE_50;                     /* the user's: the mode's is the ROM's region */
+    memcpy(&glob, &CFG, sizeof(cfg_t));
+    for(int own = 0; own < 2; own++) {                  /* without a game file, and with GSUSpeed: 1 in it */
+      if(own) put("Game.yml", "---\nGSUSpeed: 1\nEnableAutoSave: true\nVideoModeGame: 0\n");
+      else remove(HOST_SAVES "Game.yml");
+      gameopt_apply(g);
+      CHECK(CFG.gsu_speed == 1);
+      CHECK(CFG.vidmode_game == (own ? VIDMODE_60 : VIDMODE_50));   /* the game's own, then the global */
+      LP_MODE_CFG(&CFG);
+      CHECK(CFG.gsu_speed == 0 && CFG.enable_ingame_hook == 0);
+      CHECK(CFG.vidmode_game == VIDMODE_AUTO && LP_VIDMODE_GAME == VIDMODE_AUTO);
+      CHECK(CFG.enable_autosave == 0 && CFG.enable_autosave_msu1 == 0);
+      gameopt_restore();                                 /* the next load */
+      CHECK(!memcmp(&CFG, &glob, sizeof(cfg_t)));
+      CHECK(CFG.gsu_speed == 1 && CFG.vidmode_game == VIDMODE_50);
+    }
+    memcpy(&CFG, &CFG_DEFAULT, sizeof(cfg_t));
   }
 
   remove(HOST_SAVES "Game.yml");

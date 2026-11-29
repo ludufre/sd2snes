@@ -902,6 +902,8 @@ ra_pre:
 ra_pop:
   .as : .xl
   jsr ra_pre_str
+ra_pop_pre:                 ; the same with the text already in FMX_PRE (room.a65, a text of bank $C3)
+  .as : .xl
   lda #$04                  ; error blip
   sta @SFX_MAILBOX
   jsl @fmf_popup

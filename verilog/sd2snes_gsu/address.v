@@ -45,6 +45,16 @@ module address(
   output branch2_enable,
   output branch3_enable,
   output gsu_enable,
+`ifdef LPMAP
+  // Link Play map (sd2snes_base's $2BB2, gsu flavour): see the block below
+  input  map_Ex_rd,         // $2BB2 bit 3: $E0-$EF readable
+  input  map_Ex_wr,         // $2BB2 bit 2: $E0-$EF writable
+  input  map_cmd_any,       // $2BB2 bit 1|0: the snescmd BRAM (and its $2C00 twin) mapped
+  input  SNES_WRITE_early,  // /WR a few CLK2 ahead of SNES_ADDR (picks the rd/wr bit)
+  output IS_LPWIN,          // the Link Play window is addressed this cycle
+  output map_enable,        // $2BB2
+  output snescmd_enable_lo, // $2A00-$2BFF only: what cheat.v decodes its commands from
+`endif
 `ifndef GSU3
   input  snescmd_unlock     // snescmd region unlocked (gates the hook window)
 `else
@@ -71,17 +81,47 @@ assign IS_ROM = ~SNES_ROMSEL;
 // FX3 maps $C0-$FF as the upper half of its linear 4MB ROM (game code lives
 // there: e.g. a boot-time jml into bank $CB), so the hook window must not
 // capture those reads in FX3 mode -- in-game hooks are not supported on FX3.
+`ifdef GSU3
+ `ifdef LPMAP
+  // the FX3 maps $C0-$FF as ROM: the Link Play window has no place in the gsu3 variant
+  LPMAP_is_not_supported_with_GSU3 build_stops_here();   // unknown module: elaboration error
+ `endif
+`endif
+
+`ifdef LPMAP
+// Link Play window (sd2snes_base/address.v:266-273, $E0-$EF part only).  The game sees
+// 512 KB at $E0-$EF that live in PSRAM $E8-$EF (bit 19 forced, below): $E0-$E7 of the
+// 65816 is PSRAM $E8-$EF, and $E8-$EF mirrors it.  The MCU (USB) reaches the same bytes
+// at $E80000-$EFFFFF, since $E00000-$E7FFFF is the GSU RAM chip for it (main.v).  The
+// window wins over the hook's identity map ($C0-$FF while snescmd_unlock), so a jump
+// into $E0 in the reset stub's unlock tail does not land on the identity PSRAM.  $F0-$FF
+// stay mirrors of the GSU RAM (the Fx bits are kept by main.v but have no effect here).
+`ifdef LPMAP_CHEAP
+// exploration only (fit probe): one Ex bit, no rd/wr split
+assign IS_LPWIN = map_Ex_rd & (SNES_ADDR[23:20] == 4'hE);
+`else
+assign IS_LPWIN = ((map_Ex_rd & SNES_WRITE_early) | (map_Ex_wr & ~SNES_WRITE_early))
+                  & (SNES_ADDR[23:20] == 4'hE);
+`endif
+assign IS_PATCH = IS_LPWIN | (snescmd_unlock & &SNES_ADDR[23:22]);
+`else
 `ifndef GSU3
 assign IS_PATCH = snescmd_unlock & &SNES_ADDR[23:22];
 `else
 assign IS_PATCH = snescmd_unlock & &SNES_ADDR[23:22] & ~fx3;
+`endif
 `endif
 
 // Savestate scan window: $E8:0000-00FF while unlocked (inside IS_PATCH; the
 // main.v data mux gives the window priority over the PSRAM serve, mirroring
 // the SA-1 core's sa1_ss_enable).
 // MEASUREMENT: scan window active on mk2 too (fit probe for full savestate)
+`ifdef GSU_LP
+// gsulp (Mk.II, Link Play mode only): no savestate
+assign gsu_ss_enable = 1'b0;
+`else
 assign gsu_ss_enable = snescmd_unlock & (SNES_ADDR[23:16] == 8'hE8) & ~|SNES_ADDR[15:8];
+`endif
 
 // ~IS_PATCH: the GSU map places SAVERAM at 60-7D/E0-FF -- banks $E0-$FF overlap the
 // hook window, and without the gate the overlay's PSRAM scratch reads/writes would
@@ -123,8 +163,14 @@ assign IS_WRITABLE = IS_SAVERAM | IS_PATCH;
 // GSU has a weird hybrid of Lo and Hi ROM formats.
 // TODO: add programmable address map
 assign SRAM_SNES_ADDR = IS_PATCH
+`ifdef LPMAP
+                        // hook window: identity-map $C0-$FF (handler code + scratch);
+                        // Link Play window: $E0-$EF -> PSRAM $E8-$EF (bit 19 set)
+                        ? {SNES_ADDR[23:20], SNES_ADDR[19] | IS_LPWIN, SNES_ADDR[18:0]}
+`else
                         // hook window: identity-map $C0-$FF (handler code + scratch)
                         ? SNES_ADDR
+`endif
                         : (IS_SAVERAM
                          // 60-7D/E0-FF:0000-FFFF or 00-3F/80-BF:6000-7FFF (first 8K mirror)
                          ? (24'hE00000 + ((SNES_ADDR[22] ? SNES_ADDR[16:0] : SNES_ADDR[12:0]) & SAVERAM_MASK))
@@ -139,7 +185,19 @@ assign ROM_HIT = IS_ROM | IS_WRITABLE;
 assign msu_enable = featurebits[FEAT_MSU1] & (!SNES_ADDR[22] && ((SNES_ADDR[15:0] & 16'hfff8) == 16'h2000));
 assign r213f_enable = featurebits[FEAT_213F] & (SNES_PA == 8'h3f);
 assign r2100_hit = (SNES_PA == 8'h00);
+`ifdef LPMAP
+// The 512 B BRAM shows at $2A00-$2BFF (as always) and, with a cmd bit of $2BB2 set, also
+// at $2C00-$2DFF (the same cells: the BRAM address is SNES_ADDR[8:0]).  cheat.v gets the
+// original half only, or a write to $2C00/$2DFD in the unlock tail after reset would be
+// taken as a hook command.
+assign snescmd_enable_lo = ({SNES_ADDR[22], SNES_ADDR[15:9]} == 8'b0_0010101);
+assign snescmd_enable = snescmd_enable_lo
+                      | (map_cmd_any & ({SNES_ADDR[22], SNES_ADDR[15:9]} == 8'b0_0010110));
+// $2BB2 only (sd2snes_base/address.v:448); $2DB2 is a twin cell, never the register
+assign map_enable = ~SNES_ADDR[22] & (SNES_ADDR[15:0] == 16'h2BB2);
+`else
 assign snescmd_enable = ({SNES_ADDR[22], SNES_ADDR[15:9]} == 8'b0_0010101);
+`endif
 assign nmicmd_enable = (SNES_ADDR == 24'h002BF2);
 assign return_vector_enable = (SNES_ADDR == 24'h002A6C);
 assign branch1_enable = (SNES_ADDR == 24'h002A1F);

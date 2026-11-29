@@ -707,6 +707,7 @@ uint8_t menucmd_dispatch(uint8_t cmd, uint8_t *menu_reload) {
     case SNES_CMD_LINK_GAME:
       link_sel(1);
       link_game_from();
+      netblk_room_game(file_lfn);   /* the ROM's region for NB_CAP2_PAL (file_lfn = LR_PATH now) */
       return 0;
     case SNES_CMD_LINK_FP:
       link_sel(0);
