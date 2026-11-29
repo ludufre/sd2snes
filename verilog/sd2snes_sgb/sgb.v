@@ -532,7 +532,14 @@ always @(posedge CLK) begin
             mbc_reg_ram_r <= ROM_BUS_WRDATA[7:0];
           end
           1: begin
-            if (MAPPER[`MAPPER_ID] == 3) begin
+            // MBC5 is the only mapper that splits 2000-3FFF: 2000-2FFF is the
+            // low 8 bits of the ROM bank and 3000-3FFF is bit 8.  This test used
+            // to name mapper 3 (MBC3), which has no bit 8: an MBC5 write to
+            // 3000-3FFF then overwrote the LOW bank byte (Tales of Phantasia -
+            // Narikiri Dungeon writes 0 there from code running in bank 1 and
+            // fetched its next instruction from bank 0), and MBC3 ignored every
+            // bank write in 3000-3FFF.  Same fix as sd2snes_gbc.  Pan Docs, MBC5.
+            if (MAPPER[`MAPPER_ID] == 5) begin
               if (CPU_SYS_ADDR[12]) mbc_reg_rom_bank_upper_r <= ROM_BUS_WRDATA[0]; else mbc_reg_rom_bank_r[7:0] <= ROM_BUS_WRDATA[7:0];
             end
             else begin
