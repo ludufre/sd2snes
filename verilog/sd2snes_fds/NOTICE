@@ -1,0 +1,43 @@
+Famicom Disk System on the sd2snes Mk.II: the STorm FDS core
+
+Copyright (C) 2026 AndinhoNFS - STorm FDS
+https://github.com/AndinhoNFS
+
+Licensed under the GNU General Public License, version 2 only
+(SPDX-License-Identifier: GPL-2.0-only); see COPYING in verilog/sd2snes_nesmk2
+(the same text as LICENSE at the top of this repository).  Every source file
+keeps its SPDX header and its "Projeto: AndinhoNFS" credit line.
+
+Experimental core (beta 1): the menu warns before it starts a game.
+
+The FDS is the NES of the Mk.II (verilog/sd2snes_nesmk2, the STormNes core of
+the same author, NOTICE there) with the mappers and the CHR-ROM taken out and
+the disk drive put in.  What this directory holds:
+  - fds_drive.v      the drive: reads and writes the "stretched" disk sides
+                     (gaps, $80 marks and CRC, made by src/fds_disco.c) in
+                     PSRAM, the end of a side, write protect, the side change
+                     (through "no disk") and the "dirty disk" stamp the
+                     firmware saves from
+  - fds_regs.v       the FDS registers ($4020-$4026 write, $4030-$4033 read):
+                     IRQ timer, enable, control, external port, byte transfer
+  - nes_mem.v, nes_sys.v, nes_top.v, nes_xl_chr.v, nes_xlat.v
+                     the five files of the NES core the FDS changes: a fourth
+                     memory client (the disk), 32 KB of RAM, the BIOS at $E000,
+                     CHR-RAM only, register 8 of the player = disk in / side /
+                     write protect
+  - ucf.extra        the timing constraints of the NES core "d" plus the FDS
+                     RAM's write queue
+  - sd2snes_fds.xise the ISE project: the macros (MK2, BOOTLEG, NESMK2,
+                     NESMK2_FAM=0) and the placer cost table of the validated fit
+The other NES files are the shared ones of verilog/sd2snes_nesmk2, the stubs
+those of verilog/sd2snes_atari, the shell sd2snes_base/main.v (sd2snes,
+GPL-2.0) with the NESMK2 macro, as for the NES cores.
+
+The other parts of the FDS: src/fdsmk2.c, src/fds_disco.c (card overlay 7,
+src/ovl/ovl7.mk), src/modules/fdsdisk/ (the disk save, a session module) and
+the FDS build of the SNES-side player (snes/nesmk2, make fds).  The BIOS
+(disksys.rom) is the user's and is never part of this repository.
+
+Changes made in this repository (sd2snes+, by ludufre and contributors: the
+build as a variant of sd2snes_base next to the NES cores) are recorded in its
+git history and are distributed under the same license.
