@@ -132,6 +132,7 @@ TRANSLATIONS = {
     'mtext_cfg_tour_217': '从2.17版开始',
     'mtext_cfg_tour_218': '从2.18版开始',
     'mtext_cfg_tour_219': '从2.19版开始',
+    'mtext_cfg_tour_30': '从3.0版开始',
     'mtext_bsx_timesource': 'BS-X时钟',
     'mtext_bsx_time': '自定义时间',
     'mtext_scic_enable': '启用SuperCIC',

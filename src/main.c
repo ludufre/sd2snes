@@ -128,6 +128,9 @@ static uint8_t wd_loop_test(void) {
 #define LOOP_FPGA_TEST() fpga_test()
 #endif
 
+/* 1 = the last menu load booted the tour: the menu effects are in SRAM_ONB_SFX_ADDR (memmap.h) */
+static uint8_t sfx_in_tour;
+
 int main(void) {
   power_init();
 #ifdef GBC_WEDGE_DIAG
@@ -281,6 +284,10 @@ int main(void) {
     /* The first-boot tour boots through this same menu load: it needs the menu's
        mapper and command window, not a game's.  A load failure falls back to the
        menu. */
+    /* The tour's image reaches over the menu effects' window ($CC-$CF): a load that tried
+       it, and the first menu load after it, move the window (msu1.c menu_sfx_window) --
+       to SRAM_ONB_SFX_ADDR while the tour runs, back to SRAM_MENU_SFX_ADDR after it. */
+    uint8_t sfx_move = onboarding_pending | sfx_in_tour;
     if(!onboarding_pending || !load_rom((uint8_t*)ONBOARDING_FILENAME, SRAM_MENU_ADDR, 0)
        || load_stream_res) {
       onboarding_pending = 0;
@@ -298,6 +305,10 @@ int main(void) {
           sleep_ms(10);
         }
       }
+    }
+    if(sfx_move) {
+      sfx_in_tour = onboarding_pending;
+      menu_sfx_window(sfx_in_tour ? SRAM_ONB_SFX_ADDR : SRAM_MENU_SFX_ADDR);
     }
     /* card overlays: an image still in RAM must not vouch for a file that is gone or
        replaced, and a file refused before may have been fixed: re-read both from the

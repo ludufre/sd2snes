@@ -1247,7 +1247,7 @@ def sys_info():
     scr.window(16, 60, 224, 140, "System Information")
     lines = ("Firmware version: 1.11.2-br-2.17", "", "SD card: SDHC 32GB  FAT32",
              "Free: 18.2GB of 29.7GB", "", "CIC state: Pair mode", "Last game: Cosmic Quest",
-             "Companion: none", "", "Temperature: 32C", "Clock: 01/02/2026 03:04:05")
+             "", "", "Temperature: 32C", "Clock: 01/02/2026 03:04:05")
     scr.words(24, 70, "Model: sd2snes Mk.III", YELLOW)
     for k, s in enumerate(lines):
         scr.words(24, 82 + 9 * k, s, FILES)
@@ -1558,6 +1558,108 @@ def icon_led2():
     return ic.done()
 
 
+# ---- the sd2snes+ Link (3.0): the two consoles of Link Play, and the QR code of the Link's page
+
+# The QR code of LINK_URL: version 3 (29 x 29), error correction M, byte mode, made once with the
+# Python "qrcode" package (QRCode(version=3, error_correction=ERROR_CORRECT_M, border=0)) and kept
+# here as data so the generator needs nothing but Pillow. A new URL = a new matrix (and a decode
+# check of the tour's frame: the test reads it back).
+LINK_URL = "https://sd2snes.ludufre.com/link/"
+LINK_QR = [
+    "#######..##.#.#...##..#######",
+    "#.....#...#.....###...#.....#",
+    "#.###.#..####.##.#.#..#.###.#",
+    "#.###.#....#.#..#..##.#.###.#",
+    "#.###.#...#.#....##...#.###.#",
+    "#.....#.#......######.#.....#",
+    "#######.#.#.#.#.#.#.#.#######",
+    ".........#..##.###.##........",
+    "#..#.##.##..#.#.#....#.#.....",
+    "##.##.....#.##.###..###..#..#",
+    "#.##..###...####.###.###.###.",
+    ".##.##...###.#..#.##.##...##.",
+    "#..#..###..##.####...###.#.##",
+    "##.#...###.#.####..###.......",
+    "#.#####.....###......###.####",
+    ".#...#..####....#####..#.#.#.",
+    ".##..#####.###.#.#.###.#...#.",
+    "....#..##..#.##..#....#..#..#",
+    "#.##.##.#.#...#.......#.#..##",
+    "...#...##..#..#.###.#......##",
+    "#..#.#####..#..##.#.#####.#..",
+    "........###...#.#...#...#.###",
+    "#######..###.....#..#.#.#..#.",
+    "#.....#.#..##.#.#.#.#...###..",
+    "#.###.#..####..###..#####...#",
+    "#.###.#.##.###.......#######.",
+    "#.###.#....###...#.##...###.#",
+    "#.....#.....#.##.#.##.#.#..#.",
+    "#######.#.#.##.#.#..#.#.#..#.",
+]
+QR_MOD = 3          # pixels per module: 37 modules with the quiet zone = 111, the picture is 112 high
+QR_QUIET = 4        # the quiet zone the standard asks for, in modules
+
+
+def link_qr():
+    """The Link page's QR code, dark on light, QR_MOD pixels a module, with its quiet zone, centred
+    across the picture and on its top row: drawn pixel by pixel, never resized (the modules stay
+    sharp)."""
+    n = len(LINK_QR) + 2 * QR_QUIET
+    side = n * QR_MOD
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    x0 = (W - side) // 2
+    d = ImageDraw.Draw(im)
+    d.rectangle([x0, 0, x0 + side - 1, side - 1], fill=WHITE + (255,))
+    for r, row in enumerate(LINK_QR):
+        for c, ch in enumerate(row):
+            if ch == "#":
+                x, y = x0 + (QR_QUIET + c) * QR_MOD, (QR_QUIET + r) * QR_MOD
+                d.rectangle([x, y, x + QR_MOD - 1, y + QR_MOD - 1], fill=(0, 0, 0, 255))
+    return im
+
+
+def mini_console(ic, x, y):
+    """A Super Nintendo seen from the front and above, 50 x 26 at (x, y), a cartridge in its slot."""
+    grey, shade, dark = (206, 206, 214), (168, 168, 180), (52, 52, 62)
+    ic.rrect((x + 14, y - 8, x + 36, y + 4), 2, (120, 120, 134), w=1.5)          # the cartridge
+    ic.rrect((x, y, x + 50, y + 26), 6, grey, w=2)
+    ic.rrect((x + 10, y + 2, x + 40, y + 8), 2, shade, out=None)                  # the slot
+    ic.rrect((x + 6, y + 14, x + 14, y + 19), 1.5, dark, out=None)                # power
+    ic.rrect((x + 36, y + 14, x + 44, y + 19), 1.5, dark, out=None)               # reset
+    for k, col in enumerate(((60, 90, 220), (220, 40, 50), (240, 200, 40), (40, 170, 80))):
+        ic.ellipse((x + 19 + k * 4, y + 15, x + 22 + k * 4, y + 18), col, out=None)
+
+
+def mini_pad(ic, cx, cy):
+    """A controller, 34 x 15, centred on (cx, cy)."""
+    grey, dark = (206, 206, 214), (52, 52, 62)
+    ic.rrect((cx - 17, cy - 7.5, cx + 17, cy + 7.5), 7.5, grey, w=1.5)
+    ic.rrect((cx - 12, cy - 1, cx - 6, cy + 1), 0.5, dark, out=None)
+    ic.rrect((cx - 10, cy - 3, cx - 8, cy + 3), 0.5, dark, out=None)
+    for (dx, dy), col in (((10, -3), (60, 90, 220)), ((13, 0), (220, 40, 50)),
+                          ((10, 3), (240, 200, 40)), ((7, 0), (40, 170, 80))):
+        ic.ellipse((cx + dx - 1.8, cy + dy - 1.8, cx + dx + 1.8, cy + dy + 1.8), col, out=None)
+
+
+def icon_linkplay():
+    """Link Play: two consoles, one controller each, joined through the internet (the globe)."""
+    ic = Icon()
+    # the globe, and the two links down to the consoles
+    for a, b in (((52, 26), (32, 52)), ((76, 26), (96, 52))):
+        ic.line([a, b], YELLOW, 3)
+    ic.ellipse((46, 4, 82, 40), (60, 120, 220), w=2.5)
+    ic.d.ellipse([56 * S, 4 * S, 72 * S, 40 * S], outline=(160, 210, 255), width=round(1.5 * S))
+    ic.line([(47, 22), (81, 22)], (160, 210, 255), 1.5)
+    ic.line([(50, 13), (78, 13)], (160, 210, 255), 1.2)
+    ic.line([(50, 31), (78, 31)], (160, 210, 255), 1.2)
+    for x in (6, 72):
+        mini_console(ic, x, 58)
+        cx = x + 25
+        ic.line([(cx, 84), (cx, 94)], (120, 120, 134), 1.5)                   # the cable
+        mini_pad(ic, cx, 100)
+    return ic.done()
+
+
 PICTURES = {
     **{"lang_" + c: flags(k) for k, c in enumerate(LANGS)},
     "covers_off": covers(0), "covers_large": covers(1), "covers_small": covers(2),
@@ -1590,6 +1692,7 @@ PICTURES = {
     "led": icon_led2, "clearppu": clear_ppu, "buscompat": bus_compat, "sysinfo": sys_info,
     "clock": clock_prompt, "trainer": trainer,
     "chips_more": icon_chips_more, "mouse": mouse_pointer,
+    "linkplay": icon_linkplay, "link_qr": link_qr,
 }
 
 

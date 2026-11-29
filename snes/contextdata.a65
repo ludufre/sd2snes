@@ -655,4 +655,17 @@ menu_enttab_tour:
  .byt  0,0,0
  .byt  0,0,0
 
+ .byt  MTYPE_FUNC
+ .word !mtext_cfg_tour_30
+ .byt  ^mtext_cfg_tour_30
+ .word !onboarding_replay_30-1
+ .byt  ^onboarding_replay_30-1
+ .byt  0
+ .byt  0,0,0
+ .word !mdesc_cfg_tour
+ .byt  ^mdesc_cfg_tour
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+
  .byt 0

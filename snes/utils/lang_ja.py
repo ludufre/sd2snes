@@ -132,6 +132,7 @@ TRANSLATIONS = {
     'mtext_cfg_tour_217': 'バージョン2.17から',
     'mtext_cfg_tour_218': 'バージョン2.18から',
     'mtext_cfg_tour_219': 'バージョン2.19から',
+    'mtext_cfg_tour_30': 'バージョン3.0から',
     'mtext_bsx_timesource': 'BS-Xの時計',
     'mtext_bsx_time': '任意の日時',
     'mtext_scic_enable': 'SuperCICを有効化',

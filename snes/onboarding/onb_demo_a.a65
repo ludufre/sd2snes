@@ -17,15 +17,15 @@ onb_demo_tbl:
   .word !onb_demo_gameinfo_on : .byt ^onb_demo_gameinfo_on : .word !onb_demo_gameinfo_on_pal : .byt ^onb_demo_gameinfo_on_pal
   .word !onb_demo_gameinfo_ctx : .byt ^onb_demo_gameinfo_ctx : .word !onb_demo_gameinfo_ctx_pal : .byt ^onb_demo_gameinfo_ctx_pal
   .word !onb_demo_music_on : .byt ^onb_demo_music_on : .word !onb_demo_music_on_pal : .byt ^onb_demo_music_on_pal
-  .word !onb_demo_music_off : .byt ^onb_demo_music_off : .word !onb_demo_music_off_pal : .byt ^onb_demo_music_off_pal
+  .word !onb_demo_music_on : .byt ^onb_demo_music_on : .word !onb_demo_music_off_pal : .byt ^onb_demo_music_off_pal
   .word !onb_demo_random_on : .byt ^onb_demo_random_on : .word !onb_demo_random_on_pal : .byt ^onb_demo_random_on_pal
-  .word !onb_demo_random_off : .byt ^onb_demo_random_off : .word !onb_demo_random_off_pal : .byt ^onb_demo_random_off_pal
+  .word !onb_demo_random_on : .byt ^onb_demo_random_on : .word !onb_demo_random_off_pal : .byt ^onb_demo_random_off_pal
   .word !onb_demo_sfx_on : .byt ^onb_demo_sfx_on : .word !onb_demo_sfx_on_pal : .byt ^onb_demo_sfx_on_pal
-  .word !onb_demo_sfx_off : .byt ^onb_demo_sfx_off : .word !onb_demo_sfx_off_pal : .byt ^onb_demo_sfx_off_pal
+  .word !onb_demo_sfx_on : .byt ^onb_demo_sfx_on : .word !onb_demo_sfx_off_pal : .byt ^onb_demo_sfx_off_pal
   .word !onb_demo_igm_on : .byt ^onb_demo_igm_on : .word !onb_demo_igm_on_pal : .byt ^onb_demo_igm_on_pal
-  .word !onb_demo_igm_off : .byt ^onb_demo_igm_off : .word !onb_demo_igm_off_pal : .byt ^onb_demo_igm_off_pal
+  .word !onb_demo_igm_on : .byt ^onb_demo_igm_on : .word !onb_demo_igm_off_pal : .byt ^onb_demo_igm_off_pal
   .word !onb_demo_savestates_on : .byt ^onb_demo_savestates_on : .word !onb_demo_savestates_on_pal : .byt ^onb_demo_savestates_on_pal
-  .word !onb_demo_savestates_off : .byt ^onb_demo_savestates_off : .word !onb_demo_savestates_off_pal : .byt ^onb_demo_savestates_off_pal
+  .word !onb_demo_savestates_on : .byt ^onb_demo_savestates_on : .word !onb_demo_savestates_off_pal : .byt ^onb_demo_savestates_off_pal
   .word !onb_demo_pad2_on : .byt ^onb_demo_pad2_on : .word !onb_demo_pad2_on_pal : .byt ^onb_demo_pad2_on_pal
   .word !onb_demo_pad2_off : .byt ^onb_demo_pad2_off : .word !onb_demo_pad2_off_pal : .byt ^onb_demo_pad2_off_pal
   .word !onb_demo_msu_on : .byt ^onb_demo_msu_on : .word !onb_demo_msu_on_pal : .byt ^onb_demo_msu_on_pal
@@ -61,7 +61,7 @@ onb_demo_tbl:
   .word !onb_demo_video_on : .byt ^onb_demo_video_on : .word !onb_demo_video_on_pal : .byt ^onb_demo_video_on_pal
   .word !onb_demo_video_off : .byt ^onb_demo_video_off : .word !onb_demo_video_off_pal : .byt ^onb_demo_video_off_pal
   .word !onb_demo_clipmusic_on : .byt ^onb_demo_clipmusic_on : .word !onb_demo_clipmusic_on_pal : .byt ^onb_demo_clipmusic_on_pal
-  .word !onb_demo_clipmusic_off : .byt ^onb_demo_clipmusic_off : .word !onb_demo_clipmusic_off_pal : .byt ^onb_demo_clipmusic_off_pal
+  .word !onb_demo_clipmusic_on : .byt ^onb_demo_clipmusic_on : .word !onb_demo_clipmusic_off_pal : .byt ^onb_demo_clipmusic_off_pal
   .word !onb_demo_cheatlist : .byt ^onb_demo_cheatlist : .word !onb_demo_cheatlist_pal : .byt ^onb_demo_cheatlist_pal
   .word !onb_demo_patchmenu : .byt ^onb_demo_patchmenu : .word !onb_demo_patchmenu_pal : .byt ^onb_demo_patchmenu_pal
   .word !onb_demo_sufami : .byt ^onb_demo_sufami : .word !onb_demo_sufami_pal : .byt ^onb_demo_sufami_pal
@@ -69,7 +69,7 @@ onb_demo_tbl:
   .word !onb_demo_cctime : .byt ^onb_demo_cctime : .word !onb_demo_cctime_pal : .byt ^onb_demo_cctime_pal
   .word !onb_demo_folders : .byt ^onb_demo_folders : .word !onb_demo_folders_pal : .byt ^onb_demo_folders_pal
   .word !onb_demo_sd2snesdir_on : .byt ^onb_demo_sd2snesdir_on : .word !onb_demo_sd2snesdir_on_pal : .byt ^onb_demo_sd2snesdir_on_pal
-  .word !onb_demo_sd2snesdir_off : .byt ^onb_demo_sd2snesdir_off : .word !onb_demo_sd2snesdir_off_pal : .byt ^onb_demo_sd2snesdir_off_pal
+  .word !onb_demo_sd2snesdir_on : .byt ^onb_demo_sd2snesdir_on : .word !onb_demo_sd2snesdir_off_pal : .byt ^onb_demo_sd2snesdir_off_pal
   .word !onb_demo_led : .byt ^onb_demo_led : .word !onb_demo_led_pal : .byt ^onb_demo_led_pal
   .word !onb_demo_clearppu : .byt ^onb_demo_clearppu : .word !onb_demo_clearppu_pal : .byt ^onb_demo_clearppu_pal
   .word !onb_demo_buscompat : .byt ^onb_demo_buscompat : .word !onb_demo_buscompat_pal : .byt ^onb_demo_buscompat_pal
@@ -81,6 +81,11 @@ onb_demo_tbl:
   .word !onb_demo_lang_zh : .byt ^onb_demo_lang_zh : .word !onb_demo_lang_zh_pal : .byt ^onb_demo_lang_zh_pal
   .word !onb_demo_rp2040_cart : .byt ^onb_demo_rp2040_cart : .word !onb_demo_rp2040_cart_pal : .byt ^onb_demo_rp2040_cart_pal
   .word !onb_demo_mouse : .byt ^onb_demo_mouse : .word !onb_demo_mouse_pal : .byt ^onb_demo_mouse_pal
+  .word !onb_demo_linkplay : .byt ^onb_demo_linkplay : .word !onb_demo_linkplay_pal : .byt ^onb_demo_linkplay_pal
+  .word !onb_demo_link_qr : .byt ^onb_demo_link_qr : .word !onb_demo_link_qr_pal : .byt ^onb_demo_link_qr_pal
+  .word !onb_demo_ra_logo : .byt ^onb_demo_ra_logo : .word !onb_demo_ra_logo_pal : .byt ^onb_demo_ra_logo_pal
+  .word !onb_demo_splus_logo : .byt ^onb_demo_splus_logo : .word !onb_demo_splus_logo_pal : .byt ^onb_demo_splus_logo_pal
+  .word !onb_demo_blank : .byt ^onb_demo_blank : .word !onb_demo_blank_pal : .byt ^onb_demo_blank_pal
 
 onb_demo_lang_en_pal:
   .byt $00, $00, $ff, $7f, $ef, $45, $ee, $25, $cf, $21, $8e, $0d, $42, $19, $ad, $14

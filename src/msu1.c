@@ -882,7 +882,7 @@ static void menusfx_close(void) {
    as base_r + src_off, one flat 24-bit byte address).
    ======================================================================= */
 #define MENU_SFX_SLOTS   4
-#define MENU_SFX_WINDOW  0x40000UL  /* the whole free 0xCC0000..0xCFFFFF PSRAM window */
+#define MENU_SFX_WINDOW  0x40000UL  /* the whole free 0xCC0000..0xCFFFFF PSRAM window (0xD70000.. under the tour) */
 typedef struct {
   const char *name;    /* stable static path pointer; 0 = free slot */
   uint32_t    base;    /* PSRAM byte address of the PCM body (set by menusfx_preload) */
@@ -890,6 +890,7 @@ typedef struct {
   int8_t      ready;   /* 1 = preloaded ok, -1 = missing/bad, 0 = not loaded yet */
 } menusfx_slot_t;
 static menusfx_slot_t menusfx_slots[MENU_SFX_SLOTS];  /* .bss: zero-init = all free */
+static uint32_t menusfx_base = SRAM_MENU_SFX_ADDR;    /* the window: SRAM_ONB_SFX_ADDR while the tour runs */
 static uint32_t menusfx_next = SRAM_MENU_SFX_ADDR;    /* bump allocator: next free byte */
 
 /* Keep only L of a body whose channels are identical: the fetcher repeats it on R (sfxdma.v,
@@ -945,7 +946,7 @@ static __attribute__((noinline)) void menusfx_preload(menusfx_slot_t *s) {
      fpga_sfx_play wants, so menu_sfx_play needs no second field. */
   need = ((s->bytelen >> 1) + 3) & ~(uint32_t)3;
   if(!(s->bytelen & 3) && (fpga_sfx_status() & FPGA_SFX_ST_MONO)
-     && need <= (SRAM_MENU_SFX_ADDR + MENU_SFX_WINDOW) - menusfx_next) {
+     && need <= (menusfx_base + MENU_SFX_WINDOW) - menusfx_next) {
     f_lseek(&menusfx_pre_fil, start + MSU_PCM_OFFSET_WAVEDATA);
     if(menusfx_stream_mono(&menusfx_pre_fil, menusfx_next, s->bytelen)) {
       f_close(&menusfx_pre_fil);
@@ -957,7 +958,7 @@ static __attribute__((noinline)) void menusfx_preload(menusfx_slot_t *s) {
     }
   }
   need = (s->bytelen + 3) & ~(uint32_t)3;
-  if(need > (SRAM_MENU_SFX_ADDR + MENU_SFX_WINDOW) - menusfx_next) {
+  if(need > (menusfx_base + MENU_SFX_WINDOW) - menusfx_next) {
     f_close(&menusfx_pre_fil); return;
   }
   s->base = menusfx_next;
@@ -1006,7 +1007,17 @@ void menu_sfx_forget(void) {
      whole window free again (memtest.c overwrites all of it), and a pointer left where
      it stopped would keep handing out space that no longer exists -- after a couple of
      forget/re-preload rounds nothing would fit and every effect would go silent. */
-  menusfx_next = SRAM_MENU_SFX_ADDR;
+  menusfx_next = menusfx_base;
+}
+
+/* Move the effects' window: the tour's image (ONBOARDING_FILENAME, 16 banks) reaches over
+   0xCC0000..0xCFFFFF, so while it runs the effects live at SRAM_ONB_SFX_ADDR (memmap.h).
+   main.c calls this on every menu load after a tour was tried or ran: the old window's
+   bodies are gone either way (a tour load that failed halfway also wrote over them). */
+void menu_sfx_window(uint32_t base) {
+  menu_sfx_stop();
+  menusfx_base = base;
+  menu_sfx_forget();
 }
 
 int menu_sfx_active(void) {

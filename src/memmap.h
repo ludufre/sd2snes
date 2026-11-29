@@ -136,7 +136,12 @@
 #define SRAM_LANG_STAGE_ADDR         (0xD00000L) /* SNES_CMD_LOAD_LANG stages /sd2snes/lang/<code>.bin here for the menu to copy into WRAM $7F; time-shared with the cheat records like the welcome clip (menu mode, nothing else live there at that moment). Lockstep with LANG_STAGE in snes/memmap.i65 */
 #define SRAM_LANG_STAGE_MAX          (0xDF00L)   /* = CJK_LANG_MAX: what fits in $7F2000..$7FFEFF */
 #define SRAM_ONB_WELCOME_ADDR        (0xD00000L)
-#define SRAM_ONB_WELCOME_MAX         (0x100000L)
+#define SRAM_ONB_WELCOME_MAX         (0x70000L)  /* $D0-$D6 (the clip is ~400 KB): $D7-$DA hold the menu effects while the tour runs */
+/* The menu's sound effects while the tour runs (msu1.c menu_sfx_window, main.c): the tour's image
+   takes $C0-$CF, over their usual window (SRAM_MENU_SFX_ADDR), and the tour plays them too. Same
+   256 KB, in the cheat/patch banks the tour leaves idle, between the welcome clip and the directory
+   listing. */
+#define SRAM_ONB_SFX_ADDR            (0xD70000L)
 #define SRAM_DIR_ADDR                (0xDB0000L)
 #define SRAM_DIR_STRINGS_END         (0xE00000L) /* string table may grow to here (SRAM_SAVE_ADDR) */
 /* In-game TAB menu (igmenu.bin) staging base -- bank $C8 is idle in both modes.
@@ -707,6 +712,9 @@ _Static_assert(SRAM_NETBLK_ADDR + 512 <= SRAM_RA_SFX_ADDR && SRAM_RA_SFX_ADDR + 
                "RA_SFX (8 B) must sit between NETBLK and RADIO_BLK");
 _Static_assert(SRAM_NETBLK_ADDR + 512 <= SRAM_LPARM_ADDR && SRAM_LPARM_ADDR + 32 <= SRAM_RA_SFX_ADDR,
                "LPARM (32 B) must sit between NETBLK and RA_SFX");
+_Static_assert(SRAM_ONB_WELCOME_ADDR + SRAM_ONB_WELCOME_MAX <= SRAM_ONB_SFX_ADDR
+               && SRAM_ONB_SFX_ADDR + 0x40000L <= SRAM_DIR_ADDR,
+               "the tour's effect window (256 KB) sits between the welcome clip and the directory listing");
 _Static_assert(SRAM_LP_SAVE_ADDR == SRAM_MENU_SFX_ADDR, "the Link Play save (link_abi.h) is the effect window's start");
 _Static_assert(SRAM_LP_SAVE_ADDR + 0x20000 <= 0xD00000L, "the Link Play save's window (128 KB) stays in the effect window $CC-$CF");
 _Static_assert(SRAM_RADIO_ADDR + 320 <= SRAM_RADIO_DIAG_ADDR && SRAM_RADIO_DIAG_ADDR + 64 <= SRAM_GAMEOPT_ADDR,

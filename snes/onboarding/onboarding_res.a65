@@ -45,6 +45,10 @@ onboarding_replay_219:
   jsr onbr_banks
   bcc onbr_rtl
   jmp @onbg_replay_219_c4
+onboarding_replay_30:
+  jsr onbr_banks
+  bcc onbr_rtl
+  jmp @onbg_replay_30_c4
 onbr_rtl:
   rtl
 

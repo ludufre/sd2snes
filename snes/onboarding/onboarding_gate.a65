@@ -208,6 +208,11 @@ onbg_replay_219_c4:
   php
   rep #$30 : .al : .xl
   lda #$b503
+  bra onboarding_replay
+onbg_replay_30_c4:
+  php
+  rep #$30 : .al : .xl
+  lda #$b504
 onboarding_replay:
   .al : .xl
   phb

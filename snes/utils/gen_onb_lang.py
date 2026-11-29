@@ -129,8 +129,9 @@ for _m in range(3, 19):
                                            for l in LANGS)
 
 # The descriptors in tour order, by name: the base tour's cards (1-32, "and more" last),
-# the 2.17, 2.18 and 2.19 sections (33-40, 41-55 and 56-60: each its separator card, then the release's
-# cards), then the "and more" items (61-68, ONB_MORE_FIRST in onboarding_main.a65). Per language.
+# the 2.17, 2.18, 2.19 and 3.0 sections (33-40, 41-55, 56-60 and 61-72: each its separator card,
+# then the release's cards), then the "and more" items (73-80, ONB_MORE_FIRST in
+# onboarding_main.a65). Per language.
 NAMES = [
   # 1 language
   ('Language', 'Idioma', 'Idioma', 'Sprache', 'Langue', 'Lingua', 'Язык', 'Taal'),
@@ -266,21 +267,64 @@ NAMES = [
   ('Font files', 'Arquivos de fonte', 'Archivos de fuente', 'Schriftdateien', 'Fichiers de police', 'File di font', 'Файлы шрифтов', 'Lettertypebestanden'),
   # 60 the Atari 2600 on the Mk.II too, and the same pad keys on both boards (2.19)
   ('Atari 2600 on the Mk.II', 'Atari 2600 no Mk.II', 'Atari 2600 en el Mk.II', 'Atari 2600 auf dem Mk.II', 'Atari 2600 sur le Mk.II', 'Atari 2600 sul Mk.II', 'Atari 2600 на Mk.II', 'Atari 2600 op de Mk.II'),
-  # 61 the PPU is cleared before every game boots
+  # 61 the 3.0 section: what is new in this release
+  ("What's new in 3.0", 'Novidades da 3.0', 'Novedades de la 3.0', 'Neu in 3.0', 'Nouveautés de la 3.0', 'Novità della 3.0', 'Новое в 3.0', 'Nieuw in 3.0'),
+  # 62 Link Play: a 2-player SNES game over the internet, one console and one sd2snes+ Link each (3.0)
+  ('Link Play',) * 8,
+  # 63 a Game Boy game's link cable over the network, through the sd2snes+ Link (3.0)
+  ('Game Boy link cable', 'Cabo link do Game Boy', 'Cable Link de Game Boy', 'Game-Boy-Linkkabel', 'Câble Link Game Boy', 'Cavo Link Game Boy', 'Линк-кабель Game Boy', 'Game Boy-linkkabel'),
+  # 64 RetroAchievements (3.0, needs the sd2snes+ Link): Settings > Link > RetroAchievements > Account / Enabled;
+  # the list on the game info card (START) and in the in-game menu (X); softcore, no special chip or a DSP.
+  # Its picture: the official RetroAchievements logo (gen_onb_demo.py ra_logo)
+  ('RetroAchievements', 'RetroAchievements', 'RetroAchievements', 'RetroAchievements', 'RetroAchievements', 'RetroAchievements', 'RetroAchievements', 'RetroAchievements'),
+  # 65 saves in the cloud (3.0, needs the sd2snes+ Link): Settings > Link > Cloud account pairs it (a code and a QR);
+  # 3 earlier versions, 500 MB an account, the Web Manager restores, places limited to 800 users (the README).
+  # No picture (gen_onb_demo.py blank): none in the tour shows it
+  ('Saves in the cloud', 'Saves na nuvem', 'Partidas en la nube', 'Spielstände in der Cloud', 'Sauvegardes dans le nuage', 'Salvataggi nel cloud', 'Сохранения в облаке', 'Saves in de cloud'),
+  # 66 internet radio in the menu (3.0, needs the sd2snes+ Link): Settings > Link > Radio; A opens the station
+  # list (your own from the Link's WebUI first, then the GamesDB's) and plays the one picked, B stops; a game
+  # stops it
+  ('Internet radio', 'Rádio de internet', 'Radio por internet', 'Internetradio', 'Radio par internet', 'Radio via internet', 'Интернет-радио', 'Internetradio'),
+  # 67 Satellaview (3.0, needs the sd2snes+ Link): the BS-X town receives broadcasts over the internet; Settings >
+  # Link > Satellaview: the source (GamesDB, Satellaview+, /sd2snes/bsx/) and the schedule; your own BS-X dump.
+  # Its picture: the official Satellaview+ logo (gen_onb_demo.py splus_logo)
+  ('Satellaview', 'Satellaview', 'Satellaview', 'Satellaview', 'Satellaview', 'Satellaview', 'Satellaview', 'Satellaview'),
+  # 68 firmware updates (3.0, needs the sd2snes+ Link): Settings > Link > Firmware updates installs a version of the
+  # sd2snes+ or of the Link (then a power cycle; music, themes, saves and settings stay); the Link updates itself.
+  # No picture (gen_onb_demo.py blank)
+  ('Firmware updates', 'Atualizações de firmware', 'Actualizaciones de firmware', 'Firmware-Updates', 'Mises à jour du firmware', 'Aggiornamenti firmware', 'Обновления прошивки', 'Firmware-updates'),
+  # 69 cloud patches (3.0, needs the sd2snes+ Link): Y on a game in the browser > Cloud patches...: the cloud's
+  # translations and romhacks for that ROM (romhacking.net, Romhack Plaza), installed next to it.
+  # No picture (gen_onb_demo.py blank)
+  ('Cloud patches', 'Patches na nuvem', 'Parches en la nube', 'Patches aus der Cloud', 'Patchs du cloud', 'Patch dal cloud', 'Патчи из облака', 'Patches uit de cloud'),
+  # 70 restoring a save from the cloud (3.0, needs the sd2snes+ Link paired and online): A on a slot of the
+  # saves screen > Restore from the cloud: the cloud's copies of the game's slots (the current one and up to
+  # 3 earlier ones of each), the cursor on the slot picked; A writes the copy onto the slot, only the card
+  # changes (snes/savescv.a65). No picture (gen_onb_demo.py blank)
+  ('Restore saves from the cloud', 'Restaurar saves da nuvem', 'Restaurar desde la nube', 'Spielstände zurückholen', 'Restaurer depuis le nuage', 'Ripristino dal cloud', 'Восстановление из облака', 'Herstellen uit de cloud'),
+  # 71 search ROMs (3.0, needs the sd2snes+ Link): Main menu > Search ROMs finds a game by words of its name in the
+  # card's ROM index (/sd2snes/romindex.rix, which the Link writes: Settings > Link > Index ROMs, or the Link's web
+  # page), A on a name walks the browser to it (snes/romsrch.a65); the same index marks, in Settings > Link > Link
+  # Play, the games the card has, and A on one opens its room (snes/lpglist.a65). No picture (gen_onb_demo.py blank)
+  ('Search ROMs', 'Buscar ROM', 'Buscar ROM', 'ROM suchen', 'Chercher une ROM', 'Cerca ROM', 'Поиск ROM', 'ROM zoeken'),
+  # 72 the sd2snes+ Link itself (3.0): the QR code of its page (gen_onb_art.py LINK_QR) and the address under
+  # it (ONB_FF_URL), for whoever has no Link yet
+  ('Meet the sd2snes+ Link', 'Conheça o sd2snes+ Link', 'Conoce el sd2snes+ Link', 'Mehr zum sd2snes+ Link', 'Découvre le sd2snes+ Link', 'Scopri il sd2snes+ Link', 'Знакомьтесь: sd2snes+ Link', 'Over de sd2snes+ Link'),
+  # 73 the PPU is cleared before every game boots
   ('Clear PPU on boot', 'Limpar PPU no boot', 'Limpiar PPU al arrancar', 'PPU beim Start löschen', 'Effacer le PPU au boot', "Pulisci PPU all'avvio", 'Очистка PPU при загрузке', 'Leeg PPU bij starten'),
-  # 62 bus timing compat
+  # 74 bus timing compat
   ('Bus timing compat', 'Compat. de barramento', 'Compat. de bus', 'Bus-Timing-Kompat.', 'Compat. timing bus', 'Compat. timing bus', 'Совместимость шины', 'Compat. bustiming'),
-  # 63 the hardware model in System Information
+  # 75 the hardware model in System Information
   ('Hardware model', 'Modelo do hardware', 'Modelo de hardware', 'Hardware-Modell', 'Modèle du matériel', "Modello dell'hardware", 'Модель картриджа', 'Hardwaremodel'),
-  # 64 BS-X and the Memory Pack
+  # 76 BS-X and the Memory Pack
   ('BS-X and Memory Pack', 'BS-X e Memory Pack', 'BS-X y Memory Pack', 'BS-X und Memory Pack', 'BS-X et Memory Pack', 'BS-X e Memory Pack', 'BS-X и Memory Pack', 'BS-X en Memory Pack'),
-  # 65 delete files and saves
+  # 77 delete files and saves
   ('Delete files and saves', 'Apagar arquivos e saves', 'Borrar archivos y saves', 'Dateien/Saves löschen', 'Effacer fichiers/saves', 'Eliminare file e save', 'Удалить файлы/сохранения', 'Bestanden/saves wissen'),
-  # 66 missing BIOS warning
+  # 78 missing BIOS warning
   ('Missing BIOS warning', 'Aviso de BIOS faltando', 'Aviso de BIOS que falta', 'Fehlendes BIOS melden', 'Alerte de BIOS manquant', 'Avviso di BIOS mancante', 'Инфо: BIOS не найден', 'Melding: BIOS ontbreekt'),
-  # 67 the clock question on boot and the date format
+  # 79 the clock question on boot and the date format
   ('Clock and date', 'Relógio e data', 'Reloj y fecha', 'Uhr und Datum', 'Horloge et date', 'Orologio e data', 'Дата и время', 'Klok en datum'),
-  # 68 a description for each option
+  # 80 a description for each option
   ('Option descriptions', 'Descrição das opções', 'Descripción de opciones', 'Optionsbeschreibungen', 'Description des options', 'Descrizione opzioni', 'Описание опций настроек', 'Uitleg bij opties'),
 ]
 
@@ -832,7 +876,139 @@ TEXTS = [
    "I giochi Atari 2600 ora girano anche sul |sd2snes Mk.II|, con un core tutto suo. E su entrambe le schede il controller funziona allo stesso modo: [L] cambia la difficoltà (Easy, Normal, Hard), [R] mette in pausa, [X] alterna Colore e B/N, [Y] cambia la tavolozza, ognuno con il nome sullo schermo. Agiscono al rilascio e solo da soli, quindi le combo non cambiano mai un'impostazione.",
    'Игры Atari 2600 теперь идут и на |sd2snes Mk.II|, на собственном ядре. А на обеих платах кнопки работают одинаково: [L] меняет сложность (Easy, Normal, Hard), [R] ставит паузу, [X] переключает цветной и чёрно-белый режим, [Y] меняет палитру, название каждой настройки видно на экране. Кнопки срабатывают при отпускании и только поодиночке, поэтому комбинации никогда не меняют настройки.',
    "Atari 2600-spellen draaien nu ook op de |sd2snes Mk.II|, met een eigen core. En op beide borden werkt de controller hetzelfde: [L] wisselt de moeilijkheid (Easy, Normal, Hard), [R] pauzeert, [X] wisselt Kleur en Z/W, [Y] het palet, elk met de naam op het scherm. Ze werken bij loslaten en alleen los, dus combo's veranderen nooit een instelling."),
-  # 61 the PPU is cleared before every game boots
+  # 61 the 3.0 section: what is new in this release
+  ('Version 3.0 is out. The next cards show what is new.',
+   'A versão 3.0 chegou. Os próximos cards mostram o que há de novo.',
+   'Ya está aquí la versión 3.0. Las siguientes pantallas muestran las novedades.',
+   'Version 3.0 ist da. Die nächsten Karten zeigen, was neu ist.',
+   'La version 3.0 est là. Les prochains écrans montrent les nouveautés.',
+   'La versione 3.0 è arrivata. Le prossime schede mostrano le novità.',
+   'Вышла версия 3.0. На следующих страницах показано, что нового.',
+   'Versie 3.0 is er. De volgende kaarten tonen wat er nieuw is.'),
+  # 62 Link Play (3.0): [Y] on a SNES game > Play online: Create a room shows the code, the other
+  # player joins with it on the same game, the Link starts the game on both (snes/room.a65); the
+  # cloud account row pairs the Link (rooms need it) and Link Play lists the games
+  # (snes/lpgames.a65), both in Settings > Link
+  ("Two consoles, each with an |sd2snes+ Link| on Wi-Fi, play the same SNES game over the internet, each player on the controller in port 1 of their console. Press [Y] on the game and pick {lpctx}: {lpcreate} shows a 6-character code on the TV, and the other player picks {lpjoin} on the same game and types it. Both consoles then start the game on their own, and nothing of the match is written to the card. In {mm} > {linkrow}, {cloudrow} pairs the Link with your account, which rooms need, and {lpgames} lists the games.",
+   'Dois consoles, cada um com um |sd2snes+ Link| no Wi-Fi, jogam o mesmo jogo de SNES pela internet, cada jogador com o controle na porta 1 do seu console. Aperte [Y] no jogo e escolha {lpctx}: {lpcreate} mostra na TV um código de 6 caracteres, e o outro jogador escolhe {lpjoin} no mesmo jogo e digita o código. Depois os dois consoles iniciam o jogo sozinhos, e nada da partida é gravado no cartão. Em {mm} > {linkrow}, {cloudrow} pareia o Link com a sua conta, que as salas pedem, e {lpgames} lista os jogos.',
+   'Dos consolas, cada una con un |sd2snes+ Link| en el Wi-Fi, juegan al mismo juego de SNES por internet, cada jugador con el mando del puerto 1 de su consola. Pulsa [Y] en el juego y elige {lpctx}: {lpcreate} muestra en la TV un código de 6 caracteres, y el otro jugador elige {lpjoin} en el mismo juego y lo escribe. Luego las dos consolas inician el juego solas, y nada de la partida se graba en la tarjeta. En {mm} > {linkrow}, {cloudrow} vincula el Link a tu cuenta, que las salas necesitan, y {lpgames} muestra los juegos.',
+   'Zwei Konsolen, jede mit einem |sd2snes+ Link| im WLAN, spielen dasselbe SNES-Spiel über das Internet, jeder Spieler mit dem Controller an Port 1 seiner Konsole. [Y] auf dem Spiel drücken und {lpctx} wählen: {lpcreate} zeigt einen 6-stelligen Code auf dem Fernseher, der andere Spieler wählt {lpjoin} beim selben Spiel und gibt ihn ein. Dann starten beide Konsolen das Spiel von selbst, und nichts aus der Partie wird auf die Karte geschrieben. Unter {mm} > {linkrow} koppelt {cloudrow} den Link mit deinem Konto, das die Räume brauchen, und {lpgames} listet die Spiele.',
+   "Deux consoles, chacune avec un |sd2snes+ Link| en Wi-Fi, jouent au même jeu SNES par internet, chaque joueur avec la manette du port 1 de sa console. Appuie sur [Y] sur le jeu et choisis {lpctx} : {lpcreate} affiche un code de 6 caractères sur la télé, et l'autre joueur choisit {lpjoin} sur le même jeu et le saisit. Les deux consoles lancent ensuite le jeu toutes seules, et rien de la partie n'est écrit sur la carte. Dans {mm} > {linkrow}, {cloudrow} associe le Link à ton compte, nécessaire aux salles, et {lpgames} liste les jeux.",
+   "Due console, ognuna con un |sd2snes+ Link| in Wi-Fi, giocano allo stesso gioco SNES via internet, ogni giocatore con il controller nella porta 1 della sua console. Premi [Y] sul gioco e scegli {lpctx}: {lpcreate} mostra sulla TV un codice di 6 caratteri, e l'altro giocatore sceglie {lpjoin} sullo stesso gioco e lo digita. Poi le due console avviano il gioco da sole, e niente della partita viene scritto sulla scheda. In {mm} > {linkrow}, {cloudrow} associa il Link al tuo account, che le stanze richiedono, e {lpgames} elenca i giochi.",
+   'Две консоли, каждая со своим |sd2snes+ Link| в сети Wi-Fi, играют в одну и ту же игру SNES через интернет, каждый игрок на контроллере в порту 1 своей консоли. Нажмите [Y] на игре и выберите {lpctx}: {lpcreate} показывает на экране код из 6 символов, а второй игрок выбирает {lpjoin} в той же игре и вводит его. Затем обе консоли сами запускают игру, и ничего из партии не записывается на карту памяти. В {mm} > {linkrow} пункт {cloudrow} привязывает Link к вашему аккаунту, без которого комнаты не работают, а {lpgames} показывает список игр.',
+   'Twee consoles, elk met een |sd2snes+ Link| op wifi, spelen hetzelfde SNES-spel via internet, elke speler met de controller in poort 1 van zijn console. Druk op [Y] op het spel en kies {lpctx}: {lpcreate} toont een code van 6 tekens op de tv, en de andere speler kiest {lpjoin} bij hetzelfde spel en typt die in. Daarna starten beide consoles het spel vanzelf, en niets van de partij wordt op de kaart geschreven. In {mm} > {linkrow} koppelt {cloudrow} de Link aan je account, dat de kamers nodig hebben, en {lpgames} toont de spellen.'),
+  # 63 the Game Boy link cable (3.0): [Y] on a Game Boy game > Link cable (the same room steps, the
+  # Link boots the game on both: room.a65 rm_k_gbg), and Settings > Link > Link cable (snes/gblink.a65):
+  # a room that outlives a game, the two local modes (same network, no account, also BGB); Game Boy
+  # Color games link too, on the Mk.III (the Game Boy Color core)
+  ("Game Boy games that use the link cable play between two consoles, each with an |sd2snes+ Link|: the Link takes the cable's place. Press [Y] on the Game Boy game and pick {gblrow}: the room works like Link Play's, and the Link starts the game on both consoles. In {mm} > {linkrow} > {gblrow}, a room stays open while you change games, and {gblhost} and {gblconn} link two consoles on the same network with no account, or a console to |BGB| on a computer. Game Boy Color games link too, only on the |sd2snes Mk.III|.",
+   'Jogos de Game Boy com cabo link jogam entre dois consoles, cada um com um |sd2snes+ Link|: o Link faz o papel do cabo. Aperte [Y] no jogo de Game Boy e escolha {gblrow}: a sala funciona como a do Link Play, e o Link inicia o jogo nos dois consoles. Em {mm} > {linkrow} > {gblrow}, a sala continua aberta enquanto você troca de jogo, e {gblhost} e {gblconn} ligam dois consoles na mesma rede, sem conta, ou um console ao |BGB| no computador. Jogos de Game Boy Color também usam o cabo link, só no |sd2snes Mk.III|.',
+   'Los juegos de Game Boy con cable Link se juegan entre dos consolas, cada una con un |sd2snes+ Link|: el Link hace de cable. Pulsa [Y] en el juego de Game Boy y elige {gblrow}: la sala funciona como la de Link Play, y el Link inicia el juego en las dos consolas. En {mm} > {linkrow} > {gblrow}, la sala sigue abierta mientras cambias de juego, y {gblhost} y {gblconn} unen dos consolas de la misma red, sin cuenta, o una consola con |BGB| en el ordenador. Los juegos de Game Boy Color también usan el cable Link, solo en el |sd2snes Mk.III|.',
+   'Game-Boy-Spiele mit Linkkabel laufen zwischen zwei Konsolen, jede mit einem |sd2snes+ Link|: der Link ersetzt das Kabel. [Y] auf dem Game-Boy-Spiel drücken und {gblrow} wählen: der Raum funktioniert wie bei Link Play, und der Link startet das Spiel auf beiden Konsolen. Unter {mm} > {linkrow} > {gblrow} bleibt ein Raum offen, während du das Spiel wechselst, und {gblhost} und {gblconn} verbinden zwei Konsolen im selben Netz ohne Konto, oder eine Konsole mit |BGB| auf dem Computer. Game-Boy-Color-Spiele nutzen das Linkkabel auch, nur auf dem |sd2snes Mk.III|.',
+   "Les jeux Game Boy avec câble Link se jouent entre deux consoles, chacune avec un |sd2snes+ Link| : le Link remplace le câble. Appuie sur [Y] sur le jeu Game Boy et choisis {gblrow} : la salle marche comme celle de Link Play, et le Link lance le jeu sur les deux consoles. Dans {mm} > {linkrow} > {gblrow}, une salle reste ouverte quand tu changes de jeu, et {gblhost} et {gblconn} relient deux consoles du même réseau, sans compte, ou une console à |BGB| sur un ordinateur. Les jeux Game Boy Color utilisent aussi le câble Link, seulement sur le |sd2snes Mk.III|.",
+   'I giochi Game Boy con cavo Link si giocano tra due console, ognuna con un |sd2snes+ Link|: il Link fa da cavo. Premi [Y] sul gioco Game Boy e scegli {gblrow}: la stanza funziona come quella di Link Play, e il Link avvia il gioco su entrambe le console. In {mm} > {linkrow} > {gblrow} la stanza resta aperta mentre cambi gioco, e {gblhost} e {gblconn} collegano due console sulla stessa rete, senza account, o una console a |BGB| su un computer. Anche i giochi Game Boy Color usano il cavo Link, solo sul |sd2snes Mk.III|.',
+   'Игры Game Boy с линк-кабелем работают между двумя консолями, у каждой свой |sd2snes+ Link|: Link заменяет кабель. Нажмите [Y] на игре Game Boy и выберите {gblrow}: комната работает как в Link Play, и Link сам запускает игру на обеих консолях. В {mm} > {linkrow} > {gblrow} комната остаётся открытой, пока вы меняете игру, а {gblhost} и {gblconn} соединяют две консоли в одной сети без аккаунта или консоль с |BGB| на компьютере. Игры Game Boy Color тоже работают с линк-кабелем, но только на |sd2snes Mk.III|.',
+   'Game Boy-spellen met een linkkabel spelen tussen twee consoles, elk met een |sd2snes+ Link|: de Link is de kabel. Druk op [Y] op het Game Boy-spel en kies {gblrow}: de kamer werkt zoals bij Link Play, en de Link start het spel op beide consoles. In {mm} > {linkrow} > {gblrow} blijft een kamer open terwijl je van spel wisselt, en {gblhost} en {gblconn} verbinden twee consoles op hetzelfde netwerk, zonder account, of een console met |BGB| op een computer. Game Boy Color-spellen gebruiken de linkkabel ook, alleen op de |sd2snes Mk.III|.'),
+  # 64 RetroAchievements (3.0, needs the sd2snes+ Link): Settings > Link > RetroAchievements > Account / Enabled;
+  # the list on the game info card (START) and in the in-game menu (X); softcore, no special chip or a DSP.
+  # Its picture: the official RetroAchievements logo (gen_onb_demo.py ra_logo)
+  ("With an |sd2snes+ Link| on the cartridge's USB port, the console earns RetroAchievements. Sign in from the TV in {mm} > {linkrow} > {rarow} > {raacc} and turn on {raen}: the Link records each unlock on your profile. [START] on the game info card and [X] in the in-game menu list the achievements. For now softcore only, in games with no special chip or with a DSP.",
+   'Com um |sd2snes+ Link| na porta USB do cartucho, o console ganha conquistas do RetroAchievements. Entre na conta pela TV em {mm} > {linkrow} > {rarow} > {raacc} e ligue {raen}: o Link registra cada conquista no seu perfil. [START] na ficha do jogo e [X] no menu in-game listam as conquistas. Por enquanto só em softcore, em jogos sem chip especial ou com DSP.',
+   'Con un |sd2snes+ Link| en el puerto USB del cartucho, la consola gana logros de RetroAchievements. Inicia sesión desde la TV en {mm} > {linkrow} > {rarow} > {raacc} y activa {raen}: el Link registra cada logro en tu perfil. [START] en la ficha del juego y [X] en el menú en el juego muestran los logros. Por ahora solo en softcore, en juegos sin chip especial o con DSP.',
+   'Mit einem |sd2snes+ Link| am USB-Port des Moduls sammelt die Konsole Erfolge von RetroAchievements. Melde dich am Fernseher an unter {mm} > {linkrow} > {rarow} > {raacc} und schalte {raen} ein: der Link trägt jeden Erfolg in dein Profil ein. [START] auf der Spiel-Infokarte und [X] im Ingame-Menü zeigen die Erfolge. Vorerst nur Softcore, in Spielen ohne Spezialchip oder mit DSP.',
+   "Avec un |sd2snes+ Link| sur le port USB de la cartouche, la console gagne des succès RetroAchievements. Connecte-toi depuis la télé dans {mm} > {linkrow} > {rarow} > {raacc} et active {raen} : le Link enregistre chaque succès sur ton profil. [START] sur la fiche du jeu et [X] dans le menu en jeu listent les succès. Pour l'instant en softcore seulement, dans les jeux sans puce spéciale ou avec un DSP.",
+   'Con un |sd2snes+ Link| sulla porta USB della cartuccia, la console ottiene gli obiettivi di RetroAchievements. Accedi dalla TV in {mm} > {linkrow} > {rarow} > {raacc} e attiva {raen}: il Link registra ogni obiettivo sul tuo profilo. [START] sulla scheda del gioco e [X] nel menu in gioco mostrano gli obiettivi. Per ora solo in softcore, nei giochi senza chip speciali o con DSP.',
+   'С |sd2snes+ Link| в USB-порту картриджа консоль получает достижения RetroAchievements. Войдите в аккаунт с телевизора: {mm} > {linkrow} > {rarow} > {raacc}, и включите {raen}: Link записывает каждое достижение в ваш профиль. [START] в информации об игре и [X] в меню в игре показывают список достижений. Пока только softcore, в играх без спецчипа или с DSP.',
+   'Met een |sd2snes+ Link| op de USB-poort van de cartridge verdient de console RetroAchievements-prestaties. Log op de tv in via {mm} > {linkrow} > {rarow} > {raacc} en zet {raen} aan: de Link zet elke prestatie op je profiel. [START] in de spelinfo en [X] in het in-game menu tonen de prestaties. Voorlopig alleen softcore, in spellen zonder speciale chip of met een DSP.'),
+  # 65 saves in the cloud (3.0, needs the sd2snes+ Link): Settings > Link > Cloud account pairs it (a code and a QR);
+  # 3 earlier versions, 500 MB an account, the Web Manager restores, places limited to 800 users (the README).
+  # No picture (gen_onb_demo.py blank): none in the tour shows it
+  ("With an |sd2snes+ Link| on the cartridge's USB port, every save a game writes goes up to the cloud by itself, with savestates, cheats, patches and |config.yml| (never ROMs). Pair the Link in {mm} > {linkrow} > {cloudrow}: the TV shows a code and a QR. The cloud keeps 3 earlier versions of each file, 500 MB per account, and the |Web Manager| restores them. Places are limited to 800 users.",
+   'Com um |sd2snes+ Link| na porta USB do cartucho, cada save que o jogo grava sobe sozinho para a nuvem, junto com savestates, cheats, patches e o |config.yml| (ROMs nunca). Pareie o Link em {mm} > {linkrow} > {cloudrow}: a TV mostra um código e um QR. A nuvem guarda 3 versões anteriores de cada arquivo, 500 MB por conta, e o |Web Manager| as restaura. Vagas limitadas a 800 usuários.',
+   'Con un |sd2snes+ Link| en el puerto USB del cartucho, cada partida que guarda un juego sube sola a la nube, con savestates, cheats, parches y |config.yml| (nunca ROMs). Vincula el Link en {mm} > {linkrow} > {cloudrow}: la TV muestra un código y un QR. La nube guarda 3 versiones anteriores de cada archivo, 500 MB por cuenta, y el |Web Manager| las restaura. Plazas limitadas a 800 usuarios.',
+   'Mit einem |sd2snes+ Link| am USB-Port des Moduls geht jeder Spielstand, den ein Spiel schreibt, von selbst in die Cloud, mit Savestates, Cheats, Patches und |config.yml| (nie ROMs). Kopple den Link unter {mm} > {linkrow} > {cloudrow}: der Fernseher zeigt einen Code und einen QR-Code. Die Cloud behält 3 ältere Versionen jeder Datei, 500 MB pro Konto, und der |Web Manager| stellt sie wieder her. Die Plätze sind auf 800 Nutzer begrenzt.',
+   "Avec un |sd2snes+ Link| sur le port USB de la cartouche, chaque sauvegarde qu'un jeu écrit part toute seule dans le nuage, avec les savestates, les cheats, les patchs et |config.yml| (jamais les ROMs). Associe le Link dans {mm} > {linkrow} > {cloudrow} : la télé affiche un code et un QR. Le nuage garde 3 versions précédentes de chaque fichier, 500 Mo par compte, et le |Web Manager| les restaure. Places limitées à 800 utilisateurs.",
+   'Con un |sd2snes+ Link| sulla porta USB della cartuccia, ogni salvataggio scritto da un gioco va da solo nel cloud, con savestate, cheat, patch e |config.yml| (mai le ROM). Associa il Link in {mm} > {linkrow} > {cloudrow}: la TV mostra un codice e un QR. Il cloud conserva 3 versioni precedenti di ogni file, 500 MB per account, e il |Web Manager| le ripristina. Posti limitati a 800 utenti.',
+   'С |sd2snes+ Link| в USB-порту картриджа каждое сохранение игры само уходит в облако, вместе с сейвстейтами, читами, патчами и |config.yml| (ROM никогда). Привяжите Link в {mm} > {linkrow} > {cloudrow}: на экране появятся код и QR-код. Облако хранит 3 прошлые версии каждого файла, 500 МБ на аккаунт, а |Web Manager| их восстанавливает. Мест не больше 800.',
+   "Met een |sd2snes+ Link| op de USB-poort van de cartridge gaat elke save die een spel schrijft vanzelf naar de cloud, met savestates, cheats, patches en |config.yml| (nooit ROM's). Koppel de Link in {mm} > {linkrow} > {cloudrow}: de tv toont een code en een QR-code. De cloud bewaart 3 eerdere versies van elk bestand, 500 MB per account, en de |Web Manager| zet ze terug. Plaatsen zijn beperkt tot 800 gebruikers."),
+  # 66 internet radio in the menu (3.0, needs the sd2snes+ Link): Settings > Link > Radio; A opens the station
+  # list (your own from the Link's WebUI first, then the GamesDB's) and plays the one picked, B stops; a game
+  # stops it
+  ("With an |sd2snes+ Link| on the cartridge's USB port, the menu plays internet radio, in {mm} > {linkrow} > {radio}. [A] opens the list of stations, yours first (added on the Link's |WebUI|), then those of a list on the |GamesDB|, and plays the one you pick. The screen shows the station and the song, and [B] stops. Opening a game stops the radio.",
+   'Com um |sd2snes+ Link| na porta USB do cartucho, o menu toca rádio da internet, em {mm} > {linkrow} > {radio}. [A] abre a lista de estações, as suas primeiro (adicionadas na |WebUI| do Link), depois as de uma lista no |GamesDB|, e toca a escolhida. A tela mostra a estação e a música, e [B] para. Abrir um jogo para o rádio.',
+   'Con un |sd2snes+ Link| en el puerto USB del cartucho, el menú reproduce radio por internet, en {mm} > {linkrow} > {radio}. [A] abre la lista de emisoras, primero las tuyas (añadidas en la |WebUI| del Link), luego las de una lista en el |GamesDB|, y pone la elegida. La pantalla muestra la emisora y la canción, y [B] la para. Abrir un juego detiene la radio.',
+   'Mit einem |sd2snes+ Link| am USB-Port des Moduls spielt das Menü Internetradio, unter {mm} > {linkrow} > {radio}. [A] öffnet die Senderliste, zuerst deine eigenen (in der |WebUI| des Link hinzugefügt), dann die aus einer Liste in der |GamesDB|, und spielt den gewählten. Der Bildschirm zeigt Sender und Titel, [B] stoppt. Beim Start eines Spiels endet das Radio.',
+   "Avec un |sd2snes+ Link| sur le port USB de la cartouche, le menu joue la radio par internet, dans {mm} > {linkrow} > {radio}. [A] ouvre la liste des stations, les tiennes d'abord (ajoutées dans la |WebUI| du Link), puis celles d'une liste sur la |GamesDB|, et joue celle choisie. L'écran affiche la station et le morceau, et [B] arrête. Lancer un jeu coupe la radio.",
+   'Con un |sd2snes+ Link| sulla porta USB della cartuccia, il menu riproduce la radio via internet, in {mm} > {linkrow} > {radio}. [A] apre la lista delle stazioni, prima le tue (aggiunte nella |WebUI| del Link), poi quelle di una lista sul |GamesDB|, e suona quella scelta. Lo schermo mostra la stazione e il brano, e [B] ferma. Avviare un gioco ferma la radio.',
+   'С |sd2snes+ Link| в USB-порту картриджа меню играет интернет-радио: {mm} > {linkrow} > {radio}. [A] открывает список станций: сначала ваши (добавленные в |WebUI| Link), потом станции из списка в |GamesDB|, и включает выбранную. На экране видны станция и песня, [B] останавливает. При запуске игры радио выключается.',
+   'Met een |sd2snes+ Link| op de USB-poort van de cartridge speelt het menu internetradio af, in {mm} > {linkrow} > {radio}. [A] opent de lijst met zenders, eerst je eigen (toegevoegd in de |WebUI| van de Link), dan die uit een lijst in de |GamesDB|, en speelt de gekozen zender. Het scherm toont de zender en het nummer, en [B] stopt. Een spel starten stopt de radio.'),
+  # 67 Satellaview (3.0, needs the sd2snes+ Link): the BS-X town receives broadcasts over the internet; Settings >
+  # Link > Satellaview: the source (GamesDB, Satellaview+, /sd2snes/bsx/) and the schedule; your own BS-X dump.
+  # Its picture: the official Satellaview+ logo (gen_onb_demo.py splus_logo)
+  ("With an |sd2snes+ Link| on the cartridge's USB port, the BS-X town receives broadcasts again, over the internet, as if they came from the satellite. In {mm} > {linkrow} > {bsx}, pick the source (the |GamesDB|, the public |Satellaview+| broadcast or |/sd2snes/bsx/| on the card) and see the day's schedule. It needs your own BS-X dump on the card.",
+   'Com um |sd2snes+ Link| na porta USB do cartucho, a cidade do BS-X volta a receber transmissões, pela internet, como se viessem do satélite. Em {mm} > {linkrow} > {bsx}, escolha a fonte (o |GamesDB|, a transmissão pública do |Satellaview+| ou |/sd2snes/bsx/| no cartão) e veja a programação do dia. Precisa do seu próprio dump do BS-X no cartão.',
+   'Con un |sd2snes+ Link| en el puerto USB del cartucho, la ciudad del BS-X vuelve a recibir transmisiones, por internet, como si llegaran del satélite. En {mm} > {linkrow} > {bsx}, elige la fuente (el |GamesDB|, la emisión pública de |Satellaview+| o |/sd2snes/bsx/| en la tarjeta) y mira la programación del día. Necesita tu propio dump del BS-X en la tarjeta.',
+   'Mit einem |sd2snes+ Link| am USB-Port des Moduls empfängt die BS-X-Stadt wieder Übertragungen, über das Internet, als kämen sie vom Satelliten. Unter {mm} > {linkrow} > {bsx} wählst du die Quelle (die |GamesDB|, die öffentliche Übertragung von |Satellaview+| oder |/sd2snes/bsx/| auf der Karte) und siehst das Tagesprogramm. Dafür brauchst du deinen eigenen BS-X-Dump auf der Karte.',
+   'Avec un |sd2snes+ Link| sur le port USB de la cartouche, la ville du BS-X reçoit de nouveau des diffusions, par internet, comme si elles venaient du satellite. Dans {mm} > {linkrow} > {bsx}, choisis la source (la |GamesDB|, la diffusion publique de |Satellaview+| ou |/sd2snes/bsx/| sur la carte) et vois le programme du jour. Il faut ton propre dump du BS-X sur la carte.',
+   'Con un |sd2snes+ Link| sulla porta USB della cartuccia, la città del BS-X riceve di nuovo le trasmissioni, via internet, come se arrivassero dal satellite. In {mm} > {linkrow} > {bsx} scegli la fonte (il |GamesDB|, la trasmissione pubblica di |Satellaview+| o |/sd2snes/bsx/| sulla scheda) e vedi il palinsesto del giorno. Serve il tuo dump del BS-X sulla scheda.',
+   'С |sd2snes+ Link| в USB-порту картриджа город BS-X снова принимает трансляции, через интернет, как будто со спутника. В {mm} > {linkrow} > {bsx} выберите источник (|GamesDB|, открытая трансляция |Satellaview+| или |/sd2snes/bsx/| на карте) и посмотрите программу на день. Нужен ваш собственный дамп BS-X на карте.',
+   'Met een |sd2snes+ Link| op de USB-poort van de cartridge ontvangt de BS-X-stad weer uitzendingen, via internet, alsof ze van de satelliet komen. Kies in {mm} > {linkrow} > {bsx} de bron (de |GamesDB|, de openbare uitzending van |Satellaview+| of |/sd2snes/bsx/| op de kaart) en bekijk het programma van de dag. Je eigen BS-X-dump moet op de kaart staan.'),
+  # 68 firmware updates (3.0, needs the sd2snes+ Link): Settings > Link > Firmware updates installs a version of the
+  # sd2snes+ or of the Link (then a power cycle; music, themes, saves and settings stay); the Link updates itself.
+  # No picture (gen_onb_demo.py blank)
+  ("With an |sd2snes+ Link| on the cartridge's USB port, {mm} > {linkrow} > {fwrow} shows the installed and the newest versions of the |sd2snes+| and of the Link, and installs the one you pick. Then switch the console off and on. Music, themes, saves and settings stay. The Link also updates its own firmware over the internet, by itself.",
+   'Com um |sd2snes+ Link| na porta USB do cartucho, {mm} > {linkrow} > {fwrow} mostra a versão instalada e a mais nova do |sd2snes+| e do Link, e instala a que você escolher. Depois desligue e ligue o console. Músicas, temas, saves e configurações ficam. O Link também atualiza o próprio firmware pela internet, sozinho.',
+   'Con un |sd2snes+ Link| en el puerto USB del cartucho, {mm} > {linkrow} > {fwrow} muestra la versión instalada y la más nueva del |sd2snes+| y del Link, e instala la que elijas. Después apaga y enciende la consola. La música, los temas, las partidas y los ajustes se quedan. El Link además actualiza su propio firmware por internet, solo.',
+   'Mit einem |sd2snes+ Link| am USB-Port des Moduls zeigt {mm} > {linkrow} > {fwrow} die installierte und die neueste Version des |sd2snes+| und des Link und installiert die gewählte. Danach die Konsole aus- und einschalten. Musik, Themes, Spielstände und Einstellungen bleiben. Der Link aktualisiert außerdem seine eigene Firmware über das Internet, von selbst.',
+   'Avec un |sd2snes+ Link| sur le port USB de la cartouche, {mm} > {linkrow} > {fwrow} affiche la version installée et la plus récente du |sd2snes+| et du Link, et installe celle que tu choisis. Éteins et rallume ensuite la console. Musiques, thèmes, sauvegardes et réglages restent. Le Link met aussi à jour son propre firmware par internet, tout seul.',
+   'Con un |sd2snes+ Link| sulla porta USB della cartuccia, {mm} > {linkrow} > {fwrow} mostra la versione installata e la più recente del |sd2snes+| e del Link, e installa quella scelta. Poi spegni e riaccendi la console. Musica, temi, salvataggi e impostazioni restano. Il Link aggiorna anche il proprio firmware via internet, da solo.',
+   'С |sd2snes+ Link| в USB-порту картриджа пункт {mm} > {linkrow} > {fwrow} показывает установленную и самую новую версии |sd2snes+| и Link и устанавливает выбранную. Затем выключите и включите консоль. Музыка, темы, сохранения и настройки остаются. Link также сам обновляет свою прошивку через интернет.',
+   "Met een |sd2snes+ Link| op de USB-poort van de cartridge toont {mm} > {linkrow} > {fwrow} de geïnstalleerde en de nieuwste versie van de |sd2snes+| en van de Link, en installeert de gekozen versie. Zet daarna de console uit en aan. Muziek, thema's, saves en instellingen blijven. De Link werkt ook zijn eigen firmware vanzelf bij via internet."),
+  # 69 cloud patches (3.0, needs the sd2snes+ Link): Y on a game in the browser > Cloud patches...: the cloud's
+  # translations and romhacks for that ROM (romhacking.net, Romhack Plaza), installed next to it.
+  # No picture (gen_onb_demo.py blank)
+  ("With an |sd2snes+ Link| on the cartridge's USB port, press [Y] on a game in the browser and pick {pxctx}: the translations and romhacks the cloud knows for that very ROM, from |romhacking.net| and |Romhack Plaza|. [L]/[R] filter them, [A] shows one with its pictures and installs it next to the ROM. Load the game and pick the patch in the patches window.",
+   'Com um |sd2snes+ Link| na porta USB do cartucho, aperte [Y] num jogo do navegador e escolha {pxctx}: as traduções e romhacks que a nuvem conhece para essa ROM, do |romhacking.net| e do |Romhack Plaza|. [L]/[R] filtram, [A] mostra um, com as imagens, e o instala ao lado da ROM. Ao carregar o jogo, escolha o patch na janela de patches.',
+   'Con un |sd2snes+ Link| en el puerto USB del cartucho, pulsa [Y] en un juego del navegador y elige {pxctx}: las traducciones y romhacks que la nube conoce para esa ROM, de |romhacking.net| y |Romhack Plaza|. [L]/[R] los filtran, [A] muestra uno, con sus imágenes, y lo instala junto a la ROM. Al cargar el juego, elige el parche en la ventana de parches.',
+   'Mit einem |sd2snes+ Link| am USB-Port des Moduls drückst du [Y] auf einem Spiel im Browser und wählst {pxctx}: die Übersetzungen und Romhacks, die die Cloud für genau diese ROM kennt, von |romhacking.net| und |Romhack Plaza|. [L]/[R] filtern, [A] zeigt einen mit seinen Bildern und legt ihn neben die ROM. Beim Laden des Spiels wählst du den Patch im Patch-Fenster.',
+   "Avec un |sd2snes+ Link| sur le port USB de la cartouche, appuie sur [Y] sur un jeu du navigateur et choisis {pxctx} : les traductions et romhacks que le cloud connaît pour cette ROM, de |romhacking.net| et |Romhack Plaza|. [L]/[R] les filtrent, [A] en montre un, avec ses images, et l'installe à côté de la ROM. Au lancement du jeu, choisis le patch dans la fenêtre des patchs.",
+   "Con un |sd2snes+ Link| sulla porta USB della cartuccia, premi [Y] su un gioco del browser e scegli {pxctx}: le traduzioni e i romhack che il cloud conosce per quella ROM, da |romhacking.net| e |Romhack Plaza|. [L]/[R] li filtrano, [A] ne mostra uno, con le immagini, e lo installa accanto alla ROM. Quando carichi il gioco, scegli la patch nella finestra delle patch.",
+   'С |sd2snes+ Link| в USB-порту картриджа нажмите [Y] на игре в браузере и выберите {pxctx}: переводы и ромхаки, которые облако знает для этого ROM, с |romhacking.net| и |Romhack Plaza|. [L]/[R] фильтруют, [A] показывает патч с картинками и ставит его рядом с ROM. При запуске игры выберите патч в окне патчей.',
+   'Met een |sd2snes+ Link| op de USB-poort van de cartridge druk je [Y] op een spel in de browser en kies je {pxctx}: de vertalingen en romhacks die de cloud voor precies die ROM kent, van |romhacking.net| en |Romhack Plaza|. [L]/[R] filteren, [A] toont er een met zijn plaatjes en zet hem naast de ROM. Kies bij het laden van het spel de patch in het patchvenster.'),
+  # 70 restoring a save from the cloud (3.0): A on a slot of the saves screen > Restore from the cloud
+  # (snes/savescv.a65): the cloud's copies of the game's slots, the current one and up to 3 earlier ones of
+  # each, the cursor on the slot picked; A writes the copy onto the slot (asks first over a save), only the
+  # card changes and the cloud gets the file again when the game saves
+  ("With an |sd2snes+ Link| paired in {mm} > {linkrow} > {cloudrow} and online, the {savesrow} screen brings a save back from the cloud. Press [A] on a slot and pick {svrrow}: the list shows the copies the cloud keeps of the game's slots, the current one and up to 3 earlier ones of each, with the cursor on the slot you chose. [A] writes the copy you pick onto the slot, asking first when it holds a save. Only the card changes: the cloud gets the file again the next time the game saves.",
+   'Com um |sd2snes+ Link| pareado em {mm} > {linkrow} > {cloudrow} e na internet, a tela {savesrow} traz um save de volta da nuvem. Aperte [A] num slot e escolha {svrrow}: a lista mostra as cópias que a nuvem guarda dos slots do jogo, a atual e até 3 anteriores de cada um, com o cursor no slot escolhido. [A] grava a cópia escolhida no slot, perguntando antes se ele já tem um save. Só o cartão muda: a nuvem recebe o arquivo de novo da próxima vez que o jogo salvar.',
+   'Con un |sd2snes+ Link| vinculado en {mm} > {linkrow} > {cloudrow} y en línea, la pantalla {savesrow} trae una partida de vuelta desde la nube. Pulsa [A] en una ranura y elige {svrrow}: la lista muestra las copias que la nube guarda de las ranuras del juego, la actual y hasta 3 anteriores de cada una, con el cursor en la ranura elegida. [A] graba la copia elegida en la ranura, preguntando antes si ya tiene una partida. Solo cambia la tarjeta: la nube recibe el archivo otra vez la próxima vez que el juego guarde.',
+   'Mit einem |sd2snes+ Link|, gekoppelt unter {mm} > {linkrow} > {cloudrow} und online, holt der Bildschirm {savesrow} einen Spielstand aus der Cloud zurück. [A] auf einem Slot drücken und {svrrow} wählen: die Liste zeigt die Kopien, die die Cloud von den Slots des Spiels behält, die aktuelle und bis zu 3 ältere von jedem, mit dem Cursor auf dem gewählten Slot. [A] schreibt die gewählte Kopie in den Slot und fragt vorher, wenn er schon einen Spielstand hat. Nur die Karte ändert sich: die Cloud bekommt die Datei wieder, wenn das Spiel das nächste Mal speichert.',
+   "Avec un |sd2snes+ Link| associé dans {mm} > {linkrow} > {cloudrow} et en ligne, l'écran {savesrow} ramène une sauvegarde du nuage. Appuie sur [A] sur un emplacement et choisis {svrrow} : la liste montre les copies que le nuage garde des emplacements du jeu, l'actuelle et jusqu'à 3 précédentes de chacun, avec le curseur sur l'emplacement choisi. [A] écrit la copie choisie sur l'emplacement, en demandant d'abord s'il contient déjà une sauvegarde. Seule la carte change : le nuage reçoit de nouveau le fichier la prochaine fois que le jeu sauvegarde.",
+   "Con un |sd2snes+ Link| associato in {mm} > {linkrow} > {cloudrow} e online, la schermata {savesrow} riporta un salvataggio dal cloud. Premi [A] su uno slot e scegli {svrrow}: la lista mostra le copie che il cloud conserva degli slot del gioco, l'attuale e fino a 3 precedenti di ciascuno, con il cursore sullo slot scelto. [A] scrive la copia scelta nello slot, chiedendo prima se contiene già un salvataggio. Cambia solo la scheda: il cloud riceve di nuovo il file al prossimo salvataggio del gioco.",
+   'С |sd2snes+ Link|, привязанным в {mm} > {linkrow} > {cloudrow} и подключённым к интернету, экран {savesrow} возвращает сохранение из облака. Нажмите [A] на слоте и выберите {svrrow}: в списке копии, которые облако хранит для слотов игры, текущая и до 3 прежних для каждого, курсор стоит на выбранном слоте. [A] записывает выбранную копию в слот, а если в нём уже есть сохранение, сначала спрашивает. Меняется только карта памяти: облако снова получит файл при следующем сохранении игры.',
+   'Met een |sd2snes+ Link| die gekoppeld is in {mm} > {linkrow} > {cloudrow} en online is, haalt het scherm {savesrow} een save terug uit de cloud. Druk op [A] op een slot en kies {svrrow}: de lijst toont de kopieën die de cloud van de slots van het spel bewaart, de huidige en tot 3 eerdere van elk, met de cursor op het gekozen slot. [A] schrijft de gekozen kopie naar het slot en vraagt eerst als er al een save op staat. Alleen de kaart verandert: de cloud krijgt het bestand weer de volgende keer dat het spel opslaat.'),
+  # 71 search ROMs (3.0, needs the sd2snes+ Link): Main menu ([X]) > Search ROMs, the words on the keyboard, A on a
+  # name walks the browser to the file; the index is the Link's (Settings > Link > Index ROMs, the menu waits on its
+  # screen while the Link lists the card; again after adding games); the Link Play list marks the games the card has, A opens the room
+  ("{rxsearch} in the main menu ([X]) finds a game by words of its name, and [A] goes to the file. It reads the ROM index the |sd2snes+ Link| builds in {mm} > {linkrow} > {rxindex} (again after adding games). The {lpgames} list marks the games on the card: [A] on one opens its room.",
+   '{rxsearch} no menu principal ([X]) acha um jogo por palavras do nome, e [A] leva ao arquivo. A busca usa o índice de ROMs que o |sd2snes+ Link| monta em {mm} > {linkrow} > {rxindex} (de novo depois de pôr jogos). A lista {lpgames} marca os jogos do cartão: [A] num deles abre a sala.',
+   '{rxsearch} en el menú principal ([X]) encuentra un juego por palabras de su nombre, y [A] lleva al archivo. Usa el índice de ROMs que crea el |sd2snes+ Link| en {mm} > {linkrow} > {rxindex} (otra vez tras añadir juegos). La lista {lpgames} marca los juegos de la tarjeta: [A] en uno abre su sala.',
+   '{rxsearch} im Hauptmenü ([X]) findet ein Spiel über Wörter seines Namens, und [A] führt zur Datei. Die Suche nutzt den ROM-Index, den der |sd2snes+ Link| unter {mm} > {linkrow} > {rxindex} erstellt (nach neuen Spielen erneut). Die Liste {lpgames} markiert die Spiele auf der Karte: [A] auf einem öffnet seinen Raum.',
+   "{rxsearch} dans le menu principal ([X]) trouve un jeu par des mots de son nom, et [A] mène au fichier. La recherche lit l'index des ROMs que le |sd2snes+ Link| crée dans {mm} > {linkrow} > {rxindex} (à refaire après l'ajout de jeux). La liste {lpgames} marque les jeux de la carte : [A] sur l'un d'eux ouvre sa salle.",
+   "{rxsearch} nel menu principale ([X]) trova un gioco con parole del suo nome, e [A] porta al file. La ricerca usa l'indice delle ROM che il |sd2snes+ Link| crea in {mm} > {linkrow} > {rxindex} (di nuovo dopo aver aggiunto giochi). La lista {lpgames} segna i giochi sulla scheda: [A] su uno apre la sua stanza.",
+   '{rxsearch} в главном меню ([X]) находит игру по словам из названия, а [A] переходит к файлу. Поиск читает индекс ROM, который |sd2snes+ Link| создаёт в {mm} > {linkrow} > {rxindex} (заново после добавления игр). Список {lpgames} отмечает игры на карте памяти: [A] на игре открывает её комнату.',
+   "{rxsearch} in het hoofdmenu ([X]) vindt een spel met woorden uit de naam, en [A] gaat naar het bestand. Het zoeken gebruikt de ROM-index die de |sd2snes+ Link| maakt in {mm} > {linkrow} > {rxindex} (opnieuw na nieuwe spellen). De lijst {lpgames} markeert de spellen op de kaart: [A] op een ervan opent de kamer."),
+  # 72 the sd2snes+ Link itself (3.0): the QR code of its page (gen_onb_art.py LINK_QR) and the address under
+  # it (ONB_FF_URL), for whoever has no Link yet
+  ("The Link cards need an |sd2snes+ Link|: a small ESP32-S3 board on the cartridge's USB port, with no soldering and nothing to open. Scan the code with a phone, or open the address under it, to see what it does and how to get one.",
+   'Os cards do Link precisam de um |sd2snes+ Link|: uma placa pequena ESP32-S3 na porta USB do cartucho, sem solda e sem abrir nada. Leia o código com o celular, ou abra o endereço embaixo dele, para ver o que ele faz e como ter o seu.',
+   'Las pantallas del Link necesitan un |sd2snes+ Link|: una placa pequeña ESP32-S3 en el puerto USB del cartucho, sin soldar ni abrir nada. Escanea el código con el móvil, o abre la dirección de debajo, para ver qué hace y cómo conseguir uno.',
+   'Die Link-Karten brauchen einen |sd2snes+ Link|: eine kleine ESP32-S3-Platine am USB-Port des Moduls, ohne Löten und ohne etwas zu öffnen. Scanne den Code mit dem Handy oder öffne die Adresse darunter, um zu sehen, was er kann und wie du einen bekommst.',
+   "Les écrans du Link demandent un |sd2snes+ Link| : une petite carte ESP32-S3 sur le port USB de la cartouche, sans soudure et sans rien ouvrir. Scanne le code avec un téléphone, ou ouvre l'adresse dessous, pour voir ce qu'il fait et comment t'en procurer un.",
+   "Le schede del Link richiedono un |sd2snes+ Link|: una piccola scheda ESP32-S3 sulla porta USB della cartuccia, senza saldature e senza aprire nulla. Inquadra il codice con il telefono, o apri l'indirizzo sotto, per vedere cosa fa e come averne uno.",
+   'Для страниц про Link нужен |sd2snes+ Link|: небольшая плата ESP32-S3 в USB-порту картриджа, без пайки и без вскрытия. Отсканируйте код телефоном или откройте адрес под ним, чтобы узнать, что он умеет и как его получить.',
+   'De Link-kaarten hebben een |sd2snes+ Link| nodig: een kleine ESP32-S3-printplaat op de USB-poort van de cartridge, zonder solderen en zonder iets open te maken. Scan de code met je telefoon of open het adres eronder om te zien wat hij doet en hoe je er een krijgt.'),
+  # 73 the PPU is cleared before every game boots
   ("Some romhacks draw their intro without clearing the video memory, and on a real console the menu's leftovers show as garbage. The |sd2snes+| wipes it before every game starts.",
    'Alguns romhacks desenham a abertura sem limpar a memória de vídeo, e num console de verdade as sobras do menu aparecem como lixo. O |sd2snes+| limpa tudo antes de qualquer jogo começar.',
    'Algunos romhacks dibujan su intro sin limpiar la memoria de vídeo, y en una consola real los restos del menú salen como basura. El |sd2snes+| la borra antes de que empiece cualquier juego.',
@@ -841,7 +1017,7 @@ TEXTS = [
    "Alcune romhack disegnano l'intro senza pulire la memoria video, e su una console vera gli avanzi del menu appaiono come spazzatura. L'|sd2snes+| la pulisce prima che parta qualsiasi gioco.",
    'Некоторые ромхаки рисуют заставку, не очищая видеопамять, и на настоящей консоли остатки меню видны как мусор. |sd2snes+| очищает её перед запуском любой игры.',
    'Sommige romhacks tekenen hun intro zonder het videogeheugen te wissen, en op een echte console verschijnen restjes van het menu als rommel. De |sd2snes+| wist het voordat elk spel start.'),
-  # 62 bus timing compat
+  # 74 bus timing compat
   ('A game that freezes or glitches right after the logo on some consoles, mostly 1-CHIP ones? Try {cfg} > {ingame} > {buscompat}: it frees the cartridge bus a little earlier, like firmware 1.11.0 did.',
    'Um jogo trava ou dá glitch logo depois do logo em alguns consoles, quase sempre 1-CHIP? Tente {cfg} > {ingame} > {buscompat}: ela libera o barramento do cartucho um pouco antes, como a firmware 1.11.0 fazia.',
    '¿Un juego se cuelga o falla justo tras el logo en algunas consolas, casi siempre 1-CHIP? Prueba {cfg} > {ingame} > {buscompat}: libera el bus del cartucho un poco antes, como hacía el firmware 1.11.0.',
@@ -850,7 +1026,7 @@ TEXTS = [
    "Un gioco si blocca o dà glitch subito dopo il logo su alcune console, quasi sempre 1-CHIP? Prova {cfg} > {ingame} > {buscompat}: libera il bus della cartuccia un po' prima, come il firmware 1.11.0.",
    'Игра зависает или работает со сбоями сразу после логотипа на некоторых консолях, чаще всего 1-CHIP? Попробуйте {cfg} > {ingame} > {buscompat}: шина картриджа освобождается немного раньше, как в прошивке 1.11.0.',
    'Loopt een spel vast of hapert het net na het logo op sommige consoles, meestal 1-CHIP? Probeer {cfg} > {ingame} > {buscompat}: de cartridgebus wordt iets eerder vrijgegeven, zoals firmware 1.11.0 deed.'),
-  # 63 the hardware model in System Information
+  # 75 the hardware model in System Information
   ('{sysinfo} in the main menu ([X]) now also shows which hardware it runs on: |sd2snes Mk.II|, |sd2snes Mk.III| or |FXPAK PRO STM32|.',
    '{sysinfo} no menu principal ([X]) agora mostra também em que hardware ele roda: |sd2snes Mk.II|, |sd2snes Mk.III| ou |FXPAK PRO STM32|.',
    '{sysinfo} en el menú principal ([X]) ahora también muestra en qué hardware corre: |sd2snes Mk.II|, |sd2snes Mk.III| o |FXPAK PRO STM32|.',
@@ -859,7 +1035,7 @@ TEXTS = [
    '{sysinfo} nel menu principale ([X]) ora mostra anche su quale hardware gira: |sd2snes Mk.II|, |sd2snes Mk.III| o |FXPAK PRO STM32|.',
    '{sysinfo} в главном меню ([X]) теперь показывает и модель картриджа: |sd2snes Mk.II|, |sd2snes Mk.III| или |FXPAK PRO STM32|.',
    '{sysinfo} in het hoofdmenu ([X]) toont nu ook op welke hardware het draait: |sd2snes Mk.II|, |sd2snes Mk.III| of |FXPAK PRO STM32|.'),
-  # 64 BS-X and the Memory Pack
+  # 76 BS-X and the Memory Pack
   ('Satellaview games that use the 8M Memory Pack slot read it from |/sd2snes/saves| as |<rom>.mpk|: saved sound novels, downloaded races and the like. The game still boots without a pack.',
    'Jogos do Satellaview que usam o slot de Memory Pack de 8M leem o pack de |/sd2snes/saves| como |<rom>.mpk|: sound novels salvas, corridas baixadas e afins. O jogo boota mesmo sem o pack.',
    'Los juegos de Satellaview que usan el slot de Memory Pack de 8M lo leen de |/sd2snes/saves| como |<rom>.mpk|: sound novels guardadas, carreras descargadas y más. El juego arranca incluso sin pack.',
@@ -868,7 +1044,7 @@ TEXTS = [
    'I giochi Satellaview che usano lo slot Memory Pack da 8M lo leggono da |/sd2snes/saves| come |<rom>.mpk|: sound novel salvate, corse scaricate e simili. Il gioco parte anche senza pack.',
    'Игры Satellaview со слотом Memory Pack 8M читают его из |/sd2snes/saves| как |<rom>.mpk|: сохранённые звуковые новеллы, скачанные гонки и прочее. Игра запускается и без Memory Pack.',
    'Satellaview-spellen met een 8M Memory Pack-slot lezen het pack uit |/sd2snes/saves| als |<rom>.mpk|: opgeslagen sound novels, gedownloade races en meer. Het spel start ook zonder pack.'),
-  # 65 delete files and saves
+  # 77 delete files and saves
   ("From the [Y] menu of the file list, {del} erases the selected file and {savesrow} opens its saves and savestates, slot by slot. Deleting a ROM also takes its cover, info card, guides and cheats along.",
    'No menu do [Y] da lista de arquivos, {del} apaga o arquivo selecionado e {savesrow} abre os saves e savestates dele, slot a slot. Apagar uma ROM leva junto a capa, a ficha, as guias e os cheats dela.',
    'Desde el menú [Y] de la lista, {del} borra el archivo elegido y {savesrow} abre sus partidas y savestates, ranura por ranura. Borrar una ROM también se lleva su carátula, ficha, guías y cheats.',
@@ -877,7 +1053,7 @@ TEXTS = [
    'Dal menu [Y] della lista, {del} cancella il file scelto e {savesrow} apre i suoi salvataggi e savestate, slot per slot. Eliminare una ROM porta via anche copertina, scheda, guide e cheat.',
    'В меню кнопки [Y], доступном в списке файлов, пункт {del} удаляет выбранный файл, а {savesrow} открывает список его сохранений и сейвстейтов - по отдельным слотам. При удалении ROM-файла также удаляются сопутствующие ему обложка, карточка, руководства и чит-коды.',
    'Vanuit het [Y]-menu van de lijst wist {del} het gekozen bestand en opent {savesrow} de saves en savestates ervan, per slot. Een gewiste ROM neemt ook hoes, spelinfo, gidsen en cheats mee.'),
-  # 66 missing BIOS warning
+  # 78 missing BIOS warning
   ('Games with special chips (DSP, Super FX, SA-1, S-DD1, CX4, Super Game Boy, BS-X...) need support files on the card. If one is missing, the menu names the file and stays up, instead of freezing or starting a broken game.',
    'Jogos com chips especiais (DSP, Super FX, SA-1, S-DD1, CX4, Super Game Boy, BS-X...) precisam de arquivos de apoio no cartão. Se faltar algum, o menu diz qual é e continua de pé, em vez de travar ou abrir um jogo quebrado.',
    'Los juegos con chips especiales (DSP, Super FX, SA-1, S-DD1, CX4, Super Game Boy, BS-X...) necesitan archivos de apoyo en la tarjeta. Si falta uno, el menú dice cuál y sigue en pie, en vez de colgarse o abrir un juego roto.',
@@ -886,7 +1062,7 @@ TEXTS = [
    'I giochi con chip speciali (DSP, Super FX, SA-1, S-DD1, CX4, Super Game Boy, BS-X...) vogliono file di supporto sulla scheda. Se ne manca uno, il menu dice quale e resta attivo, invece di bloccarsi o avviare un gioco rotto.',
    'Играм со специальными чипами (DSP, Super FX, SA-1, S-DD1, CX4, Super Game Boy, BS-X и другим) нужны файлы BIOS в папке |/sd2snes|. Если какого-то из них нет, меню показывает его название и остаётся открытым, а не зависает и не запускает нерабочую игру.',
    'Spellen met speciale chips (DSP, Super FX, SA-1, S-DD1, CX4, Super Game Boy, BS-X...) hebben hulpbestanden op de kaart nodig. Ontbreekt er een, dan noemt het menu het bestand en blijft het open, in plaats van te hangen.'),
-  # 67 the clock question on boot and the date format (snes/time.a65 time_date_sep: month first
+  # 79 the clock question on boot and the date format (snes/time.a65 time_date_sep: month first
   # in English and Chinese, the year first in Japanese, the day first in the others)
   ("When the cartridge's clock is not set, the menu asks for the time on start. {askclock} in {browser} turns the question off. The date below the list follows the language: month first in English and Chinese, year first in Japanese, day first in the others.",
    'Quando o relógio do cartucho não está acertado, o menu pede a hora ao iniciar. {askclock} em {browser} desliga a pergunta. A data no rodapé da lista segue o idioma: mês primeiro em inglês e chinês, ano primeiro em japonês, dia primeiro nos outros.',
@@ -896,7 +1072,7 @@ TEXTS = [
    "Se l'orologio della cartuccia non è impostato, il menu chiede l'ora all'avvio. {askclock} in {browser} toglie la domanda. La data in fondo alla lista segue la lingua: prima il mese in inglese e cinese, l'anno in giapponese, il giorno nelle altre.",
    'Если часы картриджа не выставлены, меню запрашивает время при старте. {askclock} в {browser} отключает этот запрос. Дата внизу списка соответствует языку: в английском и китайском сначала месяц, в японском - год, в остальных - день.',
    'Is de klok van de cartridge niet ingesteld, dan vraagt het menu bij de start om de tijd. {askclock} in {browser} zet dat uit. De datum onderaan volgt de taal: eerst de maand in het Engels en Chinees, het jaar in het Japans, anders de dag.'),
-  # 68 a description for each option
+  # 80 a description for each option
   ("Every option in {cfg} shows a sentence in a box on screen explaining what it does, in the menu's language, so each setting makes sense without a manual.",
    'Cada opção em {cfg} mostra uma frase numa caixa na tela explicando o que ela faz, no idioma do menu, para cada ajuste fazer sentido sem manual.',
    'Cada opción de {cfg} muestra una frase en un recuadro explicando lo que hace, en el idioma del menú, para entender cada ajuste sin manual.',
@@ -989,7 +1165,7 @@ def _cells(text):
 
 
 TEXT_W = 30          # == ONB_TEXT_W: cols 1..30
-MORE_FIRST = 60      # == ONB_MORE_FIRST: the "and more" items are the descriptors from here
+MORE_FIRST = 72      # == ONB_MORE_FIRST: the "and more" items are the descriptors from here
 MORE_NAME_W = 24     # an answer row's width (onb_draw_option_value prints labels with 24)
 # How tall a card's paragraph may be depends on what the card shows under it, so the cap
 # is worked out per card from the engine's own layout (onboarding_main.a65) and the card's
@@ -1027,7 +1203,7 @@ _LABELS = {"off": "onb_text_off", "on": "onb_text_on", "menu": "onb_text_rst_men
            "yes": "onb_text_yes", "no": "onb_text_no"}
 # the menu's own words, as its dictionaries have them (so a paragraph names what the
 # menu shows)
-_MENU_LABELS = {"cfg": "mtext_mm_cfg", "sgbmenu": "mtext_cfg_sgb", "auto": "text_auto",
+_MENU_LABELS = {"cfg": "mtext_mm_cfg", "mm": "text_mainmenu", "sgbmenu": "mtext_cfg_sgb", "auto": "text_auto",
                 "prefsgb": "text_gbc_prefer_sgb", "prefgbc": "text_gbc_prefer_gbc",
                 "saves": "text_igm_tab_saves", "del": "text_filesel_context_delete_file",
                 "savesrow": "text_filesel_context_saves", "browser": "mtext_cfg_browser",
@@ -1048,8 +1224,20 @@ _MENU_LABELS = {"cfg": "mtext_mm_cfg", "sgbmenu": "mtext_cfg_sgb", "auto": "text
                 "goptrow": "mtext_gopt_row", "lockrow": "mtext_lock_row", "onechip": "mtext_ingame_1chiptransientfixes",
                 "gdefault": "text_gopt_default", "rmdir": "mtext_fm_rmdir",
                 "fmsel": "mtext_fm_select", "restorefont": "mtext_sfn_restore",
-                "thmfont": "text_thm_font", "thmsound": "text_thm_sound"}
+                "thmfont": "text_thm_font", "thmsound": "text_thm_sound",
+                "linkrow": "mtext_link_row", "lpcreate": "mtext_link_rm_create",
+                "gblrow": "mtext_link_gbl", "gblhost": "text_link_gbl_m1", "gblconn": "text_link_gbl_m2",
+                "rarow": "mtext_ra_row", "raen": "mtext_ra_enable", "raacc": "mtext_ra_account",
+                "radio": "mtext_link_radio", "bsx": "mtext_link_bsx", "fwrow": "mtext_wifi_fw"}
 _MENU_WORDS = {key: menu_text(lab) for key, lab in _MENU_LABELS.items()}
+# a row that opens more ("Play online...") without the menu's ellipsis glyphs: in a sentence
+# they would read as a pause (and the tour's tests decode no glyph for them)
+for _key, _lab in (("lpctx", "mtext_link_rm_ctx"), ("lpjoin", "mtext_link_rm_join"), ("lpgames", "mtext_link_lpg"),
+                   ("pxctx", "mtext_px_ctx"), ("svrrow", "text_svc_rrow"),
+                   ("rxsearch", "mtext_rx_search"), ("rxindex", "mtext_rx_index")):
+    _MENU_WORDS[_key] = tuple(w.replace("{127}{128}", "").strip() for w in menu_text(_lab))
+# a row's label without its colon ("Cloud account:")
+_MENU_WORDS["cloudrow"] = tuple(w.rstrip(": ") for w in menu_text("text_link_cl"))
 # a sub-option's label without the menu's indent and arrow glyph (" {129}")
 _MENU_WORDS["igbuttons"] = tuple(w.replace("{129}", "").strip() for w in menu_text("mtext_ingame_buttons"))
 # the players' Repeat key hint ("X: Repeat") without its key
@@ -1250,20 +1438,44 @@ for _i, cols in enumerate(_wrapped):
 # number shows up as an overflow at the link, never as a silent error.
 TABLE_BANK = "$c4"
 CJK_SHEET_BANK = {"ja": "$ca", "zh": "$c7"}
-_PICS = 8 * (7168 + 256)                      # a bank of 8 demo pictures (gen_onb_demo.py PER_BANK)
+_PICS = 8 * (7168 + 256)                      # a bank's pictures at the most (gen_onb_demo.py BANK_PICS)
+
+
+def demo_bytes():
+    """What each picture bank's onb_demo_<x>.a65 holds, in bytes, by bank (gen_onb_demo.py fills
+    the banks by size: a picture with few sprites or a greyed variant takes less than 7424)."""
+    out = {}
+    for f in sorted((_UTILS.parent / "onboarding").glob("onb_demo_?.a65")):
+        text = f.read_text(encoding="utf-8")
+        bank = re.search(r"^\.link page (\$c[0-9a-f])", text, re.M).group(1)
+        n = 0
+        # a statement ends at ';' (a comment) or at ':' (the next statement of the line: the index table's
+        # ".word !x : .byt ^x : ..." rows are 6 bytes, not one word)
+        for m in re.finditer(r"\.(byt|word)\s+([^;:\n]*)", text):
+            k = len([v for v in m.group(2).split(",") if v.strip()])
+            n += k * (2 if m.group(1) == "word" else 1)
+        out[bank] = n
+    return out
+
+
+_DEMO = demo_bytes()
 STR_OTHER = {
     "$c1": 64,                                # onb_strtab_nlang and the CJK sheet pointers
-    "$c0": 11700,                             # the engine's code, palette, spc700 (~11.2 KB) + room to grow
-    "$cb": 6 * (7168 + 256),                  # the last 6 pictures
-    "$c5": _PICS, "$c6": _PICS,
-    "$c3": _PICS + 16 * 64,                   # + onb_demo_map (16 bytes a card)
-    "$c8": _PICS + 1800,                      # + onb_welcome.a65's code
-    "$c9": _PICS + 1900,                      # + onb_cjk.a65's code
-    "$ca": _PICS,                             # + the Japanese sheet (below)
-    "$c7": _PICS,                             # + the Chinese sheet (below)
-    "$c2": _PICS + 474 + 4096,                # + the picture index table and the tour's font copy
+    "$c0": 11844,                             # the engine's code, palette, spc700 (~11.2 KB) + room to grow
+    # the picture banks: their pictures (the index table is in $C2's file) +
+    **{b: n for b, n in _DEMO.items()},
 }
-STR_BANKS = ["$c1", "$c0", "$cb", "$c5", "$c6", "$c3", "$c8", "$c9", "$ca", "$c7", "$c2"]
+STR_OTHER["$c3"] += 16 * 72                   # onb_demo_map (16 bytes a card)
+STR_OTHER["$c8"] += 1800                      # onb_welcome.a65's code
+STR_OTHER["$c9"] += 1900                      # onb_cjk.a65's code
+STR_OTHER["$c2"] += 4096                      # the tour's font copy
+# ($C4 also holds the tables, $CA the Japanese sheet and $C7 the Chinese one: taken off below)
+# $CC-$CF: strings only (the ROM is 16 banks; the menu effects move out of $CC-$CF while the tour
+# runs, src/memmap.h SRAM_ONB_SFX_ADDR)
+for _b in ("$cc", "$cd", "$ce", "$cf"):
+    STR_OTHER[_b] = 0
+STR_BANKS = ["$c1", "$c0", "$c4", "$cb", "$c5", "$c6", "$c3", "$c8", "$c9", "$ca", "$c7", "$c2",
+             "$cc", "$cd", "$ce", "$cf"]
 STR_MARGIN = 64
 # the language list of the tour's language card: onboarding_const.a65's onb_langname_tbl is
 # .word, in $C0, so the CJK languages' own names live in $C0 (onb_const_lang_b.a65)

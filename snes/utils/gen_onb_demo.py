@@ -21,6 +21,28 @@ with the tour's background gradient (so the smooth edges keep their look).
 Pictures are numbered in DEMOS order (the tour's onb_demo_map uses the numbers).
 onb_demo_a.a65 carries the index table; PER_BANK pictures per object, one bank each.
 
+A picture in VARIANTS (the greyed "No" of a Yes/No card, gen_onb_art.py dim()) has no
+characters of its own: its index entry points at its base picture's characters, and only
+its 256 bytes of palettes + OAM are written, the base's palettes greyed the way dim() greys
+the art. That leaves 7168 bytes of its bank to the tour's strings (gen_onb_lang.py STR_OTHER
+counts it: keep the two in step). Its PNG stays in demo/ as the art source.
+
+Only the sprites with something to show keep characters: when a picture has 12 or fewer of
+them, they are packed side by side into whole 4-character rows of the name table (4 sprites a
+row, their OAM entries pointing there) and only those rows are stored (2048 bytes a row of
+sprites, none for a picture with nothing on it); 13 or more keep the full 7168 bytes. The tour
+always streams 7168 bytes from a picture's characters into its VRAM slot: what follows a short
+picture lands in characters no sprite of it uses. check_layout() rebuilds every picture from
+its stored characters and OAM before anything is written.
+
+The pictures fill the banks in DEMOS order, each bank up to BANK_PICS bytes (8 full pictures);
+gen_onb_lang.py reads what each bank's file holds (demo_bytes) and puts strings in the rest.
+
+Pictures not drawn by gen_onb_art.py (their PNG in demo/ is the source): ra_logo and
+splus_logo, the official RetroAchievements and Satellaview+ logos, each scaled down whole
+(Lanczos) from the file its owner publishes and placed inside whole sprite rows; blank, fully
+transparent (a card with no picture).
+
 The .a65 files are COMMITTED: the build never runs this (it needs Pillow).
     python3 utils/gen_onb_demo.py
 """
@@ -50,8 +72,13 @@ DEMOS = ["lang_en", "lang_ptbr", "lang_es", "lang_de", "lang_fr", "lang_it", "la
          "cheatlist", "patchmenu", "sufami", "atari", "cctime", "folders",
          "sd2snesdir_on", "sd2snesdir_off", "led", "clearppu", "buscompat", "sysinfo", "clock",
          "trainer", "chips_more", "lang_ja", "lang_zh",
-         "rp2040_cart", "mouse"]
-PER_BANK = 8                   # 8 x (7168 + 256) bytes = 59392, a bank holds 65536
+         "rp2040_cart", "mouse", "linkplay", "link_qr", "ra_logo", "splus_logo", "blank"]
+# the greyed pictures: drawn the same as their base, so the base's characters with greyed
+# palettes (the variant -> its base)
+VARIANTS = {"music_off": "music_on", "random_off": "random_on", "sfx_off": "sfx_on",
+            "igm_off": "igm_on", "savestates_off": "savestates_on",
+            "clipmusic_off": "clipmusic_on", "sd2snesdir_off": "sd2snesdir_on"}
+BANK_PICS = 8 * (7168 + 256)   # the pictures a bank takes: 8 full ones (a bank holds 65536)
 BANKS = ("$c2", "$c3", "$c4", "$c5", "$c6", "$c7", "$c8", "$c9", "$ca", "$cb")
 SUFFIX = "abcdefghij"          # onb_demo_<suffix>.a65, one per bank (the Makefile lists them all)
 W, H = 128, 112
@@ -234,7 +261,29 @@ def fit_refined(blks):
     return best[1], best[2]
 
 
+def dim_colour(c):
+    """gen_onb_art.py dim() on one colour: greyed and dark."""
+    l = round((c[0] * 3 + c[1] * 4 + c[2] * 2) / 9 * 0.45)
+    return snes((l, l, min(255, round(l * 1.15))))
+
+
+def grey(extra):
+    """A picture's palettes + OAM with the palettes greyed (colour 0, transparent, stays)."""
+    cg = []
+    for k in range(0, 128, 2):
+        v = extra[k] | extra[k + 1] << 8
+        if k % 32:
+            c = dim_colour(tuple((v >> s & 31) * 255 // 31 for s in (0, 5, 10)))
+            v = (c[0] >> 3) | (c[1] >> 3) << 5 | (c[2] >> 3) << 10
+        cg += [v & 0xff, v >> 8]
+    return cg + list(extra[128:])
+
+
+@functools.lru_cache(None)
 def picture(name, xy):
+    if name in VARIANTS:
+        idx, extra = picture(VARIANTS[name], xy)
+        return idx, grey(extra)
     px = load(name)
     blks = blocks(px)
     pals, assign = (fit_refined if name in REFINED else fit)(blks)
@@ -250,14 +299,72 @@ def picture(name, xy):
             cg += [v & 0xff, v >> 8]
     oam = []
     x0, y0 = xy
+    tiles = layout(blks)
     for slot in (0, 1):
         for i, (sx, sy, pts) in enumerate(blks):
             if pts:
                 attr = 0x30 | ((slot * NPAL + assign[i]) << 1) | slot
-                oam += [x0 + sx * 32, y0 + sy * 32, sy * 64 + sx * 4, attr]
+                oam += [x0 + sx * 32, y0 + sy * 32, tiles[i], attr]
             else:
                 oam += [0, 224, 0, 0x30]        # below the screen; a 32x32 at 224 never wraps
     return idx, cg + oam
+
+
+def layout(blks):
+    """The first character of each sprite with something to show: in place (row sy * 4, column
+    sx * 4) when 13 or more have something, else packed 4 to a row of sprites, in order."""
+    shown = [i for i, b in enumerate(blks) if b[2]]
+    if len(shown) > 12:
+        return {i: blks[i][1] * 64 + blks[i][0] * 4 for i in shown}
+    return {i: (k // 4) * 64 + (k % 4) * 4 for k, i in enumerate(shown)}
+
+
+def chars(name, xy):
+    """The characters a picture stores (see the module doc): the name table's rows, from the top."""
+    idx, extra = picture(name, xy)
+    oam = extra[128:192]
+    rows = ROWS if sum(1 for i in range(16) if oam[i * 4 + 1] != 224) > 12 else \
+        4 * -(-sum(1 for i in range(16) if oam[i * 4 + 1] != 224) // 4)
+    table = [[0] * (COLS * 8) for _ in range(rows * 8)]
+    for i in range(16):
+        if oam[i * 4 + 1] == 224:
+            continue
+        sx, sy, t = i % 4, i // 4, oam[i * 4 + 2]
+        for y in range(32):
+            for x in range(32):
+                if sy * 32 + y < H and (t // 16) * 8 + y < rows * 8:
+                    table[(t // 16) * 8 + y][(t % 16) * 8 + x] = idx[sy * 32 + y][sx * 32 + x]
+    data = []
+    for ty in range(rows):
+        for tx in range(COLS):
+            data += tile(table, tx, ty)
+    return data
+
+
+def check_layout(name, xy, data):
+    """The picture as the tour shows it, from the stored characters and the OAM, == its pixels."""
+    idx, extra = picture(name, xy)
+    oam = extra[128:192]
+    stored = len(data) // (COLS * 32) * 8                 # the stored rows of pixels
+    for i in range(16):
+        sx, sy = i % 4, i // 4
+        if oam[i * 4 + 1] == 224:
+            assert not any(idx[y][x] for y in range(sy * 32, min(H, sy * 32 + 32))
+                           for x in range(sx * 32, sx * 32 + 32)), (name, i)
+            continue
+        t = oam[i * 4 + 2]
+        for y in range(min(32, H - sy * 32)):
+            ty = (t // 16) * 8 + y
+            for x in range(32):
+                tx = (t % 16) * 8 + x
+                if ty >= stored:
+                    v = 0
+                else:
+                    o = ((ty // 8) * COLS + tx // 8) * 32 + (ty % 8) * 2
+                    b = 0x80 >> (tx % 8)
+                    v = sum(1 << k for k, byte in enumerate((data[o], data[o + 1], data[o + 16], data[o + 17]))
+                            if byte & b)
+                assert v == idx[sy * 32 + y][sx * 32 + x], (name, i, x, y)
 
 
 def preview(name, xy):
@@ -309,7 +416,21 @@ def main():
         for n in DEMOS:
             preview(n, xy).resize((W * 2, H * 2), Image.NEAREST).save(os.path.join(out, n + ".png"))
         return
-    groups = [DEMOS[k:k + PER_BANK] for k in range(0, len(DEMOS), PER_BANK)]
+    for v, b in VARIANTS.items():
+        if v not in DEMOS or b not in DEMOS or b in VARIANTS:
+            sys.exit("gen_onb_demo: variant %s needs a picture of its own as its base, not %s" % (v, b))
+    data = {n: [] if n in VARIANTS else chars(n, xy) for n in DEMOS}
+    for n, d in data.items():
+        if n not in VARIANTS:
+            check_layout(n, xy, d)
+    groups, size = [[]], 0
+    for n in DEMOS:
+        need = 256 + len(data[n])
+        if size + need > BANK_PICS:
+            groups.append([])
+            size = 0
+        groups[-1].append(n)
+        size += need
     if len(groups) > len(BANKS):
         sys.exit("gen_onb_demo: %d pictures need more than %d banks" % (len(DEMOS), len(BANKS)))
     for part, names in enumerate(groups):
@@ -320,17 +441,17 @@ def main():
             L.append("; per picture id: characters addr, bank, palettes+OAM addr, bank")
             L.append("onb_demo_tbl:")
             for n in DEMOS:
+                ch = VARIANTS.get(n, n)          # a variant shows its base's characters
                 L.append("  .word !onb_demo_%s : .byt ^onb_demo_%s : .word !onb_demo_%s_pal : .byt ^onb_demo_%s_pal"
-                         % (n, n, n, n))
+                         % (ch, ch, n, n))
             L.append("")
         for n in names:
             px, extra = picture(n, xy)
-            data = []
-            for ty in range(ROWS):
-                for tx in range(COLS):
-                    data += tile(px, tx, ty)
             emit(L, "onb_demo_%s_pal" % n, extra)
-            emit(L, "onb_demo_%s" % n, data)
+            if n in VARIANTS:
+                L.append("; (characters: onb_demo_%s's, greyed by the palettes above)" % VARIANTS[n])
+            else:
+                emit(L, "onb_demo_%s" % n, data[n])
             L.append("")
         with open(os.path.join(OUT, "onb_demo_%s.a65" % suffix), "w") as f:
             f.write("\n".join(L) + "\n")

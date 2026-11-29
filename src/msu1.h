@@ -63,6 +63,7 @@ void menu_sfx_shutdown(void);             /* stop + drop FEAT_MSU1 (game load / 
 int  menu_sfx_active(void);               /* nonzero while an effect is playing */
 void menu_sfx_silence(void);              /* drain the DAC ring after a SNES reset (see msu1.c) */
 void menu_sfx_forget(void);               /* drop the PSRAM preload cache + rewind its allocator */
+void menu_sfx_window(uint32_t base);      /* move the cache window (the tour: SRAM_ONB_SFX_ADDR) + forget */
 int  game_sfx_play(const char *filename, int first); /* the same one-shot in a game (feature bits untouched); 0 = no such effect */
 
 /* Looping background music via the same DAC (FMV info-screen audio): like menu_sfx but

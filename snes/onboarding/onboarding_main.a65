@@ -43,9 +43,9 @@
 ;                        the focused one's paragraph under them (onb_more_body)
 ;   right  (OBJ)     : the demo picture of the focused answer (onb_build_oam)
 ;   footer rows 25/27: progress bar + the input hints of the view
-#define ONB_NUM_CARDS      60      ; cards walked: the base tour ("and more" last), then the
-                                   ; 2.17, 2.18 and 2.19 sections (each its separator card and the release's cards)
-#define ONB_MORE_FIRST     60      ; the "and more" items: descriptors 60..67 of onb_feat_table
+#define ONB_NUM_CARDS      72      ; cards walked: the base tour ("and more" last), then the
+                                   ; 2.17, 2.18, 2.19 and 3.0 sections (each its separator card and the release's cards)
+#define ONB_MORE_FIRST     72      ; the "and more" items: descriptors 72..79 of onb_feat_table
 ; header
 #define ONB_HDR_ROW        1       ; feature name (primary language)
 
@@ -80,6 +80,10 @@
 ; the demo pictures: OBJ, name base $2000 (free: the BG1 font ends there), two tables
 #define ONB_OBSEL          $61     ; 16/32 sizes, name base $2000
 ; footer
+#define ONB_URL_X          35      ; the address under the QR code (onb_draw_url): the picture's QR spans
+                                   ; x 136..246 (ONB_DEMO_X + 8, 111 wide), cols 34..61; 25 cells centred
+#define ONB_URL_ROW        18      ; the QR's last line is 142 (ONB_DEMO_Y + 1 + 110): the row under it
+#define ONB_URL_W          26      ; the address and its colour byte
 #define ONB_PROG_ROW       25      ; the progress bar
 #define ONB_PROG_W         40      ; its cells (cols 12..51)
 #define ONB_PROG_X         12      ; == (64 - ONB_PROG_W) / 2
@@ -1279,6 +1283,7 @@ onb_bb_textfirst:
   jsr onb_list_layout       ; the list's row, visible rows and scroll from the text
   jsr onb_draw_option_value
   jsr onb_bar_place         ; the bar follows the list wherever it landed
+  jsr onb_draw_url          ; a card with the Link's QR code: its address under it
 
 onb_bb_footer:
   .as : .xl
@@ -1310,6 +1315,30 @@ onb_emit_loc:
   sta @onb_print_bank
   jsr onb_hiprint
   plp
+  rts
+
+; onb_draw_url: on a card with ONB_FF_URL (its picture is the QR code of the sd2snes+ Link's
+;   page), the page's address under the picture, centred on it (onb_link_url, blue).
+;   onb_descptr is on the card. .as/.xl in.
+onb_draw_url:
+  .as : .xl
+  ldy #ONB_FD_FLAGS
+  lda [onb_descptr], y
+  and #ONB_FF_URL
+  beq onb_du_out
+  lda #ONB_URL_X : sta @onb_print_x
+  lda #ONB_URL_ROW : sta @onb_print_y
+  lda #ONB_PAL_WHITE : sta @onb_print_pal
+  lda #ONB_URL_W : sta @onb_print_count
+  rep #$20 : .al
+  lda #!onb_link_url
+  sta @onb_print_src
+  sep #$20 : .as
+  lda #^onb_link_url
+  sta @onb_print_bank
+  jsr onb_hiprint
+onb_du_out:
+  .as : .xl
   rts
 
 ; onb_emit_para: Y = descriptor field offset of a paragraph (gen_onb_lang.py wraps it

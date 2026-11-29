@@ -77,7 +77,7 @@ CHUNK = 1024                       # largest command (a VBlank leaves up to one 
 OAM_COST = 608                     # the flip that shows/hides the overlay DMAs the OAM
 NMIS = 3                           # VBlanks per frame on NTSC
 BANK = 0x10000
-FMV_CAP = 0x100000                 # $D00000-$DFFFFF (src/menucmd.c)
+FMV_CAP = 0x70000                  # $D00000-$D6FFFF (src/memmap.h SRAM_ONB_WELCOME_MAX; $D7-$DA = the effects)
 OVERLAY_Y = 140
 RATE = 44100
 TAIL = RATE // 2                   # the silence after the jingle (its loop)
