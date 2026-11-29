@@ -153,6 +153,43 @@ run_case staged-wrong-size    1    -      staged ok-small.bps           image64k
 run_case staged-mid-fail      1    -      staged staged-midfail.bps     image64k.bin
 run_case staged-short         1    -      staged staged-short.bps       image64k.bin
 run_fault_cases staged staged-ok.bps image64k.bin staged
+# another version of the image: corpus/conv/<its CRC-32>.bps takes it to the patch's source
+# first (the harness's menu language is "en")
+run_case staged-conv-ok          0  -  staged staged-ok.bps   image64k-conv.bin           staged-ok.bps.target
+run_case staged-conv-headered    0  -  staged staged-ok.bps   image64k-conv.smc           staged-ok.bps.target
+run_case staged-conv-missing     1  -  staged staged-ok.bps   image64k-other.bin
+run_case staged-conv-same-lang   1  -  staged staged-ok.bps   image64k-conv-same.bin
+run_case staged-conv-bad-crc     1  -  staged staged-ok.bps   image64k-conv-bad.bin
+run_case staged-conv-elsewhere   1  -  staged staged-ok.bps   image64k-conv-elsewhere.bin
+run_case staged-conv-backcopy    1  -  staged staged-ok.bps   image64k-conv-back.bin
+run_case staged-conv-mid-fail    1  -  staged staged-midfail.bps image64k-conv.bin
+run_case staged-conv-short       1  -  staged staged-short.bps   image64k-conv.bin
+run_fault_cases staged-conv staged-ok.bps image64k-conv.bin staged
+
+# The real BS-X BIOSes, when a folder with them is given (they are never part of this
+# repository): BSX_BIOS_DIR holds the four versions as <CRC-32>.sfc and BSX_PATCH_DIR the
+# card's bsx/ folder (<code>.bps + conv/).  Every version + every language must come out
+# as the language patch's own target, an English BIOS with "en" stays as it is.
+if [ -n "${BSX_BIOS_DIR:-}" ] && [ -n "${BSX_PATCH_DIR:-}" ]; then
+  for bios in "$BSX_BIOS_DIR"/*.sfc; do
+    for lp in "$BSX_PATCH_DIR"/*.bps; do
+      code=$(basename "$lp" .bps)
+      tgt=$(python3 -c 'import sys;p=open(sys.argv[1],"rb").read();print("%08X"%int.from_bytes(p[-8:-4],"little"))' "$lp")
+      crc=$(basename "$bios" .sfc)
+      want=0
+      if [ "$code" = en ] && { [ "$crc" = E5A91AD4 ] || [ "$crc" = 8ECC1963 ]; }; then want=1; fi
+      out=$(HOST_STAGED_TAG=$code ./harness staged "$lp" "$bios" 2>&1); rc=$?
+      got=$(printf '%s\n' "$out" | sed -n 's/^image crc32=\([0-9A-F]*\)$/\1/p')
+      [ "$want" -eq 0 ] && wcrc=$tgt || wcrc=$crc
+      if [ "$rc" -eq "$want" ] && [ "$got" = "$wcrc" ]; then
+        echo "PASS  bsx-real $crc+$code (exit $rc)"; pass=$((pass+1))
+      else
+        echo "FAIL  bsx-real $crc+$code: exit $rc crc $got, want $want crc $wcrc"; echo "$out" | head -3 | sed 's/^/      /'
+        fail=$((fail+1))
+      fi
+    done
+  done
+fi
 
 echo "== summary: $pass pass, $fail fail, $xfail xfail, $xpass xpass =="
 [ "$fail" -eq 0 ] || exit 1

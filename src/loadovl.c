@@ -161,20 +161,26 @@ static uint8_t load_st018(const uint8_t *filename);
 
 /* The BS-X BIOS in the menu's language (CFG.bsx_auto_translate): the card's
    /sd2snes/bsx/<code>.bps over the BIOS that was just staged at SRAM_BSX_BIOS_ADDR from
-   `bios`.  bps_apply_staged (patch.c) only applies a whole patch to the image it was made
-   from, so a card without the file, a BIOS that is another dump or was translated already
-   and a damaged patch all leave the BIOS as the card has it, without a word to the user.
-   Japanese is the BIOS's own language and has no file.  Called before anything is put in
-   the broadcast megabyte and before the host is told of the load; the second copy of the
-   BIOS goes where the Town's radio will have its ring. */
+   `bios`.  The language patches are made from the Japanese BIOS; another version of it
+   (English, Anti-DRM) is first taken back to that one by /sd2snes/bsx/conv/<CRC-32>.bps,
+   named after the version's CRC-32, whose BPS metadata is the version's language: a BIOS
+   in the menu's language already is not converted.  bps_apply_staged (patch.c) only
+   applies whole patches to the image they were made from, so a card without the files, a
+   BIOS that is another dump or was translated already and a damaged patch all leave the
+   BIOS as the card has it, without a word to the user.  Japanese is the BIOS's own
+   language and has no file.  Called before anything is put in the broadcast megabyte and
+   before the host is told of the load; the second copy of the BIOS goes where the Town's
+   radio will have its ring. */
 static void load_bsx_translate(uint8_t *bios) {
   static const char codes[] = "enptesdefritrunl\0\0zh";   /* cfg_t.language order */
   char path[] = "/sd2snes/bsx/xx.bps";
+  char conv[] = "/sd2snes/bsx/conv/XXXXXXXX.bps";
   uint8_t lang = CFG.language;
   if(!CFG.bsx_auto_translate || lang >= (sizeof(codes) - 1) / 2 || !codes[lang * 2]) return;
   path[13] = codes[lang * 2];
   path[14] = codes[lang * 2 + 1];
-  bps_apply_staged((uint8_t*)path, bios, SRAM_BSX_BIOS_ADDR, SRAM_BSX_XLATE_ADDR, SRAM_BSX_BIOS_SIZE);
+  bps_apply_staged((uint8_t*)path, bios, SRAM_BSX_BIOS_ADDR, SRAM_BSX_XLATE_ADDR, SRAM_BSX_BIOS_SIZE,
+                   (uint8_t*)conv, (const uint8_t*)path + 13);
 }
 
 void sufami_stage_slotb_rom(void) {

@@ -27,8 +27,8 @@ def svli(n):
     return vli((abs(n) << 1) | (1 if n < 0 else 0))
 
 
-def bps(source_size, target_size, actions, footer=True, src=b"", tgt=b""):
-    body = b"BPS1" + vli(source_size) + vli(target_size) + vli(0) + actions
+def bps(source_size, target_size, actions, footer=True, src=b"", tgt=b"", meta=b""):
+    body = b"BPS1" + vli(source_size) + vli(target_size) + vli(len(meta)) + meta + actions
     if footer:
         body += zlib.crc32(src).to_bytes(4, "little")
         body += zlib.crc32(tgt).to_bytes(4, "little")
@@ -172,6 +172,96 @@ def main(outdir):
     # ... and one whose actions end before the image is whole
     (out / "staged-short.bps").write_bytes(
         bps(len(img), len(img), a_targetread(lit) + a_sourceread(1000), src=img, tgt=b""))
+
+    # -- conversion patches: conv/<CRC-32 of the image>.bps takes another version of the
+    #    image to the one the patch was made from, then the patch goes on --------------
+    conv_dir = out / "conv"
+    conv_dir.mkdir(exist_ok=True)
+    for f in conv_dir.glob("*.bps"):
+        f.unlink()
+
+    def version(seed):
+        """another version of img: bytes changed inside the 600 that staged-ok.bps
+        SourceCopies, so the patch only comes out right from a converted second copy"""
+        v = bytearray(img)
+        for k in range(0, 0x10000, 997):
+            v[k] = (v[k] + seed) & 0xFF
+        for k in range(5, 600, 7):
+            v[k] ^= seed
+        return bytes(v)
+
+    def conversion(src, meta):
+        """src -> img: TargetRead of the first 700, a SourceCopy that starts right at the
+        write cursor (the edge of what is allowed over the copy), then single-byte
+        TargetReads where src differs and SourceReads of the rest"""
+        assert src[700:900] == img[700:900]
+        acts = a_targetread(img[0:700]) + a_sourcecopy(200, 700)
+        o = 900
+        while o < len(img):
+            e = o
+            if src[o] != img[o]:
+                acts += a_targetread(img[o:o + 1]); o += 1
+                continue
+            while e < len(img) and src[e] == img[e]: e += 1
+            acts += a_sourceread(e - o); o = e
+        return bps(len(src), len(img), acts, src=src, tgt=img, meta=meta)
+
+    def put_conv(name, src, patch):
+        (out / name).write_bytes(src)
+        (out / (name[:-4] + ".smc")).write_bytes(bytes(512) + src)
+        (conv_dir / ("%08X.bps" % zlib.crc32(src))).write_bytes(patch)
+
+    # converted, then patched: the target of staged-ok.bps
+    v = version(0x21)
+    put_conv("image64k-conv.bin", v, conversion(v, b"ja"))
+    # the conversion's metadata is the menu's language ("en"): left as it is
+    v = version(0x33)
+    put_conv("image64k-conv-same.bin", v, conversion(v, b"en"))
+    # a conversion with one byte flipped on the card: its own CRC no longer holds
+    v = version(0x45)
+    bad = bytearray(conversion(v, b"ja")); bad[40] ^= 0x01
+    put_conv("image64k-conv-bad.bin", v, bytes(bad))
+    # a whole conversion to some other image than the patch's source
+    v = version(0x57)
+    put_conv("image64k-conv-elsewhere.bin", v,
+             bps(len(v), len(v), a_targetread(b"Z") + a_sourceread(len(v) - 1),
+                 src=v, tgt=b"Z" + v[1:], meta=b"ja"))
+    # a valid conversion with a SourceCopy BEHIND the write cursor: right over the image,
+    # refused over the copy, after the image was converted -- the image has to come back
+    # as the file has it
+    v = bytearray(img); v[0:300] = bytes(300); v[300:600] = img[700:1000]; v = bytes(v)
+    back = (a_targetread(img[0:700]) + a_sourcecopy(300, 300)
+            + a_sourcecopy(len(img) - 1000, 400))
+    put_conv("image64k-conv-back.bin", v, bps(len(v), len(img), back, src=v, tgt=img, meta=b"ja"))
+
+    # every conversion above that claims img really makes it (a reference apply)
+    def ref_apply(p, src):
+        pos = 4
+        def rd():
+            nonlocal pos
+            d, sh = 0, 1
+            while True:
+                x = p[pos]; pos += 1
+                d += (x & 0x7F) * sh
+                if x & 0x80: return d
+                sh <<= 7; d += sh
+        rd(); rd(); m = rd(); pos += m
+        t = bytearray(); srel = trel = 0
+        while pos < len(p) - 12:
+            d = rd(); a, ln = d & 3, (d >> 2) + 1
+            if a == 0: t += src[len(t):len(t) + ln]
+            elif a == 1: t += p[pos:pos + ln]; pos += ln
+            else:
+                d2 = rd(); dl = -(d2 >> 1) if d2 & 1 else d2 >> 1
+                if a == 2: srel += dl; t += src[srel:srel + ln]; srel += ln
+                else:
+                    trel += dl
+                    for _ in range(ln): t.append(t[trel]); trel += 1
+        return bytes(t)
+    for f in ("image64k-conv.bin", "image64k-conv-same.bin", "image64k-conv-back.bin"):
+        src = (out / f).read_bytes()
+        assert ref_apply((conv_dir / ("%08X.bps" % zlib.crc32(src))).read_bytes(), src) == img, f
+    assert ref_apply(ok, img) == okt
 
     print(f"corpus written to {out}/")
 

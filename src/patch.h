@@ -322,9 +322,18 @@ uint32_t patch_apply_copier(uint32_t sram_addr, uint8_t index, uint32_t rom_base
  *   the file has it: untouched when the patch is absent, damaged or made for
  *   another image, staged from the file again when the apply failed half way.
  *   Never fails a load and never waits unbounded (the patcher's own windows).
+ *   conv_path (NULL = none) is a writable path ending in "XXXXXXXX.bps": when the
+ *   staged image is not the patch's source, its CRC-32 in upper-case hex goes in
+ *   place of the X's and that file, a conversion patch that takes this very image
+ *   to the patch's source, is applied first -- with the same checks, the result
+ *   being the converted and patched image or the original, never a mix.  A
+ *   conversion whose 2-byte BPS metadata is `tag` (the image is in the patch's
+ *   language already) is not applied.  A conversion is applied over its own
+ *   second copy too, so it may not SourceCopy behind its write cursor.
  */
 uint8_t bps_apply_staged(const uint8_t *patch_path, uint8_t *image_path,
-                         uint32_t image_addr, uint32_t scratch_addr, uint32_t size);
+                         uint32_t image_addr, uint32_t scratch_addr, uint32_t size,
+                         uint8_t *conv_path, const uint8_t *tag);
 
 /* Outcome of a "create patched ROM" run, as parked in SRAM_EXPORT_RESULT_ADDR for
  * the reloaded browser to report.  These ARE the on-the-wire values: keep them in

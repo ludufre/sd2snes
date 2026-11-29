@@ -715,6 +715,11 @@ static int bps_run_actions(struct bps_actions *c, uint32_t action_end) {
                         || length > c->source_size - source_rel) {
                     err = 1; break;
                 }
+                /* The source IS the output (bps_apply_staged converting its own
+                   second copy): behind the write cursor it holds target bytes. */
+                if (c->src_base == c->out_base && source_rel < c->output_offset) {
+                    err = 1; break;
+                }
                 if (c->emit_copier) {
                     /* One copier op: pristine source backup -> target. The whole
                        (possibly multi-MB) relocation moves at PSRAM bandwidth. */
@@ -1101,11 +1106,17 @@ uint32_t bps_probe_header(uint32_t sram_addr, uint8_t index,
  * its header has to describe an image of exactly `size` bytes that stays that
  * size, and the CRC-32 of the staged image has to be the one the patch's footer
  * asks of its source -- an image that is something else (another dump, one that
- * was already patched) is left alone.  Source* actions read a second copy of the
- * file staged at scratch_addr, so the apply needs no byte-by-byte backup; when it
- * fails half way the image is staged from the file again, i.e. the caller gets
- * either the patched image or the original one, never a mix.
+ * was already patched) is left alone, unless a conversion patch named after the
+ * image's CRC-32 turns it into the patch's source first.  Source* actions read a
+ * second copy of the file staged at scratch_addr, so the apply needs no
+ * byte-by-byte backup; when it fails half way the image is staged from the file
+ * again, i.e. the caller gets either the patched image or the original one, never
+ * a mix.
  * ------------------------------------------------------------------ */
+
+/* The metadata of the last file bps_open_sized opened, when it is 2 bytes long
+   (a conversion patch names the language of the image it converts there). */
+static uint8_t bps_tag[2];
 
 /* Open a BPS whose source and target are both `size` bytes and leave the buffered
    stream at its first action.  0 = not such a file (closed). */
@@ -1124,6 +1135,13 @@ static uint8_t bps_open_sized(const uint8_t *path, uint32_t size) {
         uint32_t metadata_size = bps_decode_vli();
         if (!bps_eof && source_size == size && target_size == size
                 && metadata_size <= file_handle.fsize) {
+            /* the header is in the read-ahead buffer still, the metadata after it
+               (past the end of a tiny file: stale bytes, which fail its CRC anyway) */
+            bps_tag[0] = bps_tag[1] = 0;
+            if (metadata_size == 2) {
+                bps_tag[0] = bps_sb[bps_sb_pos];
+                bps_tag[1] = bps_sb[bps_sb_pos + 1];
+            }
             if (metadata_size) {
                 f_lseek(&file_handle, BPS_LOGICAL_POS() + metadata_size);
                 bps_sb_pos = 0;
@@ -1141,8 +1159,8 @@ static uint32_t patch_le32(const uint8_t *p) {
 }
 
 /* The patch file is whole (its own CRC-32, the last of the three in the footer)
-   and made for `size` bytes: gives the CRC-32 it asks of the source. */
-static uint8_t bps_check(const uint8_t *path, uint32_t size, uint32_t *source_crc) {
+   and made for `size` bytes: gives the CRC-32s of its source and its target. */
+static uint8_t bps_check(const uint8_t *path, uint32_t size, uint32_t crc32s[2]) {
     uint8_t  foot[12];
     uint8_t  ok = 0;
     UINT     br;
@@ -1162,7 +1180,8 @@ static uint8_t bps_check(const uint8_t *path, uint32_t size, uint32_t *source_cr
         if (br == sizeof(foot)) {
             for (UINT i = 0; i < 8; i++) crc = crc32_update(crc, foot[i]);
             ok = crc32_finalize(crc) == patch_le32(foot + 8);
-            *source_crc = patch_le32(foot);
+            crc32s[0] = patch_le32(foot);
+            crc32s[1] = patch_le32(foot + 4);
         }
     }
     file_close();
@@ -1184,16 +1203,49 @@ static uint32_t psram_crc32(uint32_t addr, uint32_t size) {
     return crc32_finalize(crc);
 }
 
-uint8_t bps_apply_staged(const uint8_t *patch_path, uint8_t *image_path,
-                         uint32_t image_addr, uint32_t scratch_addr, uint32_t size) {
-    uint32_t source_crc;
+/* One whole apply of a checked patch: output at out, Source* reads at src. 1 = failed. */
+static uint8_t bps_run_staged(const uint8_t *path, uint32_t out, uint32_t src, uint32_t size) {
+    int err = 1;
+    if (bps_open_sized(path, size)) {
+        struct bps_actions act = {
+            .out_base     = out,
+            .src_base     = src,
+            .source_size  = size,
+            .out_limit    = size,
+            .in_place     = 1,
+            .strict_limit = 1,
+        };
+        err = bps_run_actions(&act, file_handle.fsize - 12);
+        if (act.output_offset != size) err = 1;
+        file_close();
+    }
+    return err || patch_io_err;
+}
 
-    if (!bps_check(patch_path, size, &source_crc)) return 0;
+uint8_t bps_apply_staged(const uint8_t *patch_path, uint8_t *image_path,
+                         uint32_t image_addr, uint32_t scratch_addr, uint32_t size,
+                         uint8_t *conv_path, const uint8_t *tag) {
+    uint32_t crc[2], conv[2], image_crc;
+
+    if (!bps_check(patch_path, size, crc)) return 0;
 
     patch_io_err = 0;
-    if (psram_crc32(image_addr, size) != source_crc || patch_io_err) {
-        printf("bps_apply_staged: not the image of %s\n", patch_path);
-        return 0;
+    image_crc = psram_crc32(image_addr, size);
+    if (patch_io_err) return 0;
+    if (image_crc == crc[0]) {
+        conv_path = NULL;
+    } else {
+        /* another image: a conversion patch named after its CRC-32 that takes this
+           very image to the patch's source, unless the image is in `tag` already */
+        if (!conv_path) return 0;
+        uint8_t *hex = conv_path + strlen((char*)conv_path) - 12;
+        for (uint8_t i = 0; i < 8; i++)
+            hex[i] = "0123456789ABCDEF"[(image_crc >> (28 - 4 * i)) & 15];
+        if (!bps_check(conv_path, size, conv) || conv[0] != image_crc || conv[1] != crc[0]
+                || (bps_tag[0] == tag[0] && bps_tag[1] == tag[1])) {
+            printf("bps_apply_staged: not the image of %s\n", patch_path);
+            return 0;
+        }
     }
     /* the file behind the image: `size` bytes, or that after a 512-byte copier
        header -- the two forms LOADRAM_AUTOSKIP_HEADER stages as the image */
@@ -1204,21 +1256,13 @@ uint8_t bps_apply_staged(const uint8_t *patch_path, uint8_t *image_path,
     if (fsize != size && fsize != size + 0x200) return 0;
     if (!load_sram_offload(image_path, scratch_addr, LOADRAM_AUTOSKIP_HEADER)) return 0;
 
-    int err = 1;
-    if (bps_open_sized(patch_path, size)) {
-        struct bps_actions act = {
-            .out_base     = image_addr,
-            .src_base     = scratch_addr,
-            .source_size  = size,
-            .out_limit    = size,
-            .in_place     = 1,
-            .strict_limit = 1,
-        };
-        err = bps_run_actions(&act, file_handle.fsize - 12);
-        if (act.output_offset != size) err = 1;
-        file_close();
-    }
-    if (err || patch_io_err) {
+    /* a conversion goes to the image and then over the second copy itself (it must
+       not SourceCopy what it already wrote there: bps_run_actions refuses that), so
+       the patch proper reads the converted source */
+    uint8_t err = conv_path && (bps_run_staged(conv_path, image_addr, scratch_addr, size)
+                                || bps_run_staged(conv_path, scratch_addr, scratch_addr, size));
+    if (!err) err = bps_run_staged(patch_path, image_addr, scratch_addr, size);
+    if (err) {
         printf("bps_apply_staged: failed, image staged again\n");
         load_sram_offload(image_path, image_addr, LOADRAM_AUTOSKIP_HEADER);
         return 0;

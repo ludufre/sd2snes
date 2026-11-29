@@ -18,8 +18,11 @@
  *
  * "staged" is bps_apply_staged: the image file (a copier header allowed) is staged
  * the way the loader stages a BIOS, away from SRAM_ROM_ADDR, and the patch is applied
- * only when it was made from that image.  A refusal (exit 1) must leave the image as
- * the file has it, whatever happened on the way: anything else is exit 2.
+ * only when it was made from that image -- or from the image a conversion patch in
+ * conv/<CRC-32>.bps next to the patch makes of it.  A refusal (exit 1) must leave the
+ * image as the file has it, whatever happened on the way: anything else is exit 2.
+ *
+ * env: HOST_STAGED_TAG=<xx>  the menu's language for the conversion's metadata ("en")
  *
  * env: HOST_FPGA_FAULT_AFTER=<n>  make the nth bounded MCU_RDY wait time out
  *      and stay timed out (a wedged core).  Every run prints "waits=<n> ...",
@@ -108,9 +111,26 @@ static int run_staged(const char *patch, const char *image, const char *expected
 
   signal(SIGALRM, on_alarm);
   alarm(WATCHDOG_SECS);
+  /* the conversions sit in conv/ next to the patch, as on the card; the menu's language
+     is "en" unless HOST_STAGED_TAG says otherwise */
+  char conv[1024];
+  const char *slash = strrchr(patch, '/');
+  const char *tag = getenv("HOST_STAGED_TAG");
+  snprintf(conv, sizeof(conv), "%.*sconv/XXXXXXXX.bps",
+           slash ? (int)(slash - patch + 1) : 0, patch);
   uint8_t ret = bps_apply_staged((const uint8_t *)patch, (uint8_t *)image,
-                                 STAGED_IMAGE, STAGED_SCRATCH, size);
+                                 STAGED_IMAGE, STAGED_SCRATCH, size,
+                                 (uint8_t *)conv, (const uint8_t *)(tag ? tag : "en"));
   alarm(0);
+
+  {  /* what the image is now, for the runs over the real BS-X BIOSes */
+    uint32_t c = 0xFFFFFFFFu;
+    for (uint32_t a = 0; a < size; a++) {
+      c ^= host_sdram[STAGED_IMAGE + a];
+      for (int b = 0; b < 8; b++) c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1)));
+    }
+    printf("image crc32=%08X\n", c ^ 0xFFFFFFFFu);
+  }
 
   /* only the image and the scratch may have been written */
   for (uint32_t a = 0; a < 0x1000000u; a++) {
