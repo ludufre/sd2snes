@@ -409,6 +409,7 @@ ce_ed_loop:
   lda isr_done
   beq ce_ed_loop
   stz isr_done
+  jsl @ui_call_time           ; the status bar's clock, as the cheat list's loop draws it
   jsl @ui_call_pad
   lda pad_b
   beq +
@@ -1015,6 +1016,7 @@ ce_nosup_wait:
   lda isr_done
   beq ce_nosup_wait
   stz isr_done
+  jsl @ui_call_time           ; the status bar's clock goes on under the popup
   jsl @ui_call_pad
   lda pad_a
   ora pad_b
@@ -1113,6 +1115,8 @@ ce_kbd_loop:
   beq +
   jsl @ce_hl_build            ; last frame's moves, before the bars are drawn
 +
+  jsl @ui_call_time           ; the status bar's clock goes on under the keyboard (after the
+                              ; bars' tables: those are read early in the frame)
   jsl @mouse_kbdmode          ; the mouse points at the keys (mouse.a65)
   jsl @ui_call_pad
   lda pad_b

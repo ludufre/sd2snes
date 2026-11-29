@@ -1279,6 +1279,13 @@ static uint32_t load_stage_consoles(load_ctx_t *c) {
   return 1;
 }
 
+/* Set by load_identify() around its smc_id() call for game loads only, so the menu load
+   and any other smc_id() caller never pay for a CRC scan (bootleg.h).  Defined here, the
+   one file that writes it: smc_id reads it from card overlay 5, linked against this
+   definition (an overlay that defined it too would read a copy nobody sets, which kept
+   every bootleg on fpga_base; the ovl target of the Makefile fails such a build). */
+uint8_t bootleg_scan = 0;
+
 /* Identify the cartridge from the (possibly swapped) open file and let each console
    correct what the header of its player faked.  0 = aborted (NACKed). */
 static uint32_t load_identify(load_ctx_t *c) {

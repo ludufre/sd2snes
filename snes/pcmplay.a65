@@ -211,6 +211,7 @@ pcm_loop:
   lda isr_done
   beq pcm_loop
   stz isr_done
+  jsl @ui_call_time           ; the status bar's clock, as the browser's loop draws it
   jsr pcm_draw                ; self-gating: recomposes only when something changed
   jsr media_marquee           ; a name wider than the row moves
   jsr pcm_check_end           ; a track that played out -> the next one

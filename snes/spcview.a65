@@ -114,6 +114,7 @@ spc_loop:
   lda isr_done
   beq spc_loop
   stz isr_done
+  jsl @ui_call_time           ; the status bar's clock, as the browser's loop draws it
   jsr spc_tick                ; the clock; the end of the tag's length moves on
   jsr media_marquee           ; a file name wider than the row moves (pcmplay.a65)
   lda @mouse_lseen            ; a mouse plugged in or out: the legend changes its keys

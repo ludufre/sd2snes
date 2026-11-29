@@ -10,7 +10,6 @@ OVL5_SRC = smcid.c bootleg.c loadovl.c a26id.c
 OVL5_RENAME = smc_id smc_id_sdram_window load_game_gate load_check_prereqs load_stage_bios \
               load_bs_pack_slot a26_id_scan
 OVL5_BSS = 8
-OVL5_KEEP = bootleg_scan
 # romprops.dsp_fw (smc.h): the chip firmware a DSP/ST01x cart needs, read only by loadovl.c
 # -- the prerequisite check and the BIOS stage of the same load, this overlay in the block
 OVL5_PTR_OK = /sd2snes/dsp1.bin /sd2snes/dsp1b.bin /sd2snes/dsp2.bin /sd2snes/dsp3.bin \

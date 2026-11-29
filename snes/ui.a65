@@ -148,8 +148,19 @@ ui_call_greyout:
 
 ; Drain an in-flight cover request BEFORE the memtest command goes out: its $55 ACK
 ; would otherwise read as the answer to ours (the same hazard patch_create_rom guards).
+; cover_sync_before_cmd and cover_poll address their WRAM variables absolutely, so they
+; need DB = 0; menu_edit_value calls in with DB = the bank of the table on screen, and a
+; table read straight from the menu image ($C0: In-game Settings, BS-X, ...) made them read
+; menu code as "a cover in flight" and finish it.  A is left as the caller had it.
 ui_call_coversync:
+  php
+  phb
+  pea $0000
+  plb
+  plb
   jsr cover_sync_before_cmd
+  plb
+  plp
   rtl
 
 ; the saves screen (snes/saves.a65) hides the cover while it is open; DB = 0

@@ -36,10 +36,6 @@
 
 #define BOOTLEG_FP_SIZE (0x10000UL)
 
-/* Set by load_identify() around its smc_id() call for game loads only, so the
-   menu load and any other smc_id() caller never pay for a CRC scan. */
-uint8_t bootleg_scan = 0;
-
 typedef struct {
   uint32_t crc;      /* CRC32 of the whole headerless image */
   uint32_t fp;       /* CRC32 of the first 64 KB, 0 = unknown (forces a full scan) */

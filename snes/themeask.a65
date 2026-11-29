@@ -217,6 +217,7 @@ tb_loop:
   lda isr_done
   beq tb_loop
   stz isr_done
+  jsl @ui_call_time           ; the status bar's clock, as the browser's loop draws it
   jsl @ui_call_pad
   sep #$20 : .as
   rep #$10 : .xl

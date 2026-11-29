@@ -1261,6 +1261,12 @@ static int menuqoa_play(void) {
   menuqoa_base = SRAM_ROM_ADDR;
   menuqoa_dsh = 0;                       /* a clip's run is stereo */
   menuqoa_wr = menuqoa_copy = menuqoa_len = menuqoa_end = 0;
+  /* and the DAC's count: a generator or an outside ring (the internet radio, in the menu or in
+     the BS-X Town) adds a whole ring to menuqoa_lap at every lap and nothing else clears it, so
+     after a few minutes of radio the clip's stall test (menuqoa_pump: wr < lap + ...) held the
+     DAC, and the FMV locked to it, until the whole clip was decoded -- ~20 s on a Mk.II, until
+     a power cycle */
+  menuqoa_lap = menuqoa_pos = menuqoa_halves = 0;
   menuqoa_hold = 0;
   menuqoa_sealed = 0;
   menuqoa_decode(MENUQOA_STEP * 4);

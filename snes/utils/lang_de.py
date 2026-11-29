@@ -9,7 +9,7 @@ localized like the rest; the pool lives in bank $C1 (see build_const.py).
 
 TRANSLATIONS = {
     'text_clkset': 'Bitte Uhrzeit einstellen',
-    'text_mainmenu': 'Hauptmenue',
+    'text_mainmenu': 'Hauptmenü',
     'text_mm_last': 'Letzte Spiele',
     'text_mm_favorites': 'Favoriten',
     # In-game TAB menu HELP tab (Phase 2). Umlauts transliterated (ae/oe/ue/ss):

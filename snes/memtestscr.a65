@@ -146,6 +146,7 @@ mt_loop:
   lda isr_done
   beq mt_loop
   stz isr_done
+  jsl @ui_call_time           ; the status bar's clock, as the browser's loop draws it
   jsl @ui_call_pad
   lda pad_b
   bne mt_screen_out

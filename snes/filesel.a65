@@ -2141,7 +2141,9 @@ pr_len:
   rts
 
 ; popup_fitw: a closed popup as wide as a line of A columns plus a 2-column margin each
-; side (at least 28, at most 62: the screen is 64), centred: window_w, window_x.  .as
+; side (at least 28, at most 62: the screen is 64), centred on an EVEN column: window_w,
+; window_x.  (Under the scrolling background a cell is two columns with one palette, its
+; left glyph's: a left border on an odd column took the colour of the text behind.)  .as
 popup_fitw:
   .as
   clc
@@ -2164,6 +2166,7 @@ pfw_set:
   sec
   adc #64
   lsr
+  and #$fe
   sta window_x
   rts
 

@@ -90,6 +90,7 @@ nsf_loop:
   lda isr_done
   beq nsf_loop
   stz isr_done
+  jsl @ui_call_time           ; the status bar's clock, as the browser's loop draws it
   jsr nsf_draw                ; self-gating: recomposes only when something changed
   jsr media_marquee           ; a file name wider than the row moves (pcmplay.a65)
   jsr nsf_check_end           ; the file's last song played out -> the folder's next .nsf

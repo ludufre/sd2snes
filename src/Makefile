@@ -115,7 +115,7 @@ SRC += strtok.c
 
 # Card overlays (ovl.h): the loader and the veneers are resident; each overlay N is a group
 # src/ovl/ovl<N>.mk (OVL<N>_SRC compiled into the card file /sd2snes/ovl<N>.<img|im3|stm>
-# instead of the firmware, OVL<N>_RENAME, OVL<N>_BSS, OVL<N>_KEEP) with its veneers in
+# instead of the firmware, OVL<N>_RENAME, OVL<N>_BSS) with its veneers in
 # src/ovl/stub<N>.c.  A group with no sources is not built.  Rules at the end of this file.
 SRC += ovl.c ovl_stub.c sysloop.c
 OVL_IDS = 1 2 3 4 5 6 7 8
@@ -563,12 +563,8 @@ OVL_SFX_mk3-stm32 = stm
 OVL_SFX = $(OVL_SFX_$(patsubst config-%,%,$(notdir $(CONFIG))))
 ifneq ($(strip $(OVL_N)),)
 OVL_RENAME = $(foreach n,$(OVL_N),$(OVL$(n)_RENAME))
-OVL_KEEP = $(foreach n,$(OVL_N),$(OVL$(n)_KEEP))
 # Every overlay sees every rename: an overlay calling another overlay's entry fails to link.
-# The OVL<N>_KEEP globals stay resident (ovl/stub<N>.c): the overlay's own definition is
-# renamed away.
-OVL_CFLAGS = $(filter-out -flto,$(ALL_CFLAGS)) $(foreach f,$(OVL_RENAME),-D$(f)=OVL_$(f)) \
-             $(foreach v,$(OVL_KEEP),-D$(v)=ovl_unused_$(v))
+OVL_CFLAGS = $(filter-out -flto,$(ALL_CFLAGS)) $(foreach f,$(OVL_RENAME),-D$(f)=OVL_$(f))
 # One overlay: $(1) = its number, $(2) = where its .bss starts inside the resident ovl_bss
 # array (each overlay keeps its own slice: it survives the other one's loads), $(3) = the
 # slice's size in bytes
@@ -645,6 +641,21 @@ ovl: $(foreach n,$(OVL_N),ovlcheck$(n))
 	  --ovl-dis $(OBJDIR)/ovl/ovl.dis --game main.c:game_start:snes_loop_out --game msu1.c:msu1_loop \
 	  $(OVL_RENAME) > $(OBJDIR)/ovl/reach.txt || { cat $(OBJDIR)/ovl/reach.txt; exit 1; }
 	$(Q)grep -v 'ptrcache users' $(OBJDIR)/ovl/reach.txt | sed 's/^/  /'
+# An overlay file defines no global variable: resident code can never see one, so a global
+# there is either static by nature or a second copy of a firmware variable that only the
+# overlay reads (bootleg_scan, set by load_identify and read by smc_id in ovl5, sat in ovl5's
+# .bss and stayed 0: no bootleg reached its core; LTO had dropped the resident one, so the
+# firmware's symbol table cannot show the clash).  A variable shared with resident code is
+# defined in resident code and declared extern here.  And every firmware symbol an overlay
+# imports has to be defined in the firmware.
+	$(Q)$(NM) -g --defined-only $(TARGET).elf | awk 'NF==3{print $$3}' | sort -u > $(OBJDIR)/ovl/fw_def.txt
+	$(Q)for n in $(OVL_N); do \
+	  $(NM) -g --defined-only $(OBJDIR)/ovl$$n/*.o | awk 'NF==3 && $$2 ~ /^[BDCGS]$$/{print $$3}' | sort -u \
+	    | sed "s/^/ovl: ovl$$n defines a global variable (make it static, or define it in resident code): /"; \
+	done > $(OBJDIR)/ovl/shared.txt; \
+	comm -23 $(OBJDIR)/ovl/imports_all.txt $(OBJDIR)/ovl/fw_def.txt \
+	  | sed 's/^/ovl: imported by an overlay, missing from the firmware: /' >> $(OBJDIR)/ovl/shared.txt; \
+	[ ! -s $(OBJDIR)/ovl/shared.txt ] || { cat $(OBJDIR)/ovl/shared.txt; exit 1; }
 	$(Q)printf '%s\n' $(foreach n,$(OVL_N),ovl$(n).$(OVL_SFX)) > $(OBJDIR)/ovl.list
 else
 ovl:

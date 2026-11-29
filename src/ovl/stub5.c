@@ -63,6 +63,3 @@ NI void a26_id_scan(a26_romprops_t *p)
   p->error = MENU_ERR_NOIMPL;
   p->error_param = (const uint8_t *)"";
 }
-
-/* globals of the overlaid files that resident code uses stay resident */
-uint8_t bootleg_scan = 0;

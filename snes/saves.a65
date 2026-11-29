@@ -264,6 +264,7 @@ sv_loop:
   lda isr_done
   beq sv_loop
   stz isr_done
+  jsl @ui_call_time         ; the status bar's clock, as the browser's loop draws it
   lda mouse_lpend
   beq svl_pad
   lda mouse_ltgt

@@ -1477,13 +1477,20 @@ fm_ctl1:
   jsl @fm_ctl
   jmp fm_env
 
-; one frame
+; one frame, and the status bar's clock as the browser's loop draws it (every screen of this
+; bank waits here: the questions, the progress, the viewer, the lock's keypad).  X and Y kept:
+; the bounded waits count frames in X.
 fm_frame:
   .as : .xl
   jsl @bgx_loop_gate  ; fork: the scrolling background composes while the loop waits
   lda isr_done
   beq fm_frame
   stz isr_done
+  phx
+  phy
+  jsl @ui_call_time
+  ply
+  plx
   rts
 
 ; ----------------------------------------------------------------------
@@ -2197,8 +2204,7 @@ fcf_lines_done:
   jsr fm_cf_opts
 fcf_loop:
   .as : .xl
-  jsr fm_frame
-  jsl @ui_call_time         ; the status bar's clock goes on under the question
+  jsr fm_frame              ; (the status bar's clock goes on under the question)
   jsl @ui_call_pad
   jsr fm_env
   .as : .xl
@@ -2563,8 +2569,7 @@ fm_popup:
   .as : .xl
 fpp_wait:
   .as : .xl
-  jsr fm_frame
-  jsl @ui_call_time         ; the status bar's clock goes on under the popup
+  jsr fm_frame              ; (the status bar's clock goes on under the popup)
   jsl @ui_call_pad
   jsr fm_env
   .as : .xl
@@ -2837,7 +2842,7 @@ fvdr_row:
   sta print_y
   lda #FMV_X+1
   sta print_x
-  lda #FM_VIEW_COLS
+  lda #FM_VIEW_COLS+2
   sta print_count
   stz print_count+1
   stz print_pal
@@ -2874,10 +2879,10 @@ fvdr_row:
   adc #$00e4                ; ^FM_VIEW (snescom takes no #^ with A in 16 bits)
   sep #$20 : .as
   sta print_bank
-  lda #FMV_X+1
-  sta print_x
-  lda #FM_VIEW_COLS
-  sta print_count
+  lda #FMV_X+2              ; an EVEN column, one blank after the border: under the scrolling
+  sta print_x               ; background a cell is two columns with ONE palette, its left
+  lda #FM_VIEW_COLS         ; glyph's (menubg.a65), so a letter sharing the border's cell
+  sta print_count           ; would take the border's colour
   jsl @gi_call_hiprint
   jsr fm_env
   .as : .xl
@@ -2932,9 +2937,14 @@ fvdr_pct:
   ldx #!text_fm_view_keys
   jsr fm_str
   jsr fm_cat
+  lda #$20                  ; a blank ends it: the border's glyph after the text never
+  sta @$7e0000, x           ; shares a cell with a letter
+  inx
+  lda #$00
+  sta @$7e0000, x
   lda #FMV_Y+FMV_ROWS+1
   sta print_y
-  lda #FMV_X+3
+  lda #FMV_X+2              ; an even column, like the text rows
   sta print_x
   ldx #!FMX_LINE
   stx print_src

@@ -3,8 +3,9 @@
 #   OVL1_SRC     the files compiled into the overlay instead of the firmware
 #   OVL1_RENAME  its entry points, in the order of their index (the veneers' E(i))
 #   OVL1_BSS     its .bss slice inside the resident ovl_bss, in bytes (a multiple of 4)
-#   OVL1_KEEP    globals of these files that resident code uses: defined in ovl/stub1.c,
-#                the overlay's own definition is renamed away
+#   A global that resident code uses is defined in resident code and only declared here:
+#   the overlay links against the firmware's symbols, and a definition of its own would be
+#   a second variable (the ovl target of src/Makefile fails such a build).
 #   OVL1_PTR_OK  objects of the overlay whose address it may leave in memory that outlives
 #                it, because only the overlay itself reads them back (ovl/ovlptr.py)
 OVL1_SRC = theme.c sysinfo.c cover.c

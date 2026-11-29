@@ -1363,13 +1363,16 @@ show_modal_msg
     sta bar_xl
     sta bar_yl
     sta bar_wl
-    lda #13                     ; w=38 -> centred x=(64-38)/2=13.  draw_window puts
-    sta window_x                ; the borders at x and x+w-1 (13 and 50); the text
-    lda #12                     ; starts at x+2 = 15 and hiprint CLIPS at print_count
-    sta window_y                ; (never wraps), so 34 chars end at 48, one blank
-    lda #38                     ; column short of the border.  Sized for the longest
-    sta window_w                ; caller string, text_si_updatefw (34 in EN, 27-33
-                                ; translated; WIDTH_LIMITS allows 40 -- a longer
+    lda #12                     ; w=40 -> centred x=(64-40)/2=12, an EVEN column: under
+    sta window_x                ; the scrolling background a cell is two columns with
+    lda #12                     ; ONE palette, its left glyph's (menubg.a65), so a left
+    sta window_y                ; border on an odd column took the colour of the list's
+    lda #40                     ; text behind it (a folder's yellow).  draw_window puts
+    sta window_w                ; the borders at x and x+w-1 (12 and 51); the text
+                                ; starts at x+2 = 14 and hiprint CLIPS at print_count
+                                ; (never wraps), so 34 chars end at 47.  Sized for the
+                                ; longest caller string, text_si_updatefw (34 in EN,
+                                ; 27-33 translated; WIDTH_LIMITS allows 40 -- a longer
                                 ; translation would clip here).
     lda #$03
     sta window_h

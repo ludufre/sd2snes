@@ -717,8 +717,7 @@ wfk_acked:
   jsr wf_box_open
 wfk_loop:
   .as : .xl
-  jsr fm_frame
-  jsl @ui_call_time         ; the clock goes on under the wait box
+  jsr fm_frame              ; (the clock goes on under the wait box)
   jsl @ui_call_pad
   jsr fm_env
   .as : .xl

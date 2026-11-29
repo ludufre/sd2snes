@@ -1,5 +1,8 @@
 .link page $c1
 #include "memmap.i65"
+; memmap.i65 re-asserts '.link page $c0' on include; re-declare $c1 AFTER it (before this
+; line the file asked for $C1 and was linked into $C0 all the same).
+.link page $c1
 
 ; =============================================================================
 ; IRIS OUT -- fork feature (menu -> game boot transition)
@@ -12,7 +15,7 @@
 ; already got, so this ~0.6 s effect is safe.
 ;
 ; Lives in bank $C1 (bank $C0 is full) and is entered by a cross-bank `jsl` from
-; main.a65's game_handshake ($C0) -> exits with `rtl`.  All internal calls are
+; main.a65's game_handshake ($C0) and from expwarn.a65 -> exits with `rtl`.  All internal calls are
 ; same-bank `jsr`.  PPU/DMA registers use long @$00xxxx (DB-independent); the
 ; iris WRAM uses absolute addressing under DB=$7E (set once here).
 ;

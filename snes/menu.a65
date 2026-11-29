@@ -1028,8 +1028,15 @@ show_menu:
     lda [w_menu_addr]
     sta listsel_step
     lda menu_presel            ; fork: the row the caller asked to open on (0 = the first),
-    sta listsel_sel            ;   once: a row on the first screen of a menu that fits
-    stz menu_presel
+    sta listsel_sel            ;   once; a row past the first screen of a menu that scrolls
+    stz menu_presel            ;   opens with the viewport ending on it (menu_top)
+    sec
+    sbc menu_vis
+    bcc smp_top
+    inc
+    sta menu_top
+smp_top:
+    .as : .xl
     ldy #$0001
     rep #$20 : .al
     lda [w_menu_addr], y
@@ -1961,12 +1968,24 @@ menu_edit_value:
   jsr snd_fx_confirm   ; value set (covers EVERY dialog type; preserves carry/regs)
   jsl @mev_post        ; fork: a Link row's value goes to the Link instead (fmres.a65)
   bcs mev_font_done
+  ; once, and wait for the MCU to be done: written again until the echo is seen, a fast cfg_save
+  ; goes by unseen and every write after it is another save
+  jsl @ui_call_coversync
+  php
+  sep #$20 : .as
+  lda #$00
+  sta @SNES_CMD
   lda #CMD_SAVE_CFG
-- sta @MCU_CMD
-  cmp @SNES_CMD
-  bne -
-  lda #$0000
   sta @MCU_CMD
+mev_save_wait:
+  .as
+  lda @SNES_CMD
+  cmp #CMD_MCU_RDY
+  bne mev_save_wait
+  lda #$00
+  sta @MCU_CMD
+  plp
+  .al
   ; "Text outline" / "Anti-aliasing" are the only two options the firmware answers
   ; by rewriting the menu font in PSRAM, so they are the only two that need the
   ; VRAM copy rebuilt.  Both are CFG bytes, so the low word of the target address
