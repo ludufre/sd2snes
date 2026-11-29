@@ -48,6 +48,7 @@
 #include "fileman.h"
 #include "ovl.h"
 #include "netblk.h"
+#include "memtest.h"
 _Static_assert(OVL_ERR_MISSING == MENU_ERR_SUPPLFILE && OVL_ERR_REFUSED == MENU_ERR_OVL,
                "ovl_err is published as the menu's popup code");
 _Static_assert(sizeof("/sd2snes/ovl1.im3") - 9 == SRAM_OVL_NAME_LEN, "the overlay's file name fills OVL_NAME");
@@ -417,6 +418,13 @@ int main(void) {
     fileman_publish();             /* the clipboard icon: what survived in this firmware's RAM */
     STM.reset_to_menu_active = 0;  /* SRAM now holds the flag for the SNES; zero in RAM so later status_load_to_menu() calls don't re-broadcast it */
     STM.restore_browser = 0;       /* same one-shot contract: this boot consumes it (see browser_pos_save) */
+    /* the memory test wrote over the whole PSRAM (memtest_forget): NETBLK and the Link's area as
+       at power-on.  Here and not next to the first boot's: the menu load above is what ends an
+       internet radio session (load_rom), and netblk_init would hide one from it */
+    if(memtest_reinit) {
+      memtest_reinit = 0;
+      netblk_init();
+    }
     netblk_menu();
     /* a refused USB BOOT served where no loop looks for its GAMELOOP (the menu's own load
        above): this menu is already where it leads */

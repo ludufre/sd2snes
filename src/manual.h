@@ -41,6 +41,11 @@ void manual_stage_meta_cached(uint8_t *rom_path);
  * table is untouched, only the next page request restages. */
 void manual_invalidate_resident(void);
 
+/* Forget which game's guides MANUAL_META / MANUAL_GUIDES hold, so the next
+ * manual_stage_meta_cached() probes again: for a writer of those blocks the cache cannot
+ * see (the memory test overwrites all of PSRAM). */
+void manual_forget(void);
+
 /* Stage ONE WHOLE scrollable 2x zoom page (`page` == the 1x block index rendered at 2x) into PSRAM:
  * tile rows split into their BG1/BG2 halves ($C50000/$C60000), prebuilt tilemap words ($C5E000) and
  * the 128-colour palette ($C5FC00). Publishes MAN_META_FLAG_ZREADY + the page's nrows/pix_h.

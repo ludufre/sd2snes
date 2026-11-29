@@ -40,19 +40,16 @@
 
 /* Highest address-line offset walked on RAM0.  16 MB PSRAM -> A23. */
 #define MT_RAM0_TOP     (0x800000L)
-/* ...and on RAM1: up to A17, which is the diagnostic firmware's own bound and the one
-   that matches what the MCU can actually reach on this array (A0..A17 => 0x40000 bytes).
-   Do NOT "fix" this to A18 by reasoning from the "4 Mbit" on the schematic: the sweep
-   below derives its extent from this constant, and everything past 0x40000 measures as
-   garbage on known-good hardware. */
-#define MT_RAM1_TOP     (0x20000L)
+/* ...and on RAM1: 4 Mbit SRAM -> A18.  The diagnostic firmware's test_memconn stops at A17,
+   which leaves the upper 256 KB unreachable by its walk; its own (uncalled) test_mem sweeps
+   all 524288 bytes, and the Super Game Boy core keeps a 512 KB image in this array, so the
+   whole chip is in use.  A board whose upper half reads back unstable passes a walk and a
+   sweep bounded at A17 and then fails to start that core. */
+#define MT_RAM1_TOP     (0x40000L)
 
 /* Full extent of each array, for the cell sweep.  RAM0 is 16 MB on both boards (Mk.II
    reaches it with one 128 Mbit chip, Mk.III with two 64 Mbit ones interleaved).
-   MT_RAM1_SIZE IS DERIVED FROM MT_RAM1_TOP, NOT FROM "4 Mbit": sweeping the 0x80000 that
-   "4 Mbit = 512 KB" suggests reads past the end (measured on a healthy Mk.III: every byte
-   below 0x40000 verifies clean, everything above comes back unrelated to the pattern, with
-   a different error count on every run -- the signature of reading nothing). */
+   RAM1 is 512 KB, derived from the top address line walked above. */
 #define MT_RAM0_SIZE    (0x1000000UL)
 #define MT_RAM1_SIZE    (MT_RAM1_TOP * 2)
 
@@ -62,15 +59,28 @@
 #define MT_CTRL_THRESHOLD      (20)
 #define MT_FPGACTRL_THRESHOLD  (40)
 
-/* The sweep writes its pattern over ALL of RAM0, and the top page of that is the block the
-   menu and the firmware talk through: SRAM_MENU_CFG_ADDR, every in-game gate, SAVEINFO,
-   MANUAL_META, EXPORT_RESULT, and this test's own result block.  The reload only rebuilds
-   the MENU IMAGE, and nobody clears this page outside first boot, so a pattern byte in
-   SRAM_EXPORT_RESULT_ADDR would come back as a "ROM export failed" modal.  Zero the page
-   and let each subsystem's boot path refill what it owns.  Done BEFORE the result is
-   published, since MEMTEST_BLK lives in this page too. */
-#define MT_STATE_PAGE_ADDR   (0xFF0000L)
-#define MT_STATE_PAGE_SIZE   (0x800L)
+/* The sweep writes its pattern over ALL of RAM0, and bank $FF of it is the block the menu,
+   the firmware and a host on the USB port talk through: the CFG mirror, every in-game gate,
+   SAVEINFO, MANUAL_META, EXPORT_RESULT, the WiFi queue, NETBLK and the rest of the Link's
+   area (LPARM, RADIO_BLK, LROOM, LPFP), the info screen's CRC cache, the file manager's
+   marks, the ROM search's block, this test's own result block -- see memmap.h.  The reload
+   only rebuilds the MENU IMAGE, and most of this bank is set up once at power-on or by
+   whoever asked last: a pattern byte in SRAM_EXPORT_RESULT_ADDR comes back as a "ROM export
+   failed" modal, one in the marks as files marked in the browser, NETBLK without its header
+   as a cart the Link no longer sees.  So the whole bank goes back to zero -- the "nothing
+   here" of every block in it -- and the firmware's half (api->sfx_forget, memtest.c) sets up
+   again what the power-on sets up.  Done BEFORE the result is published, since MEMTEST_BLK
+   lives in this bank too.  Two tenants are not "nothing here" at zero and need no care:
+   SRAM_SCRATCHPAD's sentinel is written again by the menu load that follows, before
+   sram_reliable() reads it, and the boot text at SRAM_CMD_ADDR by the boot screen that shows
+   it, which clears it first (vsnes_bootprint). */
+#define MT_STATE_BANK_ADDR   (0xFF0000L)
+#define MT_STATE_BANK_SIZE   (0x10000L)
+
+/* ...and outside it, the three blocks a host publishes in menu mode and the power-on clears
+   by their magic (netblk_init): CLOUDIDX, RALOOK (a long and a short) and RALIST (a short).
+   The firmware's half clears them again; this is for a firmware without it. */
+#define MT_HOST_MAGIC_LEN    (4)
 
 typedef struct {
   memtest_finding_t find[MEMTEST_MAX_FINDINGS];
@@ -303,12 +313,10 @@ static void mt_cell_led(const module_api_t *api, memtest_cell_t *cc) {
 }
 
 /* RAM1 is swept ONE BYTE AT A TIME, not in a burst like RAM0, which is what the diagnostic
-   firmware's test_mem does and is worth keeping.  The burst version of this reported
-   thousands of scattered bad bytes on a board whose wiring walk passes clean and whose
-   RAM0 sweep is spotless -- and since no runtime core even drives RAM1, there is no
-   independent evidence to check that against.  Per-byte accesses are the same path
-   test_memconn uses on this array and the same one the official image trusts, so a fault
-   reported here is a fault two different methods agree on.  512 KB at ~4 us/byte is ~4 s. */
+   firmware's test_mem does and is worth keeping: per-byte accesses are the same path
+   test_memconn uses on this array.  The Super Game Boy core is the runtime user of RAM1
+   (its 512 KB SNES-side image), so a fault here shows up as that core never starting.
+   512 KB at ~4 us/byte is ~4 s. */
 static void mt_cell_ram1(const module_api_t *api, memtest_cell_t *cc) {
   uint32_t i;
   uint8_t data;
@@ -344,15 +352,29 @@ static void mt_cells(const module_api_t *api, memtest_cell_t *cc) {
 
   /* Back to RAM0 for the cleanup above -- the RAM1 sweep left the window there. */
   api->mt_select(0);
-  api->sram_memset(MT_STATE_PAGE_ADDR, MT_STATE_PAGE_SIZE, 0);
+  api->sram_memset(MT_STATE_BANK_ADDR, MT_STATE_BANK_SIZE, 0);
+  api->sram_memset(SRAM_CLOUDIDX_ADDR, MT_HOST_MAGIC_LEN, 0);
+  api->sram_memset(SRAM_RALOOK_ADDR, MT_HOST_MAGIC_LEN, 0);
+  api->sram_memset(SRAM_RALIST_ADDR, MT_HOST_MAGIC_LEN, 0);
 
-  /* The nav-SFX PCM bodies live at SRAM_MENU_SFX_ADDR (0xCC0000..0xCFFFFF), so the sweep
-     just overwrote all four with the address pattern -- and the slot table that says they
-     are loaded is MCU .bss, which a menu reload does not touch.  Without this the next
-     blip streams the pattern into the DAC: a loud tone that stays until a power cycle. */
+  /* What the firmware remembers of the PSRAM in its own RAM, which a menu reload does not
+     touch: the nav-SFX slots (their PCM bodies at SRAM_MENU_SFX_ADDR are the pattern now, and
+     the next blip would stream it into the DAC: a loud tone until a power cycle), the guides
+     of the game last shown, the clipboard's names, the MSU-1 pack picked for a ROM -- and the
+     power-on set-up of NETBLK and the Link's area, done again once the menu is back
+     (memtest_forget, memtest.c).  A firmware from before only drops the SFX slots here. */
   api->sfx_forget();
 
   api->led(0);
+  /* Which chip holds the first bad byte, for the "U511: " in front of the address.  RAM1 is
+     U511; the Mk.III interleaves its two PSRAMs by 16-bit word (bases 0 and 2), so bit 1 of
+     a RAM0 address picks U502. */
+  if(cc->bad) {
+    uint8_t chip = MEMTEST_CHIP_RAM0_1;
+    if(cc->info & MEMTEST_CELL_RAM1) chip = MEMTEST_CHIP_RAM1;
+    else if(api->ram0_chips > 1 && (cc->addr & 2)) chip = MEMTEST_CHIP_RAM0_2;
+    cc->info |= (uint8_t)(chip << MEMTEST_CELL_CHIP_SHIFT);
+  }
   cc->info |= MEMTEST_CELL_RAN;
 }
 

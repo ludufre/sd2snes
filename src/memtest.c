@@ -15,6 +15,10 @@
 #include "snes.h"
 #include "timer.h"
 #include "dirindex.h"
+#include "msu1.h"
+#include "manual.h"
+#include "fileman.h"
+#include "msupack.h"
 
 int memtest_core(void) {
   FILINFO fno;
@@ -76,4 +80,29 @@ void memtest_pass(memtest_cell_t *cc, uint32_t len, uint8_t verify) {
 void memtest_state(uint8_t state) {
   uint8_t b[4] = { MEMTEST_MAGIC0, MEMTEST_MAGIC1, MEMTEST_VERSION, state };
   sram_writeblock(b, SRAM_MEMTEST_ADDR, sizeof(b));
+}
+
+/* The module's sweep ended (module_api_t.sfx_forget, called right after it zeroed bank $FF).
+   Everything the firmware keeps in its own RAM about what the PSRAM holds is wrong now, and
+   a menu reload does not touch that RAM -- each of these was a stale "it is there" over the
+   address pattern:
+     - the nav-SFX slots (msu1.c): the next blip would play the pattern, a loud tone;
+     - the guides of the game last shown on the info screen (manual.c): its MANUAL_META is
+       zero now, and "X: Guides" stayed gone for that game until a power cycle;
+     - the clipboard (fileman.c): its names in $E1.. are gone, a paste would act on garbage;
+     - the MSU-1 pack picked for a ROM (msu1.c, msupack.c): its path at SRAM_MSU_PACK_ADDR
+       is gone, the next start of that ROM would open the pattern as a path.
+   Only RAM here: the FPGA is still on fpga_test, so nothing that talks to the core (the
+   radio's and the music's teardown) can run yet.  NETBLK and the Link's area get what the
+   power-on gives them (netblk_init) on the way back, once the menu load has torn down what
+   ran before: memtest_reinit, main.c. */
+uint8_t memtest_reinit;
+
+void memtest_forget(void) {
+  menu_sfx_forget();
+  manual_forget();
+  fileman_forget();
+  msu_pack_key = 0;
+  msupack_count = 0;
+  memtest_reinit = 1;
 }

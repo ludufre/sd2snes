@@ -455,6 +455,10 @@ void manual_invalidate_resident(void) {
   man_s1res_guide = 0xff;
 }
 
+void manual_forget(void) {
+  man_meta_cache_valid = 0;
+}
+
 /* ---------------------------------------------------------------- scrollable 2x zoom ----------
  * Stage ONE WHOLE 2x page (<=119KB) so the viewer can pan over it with nothing but PSRAM->VRAM
  * DMA. This is the design's load-bearing choice: with the page resident there is no per-row MCU

@@ -69,7 +69,7 @@ static const module_api_t mod_api = {
   menu_music_play_gen, menu_music_play, menu_music_stop, menu_music_pause, menu_music_lock,
   menu_music_noloop, menu_music_seek, menu_music_active, menu_music_ended,
   menu_music_tell, menu_music_size, menu_music_gen_played,
-  memtest_core, fpga_select_mem, memtest_pass, writeled, module_ticks, menu_sfx_forget,
+  memtest_core, fpga_select_mem, memtest_pass, writeled, module_ticks, memtest_forget,
   module_spare,
   path_asset, path_asset_mkdir, f_write,
   get_bcdtime, set_fpga_time, get_spc7110_rtc, set_spc7110_rtc,

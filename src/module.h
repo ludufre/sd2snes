@@ -93,6 +93,9 @@ typedef struct {
   void     (*mt_pass)(struct memtest_cell *cc, uint32_t len, uint8_t verify);
   void     (*led)(unsigned int on);
   uint32_t (*ticks)(void);
+  /* the sweep is over (memtest_forget): the firmware drops what it remembers of the PSRAM.
+     The slot of an earlier menu_sfx_forget, which is the first thing it does: same place
+     and type, so the ABI holds both ways */
   void     (*sfx_forget)(void);
   /* AHB SRAM nobody else uses (the NSF player's cache): *size bytes at the returned address */
   uint8_t *(*spare)(uint32_t *size);

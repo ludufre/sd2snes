@@ -63,6 +63,7 @@
 #define MEMTEST_CELL_RAM1            (0x02)  /* the FIRST bad byte was in RAM1 (U511), so cell_addr is a RAM1 offset; clear means RAM0 */
 #define MEMTEST_CELL_TIMEOUT         (0x04)  /* the sweep gave up on FPGA_WAIT_RDY: the counts below are partial and say nothing about the untested remainder */
 #define MEMTEST_CELL_SKIPPED         (0x08)  /* the wiring walk already failed, so sweeping was pointless -- a broken address line makes every cell "bad" */
+#define MEMTEST_CELL_CHIP_SHIFT      (4)     /* bits 4-5: MEMTEST_CHIP_* of the first bad byte (the menu prints it in front of the address) */
 
 /* cell_bad saturates instead of wrapping: 24 bits cannot hold 16777216, and past a few
    thousand the exact count stops meaning anything anyway. */
@@ -160,5 +161,10 @@ void memtest_pass(memtest_cell_t *cc, uint32_t len, uint8_t verify);
 /* Park a state in the block (MEMTEST_STATE_NONE at cold boot: PSRAM keeps whatever the
    last power-on left; MEMTEST_STATE_NOCORE when the module itself is missing). */
 void memtest_state(uint8_t state);
+
+/* After the sweep: drop what the firmware remembers of the PSRAM it overwrote, and ask the
+   next menu load for NETBLK as at power-on (memtest_reinit).  The module's sfx_forget. */
+void memtest_forget(void);
+extern uint8_t memtest_reinit;
 
 #endif

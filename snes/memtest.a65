@@ -535,6 +535,14 @@ mt_lc_have:
   ldx #!text_mtl_cellpass
   bra mt_lc_str
 mt_lc_fail:
+  ; "U511: " first, as on a wiring line: without it the address reads as a PSRAM one
+  ; whichever array it belongs to.  The firmware leaves the chip (MT_CHIP_*) in bits 4-5.
+  lda @MEMTEST_BLK+MT_CELL_INFO
+  lsr
+  lsr
+  lsr
+  lsr
+  jsr mt_put_chipsep
   lda #^text_mtl_cellfail
   ldx #!text_mtl_cellfail
   jsr mt_put_str
@@ -613,15 +621,7 @@ mt_line_finding:
 
   lda @MEMTEST_BLK+MT_FINDINGS, x
   phx
-  jsr mt_put_chip
-  plx
-  lda #$3a                    ; ':'
-  phx
-  jsr mt_emit
-  plx
-  lda #$20                    ; ' '
-  phx
-  jsr mt_emit
+  jsr mt_put_chipsep
   plx
 
   lda @MEMTEST_BLK+MT_FINDINGS+1, x
@@ -701,6 +701,19 @@ mt_pc_done:
   plp
   .as : .xl
   rts
+
+
+; ----------------------------------------------------------------------
+;  mt_put_chipsep -- mt_put_chip plus the ": " that follows it on every line.
+;  Entry/exit .as/.xl, DB=$7E.
+; ----------------------------------------------------------------------
+mt_put_chipsep:
+  .as : .xl
+  jsr mt_put_chip
+  lda #$3a                    ; ':'
+  jsr mt_emit
+  lda #$20                    ; ' '
+  jmp mt_emit
 
 
 ; ----------------------------------------------------------------------
