@@ -1739,6 +1739,8 @@
 #define WQ_REQ_PX_CRC               2    /* LIST: char[8], hex in capitals */
 #define WQ_REQ_PX_FETCH             10   /* LIST: 1 = ask the cloud first */
 #define WQ_REQ_PX_LANG              11   /* LIST: WQ_LANG_MARK | the menu's language */
+#define WQ_REQ_PX_CAPS              12   /* LIST: WQ_PX_CAP_*, the sources the menu shows besides RHP and RHDN */
+#define WQ_PX_CAP_SMWC              $01  /* WQ_REQ_PX_CAPS: SMW Central entries */
 #define WQ_REQ_PX_SRC               2    /* PIC, GET: WQ_PX_SRC_*; GET with 0 = cancel */
 #define WQ_REQ_PX_ID                3    /* PIC, GET: u32 */
 #define WQ_REQ_PX_N                 7    /* PIC: the picture */
@@ -1795,6 +1797,7 @@
 #define WQ_PXF_R_LANG               $02
 #define WQ_PX_SRC_RHP               1
 #define WQ_PX_SRC_RHDN              2
+#define WQ_PX_SRC_SMWC              3
 #define WQ_PX_T_HACK                0
 #define WQ_PX_T_TRANS               1
 #define WQ_PX_MAX                   255

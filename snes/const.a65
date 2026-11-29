@@ -1556,4 +1556,5 @@ text_px_r17             .byt "The download came damaged", 0
 text_px_r18             .byt "No picture", 0
 text_px_rhdn            .byt "romhacking.net", 0
 text_px_rhp             .byt "Romhack Plaza", 0
+text_px_smwc            .byt "SMW Central", 0
 text_px_min             .byt "min", 0

@@ -1023,7 +1023,10 @@
                          capitals (as GI_CRC), no NUL; +10 (WQ_REQ_PX_FETCH) 1 = ask the cloud
                          (BUSY, then the answer with the same seq within 30 s), 0 = the copy the
                          host holds if it is of this crc (at once; none = as 1); +11
-                         (WQ_REQ_PX_LANG) WQ_LANG_MARK | the menu's language, as STATUS.  Before an
+                         (WQ_REQ_PX_LANG) WQ_LANG_MARK | the menu's language, as STATUS; +12
+                         (WQ_REQ_PX_CAPS) the sources the menu shows besides Romhack Plaza and
+                         romhacking.net: WQ_PX_CAP_SMWC = SMW Central (a menu from before the field
+                         sends 0, and the host leaves those entries out of its list).  Before an
                          OK the host writes the list as the PATCHLIST block (below) with this seq;
                          the answer then has +54 WQ_A_PX_N (u16, entries in the block), +56
                          WQ_A_PX_GEN (the block's), +57 WQ_A_PX_FLAGS (WQ_PXF_L_*), +58 WQ_A_PX_TOTAL
@@ -1095,7 +1098,8 @@
      +22   1  PXL_LANG  the language mark asked
      +256     the records, PX_REC (256) B each, in the order the menu shows: translations into the
               menu's language first, then the cloud's order (newest first).  A record:
-       +0    1  PXR_SRC     WQ_PX_SRC_RHP (1) Romhack Plaza, WQ_PX_SRC_RHDN (2) romhacking.net
+       +0    1  PXR_SRC     WQ_PX_SRC_RHP (1) Romhack Plaza, WQ_PX_SRC_RHDN (2) romhacking.net,
+                            WQ_PX_SRC_SMWC (3) SMW Central (only when the request had WQ_PX_CAP_SMWC)
        +1    1  PXR_TYPE    WQ_PX_T_HACK (0), WQ_PX_T_TRANS (1)
        +2    1  PXR_FLAGS   WQ_PXF_R_*
        +3    1  PXR_IMAGES  pictures, 0..255
@@ -2167,6 +2171,8 @@ _Static_assert(WQ_REQ_LPG_FETCH + 1 <= WQ_REQ_PASS, "the games' request sits bel
 #define WQ_REQ_PX_CRC       2         /* LIST: char[8], hex in capitals */
 #define WQ_REQ_PX_FETCH     10        /* LIST: 1 = ask the cloud first */
 #define WQ_REQ_PX_LANG      11        /* LIST: WQ_LANG_MARK | the menu's language */
+#define WQ_REQ_PX_CAPS      12        /* LIST: WQ_PX_CAP_*, the sources the menu shows besides RHP and RHDN */
+#define WQ_PX_CAP_SMWC      0x01      /* WQ_REQ_PX_CAPS: SMW Central entries (WQ_PX_SRC_SMWC) */
 #define WQ_REQ_PX_SRC       2         /* PIC, GET: WQ_PX_SRC_*; GET with 0 = cancel */
 #define WQ_REQ_PX_ID        3         /* PIC, GET: u32 */
 #define WQ_REQ_PX_N         7         /* PIC: the picture */
@@ -2226,6 +2232,7 @@ _Static_assert(WQ_REQ_LPG_FETCH + 1 <= WQ_REQ_PASS, "the games' request sits bel
 #define WQ_PXF_R_LANG       0x02      /* a translation into the menu's language */
 #define WQ_PX_SRC_RHP       1
 #define WQ_PX_SRC_RHDN      2
+#define WQ_PX_SRC_SMWC      3
 #define WQ_PX_T_HACK        0
 #define WQ_PX_T_TRANS       1
 #define WQ_PX_MAX           255       /* records the PATCHLIST holds */
@@ -2277,7 +2284,8 @@ _Static_assert(WQ_REQ_LPG_FETCH + 1 <= WQ_REQ_PASS, "the games' request sits bel
 #define PXP_FILE            16        /* the picture file */
 #define PXP_GSS             16        /* the .gss */
 #define PXP_GSS_LEN         7104
-_Static_assert(WQ_REQ_PX_LANG < WQ_REQ_PASS && WQ_REQ_PX_GLANG < WQ_REQ_PASS
+_Static_assert(WQ_REQ_PX_LANG < WQ_REQ_PASS && WQ_REQ_PX_CAPS < WQ_REQ_PASS && WQ_REQ_PX_GLANG < WQ_REQ_PASS
+               && WQ_REQ_PX_CAPS > WQ_REQ_PX_LANG && WQ_REQ_PX_CRC + WQ_PX_CRC_LEN <= WQ_REQ_PX_FETCH
                && WQ_REQ_PX_PCRC + WQ_PX_CRC_LEN <= WQ_REQ_PX_GLANG,
                "the patch requests sit below the password field, which the menu wipes");
 _Static_assert(WQ_A_PX_NAME + WQ_PX_NAME_LEN <= WQ_A_PX_RETRY && WQ_A_PX_PAIRHELPS < WQ_A_VER,
