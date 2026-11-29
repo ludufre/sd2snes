@@ -122,8 +122,10 @@ verilog/*/ip/mk2/.coregen.lock
 verilog/sd2snes_bootleg/main.ucf
 verilog/sd2snes_gsu3/main.ucf
 verilog/sd2snes_nesmk2_*/main.ucf
+verilog/sd2snes_fds/main.ucf
 # the $readmemh tables a Mk.II NES variant copies from verilog/sd2snes_nesmk2 (nesmk2.mk)
 verilog/sd2snes_nesmk2_*/*.hex
+verilog/sd2snes_fds/*.hex
 verilog/*/main.ucf.tmp
 verilog/*/_xmsgs/
 verilog/*/iseconfig/

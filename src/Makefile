@@ -529,7 +529,7 @@ clean_list :
 	$(Q)$(REMOVE) $(OBJDIR)/${CONFIG_FW_FILE}
 	$(Q)$(REMOVE) $(OBJDIR)/fw.hdr
 	$(Q)$(REMOVE) -r $(OBJDIR)/xc_soc_build $(OBJDIR)/xc_soc.bin $(OBJDIR)/xc_fw.bin $(OBJDIR)/xc_bootrom.bin \
-	  $(OBJDIR)/modules_build $(OBJDIR)/nsfplay.bin $(OBJDIR)/memtest.bin $(OBJDIR)/pcmplay.bin $(OBJDIR)/rtc7110.bin
+	  $(OBJDIR)/modules_build $(OBJDIR)/nsfplay.bin $(OBJDIR)/memtest.bin $(OBJDIR)/pcmplay.bin $(OBJDIR)/rtc7110.bin $(OBJDIR)/fdsdisk.bin
 	$(Q)$(REMOVE) $(OBJDIR)/.DS_Store
 	$(Q)$(REMOVE) -r $(OBJDIR)/libc_full
 	$(Q)$(REMOVE) -r $(OBJDIR)/ovl $(foreach n,$(OVL_IDS),$(OBJDIR)/ovl$(n) $(addprefix $(OBJDIR)/ovl$(n).,elf map raw nm dis ptr $(OVL_SFX)))

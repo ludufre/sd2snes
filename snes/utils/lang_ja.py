@@ -302,6 +302,7 @@ TRANSLATIONS = {
     'text_exp_l4': '- 動かないゲームもあります',
     'text_exp_l5': '- ステートセーブとゲーム中メニューは',
     'text_exp_l6': '  まだ使用できません',
+    'text_exp_fds': 'L: ディスクの面を入れ替え',
     'text_exp_start': '開始',
     'text_exp_back': '戻る',
     'text_exp_nowarn': '開始して今後は警告しない',

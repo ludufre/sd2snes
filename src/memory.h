@@ -163,6 +163,8 @@ void sram_writebyte(uint8_t val, uint32_t addr);
 void sram_writeshort(uint16_t val, uint32_t addr);
 void sram_writelong(uint32_t val, uint32_t addr);
 uint16_t sram_readblock(void* buf, uint32_t addr, uint16_t size);
+/* bounded twin (CONFIG_FDS, the FDS session module): 0 = the FPGA did not answer */
+uint16_t sram_read_to(void *buf, uint32_t addr, uint16_t size);
 uint16_t sram_readstrn(void* buf, uint32_t addr, uint16_t size);
 uint16_t sram_writestrn(void* buf, uint32_t addr, uint16_t size);
 void sram_readlongblock(uint32_t* buf, uint32_t addr, uint16_t count);

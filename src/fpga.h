@@ -66,7 +66,8 @@ extern const uint8_t fpga_file_cx4[], fpga_file_obc1[], fpga_file_col20[], fpga_
                      fpga_file_nesmk2_c6[], fpga_file_nesmk2_m1k[], fpga_file_nesmk2_ck[],
                      fpga_file_nesmk2_m3k[], fpga_file_nesmk2_m3r[], fpga_file_nesmk2_k1a[],
                      fpga_file_nesmk2_k1b[], fpga_file_nesmk2_k1c[], fpga_file_nesmk2_k1e[],
-                     fpga_file_nesmk2_k2b[], fpga_file_nesmk2_m3v[];
+                     fpga_file_nesmk2_k2b[], fpga_file_nesmk2_m3v[], fpga_file_fds[],
+                     fpga_file_nes_fds[];
 #define FPGA_CX4 FPGA_FILE(cx4)
 #define FPGA_OBC1 FPGA_FILE(obc1)
 #define FPGA_COL20 FPGA_FILE(col20)
@@ -98,6 +99,10 @@ extern const uint8_t fpga_file_cx4[], fpga_file_obc1[], fpga_file_col20[], fpga_
    with the MMC5 as its only mapper and the MMC5 video-bridge commands.  mk3-only like the
    NES core; selected by nes_update_romprops() for mapper 5. */
 #define FPGA_NES_MMC5 FPGA_FILE(nes_mmc5)
+/* Famicom Disk System on the mk3 (verilog/sd2snes_nes_fds): the NES core with the RAM adapter of
+   the Disk System for its mapper (NES_FDS) and the NES renderer; selected for an armed .fds
+   (card overlay 7, fdsmk2.h).  The mk2's FDS is another core, FPGA_FDS below. */
+#define FPGA_NES_FDS FPGA_FILE(nes_fds)
 #define FPGA_SPC7110 FPGA_FILE(spc7110)
 #define FPGA_SMS FPGA_FILE(sms)
 /* Atari 2600 core of the mk3 (verilog/sd2snes_a26): only fpga_a26.bi3 exists.  The mk2
@@ -125,6 +130,8 @@ extern const uint8_t fpga_file_cx4[], fpga_file_obc1[], fpga_file_col20[], fpga_
 #define FPGA_NESMK2_K1E FPGA_FILE(nesmk2_k1e)
 #define FPGA_NESMK2_K2B FPGA_FILE(nesmk2_k2b)
 #define FPGA_NESMK2_M3V FPGA_FILE(nesmk2_m3v)
+/* Famicom Disk System on the mk2 (the STormNes NES core with the Disk System for mappers, fdsmk2.h) */
+#define FPGA_FDS        FPGA_FILE(fds)
 /* Game Boy Color core (verilog/sd2snes_gbc, the SGB core promoted to CGB) -- mk3-only:
    only fpga_gbc.bi3 exists, no mk2 .bit is planned (see gbc.c; on the mk2 a .gb/.gbc
    keeps booting the SGB core).  Selected by gbc_id() through sgb_update_romprops. */

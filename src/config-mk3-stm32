@@ -251,3 +251,8 @@ MEMTEST_ITERATIONS    = (256)
 
 # Per-frame WRAM snapshot for the RetroAchievements client (cheat.c)
 CONFIG_RA_SNAP = y
+
+# Famicom Disk System (.fds), fdsmk2.h: card overlay 7 + the session module fdsdisk.bin, almost
+# nothing resident.  Mk.II: the STorm FDS core (fpga_fds.bit); Mk.III: the FDS variant of the
+# NES core (fpga_nes_fds.bi3) under the NES renderer
+CONFIG_FDS = y

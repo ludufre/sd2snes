@@ -189,7 +189,7 @@
 #define RIX_EF_CRC          0x01      /* RIX_E_CRC holds the ROM's CRC-32 (no writer sets it: THE CRC-32) */
 #define RIX_EF_COPIER       0x02      /* size % 1024 == 512: a 512-byte copier header in front */
 
-/* ---- RIX_E_CON: the console, by the extension (the cart firmware's filetype_by_ext, TYPE_ROM and TYPE_NES) ---- */
+/* ---- RIX_E_CON: the console, by the extension (the cart firmware's filetype_by_ext: TYPE_ROM, TYPE_NES, TYPE_FDS) --- */
 #define RIX_C_NONE          0         /* not a ROM: never in the file */
 #define RIX_C_SNES          1         /* .sfc .smc .swc .fig (LR_CLASS_SNES: what a Link Play room can be for) */
 #define RIX_C_SFROM         2         /* .sfrom (a SNES ROM in a container) */
@@ -201,6 +201,7 @@
 #define RIX_C_NES           8         /* .nes */
 #define RIX_C_SMS           9         /* .sms */
 #define RIX_C_A26           10        /* .a26 */
+#define RIX_C_FDS           11        /* .fds Famicom Disk System */
 #define RIX_C_N             16        /* RIX_H_COUNT's entries */
 
 #endif

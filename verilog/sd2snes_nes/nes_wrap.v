@@ -314,6 +314,20 @@ module nes_wrap(
   wire [3:0]   m5_cnt_w;
   wire         m5_ovf_w;
 `endif
+`ifdef NES_FDS
+  // Famicom Disk System (NES_FDS variant, sd2snes_nes_fds/mmu_fds.v): the drive's
+  // port to the disk sides in PSRAM, served by the FSM below in the laps where the
+  // core itself has no memory request (see "FDS DISK PORT").
+  wire [19:0] fds_dk_a_w;
+  wire        fds_dk_en_w;
+  wire        fds_dk_ok_w;
+  wire        fds_dw_req_w;
+  wire [19:0] fds_dw_a_w;
+  wire [15:0] fds_dw_d_w;
+  wire        fds_dw_w_w;
+  wire        fds_dw_busy_w;
+  reg  [7:0]  fdk_d;
+`endif
 
   NES core(
     .clk(CLK),
@@ -367,6 +381,12 @@ module nes_wrap(
 `ifdef NES_MMC5
     , .m5_en(m5_en_w), .m5_base(m5_base_w), .m5_ev(m5_ev_w), .m5_cnt(m5_cnt_w), .m5_ovf(m5_ovf_w)
 `endif
+`ifdef NES_FDS
+    , .fds_pad(NESBOX_CTRL_P1),
+    .fds_dk_a(fds_dk_a_w), .fds_dk_en(fds_dk_en_w), .fds_dk_d(fdk_d), .fds_dk_ok(fds_dk_ok_w),
+    .fds_dw_req(fds_dw_req_w), .fds_dw_a(fds_dw_a_w), .fds_dw_d(fds_dw_d_w), .fds_dw_w(fds_dw_w_w),
+    .fds_dw_busy(fds_dw_busy_w)
+`endif
   );
 
   // ---------------------------------------------------------------------------
@@ -404,6 +424,44 @@ module nes_wrap(
   wire need_read  = (mem_read_cpu | mem_read_ppu) & ~core_hold_r;
   wire need_write = mem_write & ~core_hold_r;
 
+`ifdef NES_FDS
+  // ---------------------------------------------------------------------------
+  // FDS DISK PORT.  The drive (fds_drive.v) wants one byte every 149 CPU cycles
+  // (~447 laps of this FSM) and writes at most as often; both are served in a
+  // lap where the core has no request of its own (S_IDLE's last branch), which
+  // costs the core nothing: such a lap would have gone straight to S_PACE, and a
+  // PSRAM access fits the pacing window exactly like the core's own.
+  //   reads : the byte at the drive's address is fetched ahead into fdk_d; the
+  //           drive sees fds_dk_ok once fdk_got_a matches its address (it waits,
+  //           counting `atrasos`, if not -- expected never);
+  //   writes: dw_req is a level held for one ce, taken in S_IDLE (the first cycle
+  //           after that ce) into a one-entry buffer; dw_busy = the buffer is full
+  //           (the drive counts `perdas` if it ever is); a word (the dirty-disk
+  //           stamp) goes out as two bytes, low first.  A write to the fetched
+  //           address drops the fetched byte.
+  // The FSM decides from wrap registers only (fdk_a_r, fdw_*): no new core cone
+  // reaches it (see the ROM_FREE_SLOT note above for why that matters).
+  // ---------------------------------------------------------------------------
+  reg  [19:0] fdk_a_r;
+  reg         fdk_en_r;
+  reg  [19:0] fdk_got_a;
+  reg         fdk_got;
+  reg         fdw_pend, fdw_hi, fdw_w;
+  reg  [19:0] fdw_a;
+  reg  [15:0] fdw_d;
+  reg         aux_cur;
+  reg  [19:0] aux_a;
+  reg  [7:0]  aux_wd;
+  wire [19:0] fdw_cur_a = fdw_hi ? (fdw_a + 20'd1) : fdw_a;
+  wire        fdk_need  = fdk_en_r & ~(fdk_got & (fdk_got_a == fdk_a_r)) & ~core_hold_r;
+  assign fds_dk_ok_w   = fdk_got & (fdk_got_a == fds_dk_a_w);
+  assign fds_dw_busy_w = fdw_pend;
+  always @(posedge CLK) begin
+    fdk_a_r  <= fds_dk_a_w;
+    fdk_en_r <= fds_dk_en_w;
+  end
+`endif
+
   reg    ce_pulse_r;
   assign core_ce = ce_pulse_r;
 
@@ -417,8 +475,13 @@ module nes_wrap(
   reg [2:0] pace_ctr;
   wire pace_ok = (pace_ctr == 3'd4);
 
+`ifdef NES_FDS
+  assign ROM_BUS_ADDR   = aux_cur ? {4'b0000, aux_a} : {2'b00, mem_addr};
+  assign ROM_BUS_WRDATA = aux_cur ? aux_wd : mem_dout;
+`else
   assign ROM_BUS_ADDR   = {2'b00, mem_addr};
   assign ROM_BUS_WRDATA = mem_dout;
+`endif
   assign ROM_BUS_WORD   = 1'b0;      // NES core only ever does 8-bit accesses
   // Free slot for the MCU (main.v arbiter): every cycle we are provably not
   // about to raise RRQ/WRQ -- S_PACE (waiting for credit, memory already done)
@@ -461,13 +524,32 @@ module nes_wrap(
       ROM_BUS_RRQ <= 1'b0;
       ROM_BUS_WRQ <= 1'b0;
       pace_ctr    <= 3'd0;
+`ifdef NES_FDS
+      aux_cur     <= 1'b0;
+      fdk_got     <= 1'b0;
+      fdw_pend    <= 1'b0;
+      fdw_hi      <= 1'b0;
+`endif
     end else begin
       if (sysclk_edge && !pace_ok) pace_ctr <= pace_ctr + 3'd1;
+`ifdef NES_FDS
+      // a held core (boot handshake, reset; the FSM parks in S_PACE): the MCU may
+      // rewrite the disk, so the fetched byte and a waiting write are dropped
+      if (core_hold_r) begin fdk_got <= 1'b0; fdw_pend <= 1'b0; fdw_hi <= 1'b0; end
+`endif
 
       case (state)
         S_IDLE: begin
           ROM_BUS_RRQ <= 1'b0;
           ROM_BUS_WRQ <= 1'b0;
+`ifdef NES_FDS
+          aux_cur <= 1'b0;
+          // the drive's write of the ce just pulsed (see FDS DISK PORT)
+          if (fds_dw_req_w && !fdw_pend && !core_hold_r) begin
+            fdw_pend <= 1'b1; fdw_hi <= 1'b0;
+            fdw_a <= fds_dw_a_w; fdw_d <= fds_dw_d_w; fdw_w <= fds_dw_w_w;
+          end
+`endif
           if (need_read) begin
             ROM_BUS_RRQ  <= 1'b1;
             req_is_write <= 1'b0;
@@ -477,6 +559,24 @@ module nes_wrap(
             ROM_BUS_WRQ  <= 1'b1;
             req_is_write <= 1'b1;
             state        <= S_REQ;
+`ifdef NES_FDS
+          end else if (fdw_pend && !core_hold_r) begin
+            ROM_BUS_WRQ  <= 1'b1;
+            req_is_write <= 1'b1;
+            aux_cur      <= 1'b1;
+            aux_a        <= fdw_cur_a;
+            aux_wd       <= fdw_hi ? fdw_d[15:8] : fdw_d[7:0];
+            if (fdw_w && !fdw_hi) fdw_hi <= 1'b1;
+            else begin fdw_hi <= 1'b0; fdw_pend <= 1'b0; end
+            if (fdk_got_a == fdw_cur_a) fdk_got <= 1'b0;
+            state        <= S_REQ;
+          end else if (fdk_need) begin
+            ROM_BUS_RRQ  <= 1'b1;
+            req_is_write <= 1'b0;
+            aux_cur      <= 1'b1;
+            aux_a        <= fdk_a_r;
+            state        <= S_REQ;
+`endif
           end else begin
             state <= S_PACE;
           end
@@ -495,6 +595,13 @@ module nes_wrap(
         S_WAIT: begin
           if (ROM_BUS_RDY) begin
             if (!req_is_write) begin
+`ifdef NES_FDS
+              if (aux_cur) begin
+                fdk_d     <= ROM_BUS_RDDATA;
+                fdk_got_a <= aux_a;
+                fdk_got   <= 1'b1;
+              end else
+`endif
               if (req_is_ppu) mem_rdata_ppu_r <= ROM_BUS_RDDATA;
               else            mem_rdata_cpu_r <= ROM_BUS_RDDATA;
             end

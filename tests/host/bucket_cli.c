@@ -60,6 +60,15 @@ static const char *SGB_CASES[][2] = {
   {"Sonic.SMS",         "/sd2snes/saves/sms/SO/Sonic.srm"},
   {"Pitfall!.a26",      "/sd2snes/saves/a26/PI/Pitfall!.srm"},
   {"Pitfall!.A26",      "/sd2snes/saves/a26/PI/Pitfall!.srm"},
+#ifdef CONFIG_FDS
+  /* The Famicom Disk System of the Mk.II (config-mk2 only, fdsmk2.h): its disk save, the whole image under the
+   * battery save's name, is called with the game's full path as the load has it */
+  {"/_fds/Hikari Shinwa - Palthena no Kagami (Japan) (Rev-A).fds",
+                        "/sd2snes/saves/fds/HI/Hikari Shinwa - Palthena no Kagami (Japan) (Rev-A).srm"},
+  {"Zelda no Densetsu.FDS", "/sd2snes/saves/fds/ZE/Zelda no Densetsu.srm"},
+#else
+  {"Zelda no Densetsu.fds", "/sd2snes/saves/ZE/Zelda no Densetsu.srm"},   /* a board without the FDS */
+#endif
   /* EXACT extensions, and this is the pair that makes it non-negotiable: ".smc" is a SNES ROM
    * and must never be caught by the ".sms" rule. */
   {"Sonic.smc",         "/sd2snes/saves/SO/Sonic.srm"},

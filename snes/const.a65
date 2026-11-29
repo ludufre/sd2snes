@@ -653,6 +653,9 @@ text_exp_l3             .byt "  graphics glitches", 0
 text_exp_l4             .byt "- some games may not work", 0
 text_exp_l5             .byt "- savestates and the in-game menu are", 0
 text_exp_l6             .byt "  not available yet", 0
+; a Famicom Disk System game only (EXP_KIND_FDS): the key that changes the disk side, a key hint
+; (hint_keys paints what comes before the colon green). Bank $C1's pool (build_const.py CV_PREFIXES, cvstr.a65 cv_str)
+text_exp_fds            .byt "L: change the disk side", 0
 text_exp_start          .byt "Start", 0
 text_exp_back           .byt "Back", 0
 text_exp_nowarn         .byt "Start and don't warn again", 0

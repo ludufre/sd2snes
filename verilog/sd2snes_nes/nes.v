@@ -242,6 +242,23 @@ module NES(input clk, input reset, input ce,
            output [3:0]   m5_cnt,
            output         m5_ovf
 `endif
+`ifdef NES_FDS
+           // Famicom Disk System (NES_FDS variant; see sd2snes_nes_fds/mmu_fds.v):
+           // the SNES pad as the renderer writes it (NES_CTRL_P1: the low byte
+           // is the NES pad, the high byte the SNES-only buttons, for the side
+           // change on L), and the drive's port to the disk sides in PSRAM,
+           // served by nes_wrap between the core's own accesses.
+           , input  [15:0] fds_pad,
+           output [19:0]  fds_dk_a,
+           output         fds_dk_en,
+           input  [7:0]   fds_dk_d,
+           input          fds_dk_ok,
+           output         fds_dw_req,
+           output [19:0]  fds_dw_a,
+           output [15:0]  fds_dw_d,
+           output         fds_dw_w,
+           input          fds_dw_busy
+`endif
            );
   reg [7:0] from_data_bus;
   wire [7:0] cpu_dout;
@@ -314,11 +331,20 @@ module NES(input clk, input reset, input ce,
   wire apu_cs = addr >= 'h4000 && addr < 'h4018;
   wire [7:0] apu_dout;
   wire apu_irq;
+`ifdef NES_FDS
+  // FDS: the 2A03 and the disk's wave channel (mmu_fds.v) are summed below
+  wire [15:0] apu_sample;
+  wire [15:0] fds_sample;
+`endif
   APU apu(clk, apu_ce, reset,
           addr[4:0], dbus, apu_dout, 
           mw_int && apu_cs, mr_int && apu_cs,
           audio_channels,
+`ifdef NES_FDS
+          apu_sample,
+`else
           sample,
+`endif
           apu_dma_request,
           apu_dma_ack,
           apu_dma_addr,
@@ -375,7 +401,22 @@ module NES(input clk, input reset, input ce,
 `ifdef NES_MMC5
                            , chr_write, chr_from_ppu, apu_ce && !pause_cpu, m5_en, m5_base, m5_ev, m5_cnt, m5_ovf
 `endif
+`ifdef NES_FDS
+                           , fds_pad, fds_sample,
+                           fds_dk_a, fds_dk_en, fds_dk_d, fds_dk_ok,
+                           fds_dw_req, fds_dw_a, fds_dw_d, fds_dw_w, fds_dw_busy
+`endif
                            );
+`ifdef NES_FDS
+  // The mix, registered on the CPU cycle like the APU's own lookup: half of the
+  // 17-bit sum, so the loudest FDS note (about 2.4 times a full 2A03 square,
+  // NESdev "FDS audio") on top of loud 2A03 music never wraps.  The whole FDS
+  // core is therefore 6 dB below the NES cores (nes_wrap's gain is shared).
+  reg [15:0] fds_mix;
+  wire [16:0] fds_sum = {1'b0, apu_sample} + {1'b0, fds_sample};
+  always @(posedge clk) if (reset) fds_mix <= 16'd0; else if (apu_ce) fds_mix <= fds_sum[16:1];
+  assign sample = fds_mix;
+`endif
   assign chr_to_ppu = has_chr_from_ppu_mapper ? chr_from_ppu_mapper : memory_din_ppu;
                              
   // Mapper IRQ seems to be delayed by one PPU clock.   

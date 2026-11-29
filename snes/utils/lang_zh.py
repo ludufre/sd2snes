@@ -302,6 +302,7 @@ TRANSLATIONS = {
     'text_exp_l4': '- 部分游戏可能无法运行',
     'text_exp_l5': '- 即时存档和游戏内菜单',
     'text_exp_l6': '  暂时无法使用',
+    'text_exp_fds': 'L: 切换磁盘面',
     'text_exp_start': '开始',
     'text_exp_back': '返回',
     'text_exp_nowarn': '开始，以后不再提示',

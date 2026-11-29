@@ -307,6 +307,7 @@ TRANSLATIONS = {
     'text_exp_l4': '- certains jeux peuvent ne pas marcher',
     'text_exp_l5': '- pas encore de savestates ni de menu',
     'text_exp_l6': '  en jeu',
+    'text_exp_fds': 'L: change la face du disque',
     'text_exp_start': 'Lancer',
     'text_exp_back': 'Retour',
     'text_exp_nowarn': 'Lancer sans plus avertir',

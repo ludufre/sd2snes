@@ -30,6 +30,7 @@ lorom
 !NOHTM ?= 0
 !NOFBK ?= 1                    ; (pv6b) 1 = sem o blank de seguranca: IRQ atrasado pula a OAM e as paletas do quadro (0 = blank antigo da pv5/pv6)
 !DIAGRIT ?= 0                   ; player de DIAGNOSTICO do ritmo (2026-11-11): HUD ligado na partida com contadores por quadro do SNES (ver DiagIrq/BuildHud)
+!FDS ?= 0                       ; 1 = the Famicom Disk System player (fdsmk2_snes.bin, the FDS of the Mk.II by AndinhoNFS - STorm FDS, GPL-2.0-only): this player + the side change on L (FdsLado)
 LCMB    = $0E11             ; (DIAGRIT) combo do quadro anterior (combo diferente rearma o latch)
 RQRST   = $0E12             ; (DIAGRIT) 1 = o laco principal esvazia e recarrega o cache de tiles (L+R+Select)
 NTSCB   = $0E10             ; $40 = SNES NTSC ($213F bit 4 = 0): vai no bit 6 do registrador 7 (o core amarra o ce ao SNES_SYSCLK); 0 = PAL
@@ -122,6 +123,12 @@ HBUF    = $2100             ; WRAM $7E:2100: 3 linhas de texto do HUD (32 B cada
 endif
 DGT     = $0E13             ; (DIAGRIT) contador do texto do cache
 DGT2    = $0E14             ; (DIAGRIT, 2 bytes)
+; (FDS) troca de lado no L.  $0E18-$0E1B: livres no player do NES (conferido: nenhum uso de $0E15-$0E3F em nes_player_r6.asm/cache.asm)
+FDR8    = $0E18             ; (FDS) copia do registrador 8 do core: bit 0 = disco dentro, bits 2:1 = lado, bit 3 = protecao (sempre 0 aqui)
+FDNL    = $0E19             ; (FDS) quantidade de lados (byte 9 do bloco de configuracao, escrito pelo firmware: fdsmk2.c)
+FDLH    = $0E1A             ; (FDS) L: bit 0 = segurado neste aperto, bit 1 = outro botao apertado junto (este L nao vale)
+FDPEND  = $0E1B             ; (FDS) 1 = no proximo IRQ, inserir o disco (bit 0 do registrador 8)
+FDINI   = $0E1C             ; (FDS) 1 = o proximo IRQ e' o primeiro (L segurado ali = comecar sem disco)
 TBLS    = $2000             ; WRAM $7E:2000: tabela HDMA da rolagem; $7E:2010: tabela do BG12NBA
 
 org $008000
@@ -271,6 +278,24 @@ endif
         sta.w WIN+8
         lda.b FLG
         sta.w WIN+9
+if !FDS == 1
+        ; (FDS) estado da troca de lado: o registrador 8 como o core o recebeu e a quantidade de lados (padrao 1 sem o bloco)
+        lda.b NESP
+        sta.w FDR8
+        lda.b #$01
+        sta.w FDNL
+        lda.l $00FF03
+        cmp.b #$A3
+        bne .fdn1
+        lda.l $00FF09
+        beq .fdn1
+        sta.w FDNL
+.fdn1:
+        stz.w FDLH
+        stz.w FDPEND
+        lda.b #$01
+        sta.w FDINI
+endif
         ; ---- save da EEPROM Bandai (16/159): o firmware carregou o .srm na janela de PRG-RAM da PSRAM ($CA000 = $19:A000 no mapa LoROM);
         ;      os 256 bytes vao para a EEPROM do core (reg 14 = endereco 0, reg 13 = byte; 10-12 sao do diario de CHR-RAM), com a CPU do NES ainda parada ----
         lda.b NESP
@@ -1551,6 +1576,9 @@ endif
 .igrwait:
         bra .igrwait
 .nocmb:
+if !FDS == 1
+        jsr FdsLado             ; (FDS) L sozinho = troca de lado (escreve so' o registrador 8 do core: nada visivel)
+endif
         ; ---- mapeamento (igual ao Mk.III 2.18.1, nes_dev_map_pad1/2): A -> A, B -> B; Select, Start e direcoes diretos; L e R nao chegam ao NES; X e Y viram TURBO de A e de B (mais abaixo) ----
         stz.b NESP
         lda.b JL
@@ -1754,6 +1782,73 @@ endif
 
 Dummy:
         rti
+
+if !FDS == 1
+; ---------------------------------------------------------------- (FDS) troca de lado ----
+; FdsLado: chamada no IRQ (vblank), A de 8 bits.  So' escreve o registrador 8 do core ($2028), que nao e' visivel (regra do player: nada visivel durante a imagem).
+;   L SOZINHO: conta o aperto do L inteiro, do apertar ao soltar; se algum outro botao do controle 1 foi apertado nesse meio tempo (L+R+..., L+A...), o L nao vale.
+;   Assim os combos do Mk.III (todos com L+R) e os do diagnostico (L+R, L+R+Select) nunca trocam o lado, mesmo apertando o L primeiro.
+;   Ao soltar: registrador 8 = proximo lado com o disco FORA (bit 0 = 0); no IRQ seguinte, disco DENTRO (bit 0 = 1).  O core segura "sem disco" pelo tempo
+;   minimo (2^21 ciclos = 1,17 s, fds_drive.v) antes de inserir: com 1 lado, o mesmo lado e' ejetado e inserido de novo.
+;   COMECAR SEM DISCO: L segurado no primeiro IRQ (segurar o L ao escolher o jogo, ate' a imagem aparecer) -> o disco sai ja' no 1o quadro e fica fora
+;   (a BIOS mostra a tela de pedir o disco); esse aperto do L nao conta; o proximo L sozinho insere o lado A (FDR8 fica no ultimo lado, o "proximo" e' o A).
+;   $4218 (JOY1L): bit 7 A, 6 X, 5 L, 4 R, 3-0 assinatura (0).  $4219 (JOY1H): B, Y, Select, Start, Cima, Baixo, Esquerda, Direita.  FONTE: SNESdev "Joypad".
+FdsLado:
+        lda.w FDINI
+        beq .fl00
+        stz.w FDINI
+        lda.b JL
+        and.b #$20              ; L segurado no 1o IRQ?
+        beq .fl00
+        lda.w FDNL
+        dec a                   ; ultimo lado: o proximo L insere o lado A
+        asl a
+        and.b #$06              ; bits 2:1 = lado; bit 0 = 0 (disco fora)
+        sta.w FDR8
+        sta.w WIN+8
+        lda.b #$03              ; este aperto do L nao conta
+        sta.w FDLH
+        rts
+.fl00:
+        lda.w FDPEND
+        beq .fl0
+        stz.w FDPEND            ; 2o passo: disco dentro (o lado novo entra depois do tempo minimo fora)
+        lda.w FDR8
+        ora.b #$01
+        sta.w FDR8
+        sta.w WIN+8
+.fl0:
+        lda.b JL
+        and.b #$20              ; L
+        beq .flsolto
+        lda.b JL
+        and.b #$D0              ; A, X, R
+        ora.b JH                ; B, Y, Select, Start, direcoes
+        beq .flso
+        lda.b #$02              ; outro botao junto: este aperto do L nao vale
+        tsb.w FDLH
+.flso:  lda.b #$01
+        tsb.w FDLH
+        rts
+.flsolto:
+        lda.w FDLH
+        stz.w FDLH
+        cmp.b #$01              ; segurado e solto sem nenhum outro botao
+        bne .flfim
+        lda.w FDR8
+        lsr a
+        and.b #$03              ; lado atual
+        inc a
+        cmp.w FDNL
+        bcc .flok
+        lda.b #$00              ; depois do ultimo, o primeiro
+.flok:  asl a                   ; bits 2:1 = lado; bit 0 = 0 (disco fora); bit 3 = 0
+        sta.w FDR8
+        sta.w WIN+8
+        lda.b #$01
+        sta.w FDPEND
+.flfim: rts
+endif
 
 ; ---------------------------------------------------------------- CHR-RAM ----
 ; CopyTiles: X = maximo de tiles.  Tira entradas do diario (reg 10 = quantidade, bit 7 = estouro; 11 = indice[7:0]; 12 = indice[8], a leitura retira) e copia cada tile
@@ -2972,7 +3067,11 @@ FontInc:
         incsrc "pal_emph.inc"
         incsrc "font.inc"
 org $00FFC0
+if !FDS == 1
+        db "FDS VIDEO PLAYER V2  "   ; 21 bytes (FDS: nome proprio)
+else
         db "NES VIDEO PLAYER V2  "   ; 21 bytes
+endif
         db $20                  ; LoROM, lento
         db $00                  ; so' ROM
         db $05                  ; 32 KB
@@ -2982,7 +3081,11 @@ org $00FFC0
         db $00                  ; versao
         dw $FFFF, $0000         ; complemento / soma, ajustados por fix_snes_checksum.py
 org $00FF00
+if !FDS == 1
+        db "NES",$A3,$01,$0E,$00,$02,$00,$01   ; (FDS) magia, registrador 8 = disco dentro/lado A, PRG 14 x 16 KB, sem CHR-ROM, vertical, NTSC, 1 lado (o firmware reescreve: fdsmk2.c)
+else
         db "NES",$A3,$00,$02,$01,$02,$00   ; magia, mapper 0, PRG 2 x 16 KB, CHR 1 x 8 KB, vertical (padrao SMB; mk_nes_package.py reescreve)
+endif
 org $00FFE4
         dw Dummy, Dummy, Dummy, Dummy
 org $00FFEC

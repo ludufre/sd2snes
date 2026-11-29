@@ -205,6 +205,11 @@ void prepare_reset() {
   sufami_slotb_flush_inreset();
   /* NES battery PRG-RAM, same reason: the core is held with the SNES, read it raw */
   nesave_flush_inreset(file_lfn);
+#ifdef CONFIG_FDS
+  /* the game's session module, same reason (MODULE_CTL_HELD): the FDS disk save (fdsdisk.bin) writes now if the
+     stamp moved, with every read bounded (no fpga_test first); the SPC7110 RTC ignores it */
+  module_ctl(MODULE_CTL_HELD);
+#endif
   /* the savestate slot picked in the game; LAST, since ss_base rereads file_lfn */
   savestate_slot_persist();
 saved:
@@ -428,7 +433,7 @@ uint8_t snes_main_loop() {
   sufami_slotb_autosave();
 
   /* the game's session module, if it has one: the SPC7110 RTC-4513 backup (rtc7110.bin),
-     which writes the card only on a change */
+     which writes the card only on a change, or the FDS disk save (fdsdisk.bin) */
   module_idle();
 
   /* NES battery PRG-RAM (the core's own PSRAM window; no-op without a battery .nes) */

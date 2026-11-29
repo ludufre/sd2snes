@@ -8,7 +8,7 @@ lacks it loads as NROM and runs garbage, no error):
   - the three main.qsf              which arms each core keeps (the NES_NO_* macros)
   - src/nes.c  nes_maps_{s,b,k}     which file the firmware loads for each mapper
 
-Also checks that the two variant main.qsf are the parent's with only the paths, the macros and
+Also checks that the variant main.qsf (B, K and the FDS one) are the parent's with only the paths, the macros and
 the SEED changed (they are copies: a file added to the parent and not to a variant is a build
 break found late). Run standalone (python3 tests/test_nes_core_routing.py) or via pytest.
 """
@@ -140,6 +140,29 @@ def test_mmc5_has_its_own_core_and_a_title_list():
     assert re.search(r"nes_mmc5_validated\(", src.split("static uint8_t nes_mmc5_validated")[1]), \
         "nes_mmc5_validated is never called"
     assert (V / "sd2snes_nes_mmc5" / "main.qsf").exists()
+
+
+def test_fds_has_its_own_core():
+    """A .fds goes to fpga_nes_fds (the Disk System variant), whose main.qsf is the parent's with the
+    NES_FDS macro and the FDS files in place of the mapper ones of the other variants."""
+    src = (ROOT / "src" / "nes.c").read_text()
+    assert re.search(r"nes_romprops\.fds \? FPGA_NES_FDS : nes_core_for\(", src), \
+        "nes_update_romprops does not send a .fds to FPGA_NES_FDS"
+    q = V / "sd2snes_nes_fds" / "main.qsf"
+    txt = q.read_text()
+    assert re.search(r"^set_global_assignment -name SEED \d+$", txt, re.M)
+    assert 'VERILOG_MACRO "NES_FDS=<None>"' in txt
+    fds_files = ["mmu_fds.v", "fds_snd.v", "../sd2snes_fds/fds_drive.v", "../sd2snes_fds/fds_regs.v"]
+    for f in fds_files:
+        assert "VERILOG_FILE %s\n" % f in txt, f
+    out = []
+    for ln in txt.splitlines():
+        if not ln.strip() or ln.startswith("#") or re.match(r"set_global_assignment -name (SEED|SEARCH_PATH) ", ln):
+            continue
+        if 'VERILOG_MACRO "NES_FDS' in ln or any(ln.endswith("VERILOG_FILE " + f) for f in fds_files):
+            continue
+        out.append(ln.replace("../sd2snes_nes/", ""))
+    assert out == [ln for ln in _norm("S") if ln.strip()], "main.qsf of nes_fds drifted from sd2snes_nes/main.qsf"
 
 
 if __name__ == "__main__":

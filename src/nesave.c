@@ -85,6 +85,28 @@ static void sv_setaddr(uint32_t a) {
   FPGA_DESELECT();
 }
 
+#ifdef CONFIG_FDS
+/* A bounded block read for the FDS disk save, the session module fdsdisk.bin (module.h, sram_read_to): the same
+   bounded waits as this file's, shared because the FDS core is this NES core with the Disk System for mappers.
+   size, or 0 when the FPGA did not answer.  Never runs with a .nes loaded (another core). */
+uint16_t sram_read_to(void *buf, uint32_t addr, uint16_t size) {
+  uint8_t *tgt = buf;
+  uint16_t n = size;
+  sv_hw_err = 0;
+  sv_setaddr(addr);
+  if(sv_hw_err) return 0;
+  FPGA_SELECT();
+  FPGA_TX_BYTE(FPGA_CMD_READMEM | FPGA_MEM_AUTOINC);
+  while(n--) {
+    FPGA_WAIT_RDY_TO(sv_hw_err);
+    if(sv_hw_err) break;
+    *tgt++ = FPGA_RX_BYTE();
+  }
+  FPGA_DESELECT();
+  return sv_hw_err ? 0 : size;
+}
+#endif
+
 /* CRC of [addr, addr+size) chained from `crc`.  `watch_reset` = bail the moment the
    console is seen in reset (calc_sram_crc's rule: the read is not stable then); the
    caller holding the SNES in reset passes 0. */

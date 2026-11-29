@@ -300,6 +300,7 @@ TRANSLATIONS = {
     'text_exp_l4': '- sommige spellen werken mogelijk niet',
     'text_exp_l5': '- savestates en het in-game menu zijn',
     'text_exp_l6': '  nog niet beschikbaar',
+    'text_exp_fds': 'L: wisselt de diskettekant',
     'text_exp_start': 'Starten',
     'text_exp_back': 'Terug',
     'text_exp_nowarn': 'Starten, niet meer melden',

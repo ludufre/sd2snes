@@ -56,7 +56,8 @@ enum {
   SCR_A26,
   SCR_GI_CJK,
   SCR_DIRINDEX,
-  SCR_GAMEOPT
+  SCR_GAMEOPT,
+  SCR_FDS           /* the FDS save's paths (fdsmk2.c, card overlay 7) */
 };
 
 /* 1 = taken; 0 = someone else holds it (logged), caller takes its failure path */

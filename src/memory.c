@@ -69,6 +69,7 @@ memory.c: RAM operations
 #include "module.h"
 #include "nes.h"
 #include "nesave.h"
+#include "fdsmk2.h"
 #include "sms.h"
 #include "atari.h"
 #include "patch.h"
@@ -246,6 +247,12 @@ void sram_readlongblock(uint32_t* buf, uint32_t addr, uint16_t count) {
   FPGA_DESELECT();
 }
 
+#if defined(CONFIG_FDS) && defined(CONFIG_MK2)
+/* The FDS player's name (fdsmk2.h): kept in load_rom's filename, so it is one resident object (an overlay's copy
+   would die with the overlay) */
+const char fds_player[] = FDSMK2_PLAYER;
+#endif
+
 uint16_t sram_readblock(void* buf, uint32_t addr, uint16_t size) {
   uint16_t count=size;
   uint8_t* tgt = buf;
@@ -329,7 +336,8 @@ FPGA_FILE_DEF(xc)    FPGA_FILE_DEF(bootleg)  FPGA_FILE_DEF(mini)     FPGA_FILE_D
 FPGA_FILE_DEF(nesmk2_d)   FPGA_FILE_DEF(nesmk2_m1)  FPGA_FILE_DEF(nesmk2_c6)  FPGA_FILE_DEF(nesmk2_m1k)
 FPGA_FILE_DEF(nesmk2_ck)  FPGA_FILE_DEF(nesmk2_m3k) FPGA_FILE_DEF(nesmk2_m3r) FPGA_FILE_DEF(nesmk2_k1a)
 FPGA_FILE_DEF(nesmk2_k1b) FPGA_FILE_DEF(nesmk2_k1c) FPGA_FILE_DEF(nesmk2_k1e) FPGA_FILE_DEF(nesmk2_k2b)
-FPGA_FILE_DEF(nesmk2_m3v) FPGA_FILE_DEF(gsulp)
+FPGA_FILE_DEF(nesmk2_m3v) FPGA_FILE_DEF(gsulp)    FPGA_FILE_DEF(fds)
+FPGA_FILE_DEF(nes_fds)
 
 /* Does a file exist on the SD card? (lfname=NULL like main.c:stage_patch_from_entry) */
 int file_exists(const char *path) {
@@ -908,9 +916,19 @@ static void load_setup_masks(load_ctx_t *c) {
      zera CIRAM/WRAM/CART-RAM e grava o breadcrumb "NESL" em 0x400000
      (gate da Fase 0; ver nes.c).  No-op sem .nes. */
   nes_load_prg(c->nes_filename);
+#ifdef CONFIG_FDS
+  /* FDS (fdsmk2.h): BIOS, sides and the player block into PSRAM, then its session module (the disk save).  The
+     .fds was captured as nes_filename, so the NES block below points saves and assets back at it (on the Mk.III a
+     .fds is a NES load: has_nes, the renderer, nes_load_prg just above cleared the core's own regions). */
+  fds_load_prg(c->nes_filename);
+#endif
 
   /* NES update local file properties (espelha o bloco SGB acima) */
+#if defined(CONFIG_FDS) && defined(CONFIG_MK2)
+  if (nes_romprops.mk2_core) {   /* a .nes or a .fds (fdsmk2.h) */
+#else
   if (nes_romprops.has_nes) {
+#endif
     /* reset the filename to match the NES file (recentes/saves usam o .nes) */
     c->filename = c->nes_filename;
 
@@ -1203,6 +1221,12 @@ static uint32_t load_stage_consoles(load_ctx_t *c) {
      overlay, o popup do arquivo que falta. */
   uint8_t *nes_filename = filename;
   nes_id(&nes_romprops, nes_filename);
+#ifdef CONFIG_FDS
+  /* FDS (fdsmk2.h, card overlay 7): a .fds is checked here (image, BIOS, its save).  A refused one fills the
+     record's error like a refused .nes (popup + NACK just below); an armed one boots its own player, opened by the
+     overlay, with nes_romprops.mk2_core = FPGA_FDS (nes_update_romprops then gives it its core like a .nes) */
+  filename = fds_id(filename);
+#endif
   if (nes_romprops.has_nes && nes_romprops.error) {
     file_close();
     return load_abort_missing(flags, nes_romprops.error,
@@ -1478,6 +1502,11 @@ static int load_confirm_experimental(void) {
   uint8_t answer = 0;
   tick_t start;
   sram_writebyte(0, SRAM_EXP_ANSWER_ADDR);
+#ifdef CONFIG_FDS
+  sram_writebyte(fds_on ? EXP_KIND_FDS : 0, SRAM_EXP_KIND_ADDR);   /* the box adds the disk side's key */
+#else
+  sram_writebyte(0, SRAM_EXP_KIND_ADDR);
+#endif
   sram_writebyte(EXP_ASK_MAGIC, SRAM_EXP_ASK_ADDR);
   printf("experimental core: asking the menu\n");
   start = getticks();
@@ -1648,7 +1677,13 @@ uint32_t load_rom(uint8_t* filename, uint32_t base_addr, uint8_t flags) {
 #endif
   /* The NES core has no MSU-1 data buffer (MSU_DATA is off in sd2snes_nes/config.vh):
      a .msu next to a .nes must not send the game to msu1_loop with a dead MSU-1. */
+#if defined(CONFIG_FDS) && defined(CONFIG_MK2)
+  /* a .nes or a .fds: nor has the FDS core, and its save is served from snes.c's loop, not msu1.c's (on the
+     Mk.III a .fds is has_nes, the line below) */
+  if(!nes_romprops.mk2_core && msu1_check(c.filename)) {
+#else
   if(!nes_romprops.has_nes && msu1_check(c.filename)) {
+#endif
     romprops.fpga_features |= FEAT_MSU1;
     romprops.has_msu1 = 1;
   }

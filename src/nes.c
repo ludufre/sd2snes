@@ -636,6 +636,17 @@ void nes_id(nes_romprops_t* props, uint8_t *filename) {
 
   /* check for NES ROM.  match case-insensitive <name>.nes */
   char *ext = strrchr((char*)filename, (int)'.');
+#ifdef CONFIG_FDS
+  /* a .fds: card overlay 7 (fds_id, fdsmk2.h) checks it and fills this record as a NES load of
+     its own; what every NES load starts with is done here, where its state lives */
+  props->fds = 0;
+  if(ext && !strcasecmp(ext + 1, "fds")) {
+    nes_fpga_err = 0;
+    nes_dbg_truncate = 1;
+    nes_dbg_total = 0;
+    return;
+  }
+#endif
   if(!ext || strcasecmp(ext + 1, "nes")) return;
 
   printf("Loading NES\n");
@@ -953,7 +964,12 @@ uint8_t nes_update_romprops(snes_romprops_t *romprops, uint8_t *nes_filename) {
 
     /* o arquivo do core depende do mapper (nes_core_for); core ausente no cartao =
        popup SUPPLFILE no pre-check do load_rom, com o nome do arquivo */
+#ifdef CONFIG_FDS
+    /* a .fds: the Disk System variant of the core (fdsmk2.h) */
+    romprops->fpga_conf = nes_romprops.fds ? FPGA_NES_FDS : nes_core_for(nes_romprops.mapper_id);
+#else
     romprops->fpga_conf = nes_core_for(nes_romprops.mapper_id);
+#endif
     romprops->load_address = 0x880000;
   }
 
@@ -1576,7 +1592,8 @@ uint8_t nes_update_file(uint8_t **filename_ref) {
    fake survives (the prerequisite check would ask for a chip BIOS) */
 uint8_t nes_update_romprops(snes_romprops_t *romprops, uint8_t *nes_filename) {
   (void)nes_filename;
-  if(nes_romprops.has_nes) {
+  /* mk2_core: set by nes_id for an accepted .nes, and for an armed .fds by card overlay 7 (fdsmk2.h) */
+  if(nes_romprops.mk2_core) {
     romprops->fpga_conf = nes_romprops.mk2_core;
     romprops->fpga_features |= FEAT_DMA1 | FEAT_CMD_UNLOCK;
     romprops->has_dspx = 0; romprops->has_gsu = 0; romprops->has_sa1 = 0;

@@ -15,7 +15,7 @@ CFLAGS := -mcpu=cortex-m3 -mthumb -mfloat-abi=soft -Os -fpic -fvisibility=hidden
           -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns \
           -ffunction-sections -fdata-sections -Wall -Wextra -Werror -I..
 
-MODULES := nsfplay memtest pcmplay rtc7110 fileops rmdir romidx
+MODULES := nsfplay memtest pcmplay rtc7110 fileops rmdir romidx fdsdisk
 # the spare fopmod.c needs; the firmware's Makefile passes its own (its modcheck)
 FOP_SPARE_MIN ?= 1792
 nsfplay_SRC := nsfplay/nsfmod.c ../nsf.c ../nsfapu.c
@@ -34,6 +34,9 @@ rmdir_INC := -DFOP_SPARE_MIN=$(FOP_SPARE_MIN)
 # the search by name on the card's ROM index (romsrch.h): the Link's reader as it is
 romidx_SRC := romidx/rixmod.c ../romidx_rd.c
 romidx_INC :=
+# the FDS disk save (session module, used by the Mk.II with CONFIG_FDS: ../fdsmk2.h)
+fdsdisk_SRC := fdsdisk/fdsmod.c ../fds_disco.c
+fdsdisk_INC :=
 
 all: $(MODULES:%=$(OUT)/%.bin)
 

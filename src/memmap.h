@@ -214,6 +214,11 @@
                                                     writes 0. The tour reads it on every boot of its own (a music reset
                                                     keeps it), so it is never cleared there. Lockstep with ONB_START in
                                                     snes/memmap.i65 and snes/onboarding/onb_memmap.i65. */
+#define SRAM_EXP_KIND_ADDR           (0xFF07F4L) /* 1 byte the firmware writes with every EXP_ASK_MAGIC: EXP_KIND_FDS for a
+                                                    Famicom Disk System game (the box adds how to change the disk side),
+                                                    0 for the other cores. A menu that does not know it never reads it.
+                                                    Lockstep with EXP_KIND in snes/memmap.i65. */
+#define EXP_KIND_FDS                 (0xFD)
 #define EXP_ASK_MAGIC                (0x5A)
 #define EXP_ANSWER_START             (1)
 #define EXP_ANSWER_START_NOWARN      (3)
@@ -641,6 +646,8 @@ _Static_assert(SS_SHADOW_PEND_ADDR + 2 <= SRAM_HX_PAD_SRC_ADDR,
 _Static_assert(SRAM_HX_PAD2_ADDR + 2 <= SRAM_EXP_ASK_ADDR && SRAM_EXP_ANSWER_ADDR + 1 <= SRAM_ONB_START_ADDR
                && SRAM_ONB_START_ADDR + 2 <= 0xFF0800L,
                "EXP_ASK/EXP_ANSWER/ONB_START must stay after HX_PAD2, inside the free $FF0701..$FF07FF gap");
+_Static_assert(SRAM_OVL_NAME_ADDR + SRAM_OVL_NAME_LEN <= SRAM_EXP_KIND_ADDR && SRAM_EXP_KIND_ADDR + 1 <= SRAM_PAD1_ID_ADDR,
+               "EXP_KIND (1 B) must stay between OVL_NAME and PAD1_ID");
 _Static_assert(SRAM_ONB_START_ADDR + 2 <= SRAM_PAD1_ID_ADDR && SRAM_PAD1_ID_ADDR + 1 <= 0xFF0800L,
                "PAD1_ID (1 B) must stay after ONB_START, inside the free $FF0701..$FF07FF gap");
 _Static_assert(SRAM_ONB_START_ADDR + 2 <= SRAM_OVL_STATUS_ADDR && SRAM_OVL_STATUS_ADDR + 1 <= SRAM_OVL_NAME_ADDR

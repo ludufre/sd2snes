@@ -478,7 +478,9 @@ def main():
     # text_cvd_*: the saves screen's deletes from the cloud (savescv.a65, bank $C5: a copy of the restore's
     # list, all of a game's files), with their tables AND their pool in $C1 (const_lang_cv.a65): $C4 and $C5
     # have no room for them.  Read through cv_str (cvstr.a65, $C1, a far entry), never resolve_str.
-    CV_PREFIXES = ("text_cvd_",)
+    # text_exp_fds: the experimental box's line on the disk side's key (expwarn.a65, bank $C1, read through cv_str
+    # too): bank $C2 has no room for one more string in every language.
+    CV_PREFIXES = ("text_cvd_", "text_exp_fds")
     # text_rx_* / mtext_rx_* / mdesc_rx_*: the search on the card's ROM index, the indexing screen and the Link Play
     # list (romsrch.a65 / lpglist.a65, bank $C6), with their tables AND their pool in $C6 (const_lang_rx.a65, after
     # the bank's code).  Read through rx_str (romsrch.a65), never from another bank.

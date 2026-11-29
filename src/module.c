@@ -75,6 +75,11 @@ static const module_api_t mod_api = {
   get_bcdtime, set_fpga_time, get_spc7110_rtc, set_spc7110_rtc,
   f_lseek, f_unlink, f_rename, f_mkdir, f_opendir, f_readdir, f_closedir, f_stat, f_getfree,
   gameinfo_font_cp, revalidate_game_lists, module_hurry,
+#ifdef CONFIG_FDS
+  sram_read_to,
+#else
+  0,
+#endif
   CONFIG_CPU_FREQUENCY, ram0_bases, RAM0_NUM_CHIPS, RAM0_SECOND_ADDR, MEMTEST_ITERATIONS
 };
 
@@ -86,12 +91,18 @@ static uint8_t mod_id;              /* the module in ptrcache, 0 = none (or gone
 /* Host builds of the firmware (the Ciclone) cannot run an ARM image: there the modules are
    linked in and nothing is loaded. */
 extern const module_fns_t nsfmod_fns, mtmod_fns, pcmmod_fns, rtcmod_fns, fopmod_fns, rixmod_fns;
+#ifdef CONFIG_FDS
+extern const module_fns_t fdsmod_fns;
+#define FDSMOD_FNS &fdsmod_fns
+#else
+#define FDSMOD_FNS 0               /* the FDS is the Mk.II's: no host build links it */
+#endif
 static int module_load(uint8_t id)
 {
   /* rmdir.bin is fopmod.c too: the host build links one module with both */
   static const module_fns_t *const fns[MODULE_COUNT] = { &nsfmod_fns, &mtmod_fns, &pcmmod_fns, &rtcmod_fns, &fopmod_fns,
-                                                         &fopmod_fns, &rixmod_fns };
-  if(!id || id > MODULE_COUNT) return 0;
+                                                         &fopmod_fns, &rixmod_fns, FDSMOD_FNS };
+  if(!id || id > MODULE_COUNT || !fns[id - 1]) return 0;
   mod = *fns[id - 1];
   return 1;
 }
@@ -100,13 +111,16 @@ static int module_load(uint8_t id)
 {
   static const char *const file[MODULE_COUNT] = {
     "/sd2snes/nsfplay.bin", "/sd2snes/memtest.bin", "/sd2snes/pcmplay.bin",
-    "/sd2snes/rtc7110.bin", "/sd2snes/fileops.bin", "/sd2snes/rmdir.bin", "/sd2snes/romidx.bin"
+    "/sd2snes/rtc7110.bin", "/sd2snes/fileops.bin", "/sd2snes/rmdir.bin", "/sd2snes/romidx.bin",
+#ifdef CONFIG_FDS
+    "/sd2snes/fdsdisk.bin"
+#endif
   };
   uint8_t *img = (uint8_t *)ptrcache;
   const module_hdr_t *h = (const module_hdr_t *)img;
   uint32_t crc = crc32_init(), size, i;
   UINT br = 0;
-  if(!id || id > MODULE_COUNT) return 0;
+  if(!id || id > MODULE_COUNT) return 0;   /* (id 8 only exists with CONFIG_FDS) */
   ovl_forget();                     /* the image goes over any card overlay */
   if(f_open(&file_handle, file[id - 1], FA_READ) != FR_OK) return 0;
   size = f_size(&file_handle);
@@ -178,8 +192,12 @@ void module_ctl(uint32_t param)
 
 void module_gate(uint8_t cmd)
 {
+  /* SNES_CMD_GAMELOOP is not the menu's: it is what a USB BOOT served from the menu loop returns once its
+     load_rom is done, and the module alive then is the session module that load opened for the game (the
+     FDS disk save, the SPC7110 RTC): it goes into the game with it.  Dropping it here left a game booted by
+     a USB host (the sd2snes+ Link) without its disk save or its RTC battery. */
   if(cmd == SNES_CMD_MOD_OPEN || cmd == SNES_CMD_MOD_CTL
-     || cmd == SNES_CMD_PLAY_PCM || cmd == SNES_CMD_PCM_CTL) return;
+     || cmd == SNES_CMD_PLAY_PCM || cmd == SNES_CMD_PCM_CTL || cmd == SNES_CMD_GAMELOOP) return;
   module_drop();
   mod_id = 0;                       /* ptrcache and the FRAME are someone else's from here */
 }

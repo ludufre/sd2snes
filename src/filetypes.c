@@ -158,6 +158,9 @@ static uint8_t path_is_sysdir(const uint8_t *path) {
    still opening as a silent MSU-1 game.  scan_dir calls this AFTER its msu_seen probe,
    which keys off TYPE_UNKNOWN. */
 static SNES_FTYPE browser_file_type(const char *fn, SNES_FTYPE type, uint8_t in_sysdir) {
+#ifdef CONFIG_FDS
+  if(type == TYPE_FDS) return TYPE_NES;   /* the menu has no FDS type: the NES icon, boot and screens (fdsmk2.h) */
+#endif
   if(type != TYPE_UNKNOWN) return type;
   if(in_sysdir && is_card_data_ext(fn)) return TYPE_DATA;
   if(is_text_ext(fn)) return TYPE_TEXT;
@@ -511,6 +514,12 @@ SNES_FTYPE filetype_by_ext(const char *name) {
   if(!strcasecmp(ext+1, "NES")) {
     return TYPE_NES;
   }
+#ifdef CONFIG_FDS
+  /* .fds (Famicom Disk System, Mk.II: fdsmk2.h): a type of its own, so nes_id (TYPE_NES only) never sees it */
+  if(!strcasecmp(ext+1, "FDS")) {
+    return TYPE_FDS;
+  }
+#endif
   return TYPE_UNKNOWN;
 }
 

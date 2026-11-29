@@ -309,6 +309,7 @@ TRANSLATIONS = {
     'text_exp_l4': '- algunos juegos pueden no funcionar',
     'text_exp_l5': '- los savestates y el menú del juego',
     'text_exp_l6': '  aún no están disponibles',
+    'text_exp_fds': 'L: cambia la cara del disco',
     'text_exp_start': 'Iniciar',
     'text_exp_back': 'Volver',
     'text_exp_nowarn': 'Iniciar y no avisar más',

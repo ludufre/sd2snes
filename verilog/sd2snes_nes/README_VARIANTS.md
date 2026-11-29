@@ -9,6 +9,12 @@ logic elements, so the mapper families are split over three builds of the same s
 | `fpga_nes_mmc3.bi3` (B) | `sd2snes_nes_mmc3` | MMC3 (4, MMC6 as its submapper 1), Namco 108 (88, 95, 154, 206), Taito (33, 48, 80, 82) |
 | `fpga_nes_k.bi3` (K) | `sd2snes_nes_k` | Sunsoft FME-7 (69), Konami VRC1 / VRC2 / VRC4 (75, 21, 22, 23, 25), Namco 163 / 175 / 340 (19, 210), Jaleco SS 88006 (18), Irem (32, 65) |
 
+Two more files are built from the same sources with a macro that swaps the whole mapper
+multiplexer instead of pruning arms: `fpga_nes_mmc5.bi3` (`sd2snes_nes_mmc5`, `NES_MMC5`: the MMC5
+alone) and `fpga_nes_fds.bi3` (`sd2snes_nes_fds`, `NES_FDS`: the Famicom Disk System -- the RAM
+adapter as the mapper, the drive and disk registers of `verilog/sd2snes_fds`, the FDS sound channel,
+and the drive's PSRAM port in `nes_wrap.v`; the firmware sends every `.fds` there).
+
 `nes_core_for()` in `src/nes.c` sends each mapper number to one of the three files. A card that
 has only the first one gets the usual "file missing" popup for a game of another family.
 

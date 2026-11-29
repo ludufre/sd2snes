@@ -351,7 +351,8 @@ void gameinfo_fmv_idle_check(void) {
 /* ---- The ROM's CRC32 on the title row ----------------------------------------------------
  * The bytes hashed are the ones the catalog (the Manager, the GameDB) indexes, the same rule as
  * the Manager's romSpan(): an .sfrom = the image inside the container (sfrom_span, what a load
- * stages); an .nes that starts with the iNES magic = the file minus its 16-byte header; any other
+ * stages); an .nes that starts with the iNES magic, or an .fds with the fwNES one ("FDS" $1A) =
+ * the file minus its 16-byte header (an .fds without it is hashed whole); any other
  * file = minus a 512-byte copier header when size % 1024 == 512, else whole. A list entry with a
  * patch is the BASE ROM's (sel_name cuts the tag), an MSU-1 folder the ROM inside it.
  * Reading a whole ROM takes seconds, so it never runs inside a command: gameinfo_load publishes
@@ -442,9 +443,14 @@ __attribute__((noinline)) void gameinfo_crc_step(void) {
     if(!(dot && !strcasecmp(dot + 1, "sfrom") && sfrom_span(&j->fil, &off, &len))) {
       off = 0;
       len = j->fil.fsize;
-      if(dot && !strcasecmp(dot + 1, "nes")
-         && f_read(&j->fil, file_buf, 4, &got) == FR_OK && got == 4
-         && *(uint32_t *)file_buf == 0x1a53454eu)          /* "NES" $1A, the iNES magic */
+      /* the 16-byte header goes by extension + magic: "NES" $1A (iNES), "FDS" $1A (fwNES) */
+      uint32_t m = !dot ? 0 : !strcasecmp(dot + 1, "nes") ? 0x1a53454eu
+#ifdef CONFIG_FDS
+                 : !strcasecmp(dot + 1, "fds") ? 0x1a534446u
+#endif
+                 : 0;
+      if(m && f_read(&j->fil, file_buf, 4, &got) == FR_OK && got == 4
+         && *(uint32_t *)file_buf == m)
         off = 16;
       if(!off && (len & 1023) == 512) off = 512;
       len -= off;

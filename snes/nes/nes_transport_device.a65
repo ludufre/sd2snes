@@ -621,18 +621,31 @@ nes_dev_ack_frame:
 ; bit5=Select,bit4=Start,bit3=Up,bit2=Down,bit1=Left,bit0=Right -- ordem
 ; classica de saida serial do controle NES real). Chamada apos o NMI
 ; confirmar que o auto-read terminou ($4212 bit0==0).
+; O byte ALTO do P1 leva os botoes que o NES nao tem: $4218 (bit7=A,
+; bit6=X, bit5=L, bit4=R; bits 3-0 = assinatura 0 no controle padrao)
+; com o Y somado no bit 6 (X ou Y) e o bit 0 = 1 ("pad enviado").  So' o
+; core do Famicom Disk System le esse byte (a troca de lado no L,
+; sd2snes_nes_fds/mmu_fds.v); a bridge dos outros cores so' usa o byte
+; baixo (nes_bridge.v, sr1).
+; MESMOS 25 ciclos e 18 bytes do par 16 bits (sta/lda @tmp, and, sta) que
+; este trecho substituiu: o nop + xba so' completam a conta (o B
+; escondido do A e' descartado; o map_pad2 abaixo recarrega o A).  O gate
+; de integracao da telemetria (tests/host/run_nes_perf.sh) roda a NMI
+; real ciclo a ciclo: uma NMI mais longa muda onde a NMI re-entrante cai.
 ; ============================================================
 nes_dev_send_pad:
         sep #$20 : .as            ; declaracao explicita -- NAO confiar no
         rep #$10 : .xl             ; estado herdado da ordem textual do
                                     ; arquivo (gotcha real, ver nes_snes.a65)
         jsr nes_dev_map_pad1
-        sta @nes_dev_pad_tmp
-        rep #$20 : .al
-        lda @nes_dev_pad_tmp
-        and #$00ff
-        sta NES_CTRL_P1
-        sep #$20 : .as
+        sta NES_CTRL_P1           ; o pad do NES
+        nop
+        xba
+        lda $4219
+        and #$40                  ; Y -> bit 6 (junto do X)
+        ora $4218                 ; A, X, L, R
+        ora #$01                  ; pad enviado
+        sta NES_CTRL_P1+1
 
         jsr nes_dev_map_pad2
         sta @nes_dev_pad_tmp

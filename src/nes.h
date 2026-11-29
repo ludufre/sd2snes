@@ -223,6 +223,8 @@ typedef struct __attribute__ ((__packed__)) _nes_romprops {
   uint8_t  region;
 #ifdef CONFIG_MK2
   const uint8_t *mk2_core;   /* the core file of the mapper's family (FPGA_NESMK2_*, nesmk2.c) */
+#elif defined(CONFIG_FDS)
+  uint8_t  fds;              /* an armed .fds (card overlay 7, fdsmk2.h): a NES load on FPGA_NES_FDS */
 #endif
 } nes_romprops_t;
 

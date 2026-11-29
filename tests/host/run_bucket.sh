@@ -38,6 +38,11 @@ if ! grep -q "^int saves_path" build/slots_under_test.c || ! grep -q "^void srm_
   exit 1
 fi
 
-$CC -O1 -Wall -Wextra -fsanitize=address,undefined \
-    bucket_cli.c build/bucket_under_test.c build/slots_under_test.c -o build/bucket_cli || exit 1
-exec ./build/bucket_cli
+# twice: as the Mk.III builds it, and with CONFIG_FDS as the Mk.II does (the fds/ namespace, config-mk2)
+rc=0
+for fds in "" -DCONFIG_FDS; do
+  $CC -O1 -Wall -Wextra $fds -fsanitize=address,undefined \
+      bucket_cli.c build/bucket_under_test.c build/slots_under_test.c -o build/bucket_cli || exit 1
+  ./build/bucket_cli || rc=1
+done
+exit $rc

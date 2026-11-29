@@ -1,0 +1,25 @@
+Famicom Disk System on the sd2snes Mk.III: the FDS variant of the NES core
+
+The drive and the disk registers are the files of the Mk.II's FDS core,
+used here unchanged from verilog/sd2snes_fds:
+  - fds_drive.v      the drive over the "stretched" disk sides in PSRAM
+  - fds_regs.v       the disk registers ($4020-$4026 write, $4030-$4033 read)
+Copyright (C) 2026 AndinhoNFS - STorm FDS
+https://github.com/AndinhoNFS
+Licensed under the GNU General Public License, version 2 only
+(SPDX-License-Identifier: GPL-2.0-only).  Each file keeps its SPDX header and
+its "Projeto: AndinhoNFS" credit line; see verilog/sd2snes_fds/NOTICE.
+
+The rest is part of sd2snes+ (ludufre and contributors, GPL-2.0-only like the
+sd2snes it is built on):
+  - mmu_fds.v        the RAM adapter as the "mapper" of the NES core (32 KB of
+                     RAM, the BIOS at $E000, 8 KB of CHR-RAM, the mirroring of
+                     $4025, the side change on L), wiring the two files above
+  - fds_snd.v        the FDS sound channel (wavetable + modulator), written
+                     from the NESdev wiki page "FDS audio"
+  - the NES_FDS parts of ../sd2snes_nes/nes.v, nes_wrap.v and mmu.v (the drive's
+    port to PSRAM, the mix with the 2A03)
+The NES core itself is ../sd2snes_nes (strigeus/fpganes, GPL-2.0, see there).
+
+Experimental core: the menu warns before it starts a game.  The BIOS
+(disksys.rom) is the user's and is never part of this repository.

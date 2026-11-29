@@ -31,7 +31,7 @@
 #include "ff.h"
 
 #define MODULE_MAGIC   0x444f4d53UL   /* "SMOD" */
-#define MODULE_ABI     4
+#define MODULE_ABI     5
 
 /* the modules, and the file each one is */
 #define MODULE_ID_NSF      1          /* nsfplay.bin: the NSF player (SNES_CMD_MOD_OPEN) */
@@ -41,7 +41,12 @@
 #define MODULE_ID_FILEOP   5          /* fileops.bin: the browser's file manager (SNES_CMD_FM) */
 #define MODULE_ID_RMDIR    6          /* rmdir.bin: its "Delete folder" (FM_OP_RMDIR) */
 #define MODULE_ID_ROMIDX   7          /* romidx.bin: the search on the card's ROM index (romsrch.h, SNES_CMD_MOD_OPEN) */
-#define MODULE_COUNT       7
+#define MODULE_ID_FDS      8          /* fdsdisk.bin: the FDS disk save (session, Mk.II with CONFIG_FDS: fdsmk2.h) */
+#define MODULE_COUNT       8
+
+/* ctl() of a SESSION module from prepare_reset (snes.c): the SNES is held for a reset, write what the game left
+   (the FDS disk save).  Outside every menu module's own range of params: none is alive in a game. */
+#define MODULE_CTL_HELD    0xffffffffUL
 
 /* What start() returns when the module could not be loaded at all */
 #define MODULE_MISSING     (-1)
@@ -128,6 +133,9 @@ typedef struct {
   /* the module has work queued: the menu loop runs the next idle() right away instead of
      sleeping its 20 ms first (call it from idle(), every pass that leaves work) */
   void     (*hurry)(void);
+  /* a PSRAM read whose every FPGA wait is bounded (the game loop never wedges on a core that stopped
+     answering): size, or 0 when the FPGA did not answer.  NULL on a board without the FDS. */
+  uint16_t (*sram_read_to)(void *buf, uint32_t addr, uint16_t size);
   /* the board */
   uint32_t cpu_hz;
   const uint8_t *ram0_base;           /* the first cell of each PSRAM chip... */

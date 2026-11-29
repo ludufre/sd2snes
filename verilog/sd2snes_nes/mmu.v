@@ -2587,6 +2587,7 @@ module Mapper1K(input clk, input ce, input reset,
 endmodule
 
 `ifndef NES_MMC5   // the NES_MMC5 variant brings its own MultiMapper (mmu_mmc5.v)
+`ifndef NES_FDS    // and so does the NES_FDS one (sd2snes_nes_fds/mmu_fds.v)
 module MultiMapper(input clk, input ce, input ppu_ce, input reset,
                    input [19:0] ppuflags,                           // Misc flags from PPU for MMC5 cheating (unused, kept for interface compat)
                    input [31:0] flags,                              // Misc flags from ines header {prg_size(3), chr_size(3), mapper(8)}
@@ -3193,6 +3194,7 @@ module MultiMapper(input clk, input ce, input ppu_ce, input reset,
     end
   end
 endmodule
+`endif // NES_FDS
 `endif // NES_MMC5
 
 // PRG       = 0....

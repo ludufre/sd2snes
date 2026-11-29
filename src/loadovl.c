@@ -39,6 +39,7 @@
 #include "xc.h"
 #include "savetrack.h"
 #include "loadctx.h"
+#include "fdsmk2.h"
 #include <string.h>
 #include "util.h"
 
@@ -71,7 +72,11 @@ uint32_t load_game_gate(uint8_t flags) {
    sd2snes_nesmk2_* cores). */
 static int load_is_experimental(void) {
   return nes_romprops.has_nes || sms_active || a26_romprops.has_a26
-      || (sgb_romprops.has_sgb && SGB_CORE_IS_GBC);
+      || (sgb_romprops.has_sgb && SGB_CORE_IS_GBC)
+#ifdef CONFIG_FDS
+      || fds_on
+#endif
+      ;
 }
 
 uint32_t load_check_prereqs(load_ctx_t *c) {

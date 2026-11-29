@@ -214,6 +214,9 @@ static const struct { const char *ext; const char *ns; } ns_by_ext[] = {
   { "nes", "nes" },
   { "sms", "sms" },
   { "a26", "a26" },
+#ifdef CONFIG_FDS
+  { "fds", "fds" },   /* Famicom Disk System (Mk.II, fdsmk2.h): its disk saves and sidecars */
+#endif
 };
 
 const char *path_ns(const char *name) {

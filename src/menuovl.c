@@ -57,7 +57,11 @@ static NO_INLINE void delete_file_from(sel_src_t s) {
        Gated on the file being a ROM: the browser also deletes .spc/.thm/.pcm, and one
        of those sharing a game's stem would otherwise wipe that game's assets. */
     SNES_FTYPE t = filetype_by_ext((const char*)file_lfn);
-    if(t == TYPE_ROM || t == TYPE_NES) {
+    if(t == TYPE_ROM || t == TYPE_NES
+#ifdef CONFIG_FDS
+       || t == TYPE_FDS
+#endif
+       ) {
       printf("Deleted %d asset(s) of %s\n", patch_unlink_rom_assets(file_lfn), file_lfn);
     }
   }

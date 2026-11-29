@@ -35,12 +35,13 @@
 #define EXP_WIN_X    8
 #define EXP_WIN_Y    9           ; rows above 8 are the logo (not text)
 #define EXP_WIN_W    48
-#define EXP_WIN_H    16
+#define EXP_WIN_H    17
 #define EXP_BODY_X   11          ; body column (window_x + 3)
 #define EXP_BODY_ROW 3           ; body rows: window_y + 3 .. + 8
 #define EXP_BODY_N   6
-#define EXP_OPT_ROW  10          ; options: window_y + 10 .. + 12
-#define EXP_HINT_ROW 14
+#define EXP_FDS_ROW  9           ; a disk game only (EXP_KIND_FDS): the disk side's key
+#define EXP_OPT_ROW  11          ; options: window_y + 11 .. + 13
+#define EXP_HINT_ROW 15
 #define EXP_GREEN    2           ; palette 2: the green of the key hints
 
 gh_exp_ask:
@@ -173,6 +174,28 @@ eb_body:
   lda exp_row
   cmp #EXP_BODY_N
   bcc eb_body
+; a Famicom Disk System game (the firmware wrote EXP_KIND_FDS with the question): the key
+; that changes the disk side, as a key hint (hint_keys: the L in green)
+  lda @EXP_KIND
+  cmp #EXP_KIND_FDS
+  bne eb_nofds
+  ldx #!text_exp_fds          ; bank $C1's own pool (build_const.py CV_PREFIXES), not resolve_str's
+  jsl @cv_str                 ; -> print_src / print_bank in the menu's language
+  sep #$20 : .as
+  rep #$10 : .xl
+  lda #EXP_BODY_X
+  sta print_x
+  lda #EXP_WIN_Y+EXP_FDS_ROW
+  sta print_y
+  lda #44
+  sta print_count
+  stz print_pal
+  jsl @gi_call_hiprint
+  jsl @hint_keys
+  sep #$20 : .as
+  rep #$10 : .xl
+eb_nofds:
+  .as : .xl
 ; the options, centred
   stz exp_row
 eb_opts:

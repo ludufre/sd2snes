@@ -311,6 +311,7 @@ TRANSLATIONS = {
     'text_exp_l4': '- manche Spiele laufen evtl. nicht',
     'text_exp_l5': '- Savestates und das Ingame-Menü gibt',
     'text_exp_l6': '  es noch nicht',
+    'text_exp_fds': 'L: Diskettenseite wechseln',
     'text_exp_start': 'Starten',
     'text_exp_back': 'Zurück',
     'text_exp_nowarn': 'Starten, nicht mehr fragen',
