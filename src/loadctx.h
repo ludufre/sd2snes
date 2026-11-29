@@ -37,7 +37,7 @@ int append_save_basename(char *buf, size_t buflen, uint8_t *filename, const char
 
 /* the cold phases (loadovl.c, card overlay 5; veneers in ovl/stub5.c) */
 uint32_t load_game_gate(uint8_t flags);        /* 0 = no overlay 5, NACKed */
-uint32_t load_check_prereqs(load_ctx_t *c);   /* 0 = NACKed */
+uint32_t load_check_prereqs(load_ctx_t *c);   /* 0 = NACKed, 2 = ask about the experimental core */
 void load_stage_bios(uint8_t *filename);
 void load_bs_pack_slot(const load_ctx_t *c);
 /* what load_stage_bios has to do for this image: anything else needs no call */

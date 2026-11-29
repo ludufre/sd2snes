@@ -418,6 +418,9 @@ int main(void) {
     STM.reset_to_menu_active = 0;  /* SRAM now holds the flag for the SNES; zero in RAM so later status_load_to_menu() calls don't re-broadcast it */
     STM.restore_browser = 0;       /* same one-shot contract: this boot consumes it (see browser_pos_save) */
     netblk_menu();
+    /* a refused USB BOOT served where no loop looks for its GAMELOOP (the menu's own load
+       above): this menu is already where it leads */
+    usbint_boot_refused = 0;
 
     uint8_t cmd = 0;
     uint8_t menu_reload = 0;
@@ -451,8 +454,12 @@ int main(void) {
         case SNES_CMD_LOADLAST:
         case SNES_CMD_LOADFAVORITE:
         case SNES_CMD_LOAD_AUTOBOOT:
+          netblk_loading(1);       /* a host sees a game coming, not the menu (netblk.h, STATE) */
           filesize = menucmd_launch_rom(cmd);
-          if(!filesize) cmd = 0;   /* aborted: NACK sent, stay in the menu loop */
+          if(!filesize) {          /* aborted: NACK sent, stay in the menu loop */
+            netblk_loading(0);
+            cmd = 0;
+          }
           break;
         case SNES_CMD_SETRTC:
           /* get time from RAM */
@@ -564,6 +571,12 @@ int main(void) {
     /* clear SNES cmd */
   game_start:
     snes_set_mcu_cmd(0);
+    /* a USB BOOT whose load was refused (usbinterface.c): the menu again, as on a game's exit,
+       the console still held in reset by the BOOT */
+    if(usbint_boot_refused) {
+      usbint_boot_refused = 0;
+      continue;
+    }
     /* every way into a game passes here: a menu launch, autoboot, USB BOOT (from the menu, or
        from inside a game: the two loops below come back here with the game it loaded) */
     netblk_game(file_lfn);

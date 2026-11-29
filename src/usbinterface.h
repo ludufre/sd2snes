@@ -124,6 +124,9 @@ int usbint_server_card_busy(void);   /* ... with a command that uses the card (n
 int usbint_cmd_pending(void);
 int usbint_server_dat(void);
 int usbint_server_reset(void);
+/* a BOOT the load refused (load_rom 0): no game to start; main.c (game_start) takes the
+   console, held in reset, back to the menu and clears it */
+extern uint8_t usbint_boot_refused;
 
 // menu/game state machine
 int usbint_handler(void);

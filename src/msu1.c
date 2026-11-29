@@ -539,6 +539,12 @@ int msu1_loop() {
        an MSU-1 game was running.  SNES commands win; GAMELOOP just means "you are
        already in the game loop", consumed here like the main loop does. */
     if(!cmd) {
+      /* A card command of the host (a file, a listing, a remove or a rename, a boot) holds this
+         loop for as long as the card takes, well past the ~11.6 ms the DAC buffer lasts: the
+         track is paused around it, as game_cmd_serve does for its SD work, instead of replaying
+         the buffer as a buzz.  Memory commands (the Link's NETBLK reads) are short and go as before. */
+      uint8_t hold = usbint_server_card_busy();
+      if(hold) msu_dac_hold();
       cmd = usbint_handler();
       /* GAMELOOP: a USB BOOT loaded another game under this loop (it left this one first,
          usbinterface.c).  Its streaming state is gone with the load, and the new game may
@@ -548,8 +554,10 @@ int msu1_loop() {
         dac_pause();
         msu_audio_usage = MSU_IDLE;
         msu_data_usage = MSU_IDLE;
+        if(hold) msu_dac_release();   /* idle now: only the radio's ring lets go, the DAC stays paused */
         return 2;
       }
+      if(hold) msu_dac_release();
     }
 #ifndef CONFIG_MK2
     /* the normal loop's: a host gone quiet lets go of the Game Boy link port (netblk.c).  A Game

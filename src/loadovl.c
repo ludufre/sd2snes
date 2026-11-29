@@ -59,7 +59,8 @@ uint32_t load_game_gate(uint8_t flags) {
    missing (or the chip is unimplemented), NACK the handshake so the menu shows
    the error and stays alive (no reset), instead of booting a broken game. Gated
    on LOADROM_WAIT_SNES (the SNES is parked in game_handshake able to take the
-   NACK): a menu load (flags 0) never needs these files, and the IPS/BPS recore
+   NACK) or on a USB host's BOOT (LOADROM_WITH_FPGA: refused, the console goes back
+   to the menu): a menu load (flags 0) never needs these files, and the IPS/BPS recore
    reload clears WAIT_SNES AFTER the SNES already ACKed/booted, so aborting there
    would only desync MCU and SNES -- let it fall through as before.  That gate
    stays at the call site, where the difference is visible.
@@ -71,33 +72,6 @@ uint32_t load_game_gate(uint8_t flags) {
 static int load_is_experimental(void) {
   return nes_romprops.has_nes || sms_active || a26_romprops.has_a26
       || (sgb_romprops.has_sgb && SGB_CORE_IS_GBC);
-}
-
-/* Ask the menu, which is parked in game_handshake's wait, to show the warning, and wait
-   for the answer.  Only a menu that advertises MENU_CAP_FEAT_EXPWARN is asked (an older
-   one would never answer).  The wait is bounded: no answer in 10 minutes counts as "back
-   to the menu", so the firmware can never sit here forever.  1 = start the game. */
-static int load_confirm_experimental(void) {
-  uint8_t answer = 0;
-  tick_t start;
-  if(!CFG.warn_experimental) return 1;
-  if(!(menu_cap_feat() & MENU_CAP_FEAT_EXPWARN)) return 1;
-  sram_writebyte(0, SRAM_EXP_ANSWER_ADDR);
-  sram_writebyte(EXP_ASK_MAGIC, SRAM_EXP_ASK_ADDR);
-  printf("experimental core: asking the menu\n");
-  start = getticks();
-  while(!(answer = sram_readbyte(SRAM_EXP_ANSWER_ADDR))) {
-    if(getticks() - start > 600 * HZ) break;
-    delay_ms(10);
-  }
-  sram_writebyte(0, SRAM_EXP_ASK_ADDR);
-  printf("experimental core: answer %u\n", answer);
-  if(answer == EXP_ANSWER_START_NOWARN) {
-    CFG.warn_experimental = 0;
-    exp_warn_dismissed = 1;
-    return 1;
-  }
-  return answer == EXP_ANSWER_START;
 }
 
 uint32_t load_check_prereqs(load_ctx_t *c) {
@@ -167,9 +141,13 @@ uint32_t load_check_prereqs(load_ctx_t *c) {
     return load_abort_missing(flags, MENU_ERR_FS, path_leaf((const char*)filename));
   }
   /* Experimental console cores, asked LAST: everything the load needs is known to be on
-     the card, so the warning is never followed by a missing-file popup. */
-  if(load_is_experimental() && !load_confirm_experimental()) {
-    return load_abort_missing(flags, MENU_ERR_EXPCANCEL, "");
+     the card, so the warning is never followed by a missing-file popup.  Only a menu that
+     advertises MENU_CAP_FEAT_EXPWARN is asked (an older one would never answer).  The
+     question itself is load_rom's (load_confirm_experimental, memory.c): its wait serves the
+     USB host's memory commands, and nothing an overlay calls may reach the USB server
+     (ovlreach.py).  2 = everything is there, ask first. */
+  if(load_is_experimental() && CFG.warn_experimental && (menu_cap_feat() & MENU_CAP_FEAT_EXPWARN)) {
+    return 2;
   }
   /* Prerequisites OK -> committed to the load.  The menu SFX teardown itself is
      deferred further, to just before the FPGA reconfig below -- see there. */

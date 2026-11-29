@@ -174,7 +174,8 @@ static int reset_state = 0;
 volatile static int cmdDat = 0;
 volatile static unsigned connected = 0;
 /* Bumped by the USB bus reset interrupt. A transfer that is still waiting when
-   it changes was talking to a host that is gone (cable pulled, host rebooted):
+   it changes was talking to a host that is gone (host rebooted; a pulled cable
+   gives no bus reset, usbint_host_check bumps it then):
    connected only follows DTR, which such a host never drops -- and a host that
    never raises DTR (a USB host on a microcontroller) never changes it at all --
    so without this the server waited forever and only a power cycle freed it. */
@@ -182,8 +183,12 @@ static volatile uint8_t usbint_bus_resets = 0;
 /* usbint_bus_resets when the command in cmd_buffer came in: a command queued before a bus
    reset was sent by the host that is gone, and runs as if that reset came mid-transfer. */
 static volatile uint8_t usbint_cmd_gen = 0;
-/* The tick a host command last came in (the interrupt's side, usbint_recv_block); 0 = none
-   since boot.  Read by usbint_last_heard (netblk_host_watch). */
+/* The tick a host command last came in (the interrupt's side, usbint_recv_block), and again when
+   a command's data phase ended (usbint_handler_cmd): a long PUT or GET is the host talking too, and
+   netblk_host_watch must not take the minutes of one for a host gone quiet.  0 = none since boot.
+   Read by usbint_last_heard (netblk_host_watch) and, while a command waits in cmd_buffer, as the
+   age of that command (usbint_drop_stale): nothing else stamps it then (a queued PUT holds the
+   interrupt off, and a host sends nothing else while it waits for an answer). */
 static volatile tick_t usbint_heard;
 unsigned int usbint_last_heard(void) {
     return usbint_heard;
@@ -368,6 +373,11 @@ static void usbint_abort(void) {
 // - Support multiple commands in IO commands in flight.
 // - Separate input/output USB IRQ disable.
 
+/* commands found again after bytes that were not one (usbint_recv_flit) */
+static volatile uint16_t usbint_resyncs;
+/* PUTs given up because the host stopped sending (usbint_handler_cmd) */
+static uint16_t usbint_put_aborts;
+
 // collect a flit
 void usbint_recv_flit(const unsigned char *in, int length) {
     //if (!length) return;
@@ -375,7 +385,6 @@ void usbint_recv_flit(const unsigned char *in, int length) {
     // read in new flit
     unsigned bytesRead = min(length, (!cmdDat ? USB_BLOCK_SIZE : server_info.block_size) - recv_buffer_offset);
     memcpy(recv_buffer + recv_buffer_offset, in, bytesRead);
-    unsigned old_recv_buffer_offset = recv_buffer_offset;
     recv_buffer_offset += bytesRead;
 
     //PRINT_MSG("[ flt]");
@@ -383,13 +392,24 @@ void usbint_recv_flit(const unsigned char *in, int length) {
     //PRINT_END();
 
     if (!cmdDat) {
-        // FIXME: make this more general.  Commands should be under 64B
+        /* A command starts with "USBA".  Bytes before one are the tail of something the
+           server stopped reading (a PUT given up between blocks: the host's remaining data
+           arrives as if it were commands): drop them instead of taking every later command
+           at the wrong offset, which left the cart deaf to the host until a bus reset. */
+        if (recv_buffer_offset >= 4 && memcmp(recv_buffer, "USBA", 4)) {
+            unsigned i = 1;
+            while (i + 4 <= recv_buffer_offset && memcmp(recv_buffer + i, "USBA", 4)) i++;
+            if (i + 4 > recv_buffer_offset) i = recv_buffer_offset - 3;   /* keep a partial "USB" */
+            memmove(recv_buffer, recv_buffer + i, recv_buffer_offset - i);
+            recv_buffer_offset -= i;
+            usbint_resyncs++;
+        }
         // check the command type for 64B vs 512B
         if (recv_buffer_offset < 64) {
             // make sure we don't accidentally accept a command that isn't ready.
             server_info.cmd_size = USB_BLOCK_SIZE;
         }
-        else if (old_recv_buffer_offset < 64 && 64 <= recv_buffer_offset) {
+        else {
             server_info.cmd_size = (recv_buffer[4] == USBINT_SERVER_OPCODE_VGET || recv_buffer[4] == USBINT_SERVER_OPCODE_VPUT) ? 64 : 512;
         }
     }
@@ -457,17 +477,27 @@ void usbint_recv_block(void) {
         usbint_put_blocks++;
 
         if (server_info.space == USBINT_SERVER_SPACE_FILE) {
+            /* The block is taken whole whatever the write does: this runs inside the USB interrupt, and a
+               write that makes no progress (the file was never opened -- f_open refused it and the host sent
+               the data anyway --, the card is full, or the card failed and the file is in error) used to loop
+               here forever: nothing else ran, not even the bound of the PUT wait in usbint_handler_cmd nor the
+               USB watchdog's requests, and the cart's USB was mute until a power cycle.  A failed file just
+               stops being written; its data phase still ends where the host's does. */
+            UINT blockBytes = min(server_info.block_size, server_info.size - count);
             UINT bytesRecv = 0;
-            server_info.error |= f_lseek(&fh, count);
-            do {
+            if (!server_info.error) server_info.error |= f_lseek(&fh, count);
+            while (bytesRecv < blockBytes) {
                 UINT bytesWritten = 0;
-                UINT remainingBytes = min(server_info.block_size - bytesRecv, server_info.size - count);
-                //UINT remainingBytes = server_info.block_size - bytesRecv;
-                server_info.error |= f_write(&fh, recv_buffer + bytesRecv, remainingBytes, &bytesWritten);
+                if (!server_info.error) {
+                    server_info.error |= f_write(&fh, recv_buffer + bytesRecv, blockBytes - bytesRecv, &bytesWritten);
+                }
+                if (!bytesWritten) {
+                    if (!server_info.error) server_info.error = FR_DENIED;   /* the card is full */
+                    bytesWritten = blockBytes - bytesRecv;
+                }
                 bytesRecv += bytesWritten;
-                //server_info.offset += bytesWritten;
                 count += bytesWritten;
-            } while (bytesRecv != server_info.block_size && count < server_info.size);
+            }
         }
         else {
             // write SRAM or CONFIG
@@ -498,7 +528,11 @@ void usbint_recv_block(void) {
 
                 // generate next offset and size
                 if (server_info.opcode == USBINT_SERVER_OPCODE_VPUT && count == server_info.size) {
-                    while (server_info.vector_count < 8) {
+                    /* ranges 0..7 only (cmd_buffer[32..63]): the 64-byte command leaves cmd_buffer[64..] as
+                       the last 512-byte command had it, and a 9th range read from there (a long new name of
+                       an MV reaches byte 64) made the server wait for data the host never sends and take
+                       its next command as that data -- the replies out of step from then on */
+                    while (server_info.vector_count < 7) {
                         server_info.vector_count++;
                         //PRINT_MSG("[ next]");
 
@@ -609,6 +643,38 @@ static int usbint_cmd_is_mem(void) {
     }
 }
 
+/* A command that waited for the server longer than USBINT_CMD_STALE_MS is dropped unanswered.
+   Its host gave up on it (the sd2snes+ Link waits 15 s for an answer, then sends the next
+   one), so carried out now it would answer a host that no longer waits for it, and a file
+   command would do its work behind that host's back: a PUT truncated its file (FA_CREATE_ALWAYS)
+   and then took the host's next command block as the first 512 bytes of the data.  A command
+   waits that long only while the firmware serves no USB: a game load, the experimental core's
+   question inside it (load_confirm_experimental), a long file operation of the menu.  Memory
+   commands are left alone: they change nothing, and a newer one replaces them in cmd_buffer.
+   Checked under the interrupt's mask, where a newer command cannot come in between; a queued
+   PUT keeps the interrupt off (usbint_recv_flit), so it is only turned back on when no PUT
+   waits any more.  Thread mode.  1 = dropped, the server is idle. */
+#define USBINT_CMD_STALE_MS 12000
+static __attribute__((noinline)) int usbint_drop_stale(void) {
+    if (server_state != USBINT_SERVER_STATE_HANDLE_CMD) return 0;
+    USB_DisableIRQ();
+    uint8_t put = cmdDat;
+    int drop = server_state == USBINT_SERVER_STATE_HANDLE_CMD && !usbint_cmd_is_mem()
+        && (int)(getticks() - usbint_heard) > (int)MS_TO_TICKS(USBINT_CMD_STALE_MS);
+    if (drop) {
+        server_state = USBINT_SERVER_STATE_IDLE;
+        server_info.cmd_size = USB_BLOCK_SIZE;
+        server_info.block_size = USB_BLOCK_SIZE;
+        cmdDat = 0;   /* a PUT's: no data came, its host holds it back until the answer */
+    }
+    if (drop || !put) USB_EnableIRQ();
+    if (drop) {
+        CDC_BulkOut_resume();   /* what came behind it, held in the endpoint */
+        printf("[usb] a command that waited too long dropped (opcode %d)\n", cmd_buffer[4]);
+    }
+    return drop;
+}
+
 /* usbint_server_busy for the card: a command queued or running that the card serves (a file,
    a directory, a boot, a stream).  A host that keeps polling memory (the sd2snes+ Link reads
    NETBLK every half second) is not using the card, and the System Information screen, which
@@ -630,8 +696,10 @@ int usbint_cmd_pending(void) {
    bounded wait inside load_rom (netblk_bsx_wait). Returns 1 when it served one. */
 int usbint_handler_mem(void) {
     usbint_check_connect();
+    if (usbint_drop_stale()) return 0;
     if (server_state != USBINT_SERVER_STATE_HANDLE_CMD || !usbint_cmd_is_mem()) return 0;
     usbint_handler_cmd();
+    CDC_BulkOut_resume();
     return 1;
 }
 
@@ -641,9 +709,35 @@ int usbint_server_dat() {
 }
 
 int usbint_server_reset() { return reset_state; }
+uint8_t usbint_boot_refused;   /* usbinterface.h */
+
+/* usbhw.c; a build without the USB device (the host tests) has a bus that always has a host */
+__attribute__((weak)) unsigned int USB_LastSOF(void) { return getticks() | 1; }
+
+/* A host that leaves without a bus reset: the cable pulled.  Nobody drives a reset then (and a
+   board that senses VBUS ignores one once VBUS is low), so a GET/VGET/LS data phase or a reply
+   waiting for the IN endpoint waited for it forever, with the menu loop inside: no menu command
+   served, and no netblk_host_watch, so the Link's area and the internet icon stayed.  That host
+   has also stopped its SOFs (one every millisecond while a host is on the bus): with none for
+   USBINT_HOST_GONE_MS it counts as the bus reset that never came, once per silence.  Thread
+   only, from the server's waits (usbint_check_connect). */
+#define USBINT_HOST_GONE_MS 500
+static void usbint_host_check(void) {
+    static unsigned int judged;
+    unsigned int sof = USB_LastSOF();
+    /* signed: the stamp may be the tick | 1, a tick ahead of getticks() */
+    if (!sof || sof == judged || (int)(getticks() - sof) < MS_TO_TICKS(USBINT_HOST_GONE_MS)) return;
+    judged = sof;
+    USB_DisableIRQ();
+    usbint_bus_reset();
+    USB_EnableIRQ();
+    printf("[usb] no SOF: the host is gone\n");
+}
 
 void usbint_check_connect(void) {
     static unsigned connected_prev = 0;
+
+    usbint_host_check();
 
     if (connected_prev ^ connected) {
         if (!connected) {
@@ -661,6 +755,9 @@ void usbint_check_connect(void) {
     }
 }
 
+/* cdcuser.c on the cart; a build without the USB device (the host tests) has nothing held */
+__attribute__((weak)) void CDC_BulkOut_resume(void) {}
+
 // top level state machine
 int usbint_handler(void) {
     int ret = 0;
@@ -674,6 +771,8 @@ int usbint_handler(void) {
 
             default: break;
     }
+    /* a host command that came while the last one was served (cdcuser.c) */
+    CDC_BulkOut_resume();
 
     return ret;
 }
@@ -682,6 +781,9 @@ int usbint_handler_cmd(void) {
     int ret = 0;
     uint8_t *stringParam = (uint8_t *)cmd_buffer + 256;
     uint8_t resets = usbint_cmd_gen;
+
+    /* a command its host stopped waiting for: nothing of it runs, no answer goes out */
+    if (usbint_drop_stale()) return ret;
 
     PRINT_FUNCTION();
     PRINT_MSG("[hcmd]");
@@ -926,18 +1028,29 @@ int usbint_handler_cmd(void) {
                GAME_EXIT) before file_lfn names another -- the load below would otherwise put
                the new game's save over RAM the card never got */
             if (netblk_current_mode() == NB_MODE_GAME) prepare_reset();
+            usbint_boot_refused = 0;
             strncpy ((char *)file_lfn, (char *)stringParam, 256);
             cfg_add_listed_game(LAST_FILE, file_lfn, true);
             // assert reset before loading
             assert_reset();
             // there may not be a menu to interact with so don't wait for SNES
-            load_rom(file_lfn, 0, LOADROM_WITH_SRAM | LOADROM_WITH_FPGA /*| LOADROM_WAIT_SNES*/);
-            //assert_reset();
-            init(file_lfn);
-            reset_state = 1;
+            if (load_rom(file_lfn, 0, LOADROM_WITH_SRAM | LOADROM_WITH_FPGA /*| LOADROM_WAIT_SNES*/)) {
+                init(file_lfn);
+                reset_state = 1;
+            } else {
+                /* refused (card overlay 5 missing, a .nes on the Mk.II, a core, chip firmware
+                   or BIOS missing -- load_check_prereqs, as from the menu --, the file gone...): no
+                   game, and the console is not let go into the image it did not get.  Both game
+                   loops and the menu's leave for game_start with GAMELOOP (main.c), which takes
+                   the console back to the menu; the host gets the error. */
+                usbint_boot_refused = 1;
+                server_info.error = 1;
+            }
         }
 
-        if (!(server_info.flags & USBINT_SERVER_FLAGS_SKIPRESET)) {
+        if (usbint_boot_refused) {
+            ret = SNES_CMD_GAMELOOP;
+        } else if (!(server_info.flags & USBINT_SERVER_FLAGS_SKIPRESET)) {
             deassert_reset();
             // enter the game loop like the menu would
             ret = SNES_CMD_GAMELOOP;
@@ -1005,6 +1118,12 @@ int usbint_handler_cmd(void) {
         send_buffer[send_buffer_index][8] = (current_features >> 16) & 0xFF;
         send_buffer[send_buffer_index][9] = (current_features >> 24) & 0xFF;
 
+        /* the receive path's counters since power-on (bytes 12..15 were unused) */
+        send_buffer[send_buffer_index][12] = usbint_resyncs & 0xFF;
+        send_buffer[send_buffer_index][13] = usbint_resyncs >> 8;
+        send_buffer[send_buffer_index][14] = usbint_put_aborts & 0xFF;
+        send_buffer[send_buffer_index][15] = usbint_put_aborts >> 8;
+
         // cfg switches
         uint16_t current_cfg = 0;
         if(CFG.enable_ingame_hook) current_cfg |= USBINT_SYSCFG_INGAMEHOOK;
@@ -1027,6 +1146,9 @@ int usbint_handler_cmd(void) {
 #ifdef GBC_WEDGE_DIAG
         /* wedge diagnostic counters in the unused tail 388..511 (wdiag.c) */
         wd_info_fill(send_buffer[send_buffer_index]);
+#elif defined(CONFIG_MK3_STM32)
+        /* the IN endpoints' counters in that tail, "UIN1" (stm32f4xx/usbhw.h) */
+        USB_InStatsFill(send_buffer[send_buffer_index]);
 #endif
     }
 
@@ -1051,6 +1173,10 @@ int usbint_handler_cmd(void) {
         // allow the data to come in
         dataWait = 1;
         USB_EnableIRQ();
+        /* a VPUT sends its data right behind the command: when both came while the server was
+           busy, the data packet is held in the endpoint with no interrupt left (cdcuser.c) --
+           without this the wait below timed out and the data was read later as a command */
+        CDC_BulkOut_resume();
     }
 
     // lock process.  this avoids a conflict with the rest of the menu accessing the file system or sram
@@ -1075,6 +1201,7 @@ int usbint_handler_cmd(void) {
         }
     };
     if (put_stuck) {
+        usbint_put_aborts++;
         USB_DisableIRQ();
         usbint_abort();
         return ret;
@@ -1089,6 +1216,8 @@ int usbint_handler_cmd(void) {
         usbint_abort();
         return ret;
     }
+    /* the end of a data phase is the host heard too (usbint_heard) */
+    usbint_heard = getticks() | 1;
 
     // if the execute bit is set then perform operation
     if (server_info.flags & USBINT_SERVER_FLAGS_SETX) {
@@ -1164,7 +1293,9 @@ int usbint_handler_dat(void) {
 
                 // generate next offset and size
                 if (server_info.opcode == USBINT_SERVER_OPCODE_VGET && count == server_info.size) {
-                    while (server_info.vector_count < 8) {
+                    /* ranges 0..7 only, as for the VPUT above: a 9th one from cmd_buffer[64..] sent the host
+                       blocks it did not ask for */
+                    while (server_info.vector_count < 7) {
                         server_info.vector_count++;
 
                         if (cmd_buffer[32 + server_info.vector_count * 4]) {

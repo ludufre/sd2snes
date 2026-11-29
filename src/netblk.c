@@ -126,8 +126,15 @@ void netblk_event(uint8_t type, uint32_t arg) {
 
 void netblk_mode(uint8_t mode, uint8_t type, uint32_t arg) {
   nb_mode = mode;
+  netblk_loading(0);
   sram_writebyte(mode, NB(NB_H_MODE));
   netblk_event(type, arg);
+}
+
+/* NB_ST_LOADING (netblk.h, STATE): set by the menu loop when a game load starts, cleared by the
+   next mode change or by the menu loop when the load was refused. */
+void netblk_loading(uint8_t on) {
+  sram_writebyte(on ? NB_ST_LOADING : 0, NB(NB_H_STATE));
 }
 
 uint8_t netblk_current_mode(void) {

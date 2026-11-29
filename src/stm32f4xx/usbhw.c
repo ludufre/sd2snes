@@ -24,6 +24,7 @@
 
 #include "config.h"
 #include "uart.h"
+#include "timer.h"
 
 #include "usb.h"
 #include "usbcfg.h"
@@ -48,6 +49,35 @@ USB_OTG_GRXSTSP_Typedef CurrentUSBPacketStatus;
 USB_EndPointState epout[USB_NUM_EP];
 uint32_t doeptsiz[USB_NUM_EP];
 
+/* Back-pressure on the OUT endpoints other than EP0 (the CDC bulk OUT: cdcuser.c CDC_BulkOut).
+   The RX FIFO handler below copies a packet into epout[ep].buff and calls the endpoint's
+   callback at once; a callback that does not take it (USB_ReadEP) -- the USB server is busy --
+   leaves it there, unread.  Each transfer is one packet (PKTCNT 1), and when PKTCNT reaches 0
+   the core sets the endpoint's NAK by itself and clears EPENA after the transfer-complete entry
+   (RM0368, OTG_FS "OUT data transfers"): the host is NAKed until CNAK|EPENA.  The
+   transfer-complete entry used to re-arm the endpoint whatever the callback did, and the next
+   packet was written over the one left unread: a command sent while the previous one was served
+   (any packet behind a BOOT, which is served with the ROM load inside) was lost, or cut.
+   Now an unread packet keeps the endpoint parked, NAKing, until USB_EP_Retrigger has its
+   callback called again from this interrupt and the packet is read.  Bit n = endpoint n:
+     out_unread    a packet in epout[n].buff not taken yet (USB_EP_OutFull)
+     out_parked    its transfer completed meanwhile: the endpoint was left NAKing, not re-armed
+     out_redeliver the thread asked for the callback again (USB_EP_Retrigger)
+   All three change in this interrupt, or in the thread with it masked. */
+static volatile uint8_t out_unread, out_parked, out_redeliver;
+
+static void usb_out_forget(uint8_t bits) {
+  out_unread &= ~bits;
+  out_parked &= ~bits;
+  out_redeliver &= ~bits;
+}
+
+/* the transfer size before the enable (upstream 24ae854c) */
+static void usb_out_rearm(uint8_t ep) {
+  USB_OTG_FS_EP->OUT_Endpoint[ep].DOEPTSIZ = doeptsiz[ep];
+  USB_OTG_FS_EP->OUT_Endpoint[ep].DOEPCTL |= USB_OTG_DOEPCTL_CNAK | USB_OTG_DOEPCTL_EPENA;
+}
+
 #if USB_DMA
 
 #pragma arm section zidata = "USB_RAM"
@@ -62,20 +92,39 @@ uint32_t DDMemMap[2];                          /* DMA Descriptor Memory Usage */
 #endif
 
 
-void USB_Flush_TXFIFO(int ep) {
-  uint32_t fifo_idx;
-  ep &= 0x0f;
-  USB_OTG_FS_EP->IN_Endpoint[ep].DIEPCTL |= USB_OTG_DIEPCTL_SNAK;
-  while(!(USB_OTG_FS_EP->IN_Endpoint[ep].DIEPINT & USB_OTG_DIEPINT_INEPNE));
+/* A wait for (*reg & mask) == want of at most us microseconds, usable inside the USB interrupt, where the ticks stop:
+   timed by the cycle counter (getcycles, started by timer_init before USB_Init), with a pass count that ends it too
+   should that counter not run (each pass takes several cycles: never sooner than the time). True when it got there.
+   The bound is the Linux dwc2 driver's for the same waits (100 us). */
+#define USB_IN_WAIT_US 100u
+static int usb_in_wait(volatile uint32_t *reg, uint32_t mask, uint32_t want, uint32_t us) {
+  uint32_t lim = us * (CONFIG_CPU_FREQUENCY / 1000000);
+  uint32_t t0 = getcycles();
+  for (uint32_t n = 0; n < lim; n++) {
+    if ((*reg & mask) == want) return 1;
+    if (getcycles() - t0 > lim) break;
+  }
+  return (*reg & mask) == want;
+}
 
-  fifo_idx = (USB_OTG_FS_EP->IN_Endpoint[ep].DIEPCTL & USB_OTG_DIEPCTL_TXFNUM_Msk) >> USB_OTG_DIEPCTL_TXFNUM_Pos;
-
-  while(!(USB_OTG_FS_GLOBAL->GRSTCTL & USB_OTG_GRSTCTL_AHBIDL));
-
+/* The TX FIFO of an IN endpoint that is not transmitting (NAKing or disabled), emptied. */
+static void usb_in_fifo_flush(int ep) {
+  uint32_t fifo_idx = (USB_OTG_FS_EP->IN_Endpoint[ep].DIEPCTL & USB_OTG_DIEPCTL_TXFNUM_Msk) >> USB_OTG_DIEPCTL_TXFNUM_Pos;
+  usb_in_wait(&USB_OTG_FS_GLOBAL->GRSTCTL, USB_OTG_GRSTCTL_AHBIDL, USB_OTG_GRSTCTL_AHBIDL, USB_IN_WAIT_US);
   USB_OTG_FS_GLOBAL->GRSTCTL = (fifo_idx << USB_OTG_GRSTCTL_TXFNUM_Pos) | USB_OTG_GRSTCTL_TXFFLSH;
+  usb_in_wait(&USB_OTG_FS_GLOBAL->GRSTCTL, USB_OTG_GRSTCTL_TXFFLSH, 0, USB_IN_WAIT_US);
+}
 
+/* Every wait bounded (usb_in_wait): this runs from the interrupt too (SET_CONFIGURATION, USB_DisableEP), and the NAK
+   of an endpoint the bus reset deactivated may never be reported effective -- an endless wait there froze the cart.
+   INEPNE is cleared first, so the wait is for this SNAK's and not one left from before. */
+void USB_Flush_TXFIFO(int ep) {
+  ep &= 0x0f;
+  USB_OTG_FS_EP->IN_Endpoint[ep].DIEPINT = USB_OTG_DIEPINT_INEPNE;
+  USB_OTG_FS_EP->IN_Endpoint[ep].DIEPCTL |= USB_OTG_DIEPCTL_SNAK;
+  usb_in_wait(&USB_OTG_FS_EP->IN_Endpoint[ep].DIEPINT, USB_OTG_DIEPINT_INEPNE, USB_OTG_DIEPINT_INEPNE, USB_IN_WAIT_US);
   USB_OTG_FS_EP->IN_Endpoint[ep].DIEPTSIZ = 0;
-  while(USB_OTG_FS_GLOBAL->GRSTCTL & USB_OTG_GRSTCTL_TXFFLSH);
+  usb_in_fifo_flush(ep);
 }
 
 /*
@@ -203,6 +252,20 @@ void USB_DisableIRQ() {
   NVIC_DisableIRQ(OTG_FS_IRQn);
 }
 
+/* As on the LPC175x (lpc175x/usbhw.c): the tick of the last SOF seen, 0 = none yet.  Polled by
+   the caller (usbinterface.c usbint_host_check): DSTS holds the frame number of the last SOF,
+   and the tick is taken when it moves. */
+unsigned int USB_LastSOF(void) {
+  static uint32_t fn;
+  static tick_t at;
+  uint32_t f = USB_OTG_FS_DEVICE->DSTS & USB_OTG_DSTS_FNSOF;
+  if (f != fn) {
+    fn = f;
+    at = getticks() | 1;
+  }
+  return at;
+}
+
 void USB_EnumDone(void) {
   DBG_USBHW printf("ENUMDONE SPEED=%ld\n", (USB_OTG_FS_DEVICE->DSTS & USB_OTG_DSTS_ENUMSPD) >> USB_OTG_DSTS_ENUMSPD_Pos);
 //  USB_OTG_FS_EP->IN_Endpoint[0].DIEPCTL &= ~USB_OTG_DIEPCTL_MPSIZ;
@@ -215,6 +278,9 @@ void USB_EnumDone(void) {
  */
 
 void USB_Reset (uint16_t max_size) {
+  /* a packet held for the old host goes with it; the endpoints are configured again */
+  usb_out_forget(0xff);
+
   /* enable auto NAK for all endpoints (including unused) */
   for(int i = 0; i < 4; i++) {
     USB_OTG_FS_EP->OUT_Endpoint[i].DOEPCTL |= USB_OTG_DOEPCTL_SNAK;
@@ -393,6 +459,7 @@ void USB_ConfigEP (USB_ENDPOINT_DESCRIPTOR *pEPD) {
                                             | USB_OTG_DIEPCTL_SNAK
                                             | USB_OTG_DIEPCTL_USBAEP;
   } else {
+    usb_out_forget(1 << num);   /* re-armed below: a packet held in its buffer is dropped */
     USB_OTG_FS_EP->OUT_Endpoint[num].DOEPCTL = mpsiz
                                              | eptyp
                                              | USB_OTG_DOEPCTL_CNAK
@@ -430,6 +497,8 @@ void USB_EnableEP (uint32_t EPNum) {
   if(in) {
     USB_OTG_FS_EP->IN_Endpoint[EPNum].DIEPCTL |= USB_OTG_DIEPCTL_EPENA | USB_OTG_DIEPCTL_CNAK;
   } else {
+    /* parked on a packet not read yet: re-armed when it is (usb_out_redeliver) */
+    if (out_parked & (1 << EPNum)) return;
     USB_OTG_FS_EP->OUT_Endpoint[EPNum].DOEPCTL |= USB_OTG_DOEPCTL_EPENA | USB_OTG_DOEPCTL_CNAK;
   }
 }
@@ -448,8 +517,14 @@ void USB_DisableEP (uint32_t EPNum) {
   EPNum &= 0x0f;
   if(in) {
     USB_Flush_TXFIFO(EPNum);
-    USB_OTG_FS_EP->IN_Endpoint[EPNum].DIEPCTL |= USB_OTG_DIEPCTL_EPDIS | USB_OTG_DIEPCTL_SNAK;
+    /* EPDIS only on an enabled endpoint (RM0368): set on a disabled one it is not cleared by the core */
+    if (USB_OTG_FS_EP->IN_Endpoint[EPNum].DIEPCTL & USB_OTG_DIEPCTL_EPENA) {
+      USB_OTG_FS_EP->IN_Endpoint[EPNum].DIEPCTL |= USB_OTG_DIEPCTL_EPDIS | USB_OTG_DIEPCTL_SNAK;
+    } else {
+      USB_OTG_FS_EP->IN_Endpoint[EPNum].DIEPCTL |= USB_OTG_DIEPCTL_SNAK;
+    }
   } else {
+    usb_out_forget(1 << EPNum);
     USB_OTG_FS_EP->OUT_Endpoint[EPNum].DOEPCTL |= USB_OTG_DOEPCTL_EPDIS | USB_OTG_DOEPCTL_SNAK;
   }
 }
@@ -532,7 +607,41 @@ uint32_t USB_ReadEP (uint32_t EPNum, uint8_t *pData) {
 
   DBG_USBHW printf("ReadEP ep=%ld, buff=%p, len=%d, data[0]=%02x\n", EPNum, epout[EPNum].buff, epout[EPNum].length, epout[EPNum].buff[0]);
   memcpy(pData, epout[EPNum].buff, epout[EPNum].length);
+  out_unread &= ~(1 << (EPNum & 0x0f));
   return epout[EPNum].length;
+}
+
+/* As on the LPC175x (lpc175x/usbhw.c): true while an OUT endpoint holds a packet its callback
+   has not read.  Here the packet is already out of the RX FIFO, in epout[ep].buff. */
+uint32_t USB_EP_OutFull(uint32_t EPNum) {
+  return out_unread & (1 << (EPNum & 0x0f));
+}
+
+/* As on the LPC175x: the endpoint's callback is called again from the interrupt, as soon as it
+   is enabled (now, or when the PUT that keeps it masked takes its data), and an endpoint parked
+   on that packet is re-armed once it is read.  Thread, with the interrupt masked (cdcuser.c
+   CDC_BulkOut_resume). */
+void USB_EP_Retrigger(uint32_t EPNum) {
+  out_redeliver |= 1 << (EPNum & 0x0f);
+  NVIC_SetPendingIRQ(OTG_FS_IRQn);
+}
+
+/* From the interrupt: the callbacks USB_EP_Retrigger asked for.  Before the RX FIFO entries, so
+   a parked endpoint is re-armed as soon as its packet is read.  A packet read meanwhile (or
+   dropped by a bus reset) calls nothing; an endpoint whose transfer-complete entry is still to
+   come is re-armed there, as usual. */
+static void usb_out_redeliver(void) {
+  uint8_t eps = out_redeliver;
+  out_redeliver = 0;
+  for (uint8_t ep = 1; ep < USB_NUM_EP; ep++) {
+    uint8_t bit = 1 << ep;
+    if (!(eps & bit)) continue;
+    if (out_unread & bit) USB_P_EP[ep](USB_EVT_OUT);
+    if ((out_parked & bit) && !(out_unread & bit)) {
+      out_parked &= ~bit;
+      usb_out_rearm(ep);
+    }
+  }
 }
 
 
@@ -546,6 +655,75 @@ uint32_t USB_ReadEP (uint32_t EPNum, uint8_t *pData) {
  *    Return Value:    Number of bytes written
  */
 
+/* Before a new transfer on a bulk or interrupt IN endpoint: the one before it gone, and nothing left in its TX FIFO.
+   WHY. The CDC bulk IN frees its context (cdcuser.c CDC_BulkIn, cdc_bulkIN_occupied) when it WRITES a reply's last
+   packet -- the ZLP after a full 64-byte one -- not when the host takes it, and the thread's next reply
+   (usbint_send_block) may write its first packet while that ZLP is still pending. On the LPC175x Endpoint_IsINReady
+   holds it until a buffer is free; here it read as ready always and the packet was written over the pending
+   transfer: DIEPTSIZ reprogrammed, the data put in the FIFO. Most of the time the ZLP simply gave way. But when the
+   host took the ZLP while the thread had the interrupt masked, its transfer-complete was still pending and the
+   interrupt took it for the new packet's: CDC_BulkIn wrote the next ZLP (DIEPTSIZ 0) with that packet still in the
+   FIFO, and from then on every transfer sent the packet before it. Link Play on FXPAK PRO STM32 carts dropped on
+   that every few minutes (a read cut short, then one stale 64-byte packet per retry; 28/11).
+   Now a pending transfer is stopped first (SNAK, then EPDIS once the NAK is in effect, as RM0368 "IN endpoint
+   disable" asks), its completion is not taken for the new packet's, and bytes left in the FIFO of the stopped
+   endpoint are flushed -- which also clears that state, should it come some other way. */
+static struct {
+  uint32_t pending, stopped, stale, flushed, words, timeouts;
+  uint16_t max_us;
+} usb_in_stats;   /* USB_InStatsFill (usbhw.h); written here, from the thread with the interrupt masked or from it */
+
+static void usb_in_settle(uint32_t ep) {
+  USB_OTG_INEndpointTypeDef *in = &USB_OTG_FS_EP->IN_Endpoint[ep];
+  uint32_t t0 = getcycles();
+  if (in->DIEPCTL & USB_OTG_DIEPCTL_EPENA) {
+    usb_in_stats.pending++;
+    in->DIEPINT = USB_OTG_DIEPINT_INEPNE;   /* left by an earlier SNAK: this one's is what counts */
+    in->DIEPCTL |= USB_OTG_DIEPCTL_SNAK;
+    if (!usb_in_wait(&in->DIEPINT, USB_OTG_DIEPINT_INEPNE, USB_OTG_DIEPINT_INEPNE, USB_IN_WAIT_US)) {
+      usb_in_stats.timeouts++;
+    }
+    /* NAKing now, no transaction can start: still enabled = still pending (or it went out just before the NAK) */
+    if (in->DIEPCTL & USB_OTG_DIEPCTL_EPENA) {
+      usb_in_stats.stopped++;
+      in->DIEPCTL |= USB_OTG_DIEPCTL_EPDIS | USB_OTG_DIEPCTL_SNAK;
+      if (!usb_in_wait(&in->DIEPCTL, USB_OTG_DIEPCTL_EPENA, 0, USB_IN_WAIT_US)) {
+        usb_in_stats.timeouts++;
+        return;   /* still enabled: the core may be reading the FIFO, which must not be flushed now */
+      }
+    }
+  }
+  /* the old transfer's completion, if it came: already counted when its packet was written */
+  if (in->DIEPINT & USB_OTG_DIEPINT_XFRC) usb_in_stats.stale++;
+  in->DIEPINT = USB_OTG_DIEPINT_XFRC | USB_OTG_DIEPINT_EPDISD | USB_OTG_DIEPINT_INEPNE;
+  /* an idle endpoint's FIFO is empty: anything there is a packet that should have gone before */
+  uint32_t avail = in->DTXFSTS & USB_OTG_DTXFSTS_INEPTFSAV;
+  if (avail < USB_EPx_TXFIFO_SIZE) {
+    usb_in_stats.flushed++;
+    usb_in_stats.words += USB_EPx_TXFIFO_SIZE - avail;
+    usb_in_fifo_flush(ep);
+  }
+  uint32_t us = (getcycles() - t0) / (CONFIG_CPU_FREQUENCY / 1000000);
+  if (us > usb_in_stats.max_us) usb_in_stats.max_us = us > 0xffff ? 0xffff : us;
+}
+
+static void usb_in_put32(volatile uint8_t *b, uint32_t v) {
+  b[0] = v; b[1] = v >> 8; b[2] = v >> 16; b[3] = v >> 24;
+}
+
+void USB_InStatsFill(volatile uint8_t *resp) {
+  volatile uint8_t *b = resp + 388;
+  b[0] = 'U'; b[1] = 'I'; b[2] = 'N'; b[3] = '1';
+  /* no masking here (the caller may hold it already): each counter is read whole, and one a packet behind is fine */
+  usb_in_put32(b + 4, usb_in_stats.pending);
+  usb_in_put32(b + 8, usb_in_stats.stopped);
+  usb_in_put32(b + 12, usb_in_stats.stale);
+  usb_in_put32(b + 16, usb_in_stats.flushed);
+  usb_in_put32(b + 20, usb_in_stats.words);
+  usb_in_put32(b + 24, usb_in_stats.timeouts);
+  b[28] = usb_in_stats.max_us; b[29] = usb_in_stats.max_us >> 8;
+}
+
 uint32_t USB_WriteEP (uint32_t EPNum, uint8_t *pData, uint32_t cnt) {
   uint32_t cnt32 = (cnt + 3) / 4;
   uint32_t *pData32;
@@ -553,6 +731,8 @@ uint32_t USB_WriteEP (uint32_t EPNum, uint8_t *pData, uint32_t cnt) {
   DBG_USBHW printf("WriteEP ep=%ld data @%p, count=%ld cnt32=%ld\n", EPNum, pData,cnt,cnt32);
   EPNum &= 0xf;
   pData32 = (uint32_t *)pData;
+  /* EP0 keeps its own order (usbcore.c): each control stage waits for the one before */
+  if (EPNum) usb_in_settle(EPNum);
 
   USB_OTG_FS_EP->IN_Endpoint[EPNum].DIEPTSIZ = (cnt & USB_OTG_DIEPTSIZ0_XFRSIZ_Msk)
                                               |(USB_OTG_PKTCNT0(1));
@@ -822,6 +1002,8 @@ void OTG_FS_IRQHandler (void) {
     USB_Reset(USB_MAX_PACKET0);
   }
 
+  if(out_redeliver) usb_out_redeliver();
+
   if(gintsts & USB_OTG_GINTSTS_ENUMDNE) {
     USB_EnumDone();
     USB_OTG_FS_GLOBAL->GINTSTS |= USB_OTG_GINTSTS_ENUMDNE;
@@ -901,8 +1083,12 @@ printf("SETUP\n");
     }
 
     if(pktsts == STS_SETUP_COMP || pktsts == STS_XFER_COMP) {
-        USB_OTG_FS_EP->OUT_Endpoint[epnum].DOEPCTL |= USB_OTG_DOEPCTL_CNAK | USB_OTG_DOEPCTL_EPENA;
-        USB_OTG_FS_EP->OUT_Endpoint[epnum].DOEPTSIZ = doeptsiz[epnum];
+        /* the packet is still unread (the server was busy): the endpoint stays NAKing */
+        if(pktsts == STS_XFER_COMP && epnum && (out_unread & (1 << epnum))) {
+          out_parked |= 1 << epnum;
+          return;
+        }
+        usb_out_rearm(epnum);
         return;
     }
 
@@ -913,6 +1099,7 @@ printf("SETUP\n");
     } else if(pktsts == STS_DATA_UPDT) {
       USB_ReadPacket(epout[epnum].buff, otg_status.bcnt);
       epout[epnum].length = otg_status.bcnt;
+      if(epnum) out_unread |= 1 << epnum;   /* until the callback reads it (USB_ReadEP) */
       DBG_USBHW printf("-> to EPOut[%d].buff\n", epnum);
       USB_P_EP[epnum](USB_EVT_OUT);
     }

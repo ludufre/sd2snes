@@ -34,6 +34,7 @@ memory.c: RAM operations
 #include "crc.h"
 #include "crc32.h"
 #include "netblk.h"
+#include "usbinterface.h"
 #include "linkplay.h"  /* lp_stageable: the Link Play save staged */
 #include "psram_io.h"  /* psram_stream: ... and read, bounded */
 #include "bootleg.h"
@@ -350,6 +351,9 @@ uint32_t load_abort_missing(uint8_t flags, int err, const char *name) {
        after), while this flag persists until the SNES clears it on the next load. */
     sram_writebyte(1, SRAM_LOAD_NACK_ADDR);
     snes_set_snes_cmd(0xaa);
+    /* the menu goes on: the ROM it runs is the menu again for whoever asks (USB INFO, the
+       Link's /link/info), not the game load_open named */
+    strlcpy_nul(current_filename, MENU_FILENAME, sizeof(current_filename));
   }
   file_res = FR_OK;
   return 0;
@@ -1455,6 +1459,37 @@ static void load_reconfigure_fpga(const load_ctx_t *c) {
   }
 #endif
 }
+
+/* The experimental core's question (load_check_prereqs answered 2): the menu, parked in
+   game_handshake's wait, shows the warning, and the answer is waited for here.  The wait is
+   bounded: no answer in 10 minutes counts as "back to the menu", so the firmware can never
+   sit here forever.  The USB host's memory commands are served meanwhile (usbint_handler_mem:
+   the sd2snes+ Link reads NETBLK every half second and takes a cart silent for 15 s as one gone
+   mute, and NB_ST_LOADING tells it a game is coming); a card command waits for the end of the
+   load, and one left waiting past its host's patience is dropped (usbint_drop_stale).  Resident,
+   not in overlay 5 with the rest of the check: what an overlay calls may not reach the USB
+   server (ovlreach.py).  1 = start the game. */
+static int load_confirm_experimental(void) {
+  uint8_t answer = 0;
+  tick_t start;
+  sram_writebyte(0, SRAM_EXP_ANSWER_ADDR);
+  sram_writebyte(EXP_ASK_MAGIC, SRAM_EXP_ASK_ADDR);
+  printf("experimental core: asking the menu\n");
+  start = getticks();
+  while(!(answer = sram_readbyte(SRAM_EXP_ANSWER_ADDR))) {
+    if(getticks() - start > 600 * HZ) break;
+    if(!usbint_handler_mem()) delay_ms(10);
+  }
+  sram_writebyte(0, SRAM_EXP_ASK_ADDR);
+  printf("experimental core: answer %u\n", answer);
+  if(answer == EXP_ANSWER_START_NOWARN) {
+    CFG.warn_experimental = 0;
+    exp_warn_dismissed = 1;
+    return 1;
+  }
+  return answer == EXP_ANSWER_START;
+}
+
 uint32_t load_rom(uint8_t* filename, uint32_t base_addr, uint8_t flags) {
   /* Zero-initialised: a field no phase writes on this path (file_offset outside a
      combo load) has to read back as 0. */
@@ -1508,8 +1543,18 @@ uint32_t load_rom(uint8_t* filename, uint32_t base_addr, uint8_t flags) {
     printf("OK.\n");
   }
   /* Gated at the call site: this is the difference between a menu load and a game
-     load, and between pass 1 and the recore reload. */
-  if(!c.is_menu && (flags & LOADROM_WAIT_SNES) && !load_check_prereqs(&c)) return 0;
+     load, and between pass 1 and the recore reload.  A USB host's BOOT (LOADROM_WITH_FPGA,
+     usbinterface.c) is checked too: without it a missing core or BIOS booted the console into
+     a game with nothing under it.  Its refusal is the BOOT's own (no menu parked in
+     game_handshake to NACK: the console goes back to the menu), and it is never asked the
+     experimental question, which only that parked menu can answer. */
+  if(!c.is_menu && ((flags & LOADROM_WAIT_SNES)
+                    || ((flags & LOADROM_WITH_FPGA) && !ips_recore_active))) {
+    uint32_t ok = load_check_prereqs(&c);
+    if(!ok) return 0;
+    if(ok == 2 && (flags & LOADROM_WAIT_SNES) && !load_confirm_experimental())
+      return load_abort_missing(flags, MENU_ERR_EXPCANCEL, "");
+  }
   /* the game is going to run: the clipboard's names in $E1.. are about to be its save RAM */
   if(!c.is_menu) {
     fileman_forget();

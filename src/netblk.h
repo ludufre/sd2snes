@@ -49,7 +49,8 @@
      +22   2  offset of the host area = 448                                      firmware
      +24   1  caps                       NB_CAP_* (v2), rewritten at every menu load  firmware
      +25   1  caps2                      NB_CAP2_* (v2; 0 from an older firmware), with +24  firmware
-     +26   6  reserved, 0
+     +26   1  state                      NB_ST_* (0 from an older firmware)       firmware
+     +27   5  reserved, 0
      +32  64  event queue: NB_EV_N entries of 8 B                                firmware
      +96  64  last save written: the file's name (leaf), NUL-terminated          firmware
      +160 32  firmware version (CONFIG_VERSION), NUL-terminated                  firmware
@@ -113,6 +114,15 @@
    starts with the value and NB_GF_CRC already in its GAME_START.  NB_GF_HARDCORE,
    NB_GF_RA_OFF and NB_GF_LINKPLAY are decided at the load (ra_snap_reset, cheat.c;
    linkplay_load) and go out with the GAME_START's flags.
+
+   STATE (+26).  NB_ST_LOADING: the menu started a game load (SNES_CMD_LOADROM and its kin, main.c)
+   and it is not over yet; mode stays NB_MODE_MENU until the GAME_START, and the flag goes with
+   every mode change (netblk_mode) or with the load refused.  The firmware serves no USB while it
+   streams the ROM, but it does serve memory commands where the load waits: the question of the
+   experimental cores (load_confirm_experimental, up to 10 minutes) and the Satellaview wait
+   (netblk_bsx_wait).  A host that moves card files reads it there as a game about to run, not as
+   the menu: a file command sent then would only wait for the end of the load (and be dropped
+   unanswered once it waited longer than the host would, usbinterface.c usbint_drop_stale).
 
    CAPS (+24, v2).  NB_CAP_RA_CFG: the menu image this firmware loaded last advertises
    MENU_CAP_FEAT_RA ($C0FF05, memmap.h), so the user picks the RetroAchievements mode on the
@@ -1428,6 +1438,7 @@
 #define NB_H_HOST_OFF       22
 #define NB_H_CAPS           24        /* v2 */
 #define NB_H_CAPS2          25        /* v2: 0 from a firmware before it */
+#define NB_H_STATE          26        /* NB_ST_*: 0 from a firmware before it */
 #define NB_EVQ              32
 #define NB_EV_SIZE          8
 #define NB_LASTSAVE         96
@@ -1466,6 +1477,8 @@
 #define NB_MODE_BOOT        0         /* the firmware booted, or between a game and the menu */
 #define NB_MODE_MENU        1
 #define NB_MODE_GAME        2
+
+#define NB_ST_LOADING       0x01      /* +26: a game load from the menu is under way (STATE above) */
 
 #define NB_GF_PATCHED       0x01      /* an IPS/BPS patch was applied at load */
 #define NB_GF_HOOK          0x02      /* the in-game hook is on for this game */
@@ -2420,6 +2433,7 @@ void netblk_event(uint8_t type, uint32_t arg);
 void netblk_game(const uint8_t *path);
 void netblk_saved(uint8_t kind, uint8_t slot, const char *path);
 void netblk_set_flag(uint8_t flag);
+void netblk_loading(uint8_t on);                              /* NB_ST_LOADING on / off */
 uint8_t netblk_current_mode(void);                            /* NB_MODE_*: what the cart runs now */
 void netblk_wifi_req(void);
 void netblk_menu(void);

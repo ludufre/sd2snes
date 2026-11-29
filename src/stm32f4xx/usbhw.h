@@ -141,6 +141,8 @@ extern void  USB_SetStallEP (uint32_t EPNum);
 extern void  USB_ClrStallEP (uint32_t EPNum);
 extern void USB_ClearEPBuf  (uint32_t  EPNum);
 extern uint32_t USB_ReadEP     (uint32_t EPNum, uint8_t *pData);
+extern uint32_t USB_EP_OutFull (uint32_t EPNum);   /* a packet not read yet (usbhw.c) */
+extern void  USB_EP_Retrigger (uint32_t EPNum);    /* its callback again, from the interrupt */
 extern uint32_t USB_WriteEP    (uint32_t EPNum, uint8_t *pData, uint32_t cnt);
 extern uint32_t  USB_DMA_Setup  (uint32_t EPNum, USB_DMA_DESCRIPTOR *pDD);
 extern void  USB_DMA_Enable (uint32_t EPNum);
@@ -157,5 +159,19 @@ extern uint32_t RdCmdDat (uint32_t cmd);
 extern void WrCmd (uint32_t cmd);
 
 extern char Endpoint_IsINReady(void);
+extern unsigned int USB_LastSOF(void);   /* the tick of the last SOF, 0 = none (usbhw.c) */
+
+/* The IN endpoints' counters since power-on (usbhw.c usb_in_settle), written into an INFO reply's tail from resp+388:
+     "UIN1", then little-endian u32 each:
+     +4  pending    new transfers that found the one before still enabled (the ZLP the host had not taken yet)
+     +8  stopped    ... of them, stopped by EPDIS (the rest had gone out just before the NAK took effect)
+     +12 stale      transfer-completes found pending and cleared: each one, before the fix, would have been taken for
+                    the new packet's -- the start of the packet-behind state that dropped Link Play on these carts
+     +16 flushed    FIFOs found holding bytes with the endpoint stopped, and emptied (that state, met and cleared)
+     +20 words      the 32-bit words those flushes dropped
+     +24 timeouts   waits that hit their bound (USB_IN_WAIT_US)
+     +28 max_us     u16: the longest usb_in_settle, in microseconds
+   Bytes 388..417; the tail is the wedge diagnostic's in GBC_WEDGE_DIAG builds (wdiag.c), which never ship. */
+extern void USB_InStatsFill(volatile uint8_t *resp);
 
 #endif  /* __USBHW_H__ */

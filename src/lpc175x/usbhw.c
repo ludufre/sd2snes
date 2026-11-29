@@ -752,6 +752,13 @@ static tick_t usbwd_unconf_tick;      /* since when the device is not configured
 static tick_t usbwd_grace = USBWD_CFG_TICKS;
 static uint16_t usbwd_masked;
 
+/* The tick of the last SOF the watchdog saw, 0 = none since boot (a host on the bus sends one
+   every millisecond; one that left with the cable sends none, nor a bus reset; usbinterface.c
+   usbint_host_check).  The first SOF comes long after tick 0: USB_Init runs late in the boot. */
+unsigned int USB_LastSOF(void) {
+  return usbwd_sof_tick;
+}
+
 static void usbwd_run(void) {
   uint8_t op = usbwd_op;
   usbwd_op = 0;
@@ -986,6 +993,21 @@ void USB_IRQHandler (void) {
 
 isr_end:
   return;
+}
+
+/* True when an OUT endpoint holds a packet in either buffer (Select Endpoint, no side effect).
+   The caller keeps the USB interrupt off the SIE meanwhile (cdcuser.c). */
+uint32_t USB_EP_OutFull(uint32_t EPNum) {
+  uint32_t ep = EPAdr(EPNum);
+  WrCmd(CMD_SEL_EP(ep));
+  return RdCmdDat(DAT_SEL_EP(ep)) & (EP_SEL_B_1_FULL | EP_SEL_B_2_FULL);
+}
+
+/* Raise the endpoint's interrupt again, as the controller does for a packet: the ISR
+   serves it as soon as the USB interrupt is enabled (cdcuser.c CDC_BulkOut_resume). */
+void USB_EP_Retrigger(uint32_t EPNum) {
+  LPC_USB->USBEpIntSet = 1UL << EPAdr(EPNum);
+  LPC_USB->USBDevIntSet = EP_SLOW_INT;
 }
 
 /* True when the CDC bulk IN endpoint has a free buffer for the next packet. It used to

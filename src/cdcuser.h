@@ -53,6 +53,7 @@ int CDC_BulkIn_occupied(void);
 extern void CDC_BulkIn                   (void);
 extern void CDC_BulkIn_                   (void);
 extern void CDC_BulkOut                  (void);
+extern void CDC_BulkOut_resume           (void);   /* the USB server is free again: see cdcuser.c */
 
 /* CDC Notification Callback Function */
 extern void CDC_NotificationIn           (void);

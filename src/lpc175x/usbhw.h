@@ -98,6 +98,7 @@ extern void  USB_EnableIRQ  (void);
 extern void  USB_DisableIRQ (void);
 extern void  USB_Reset      (void);
 extern void  USB_Watchdog   (void);   /* from the SysTick, see usbhw.c */
+extern unsigned int USB_LastSOF (void);   /* the tick of the last SOF, 0 = none (usbhw.c) */
 extern void  USB_Suspend    (void);
 extern void  USB_Resume     (void);
 extern void  USB_WakeUp     (void);
@@ -125,6 +126,8 @@ extern void  USB_IRQHandler (void);
 
 //saturnu
 extern uint32_t EPAdr (uint32_t EPNum);
+extern uint32_t USB_EP_OutFull (uint32_t EPNum);
+extern void  USB_EP_Retrigger (uint32_t EPNum);
 extern uint32_t RdCmdDat (uint32_t cmd);
 extern void WrCmd (uint32_t cmd);
 

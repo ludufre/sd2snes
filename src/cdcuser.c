@@ -427,30 +427,70 @@ void CDC_BulkIn(void) {
   Parameters:   none
   Return Value: none
  *---------------------------------------------------------------------------*/
+/* An OUT packet that came while the server was busy (usbint_server_busy) is left in the
+   endpoint, which NAKs the host until it is read: that is the back-pressure.  But the
+   interrupt that announced it is already taken (the ISR clears it before this callback),
+   and the endpoint raises no other one for a buffer that stays full: with both buffers
+   held (a 512-byte command is 8 packets) the host was NAKed forever and the cart stopped
+   hearing USB until a bus reset -- the menu or the game kept running.  Any host command
+   sent while the previous one is still served does it: after a BOOT (served with the ROM
+   load inside, seconds), a MENU_RESET or a RESET (until the next pass of the loop).
+   Set here, CDC_BulkOut_resume asks for the interrupt again once the server is free.
+   The STM32's OTG_FS has one packet, already copied out of its RX FIFO, and keeps the
+   endpoint NAKing while that copy is unread (stm32f4xx/usbhw.c): the same calls hold it
+   there, where it used to be overwritten by the next packet. */
+static volatile uint8_t cdc_out_held;
+
+#ifdef CONFIG_MK3_STM32
+#define CDC_USB_IRQn OTG_FS_IRQn
+#else
+#define CDC_USB_IRQn USB_IRQn
+#endif
+
 void CDC_BulkOut(void) {
   int numBytesRead;
 
-  // get data from USB into intermediate buffer
-  if ( /*!cdc_bulkIN_occupied &&*/ !usbint_server_busy()) {
-    numBytesRead = USB_ReadEP(CDC_DEP_OUT, &BulkBufOut[0]);
-
-    // ... add code to check for overwrite
-
-    // store data in a buffer to transmit it over serial interface
-    // CDC_WrOutBuf ((char *)&BulkBufOut[0], &numBytesRead);
-    //	uart_putc(BulkBufOut[0]);
-
-  //saturnu
-  //append_usbbuffer(BulkBufOut, numBytesRead);
-
-    usbint_recv_flit(BulkBufOut, numBytesRead);
-//printf("Mörk %d\n", numBytesRead);
-
-
+  if (usbint_server_busy()) {
+    cdc_out_held = 1;
+    return;
   }
-  //CDC_NotificationIn ();
+  /* Nothing to read: an interrupt the controller raised again for a buffer the drain below
+     already read (or a retrigger it had answered by itself).  Reading an empty endpoint here
+     is not harmless: the Clear Buffer of USB_ReadEP moves the double buffer on and the next
+     packets came out of order, the commands shifted (seen as realignments, 10 per BOOT).
+     On the STM32: a retrigger for a packet a bus reset dropped. */
+  if (!USB_EP_OutFull(CDC_DEP_OUT)) {
+    cdc_out_held = 0;
+    return;
+  }
+  for (;;) {
+    // get data from USB into intermediate buffer
+    numBytesRead = USB_ReadEP(CDC_DEP_OUT, &BulkBufOut[0]);
+    usbint_recv_flit(BulkBufOut, numBytesRead);
+    /* draining held packets: the other buffer may be held too (its interrupt taken as well);
+       the STM32 has no other one, its endpoint reads empty here */
+    if (!cdc_out_held || usbint_server_busy()) break;
+    if (!USB_EP_OutFull(CDC_DEP_OUT)) {
+      cdc_out_held = 0;
+      break;
+    }
+  }
+}
 
-  return;
+/* Thread only, from usbinterface.c whenever the server may have become free: a held OUT
+   packet gets its interrupt back, served as soon as the USB interrupt is enabled (now, or
+   when the PUT that keeps it masked takes its data).  The interrupt is masked around the
+   SIE command and left as it was. */
+void CDC_BulkOut_resume(void) {
+  uint32_t irq;
+  if (!cdc_out_held || usbint_server_busy()) return;
+  irq = NVIC_GetEnableIRQ(CDC_USB_IRQn);
+  NVIC_DisableIRQ(CDC_USB_IRQn);
+  if (cdc_out_held && !usbint_server_busy()) {
+    if (USB_EP_OutFull(CDC_DEP_OUT)) USB_EP_Retrigger(CDC_DEP_OUT);
+    else cdc_out_held = 0;
+  }
+  if (irq) NVIC_EnableIRQ(CDC_USB_IRQn);
 }
 
 
