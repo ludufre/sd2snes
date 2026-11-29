@@ -751,6 +751,8 @@ ce_hlon         .byt 0     ; 1 = the cursor's bar is up (kbdcur.a65)
 ce_hdma5        .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0    ; HDMA ch5 while the keyboard is open: the field's bar, then the key's
 ce_hdma6        .byt 0,0,0,0,0,0,0,0,0,0    ; HDMA ch6: window 1 for each
 
+apu_mute        .byt 0     ; 1 = the S-SMP did not answer at its IPL (apugate.a65 apu_gate): no upload is tried
+                           ;   again, the menu goes on without sound. Set by the coldboot (apu_cold_check), never $55
 menu_presel     .byt 0     ; show_menu opens on this row, then clears it (one shot; fwdl.a65 sets it). Zeroed at cold boot (main.a65)
 menu_close      .byt 0     ; $A5 = the value just picked closes its show_menu (link.a65 lk_vclose, menu.a65 show_menu_editvalue); a magic, not 0/1: clear_wram's $55 must read as "no"
 

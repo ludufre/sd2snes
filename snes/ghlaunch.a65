@@ -35,6 +35,8 @@ gh_deferred_launch:
     lda @BGM_STATE
     cmp #$01
     beq gh_dl_run
+    cmp #$03                    ; 3/4 = DSP stub running: same warm reset as with the music
+    bcs gh_dl_run
     plb
     plp
     rtl
@@ -60,13 +62,24 @@ gh_dl_run:
 
     ; Now it is safe to start the MCU.
     lda #$00
+    sta @LOAD_NACK              ; refusal flag: anything set from here on is OURS
+    sta @EXP_ASK                ; same for the experimental-core question
     sta @SNES_CMD
     lda @gh_cmd_bak
     sta @MCU_CMD
-    lda #$00
-    sta @LOAD_NACK              ; refusal flag: anything set from here on is OURS
-    sta @EXP_ASK                ; same for the experimental-core question
 
+    ; The caller's wait starts right away, unlike the non-deferred path where the iris
+    ; gives the MCU 0.6 s.  The menu loop's idle $55 is still around here and would read
+    ; as the ACK of a load that may yet be refused: wait for the echo of this command,
+    ; after which the next $55 is the real answer.  Bounded: a lost echo falls through.
+    ldx #$0000
+gh_dl_echo:
+    lda @SNES_CMD
+    cmp @gh_cmd_bak
+    beq gh_dl_done
+    dex
+    bne gh_dl_echo
+gh_dl_done:
     plb
     plp
     rtl

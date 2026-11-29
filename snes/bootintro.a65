@@ -395,7 +395,9 @@ bi_wi_ok:
   rts
 
 ; -- bi_cmd: send the chime program command A on port 1 and wait (bounded) for its
-;    echo. No-op without the program; a lost echo silences the rest. ------------------
+;    echo. No-op without the program. A lost echo does not give up on it: the EXIT and
+;    the wait for the IPL at the end still run, and a S-SMP that is not back by then is
+;    the coldboot's to recover (apugate.a65 apu_cold_check). ----------------------------
 bi_cmd:
   .as : .xl
   pha
@@ -408,7 +410,6 @@ bi_cmd:
   beq +
   dey
   bne -
-  stz bi_snd
 + rts
 bi_cmd_none:
   .as : .xl

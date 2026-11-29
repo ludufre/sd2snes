@@ -172,6 +172,7 @@
 #define SNESCMD_NMI_DISABLE_CHEATS   (0x2ba6)
 #define SNESCMD_NMI_KILL_NMIHOOK     (0x2ba8)
 #define SNESCMD_NMI_TMP_KILL_NMIHOOK (0x2baa)
+#define SNESCMD_APU_RETRY            (0x2be4) /* the menu's own byte, reserved here: APU_RETRY_MAGIC = its coldboot already reset the console once because the S-SMP did not answer at the IPL (snes/apugate.a65 apu_cold_check). The firmware never writes it. Lockstep with APU_RETRY in snes/memmap.i65 */
 #define SNESCMD_COMBO_VERSION        (0x2bb0)
 #define SNESCMD_MAP                  (0x2bb2)
 #define SNESCMD_NMI_PAD              (0x2bf0) /* word the nmihook stub writes the pad to. The FPGA latches both halves and compares the WORD against the six hard-wired gestures (verilog/<core>/cheat.v), so this is the only channel a gesture can arrive on. Lockstep with NMI_PAD in snes/memmap.i65. */

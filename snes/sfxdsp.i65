@@ -58,6 +58,9 @@ sfx_dsp_stub_code:
   .byt $88, $0f        // adc a,#$0f      A += 15  -> next voice VOL_L ($x0)
   .byt $68, $80        // cmp a,#$80      past voice 7?
   .byt $d0, $f0        // bne sfx_vol_loop (-16)
+  // --- release KOFF: the voices are off by now, and a held $ff would outlive this stub ---
+  .byt $8f, $5c, $f2   // mov $f2,#$5c    DSP addr = KOFF
+  .byt $8f, $00, $f3   // mov $f3,#$00
   // --- main volume back up, THEN unmute (DSP mix is silent now) ---
   .byt $8f, $0c, $f2   // mov $f2,#$0c    DSP addr = MVOL_L
   .byt $8f, $7f, $f3   // mov $f3,#$7f
@@ -66,7 +69,7 @@ sfx_dsp_stub_code:
   .byt $8f, $6c, $f2   // mov $f2,#$6c    DSP addr = FLG
   .byt $8f, $20, $f3   // mov $f3,#$20    soft-reset off, MUTE OFF, echo-write off
   .byt $2f, $fe        // bra *           idle forever
-#define SFX_STUB_LEN  82
+#define SFX_STUB_LEN  88
 #define SFX_STUB_ADDR $0200
 
 // Mirrors apu_ram_init (spc700.a65) EXACTLY: same stock helpers

@@ -1183,6 +1183,8 @@
 #define BOOT_INTRO_MAGIC            $b7
 #define BOOT_CLIP                   $002BE3 /* fork: BOOT_CLIP_MAGIC = /sd2snes/intro.msu is on the card: introclip.a65 streams it after the power-on screen, or alone when that screen is off. Same rule as BOOT_INTRO (first menu load since power-on, no autoboot; cleared as it is read). Lockstep with SNESCMD_BOOT_CLIP in src/snes.h */
 #define BOOT_CLIP_MAGIC             $c1
+#define APU_RETRY                   $002BE4 /* fork: APU_RETRY_MAGIC = the coldboot already reset the console once because the S-SMP did not answer at its IPL (apugate.a65 apu_cold_check): a second miss goes on without sound instead of resetting again. Cleared by the coldboot as soon as the IPL answers. Survives the console reset (FPGA BRAM, zero after the FPGA is configured). Written by the menu only. Lockstep with SNESCMD_APU_RETRY in src/snes.h */
+#define APU_RETRY_MAGIC             $5a
 #define CMD_INTRO_MSU               $57 /* the firmware streams intro.msu through the MSU-1 data port (msu1_intro) until CMD_INTRO_END. Lockstep with src/snes.h */
 #define CMD_INTRO_END               $58
 /* An optional extension of the menu image, linked in after the build: a header at the

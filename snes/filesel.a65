@@ -1072,7 +1072,10 @@ bgm_upd_stub24:
   ; no/invalid menu.spc: the S-SMP sits silent at IPL, which gates the cart's
   ; MSU-1 DAC audio (= menu sound effects). Run the DSP-unmute stub.
   jsl @bgx_flush_gate      ; the composed list on the TV first (state 2 comes here direct;
-                           ;   after bgm_upd_load's flush this one is a frame)
+                           ;   after bgm_upd_load's flush this one is a frame), and before
+                           ;   apu_gate: its wait for the IPL can last most of a second
+  jsl @apu_gate
+  bcs bgm_upd_done
   jsr sfx_dsp_unmute       ; bounded; mark 4 even on timeout (no retry storm)
   lda #$04
   sta @BGM_STATE
@@ -1099,7 +1102,10 @@ bgm_upd_disabled:
   beq bgm_upd_mark3        ; stub already up via the no-spc path -> relabel only
   ; state 0/2: S-SMP silent at IPL -> upload the DSP-unmute stub so the menu
   ; sound effects stay audible with the music off
-  jsl @bgx_flush_gate      ; the composed list on the TV first, as for the music upload
+  jsl @bgx_flush_gate      ; the composed list on the TV first, as for the music upload,
+                           ;   and before apu_gate's wait for the IPL
+  jsl @apu_gate
+  bcs bgm_upd_done
   jsr sfx_dsp_unmute       ; bounded; mark 3 even on timeout (no retry storm)
 bgm_upd_mark3:
   lda #$03
@@ -1169,6 +1175,8 @@ bgm_clear_aram_for_launch:
   lda @BGM_STATE
   cmp #$01                 ; 1 = music playing -> ARAM holds a live echo buffer
   beq bcal_clear
+  cmp #$03                 ; 3/4 = DSP stub running: reset it the same way
+  bcs bcal_clear
   lda @gh_cmd_bak          ; clean already -> restore A and return untouched
   plp
   rts

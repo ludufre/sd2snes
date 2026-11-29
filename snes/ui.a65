@@ -204,14 +204,20 @@ ui_call_listrepaint:
 ; MSU-1 DAC while the DSP is in IPL reset/mute, so a PCM track started with no menu music
 ; playing would be inaudible without this.  Requires the S-SMP at IPL.
 ui_call_dsp_unmute:
+  jsl @apu_gate               ; bounded: a mute S-SMP is left alone (apugate.a65)
+  bcs ucdu_out
   jsr sfx_dsp_unmute
+ucdu_out:
   rtl
 
 ; --- for the SPC player screen (snes/spcview.a65, bank $C1): the S-SMP upload, which the
 ; menu music shares and so stays here, and a window frame redrawn after a warm reset (whose
 ; VRAM clear took it; the window_stack entry under it is still there, so no push).
 ui_call_spcload:
+  jsl @apu_gate
+  bcs ucsl_out
   jsr spc700_load
+ucsl_out:
   rtl
 
 ui_call_wdraw:

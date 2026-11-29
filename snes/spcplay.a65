@@ -32,6 +32,8 @@ menu_bgm_load:
   bne menu_bgm_none        ; no valid SPC staged (e.g. menu.spc absent) -> skip
   dex
   bne -
+  jsl @apu_gate            ; the S-SMP at its IPL (bounded, apugate.a65): a mute one plays nothing
+  bcs menu_bgm_none
   jsr spc700_load          ; upload snapshot; S-SMP plays it autonomously
   lda #$01                 ; BGM_STATE = playing
   sta @BGM_STATE

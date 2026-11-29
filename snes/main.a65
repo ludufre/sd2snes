@@ -41,7 +41,11 @@ GAME_MAIN:
   ; The following initialization processes must not touch memory
   ; structures used by the file selector!
   jsr killdma
+  jsl @apu_gate          ; the S-SMP at its IPL, bounded: apu_ram_init waits for it with no limit
+  bcs wb_apu_mute
   jsr apu_ram_init
+wb_apu_mute:
+  .as : .xl
   jsr waitblank
   jsr snes_init
 ; fork: setup_gfx ends with `window_stack_head = $ffff` -- right at a COLD boot, wrong
@@ -94,10 +98,18 @@ coldboot:       ; Regular, cold-start init
   bne cb_apu_cold
   lda #$00
   sta @MENU_HANDOFF
+  sta @apu_mute
   bra cb_apu_done
 cb_apu_cold:
   .as
+  ; fork: the S-SMP may not be at its IPL (the power-on screen's chime program did not come
+  ; back on a faulty APU): apu_ram_init would wait for it forever in forced blank. Bounded
+  ; check, one console reset through the MCU to recover, else no sound (apugate.a65).
+  jsl @apu_cold_check
+  bcs cb_apu_mute
   jsr apu_ram_init
+cb_apu_mute:
+  .as
   ; fork: apu_ram_init just put the S-SMP back at IPL, so nothing is playing.
   ; Reset BGM_STATE so bgm_update reloads the menu music. EVERY non-warm reset
   ; lands here (only our deliberate warm resets take the warmboot path), and the
@@ -907,6 +919,8 @@ game_handshake:
   lda @BGM_STATE
   cmp #$01
   beq gh_cmd_deferred
+  cmp #$03                  ; 3/4 = DSP stub running: same warm reset as with the music
+  bcs gh_cmd_deferred
   lda #$00
   sta @SNES_CMD
   lda @gh_cmd_bak

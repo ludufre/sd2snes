@@ -1,0 +1,115 @@
+.link page $c2
+#include "memmap.i65"
+; memmap.i65 re-asserts '.link page $c0' on include: re-declare the page after it. Bank $C2
+; (the string pool's, which has room); the menu reaches it with jsl.
+.link page $c2
+
+; ===========================================================================
+; The S-SMP at its IPL, bounded. apu_ram_init, the menu music, the SPC player and the S-DSP
+; stub all start with the IPL handshake (spcload.i65 spc_begin_upload), which waits for
+; its $BBAA with no limit: a S-SMP that never got back to the IPL (the power-on screen's
+; chime program on a faulty APU) left the menu in forced blank for good, the MCU alive and
+; the screen black until a reset from outside.
+;
+; apu_gate: carry clear = the IPL answers ($BBAA on ports 0/1) within ~2 s -- right after
+; apu_ram_init it is busy clearing ARAM for ~0.5 s, so the limit has room for that. Once it
+; did not, apu_mute stays set and every later call answers "no" at once: no upload is tried
+; again and the menu goes on without sound. A, X, Y are not kept.
+; ===========================================================================
+apu_gate:
+  php
+  sep #$20 : .as
+  rep #$10 : .xl
+  lda @apu_mute
+  bne apg_no
+  ldy #$0008
+apg_outer:
+  .as : .xl
+  ldx #$0000
+apg_in:
+  .as : .xl
+  lda @$002140
+  cmp #$aa
+  bne apg_next
+  lda @$002141
+  cmp #$bb
+  beq apg_yes
+apg_next:
+  .as : .xl
+  dex
+  bne apg_in
+  dey
+  bne apg_outer
+  lda #$01
+  sta @apu_mute
+apg_no:
+  .as : .xl
+  plp
+  sec
+  rtl
+apg_yes:
+  .as : .xl
+  plp
+  clc
+  rtl
+
+; apu_cold_check: the coldboot's (main.a65), before apu_ram_init; carry as apu_gate. A S-SMP
+; that does not answer gets ONE console reset through the MCU (CMD_RESET, as the menu's warm
+; resets ask for it, but cold: no warm signature), which puts it back at the IPL; the
+; power-on screen does not play again (BOOT_INTRO is cleared as it starts). APU_RETRY
+; remembers the reset across it: a second miss goes on without sound, never a reset loop.
+apu_cold_check:
+  php
+  sep #$20 : .as
+  rep #$10 : .xl
+  lda #$00
+  sta @apu_mute            ; clear_wram left $55
+  jsl @apu_gate
+  bcs acc_miss
+  lda #$00
+  sta @APU_RETRY           ; it answers: a later miss gets its own reset
+  plp
+  clc
+  rtl
+acc_miss:
+  .as : .xl
+  lda @APU_RETRY
+  cmp #APU_RETRY_MAGIC
+  beq acc_mute             ; reset once already: no sound
+  lda #APU_RETRY_MAGIC
+  sta @APU_RETRY
+  ; the MCU's menu loop takes the command: wait (~8 s) for its ready, which it raises only
+  ; after clearing MCU_CMD -- a command written before would be wiped
+  ldy #$0020
+acc_rdy:
+  .as : .xl
+  ldx #$0000
+acc_rdy_in:
+  .as : .xl
+  lda @SNES_CMD
+  cmp #$55
+  beq acc_reset
+  dex
+  bne acc_rdy_in
+  dey
+  bne acc_rdy
+  bra acc_mute
+acc_reset:
+  .as : .xl
+  lda #CMD_RESET
+  sta @MCU_CMD
+  ldy #$0010               ; the reset comes in a few ms: ~1.5 s without it, no sound
+acc_wait:
+  .as : .xl
+  ldx #$0000
+acc_wait_in:
+  .as : .xl
+  dex
+  bne acc_wait_in
+  dey
+  bne acc_wait
+acc_mute:
+  .as : .xl
+  plp
+  sec
+  rtl
