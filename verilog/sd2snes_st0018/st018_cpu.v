@@ -7,7 +7,7 @@
 // Design goals, in order:
 //   1. Architecturally correct for the 32-bit ARMv3 instruction set the ST018
 //      firmware uses (verified in lockstep against an external reference
-//      ARMv3 interpreter; see sim/lockstep/).
+//      ARMv3 interpreter).
 //   2. Small enough for the mk2's XC3S400 next to the sd2snes base logic.
 //   3. Shallow logic per cycle so it runs directly from CLK2 (96 MHz).
 //

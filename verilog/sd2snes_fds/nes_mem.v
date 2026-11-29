@@ -3,14 +3,14 @@
 // Projeto: AndinhoNFS - STormNes (GPL-2.0-only)
 //
 // (FDS) COPIA da pv6c ALTERADA: 4o cliente (disco do FDS, porta 3); (marco 3) clientes de CHR-ROM (1 e 2) e chr_off RETIRADOS: o FDS so' usa CHR-RAM (BRAM
-//       no nes_sys).  Ver docs/ORIGEM_COPIA.md.
+//       no nes_sys).
 // nes_mem.v -- memoria externa do NES (PRG + CHR) para o Mk.II.  Duas opcoes, escolhidas pelo parametro MEMSEL:
-//   MEMSEL=0  SRAM U511 (CY62148EV30, 512 KB x 8, 45 ns) ligada ao FPGA (esquematico RevF; pinos conferidos: out/nes_fase2.txt).  Plano principal.
+//   MEMSEL=0  SRAM U511 (CY62148EV30, 512 KB x 8, 45 ns) ligada ao FPGA (esquematico RevF; pinos conferidos).  Plano principal.
 //             Depois de cada reset um carregador copia `ld_len` bytes da PSRAM (onde o firmware do sd2snes deixou a imagem, ROM_BASE) para a SRAM,
 //             byte a byte pelo slot da arbitragem (mesmo protocolo do dma.v / a26_mem.v do STorm2600); so' entao `ready` sobe.
 //             Em operacao a SRAM nao compete com o DMA do SNES (barramento proprio) => PRG sempre disponivel.
 //   MEMSEL=1  PSRAM direta (plano B): cada leitura de PRG/CHR pede um slot; durante o DMA do SNES (SNES le a PSRAM) nao ha' slot, e o nes_sys
-//             congela o clock do console (stall) ate' o dado chegar.  Serve para MEDIR o impacto (out/nes_fase2.txt).
+//             congela o clock do console (stall) ate' o dado chegar.  Serve para MEDIR o impacto.
 // Interface dos clientes (PRG da CPU e, no FDS, o disco; os de CHR-ROM foram retirados): "endereco -> dado".  O dado vale quando *_ok = 1;
 // *_ok cai no mesmo instante em que o endereco muda (comparacao combinacional com o ultimo endereco servido).  Prioridade: PRG > CHR0 > CHR1.
 // Endereco na imagem (FDS): BIOS em 0x00000, lados esticados a partir de 0x10000, RAM em 0xC6000 (ver nes_sys.v e fds_drive.v).
@@ -76,8 +76,8 @@ module nes_mem #(
   assign prg_ok  = (STAGES == 2) ? (vd0 & (sv0 == r0)) : (vd0 & (sv0 == img0));
   reg ok3_q; always @(posedge clk) ok3_q <= vd3 & (sv3 == r3);   // (FDS) disco: ok registrado (o drive so' olha no fim do byte, >= 149 ciclos depois)
   assign dk_ok = ok3_q;
-  // pendencias REGISTRADAS: a comparacao de 20 bits + a escolha do endereco da SRAM no mesmo ciclo nao fecha a 96 MHz (caminho critico medido: -2,076 ns no esqueleto v2,
-  // out/p12/nes_skel2/); o FSM usa a copia registrada (1 clk de atraso, irrelevante: o clock do console tem >= 53 clk por ciclo de CPU)
+  // pendencias REGISTRADAS: a comparacao de 20 bits + a escolha do endereco da SRAM no mesmo ciclo nao fecha a 96 MHz (caminho critico medido: -2,076 ns no esqueleto v2).
+  // O FSM usa a copia registrada (1 clk de atraso, irrelevante: o clock do console tem >= 53 clk por ciclo de CPU)
   reg  [3:0] pr; reg en_r, dken_r;
   // enderecos registrados (2o estagio): a soma + comparacao de 20 bits tambem nao fecha em 1 clk (v4: -0,335 ns, v5: -0,124 ns)
   wire [19:0] a0 = (STAGES == 2) ? r0 : img0;
@@ -122,7 +122,7 @@ module nes_mem #(
   assign ROM_WORD_ENABLE = (st == S_WQ || st == S_WW) ? whead[40] : 1'b0;
   assign ROM_DATA_OUT = (!whead[40] && whead[16]) ? {whead[7:0], 8'h00} : whead[15:0];
   // ROM_ADDR e' um REGISTRADOR carregado no estado S_PA, 1 clk antes de BUS_RRQ/WRQ subirem: o caminho combinacional (soma ROM_BASE + ia, mux) ate' o arbitro do main.v
-  // (ROM_ADDR016 ... MCU_DINr) estava nos piores caminhos de timing (out/p12/nes_skel7).  O dado da escrita (ROM_DATA_OUT) continua combinacional.
+  // (ROM_ADDR016 ... MCU_DINr) estava nos piores caminhos de timing.  O dado da escrita (ROM_DATA_OUT) continua combinacional.
   reg [23:0] rom_a_r; reg [1:0] pa_k;
   assign ROM_ADDR = rom_a_r;
 

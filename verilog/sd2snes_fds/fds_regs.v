@@ -4,7 +4,7 @@
 //
 // fds_regs.v -- registradores do Famicom Disk System ($4020-$4026 escrita, $4030-$4033 leitura): timer de IRQ, liga/desliga ($4023),
 // controle ($4025: espelhamento e comandos do drive), saida externa ($4026), sinal de byte transferido e IRQ de byte.
-// Escrito do zero pela NESdev (pagina "Family Computer Disk System", lida em 19/11/2026; notas em docs/NOTAS_NESDEV.md).
+// Escrito do zero pela NESdev (pagina "Family Computer Disk System", lida em 19/11/2026).
 //
 // TUDO anda no pulso `ce` (1 ciclo de CPU do NES): este bloco fica dentro de snes_nes/sys, no grupo "nes_slow" do ucf.extra (multiciclo de 150 ns).
 // Nenhum flip-flop daqui muda fora de `ce`.  As entradas do drive (fds_drive) tambem so' mudam em `ce`.

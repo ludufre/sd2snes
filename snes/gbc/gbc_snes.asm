@@ -96,7 +96,7 @@
 ;   $A000-$A7FF  the LCD-off white map, written ONCE at init
 ;   $B000/$B010  the solid tiles 768/769 (carpet chr base $210C = $44)
 ;
-; MEASURED, not modelled (bsnes-plus, gbc/tests/renderer-harness):
+; MEASURED, not modelled (bsnes-plus, a harness that is not part of this repository):
 ;   * the deadline was measured at V=40, H=1148 of 1364 mc back when line 40
 ;     was still forced blank -- the letterbox entry for line 41 runs in the
 ;     hblank at the end of line 40.  Line 40 is now $00 (screen on, brightness
@@ -392,9 +392,9 @@ endif
 ; is used -- ROW_FROZEN, C6_DIRTY and ROW_CLID per row (GbcFbRow; the copy
 ; would be stale for rows 0..7 anyway), C6_FLAGS and COLW_N by GbcFbPolicy,
 ; C6_CL by the prologue and GbcFbRow (it moves only at a locked LY=0, which
-; never falls inside a window, advisor A2).  Copying them cost 58 B of DMA in
+; never falls inside a window).  Copying them cost 58 B of DMA in
 ; EVERY frame, FB mode or not, and that alone moved deferrals and guard
-; refusals of the quad-layer against the $02 player (advisor C6-PLAYER).
+; refusals of the quad-layer against the $02 player.
 !GBC_STATCOPY_OFF = $1D00       ; 88 B: the useful head of the status block.
 !GBC_STATCOPY_LEN = $0058       ; 64 B would stop just short of COMPAT_RAW
                                 ; (+$40..+$57), the twelve RAW compat colours
@@ -411,7 +411,7 @@ endif
                                 ; out because asar parses a parenthesised
                                 ; long base followed by ,x as an indirection
 
-; ⚡ wire $03: the FRAMEBUFFER MODE's state (C6-SPEC.md b.1).  Right after the
+; ⚡ wire $03: the FRAMEBUFFER MODE's state (C6 spec b.1).  Right after the
 ; status copy, reached as bank-$00 low-RAM absolutes (DBR = 0 throughout).
 ; The direct page has no free byte left below $80 and everything from $80 up
 ; is the compiler's, so this lives in WRAM: ~4 cycles more per access, and
@@ -423,7 +423,7 @@ endif
 !GBC_FB_QUIET     = !GBC_FB_OFF+$02  ; frames in a row with press_out = 0, sat. 255
 !GBC_FB_CUR       = !GBC_FB_OFF+$03  ; the round-robin cursor: a POSITION in
                                      ; GbcFbPRow (0 = row 8), PERSISTENT across
-                                     ; frames (C6-SPEC b.3, advisor A1)
+                                     ; frames (C6 spec b.3)
 !GBC_FB_ROWSDONE  = !GBC_FB_OFF+$04  ; ROW_DONEs this frame (C6MODE.hi)
 !GBC_FB_CLFIX     = !GBC_FB_OFF+$05  ; the CL_CUR $2132 was written for; $FF = never
 !GBC_FB_EXITCNT   = !GBC_FB_OFF+$06  ; prologues spent in state 3
@@ -710,19 +710,19 @@ endif
 !GBC_PADROT_W   = $1E13
 
 ; ---------------------------------------------------------------------------
-; The framebuffer mode's policy (contract sec. 14.10, advisor A3).
+; The framebuffer mode's policy (contract sec. 14.10).
 ; ---------------------------------------------------------------------------
 !GBC_FB_COLW_IN  = 256  ; press_in : LOG_OVF | COLW_N >= this | RC_DROP > 0.  96
                         ; would switch 47 of the 409 clean/cosmetic titles of
-                        ; the census into 3:3:2; 256 leaves 3 (advisor A3)
+                        ; the census into 3:3:2; 256 leaves 3
 !GBC_FB_COLW_OUT = 96   ; press_out: LOG_OVF | COLW_N >= this | RC_DROP > 0
 !GBC_FB_RCDROP_IN = 32  ; press_in's colour_dropped threshold.  ⚡ The literal
                         ; sec. 14.10 "RC_DROP > 0" switched 28 of the 409
                         ; clean/cosmetic titles of the census into 3:3:2; 32
-                        ; leaves 17 (C6-GOLDEN, coordinator's decision).
+                        ; leaves 17 (the golden-image measurement, a design choice).
                         ; press_out keeps "> 0": it only extends a session
 !GBC_FB_PRESS_N  = 6    ; enter on press_in in >= 6 of the last 8 frames
-!GBC_FB_LYSYNC   = 25   ; ⚡ advisor C6-PLAYER: the FB mode needs LY_SYNC ==
+!GBC_FB_LYSYNC   = 25   ; ⚡ the FB mode needs LY_SYNC ==
                         ; 25, not the V-IRQ's ">= 25".  ">=" only says LY=0
                         ; fell at or before V~182; in Exato (LOCKED = 1 by
                         ; construction) LY=0 drifts ~1.6 lines a frame through
@@ -737,9 +737,9 @@ endif
                         ; short for the cut (every row up once).
 !GBC_FB_QUIET_N  = 90   ; leave after this many frames with press_out = 0 (1.5 s)
 !GBC_FB_EXIT_MAX = 2    ; state 3 lasts at most this many prologues: the FB
-                        ; stays on screen while OAM/CGRAM catch up (advisor A7)
+                        ; stays on screen while OAM/CGRAM catch up
 !GBC_FB_GAP      = 6    ; clean cells a span may bridge (64 B each; the DMA
-                        ; it saves costs !GBC_DMACOST = 6 x 64): C6-SPEC b.3
+                        ; it saves costs !GBC_DMACOST = 6 x 64): C6 spec b.3
 !GBC_FB_SPANEQ   = 256  ; what a span charges the ticket on top of its bytes
                         ; (GbcFbDrain): the DMA's start-up and the ~50
                         ; instructions between two spans, ~1300 mc on the host
@@ -751,7 +751,7 @@ endif
                         ; read ONCE by GbcFbInit into !GBC_FB_STG/!GBC_FB_CTL
                         ; (see THE SECOND STAGE)
 !GBC_FB_VIRQ2    = 209  ; second stage: the letterbox of 16/16 starts here
-!GBC_FB_DEADLINE2 = 16  ; ... and ends here (C6-SPEC a.3, advisor A5)
+!GBC_FB_DEADLINE2 = 16  ; ... and ends here (C6 spec a.3)
 !GBC_FB_BPL2     = 160  ; ch6 (mode 2) + ch4 + ch5: 168 - (3 + 5)
 !GBC_FB_TAIL2    = 2560 ; = !GBC_FB_DEADLINE2 * !GBC_FB_BPL2
 !GBC_FB_MAPWORD2 = $6800 ; second stage: the tilemap (byte $D000)
@@ -929,7 +929,7 @@ endif
 ;            b3 = ch3 is driving BG3 (the window's CARPET), b4 = a channel is
 ;            driving the LCDC group.  ⚡ b1 and b3 were ONE bit in wire $01:
 ;            the window pair is always armed together EXCEPT when the LCDC
-;            channel evicts ch3 (TABLE SPEC S13), and then BG3 has to be
+;            channel evicts ch3 (table spec S13), and then BG3 has to be
 ;            written by GbcRegsScroll while BG1 must not be
 ;
 ; --- the raster compiler ----------------------------------------------------
@@ -1342,7 +1342,7 @@ GbcNmiSnapOk:
     ; $02 player's, call for call, and the policy runs LAST, after the
     ; frame's transfers: every cycle it spent in front of the drain used to
     ; come out of the guard's capacity and moved deferrals and refusals of
-    ; the quad-layer (advisor C6-PLAYER).  An entry decided there takes
+    ; the quad-layer.  An entry decided there takes
     ; effect exactly when one decided at the start would: FB_EN is latched
     ; at the bridge's next LY=0 either way.
     lda.w !GBC_FB_STATE
@@ -1881,7 +1881,7 @@ GbcMarkMapsLoop:
 ; ===========================================================================
 ; ⚡ GbcHdmaDropLcdc -- take the LCDC group off the bus for THIS frame.
 ;
-; TABLE SPEC S12 says the group is never armed on the white screen, and the
+; table spec S12 says the group is never armed on the white screen, and the
 ; compiler obeys it -- but a compile only reaches the bus in the PROLOGUE OF
 ; THE NEXT FRAME, and the prologue runs before the status block of this one has
 ; even been read.  So the first frame in which the LCD goes off publishes the
@@ -2029,7 +2029,7 @@ GbcRegsLate:
 ; finished picture from the next.  Here the first frame is white (F_FIRST) but
 ; the uploads take a few frames, and the frame after it showed the new scene
 ; half sent: the new map over the old tiles, one frame of garbage on every
-; death and level change of Super Mario Bros. Deluxe (Mk.III, 2026-10-01).
+; death and level change of Super Mario Bros. Deluxe (Mk.III).
 ; So, decided at the END of each frame (after its drain: exactly what is still
 ; owed), the NEXT frame gets F_FIRST through !GBC_WHITE_FIRST while the block
 ; backlog or OAM/CGRAM is owed, and every reader of the pair (GbcRegs' white
@@ -2164,7 +2164,7 @@ GbcRegsGrpHdma:
     ; forced every map row to be marked dirty again on the way back.
     ; ⚡ wire $03: unless the framebuffer mode's exit still owes that map
     ; ($A000 carried the FB tilemap): the backdrop for this one frame, the
-    ; white screen from the next (C6-SPEC a.5 "LCD off: 1 black -> white").
+    ; white screen from the next (C6 spec a.5 "LCD off: 1 black -> white").
     lda.w !GBC_FB_FLAGS
     and.b #$02
     eor.b #$02
@@ -2239,7 +2239,7 @@ GbcRegsScroll:
     sep #$20
 GbcScrollWin:
     ; ⚡ THE TWO HALVES OF THE WINDOW PAIR ARE GATED SEPARATELY (wire $02).
-    ; They are armed together except in the one case TABLE SPEC S13 describes:
+    ; They are armed together except in the one case table spec S13 describes:
     ; with both scroll pairs and an LCDC change in the same frame the LCDC
     ; group takes ch3, and then BG3 -- the window's CARPET -- is not on the
     ; HDMA at all and has to carry the snapshot's value, written HERE.  ch2
@@ -2337,7 +2337,7 @@ GbcScrollW:
 ; and the picture keeps the tables it already had -- the same 1-frame transient
 ; contract sec. 12.10 already allows when a raster pattern changes.
 ;
-; THE THREE BANDS (sec. 11.4 / the phase-4 golden's TABLE SPEC):
+; THE THREE BANDS (sec. 11.4 / the phase-4 golden's table spec):
 ;   rows   0.. 39  the top letterbox: every channel HOLDS the snapshot's value
 ;   rows  40..183  the Game Boy's 144 lines: the log plays out here, ly_eff = k
 ;                  landing on row 40+k and standing until something else moves
@@ -2836,7 +2836,7 @@ GbcHpOut:
 ; shared by all eight scroll registers) and when CGRAM traffic has to stay in
 ; true vblank, so every armed channel has to name itself here.  ⚡ wire $02:
 ; $0D and $11 are separate bits, because the LCDC group can take ch3 and leave
-; ch2 -- see TABLE SPEC S13 and GbcScrollWin.
+; ch2 -- see table spec S13 and GbcScrollWin.
 GbcHpRole:
     cmp.b #$21
     beq GbcHpRoleCol
@@ -2979,7 +2979,7 @@ GbcCoAbort:
 ;
 ; ⚡ It also COUNTS what the colour walk will be asked for (P5B).  How many
 ; CGRAM pairs an entry is worth depends only on its kind, the mode and -- for
-; OCPD -- two bits of the index (TABLE SPEC S8), so the counters colour_
+; OCPD -- two bits of the index (table spec S8), so the counters colour_
 ; requested and colour_noop are sums over the log, and the colour walk no longer
 ; has to visit the entries it can no longer place just to count them: it stops
 ; the moment its row cursor passes 183 (see GbcPassColour).  Two sums, because
@@ -3297,7 +3297,7 @@ GbcP1Scan:
     beq GbcP1Spares     ; every row carries the snapshot's b3/b4: nothing to count
     jsr GbcLcdcScan
 GbcP1Spares:
-    ; sec. 11.4 / TABLE SPEC S13: scroll beats everything, the LCDC group comes
+    ; sec. 11.4 / table spec S13: scroll beats everything, the LCDC group comes
     ; next, colour takes what is left.  ch0/ch1 go to the BG pair and ch2/ch3
     ; to the window pair when the log CARRIES that kind -- a redundant write
     ; arms the pair just as well -- and the rest is handed out in ASCENDING
@@ -3441,7 +3441,7 @@ GbcReFull:
 ; ---------------------------------------------------------------------------
 ; ⚡ GbcLcdcScan -- how many VISIBLE rows the Game Boy spends with a different
 ; LCDC.3 / LCDC.4 than the snapshot's, and therefore whether the LCDC group is
-; armed at all (TABLE SPEC S12).
+; armed at all (table spec S12).
 ;
 ; It is a row count and not a write count on purpose: a game that writes LCDC
 ; twice on the same line, or writes back the value it started from, has moved
@@ -3553,7 +3553,7 @@ GbcLsDone:
 ; (BG1/BG3, its window) carry IDENTICAL bytes, so each pair is compiled ONCE
 ; and both channels are pointed at that one table.
 ;
-; THE LCDC GROUP (TABLE SPEC S12), MODE 4, four bytes a line -- see GbcGrpLcdc
+; THE LCDC GROUP (table spec S12), MODE 4, four bytes a line -- see GbcGrpLcdc
 ; for the bytes.  The channel is whatever GbcP1Spares gave it ($86), so the
 ; table goes into that channel's own slot.
 ;
@@ -3839,7 +3839,7 @@ GbcW1SegNone:
     sep #$20
     rts
 
-; ⚡ TABLE SPEC S14 -- the window line counter.  A(16) = the first row of this
+; ⚡ table spec S14 -- the window line counter.  A(16) = the first row of this
 ; segment the window is DRAWN on ($E8 = the row ly = WY lands on); the drawn
 ; rows run to $A0.  The window's VOFS for the segment is -(WY + 41 + D) with
 ; D = (first - $E8) - WLY, WLY being the lines drawn before it -- constant over
@@ -3925,7 +3925,7 @@ GbcGrpWin:
     rts
 
 ; ---------------------------------------------------------------------------
-; ⚡ THE LCDC GROUP (TABLE SPEC S12), MODE 4, four bytes a line.
+; ⚡ THE LCDC GROUP (table spec S12), MODE 4, four bytes a line.
 ;
 ; Mode 4 writes FOUR ADJACENT registers from four bytes, which is the whole
 ; reason one channel can carry both halves of this phase:
@@ -4066,7 +4066,7 @@ GbcChSlotY:
 ; (a hold between two placements, the same group twice, a batch of 127, the
 ; first placement) goes through GbcCpSlow, which moves the last group from the
 ; batch into a hold when it turns out not to be a singleton after all.  The
-; partition into runs and singletons is the one TABLE SPEC S4 describes, run
+; partition into runs and singletons is the one table spec S4 describes, run
 ; by run, so the bytes are the golden's.
 ;
 ; THE FAST PATH INDEXES WITH THE ROW.  Inside one batch the group of row r sits
@@ -4796,7 +4796,7 @@ endmacro
 
 ; X = 11 * spare.  Places {!CP_W0, !CP_W1} on row !CP_R, the long way: the
 ; group this spare holds (G, in the table at !CS_LP) is read back and the
-; partition into holds and singletons decided exactly as TABLE SPEC S4 does.
+; partition into holds and singletons decided exactly as table spec S4 does.
 ; Leaves Y = !CP_R4.
 GbcCpSlow:
     jsr GbcCsLoad
@@ -5480,7 +5480,7 @@ GbcHdrSet:
     rts
 
 ; ---------------------------------------------------------------------------
-; THE RUN-LENGTH ENCODER (contract sec. 11.4, the golden's TABLE SPEC S4).
+; THE RUN-LENGTH ENCODER (contract sec. 11.4, the golden's table spec S4).
 ;
 ; {count, data}: count 1..127 repeats the group for `count` lines and costs
 ; only its header -- a hold entry TRANSFERS only on the first line of its run;
@@ -5777,7 +5777,7 @@ assert GbcWhiteMapDataEnd-GbcWhiteMapData == 2048, "the LCD-off map must be a wh
 ; ⚡ wire $03: the framebuffer's own drain goes in FRONT of everything while
 ; the mode is entering or on (states 1, 2: it is the picture, or about to be),
 ; and BEHIND CGRAM/OAM while it is leaving (state 3: the way back needs those
-; two current, advisor A7).  Window A of the frame the mode left owes the
+; two current).  Window A of the frame the mode left owes the
 ; bridge FB_EN = 0 and VRAM the white map (GbcFbOwed).  See GbcDrainFront /
 ; GbcDrainBack.
 GbcDrainFb:
@@ -5987,7 +5987,7 @@ GbcDrainCgram:
     ; to $2115-$2119 -- no armed channel writes any of those, so an HDMA slot
     ; taken in the middle of one of them only pauses it.
     ;
-    ; ⚡ advisor C6-PLAYER: AND THE FIT COUNTS ONLY THE LINES AFTER THE ONE IT
+    ; ⚡ AND THE FIT COUNTS ONLY THE LINES AFTER THE ONE IT
     ; READ, WITH !GBC_CGFITSLACK HELD BACK.  "262 - V" counted the line the
     ; latch landed in as whole (it may be at its last dot) and charged the ~40
     ; instructions between the latch and the $420B (~0.8 line, 1.1 at the
@@ -7594,7 +7594,7 @@ GbcTblW1:
 GbcTblW1End:
 
 ; ===========================================================================
-; THE FRAMEBUFFER MODE (C6, wire $03) -- contract sec. 14, C6-SPEC.md sec. b.
+; THE FRAMEBUFFER MODE (C6, wire $03) -- contract sec. 14, C6 spec sec. b.
 ;
 ; WHAT IT IS.  For the scenes the raster compiler cannot follow (hi-colour:
 ; a palette rewritten every line, 512-4096 CGRAM writes a frame, more colours
@@ -7635,14 +7635,14 @@ GbcTblW1End:
 ; lost, the spans already sent are remembered (!GBC_FB_RESUME) and the
 ; cursor comes back to it.
 ;
-; ORDER: round-robin with a PERSISTENT cursor (advisor A1).  The cyclic order
+; ORDER: round-robin with a PERSISTENT cursor.  The cyclic order
 ; is 8..17, 0..7 (rows 8..17 froze during the previous frame's picture and
 ; are ready when window B opens; rows 0..7 freeze INSIDE the window, at V ~
 ; 195 + 13.6 r) but the cursor is never reset per frame.  A pass visits the
 ; 18 positions once from the cursor; a row not frozen yet is skipped without
 ; moving the cursor past it, and the cursor ends on the row that did not fit
 ; or right after the last row the pass completed (the freeze_model's rule,
-; C6-SPEC c.1), so a storm serves every row within two frames instead of
+; C6 spec c.1), so a storm serves every row within two frames instead of
 ; starving the top third.
 ;
 ; DIRECT PAGE.  The pass borrows the block walk's $40-$57 and $5F-$65 (never
@@ -7711,7 +7711,7 @@ GbcFbInitCl:
 
 ; ---------------------------------------------------------------------------
 ; GbcFbPolicy -- entry: A 8-bit, X/Y 16-bit, this frame's status copy valid
-; (our wire version, SNAP_VALID).  The state machine of C6-SPEC b.2 / contract
+; (our wire version, SNAP_VALID).  The state machine of C6 spec b.2 / contract
 ; sec. 14.10, run once per frame right after the status copy and before the
 ; fold, from whichever half opened the frame.
 ;
@@ -7727,7 +7727,7 @@ GbcFbInitCl:
 ; flight has zeroed its counters at its start).  No compile runs while the FB
 ; is on screen, so the latch is cleared at the cut-over and the quiet count
 ; there reads LOG_OVF and COLW_N alone -- the two the bridge keeps publishing.
-; RC_LCDC is NOT a pressure (advisor A3/sec. 14.10: a decision for the
+; RC_LCDC is NOT a pressure (sec. 14.10: a decision for the
 ; maintainer; the default is press_in without it).
 ; ---------------------------------------------------------------------------
 GbcFbPolicy:
@@ -7826,7 +7826,7 @@ GbcFbPolOut:
     rts
 GbcFbPolOff:
     ; --- OFF with FB_EN still IN FORCE in the bridge, and no FB_EN = 0 owed:
-    ; ⚡ advisor C6-PLAYER.  A console reset reboots the player (state OFF,
+    ; ⚡ A console reset reboots the player (state OFF,
     ; nothing owed) and may leave the bridge running with the last session's
     ; FB_EN = 1.  Entering from there writes 1 over 1: no 0 -> 1 edge at the
     ; next LY=0, so no restart -- C6_DIRTY is NOT all ones, the rows the old
@@ -7986,7 +7986,7 @@ GbcFbBacklogEmpty:
 
 ; The drain's two hooks (see GbcDrain).  FRONT: the FB while entering or on,
 ; and what the last exit still owes while off.  BACK: the FB while leaving
-; with it on screen (after OAM/CGRAM, advisor A7).
+; with it on screen (after OAM/CGRAM).
 GbcDrainFront:
     lda.w !GBC_FB_STATE
     beq GbcDrainFrontOwed
@@ -8022,7 +8022,7 @@ GbcDrainBack:
 ; Window A after the way back: FB_EN = 0 to the bridge and the white map
 ; (2 KB, ROM -> $A000, the region the FB tilemap and its first tiles took)
 ; back into VRAM.  The LCD-off screen reads it, and until it is back GbcRegs
-; shows the backdrop instead of it (C6-SPEC a.5: one black frame, then white).
+; shows the backdrop instead of it (C6 spec a.5: one black frame, then white).
 GbcFbOwed:
     lda.w !GBC_FB_FLAGS
     and.b #$04
@@ -8147,7 +8147,7 @@ GbcFbProOnOut:
     rts
 
 ; ---------------------------------------------------------------------------
-; GbcFbCut -- the cut-over (C6-SPEC a.5 step 3, contract sec. 14.8): in the
+; GbcFbCut -- the cut-over (C6 spec a.5 step 3, contract sec. 14.8): in the
 ; prologue, before any HDMA of V=0, no DMA in between.  One video frame
 ; separates the quad-layer from the FB; no black frame.
 ;
@@ -8168,8 +8168,8 @@ GbcFbProOnOut:
 ; + the fixed colour = exactly the direct colour of byte 0 with this CL;
 ; outside it the colour window turns the sum off and the backdrop stays
 ; black.  The codings of $2130.b5:4 and $2125.b7:6 were read on the manual's
-; page images (2-27-16, 2-27-12, A-17) and in bsnes-plus by the spec's
-; advisor; the offline gate proves the values, the picture itself is the
+; page images (2-27-16, 2-27-12, A-17) and in bsnes-plus during the spec's
+; review; the offline gate proves the values, the picture itself is the
 ; bsnes-plus harness's.
 ; ---------------------------------------------------------------------------
 GbcFbCut:
@@ -8247,7 +8247,7 @@ GbcFbPublish:
     stz.b $00
     inc.b $01
 GbcFbPubCol:
-    ; $2132 follows CL_CUR (C6-SPEC b.3: the rows still on the old
+    ; $2132 follows CL_CUR (C6 spec b.3: the rows still on the old
     ; quantisation are <= 2/31 off on their byte-0 pixels for <= 3 frames)
     lda.l !GBC_STAT_LONG+!GBC_ST_C6CL
     and.b #$07
@@ -8282,7 +8282,7 @@ GbcFbColdata:
     rts
 
 ; ---------------------------------------------------------------------------
-; GbcFbRestore -- the way back (C6-SPEC a.5 "Saida"), in the prologue: the
+; GbcFbRestore -- the way back (C6 spec a.5 "Saida"), in the prologue: the
 ; sec. 11.3 registers, the quad-layer's channel set with ch4/ch5 static until
 ; the first compile lands (both set headers back to the boot seed: a stale
 ; colour channel would otherwise come back for a frame, and with it the S9
@@ -8360,7 +8360,7 @@ GbcFbResOwed:
     jmp GbcHdmaPublish
 
 ; ---------------------------------------------------------------------------
-; GbcFbDrain -- one pass over the 18 rows from the cursor (C6-SPEC b.3).
+; GbcFbDrain -- one pass over the 18 rows from the cursor (C6 spec b.3).
 ; Entry/exit: A 8-bit, X/Y 16-bit.  See the direct-page note above.
 ;
 ; THE TICKET ($50-$51).  A live-V guard costs ~40 instructions (GbcCapacity:
@@ -8510,7 +8510,7 @@ GbcFbDrStCur:
 ; land on an OPEN row (ignored, c6_rowdone_bad++).  So a released row is
 ; PENDING until its revisit is surely over, and a pending row is skipped like
 ; an open one.  The revisit is at a fixed phase with the genlock locked (LY=0
-; at V 182.35, one GB line = 1.7011 SNES lines: C6-SPEC c.1, the same time
+; at V 182.35, one GB line = 1.7011 SNES lines: C6 spec c.1, the same time
 ; base as the bridge model and freeze_model.py), so its end is computed at
 ; the release and kept per row (!GBC_FB_VE).  The FB mode is never on without
 ; LOCKED and LY_SYNC >= 25.  Frozen and not pending = never released (the
@@ -8590,7 +8590,7 @@ GbcFbDmaSetup:
 ; GbcFbRow -- one frozen row $42: its CL and its 20 dirty bits read LIVE from
 ; the bridge (a row that froze after the frame's status copy is not in the
 ; copy; +5D, the CL pair, is read live too -- it moves at LY=0 and a locked
-; LY=0 never falls in a window, advisor A2), the tilemap entries if
+; LY=0 never falls in a window), the tilemap entries if
 ; the CL the row carries is not the one its entries were written with, then
 ; every dirty span not sent yet.  Entry: X = the row's byte in the 18-bit
 ; maps (the pass's $46).  Carry set = the whole row is up and ROW_DONE may go
@@ -8701,11 +8701,11 @@ GbcFbRowResume:
 ; table per byte position and row parity, so the cell arithmetic is in the
 ; ROM).  A set bit more than !GBC_FB_GAP clean cells after the open span's
 ; last one closes it (bridging g clean cells costs 64g bytes, splitting costs
-; a DMA of !GBC_DMACOST = 384 = 6 x 64: C6-SPEC b.3).  Inside a byte the
+; a DMA of !GBC_DMACOST = 384 = 6 x 64: C6 spec b.3).  Inside a byte the
 ; widest gap is 6, so only byte boundaries decide.  ⚡ player: spans only --
-; the HYBRID "whole row or spans" alternative of C6-SPEC b.3 never wins with
+; the HYBRID "whole row or spans" alternative of C6 spec b.3 never wins with
 ; this gap rule (a whole row always costs at least as much as its spans; the
-; golden proved the rule dead, WORKER-C6-GOLDEN).  Every span starts and ends
+; golden-image measurement proved the rule dead).  Every span starts and ends
 ; on a dirty cell.  Carry set = every span went out.
 ; ---------------------------------------------------------------------------
 macro FbScB(src, tlast, tfirst)
@@ -8788,7 +8788,7 @@ GbcFbScEven:
 ; ---------------------------------------------------------------------------
 ; GbcFbSpan -- cells $52..$4F of row $42 into their tiles.  Row 2 is the one
 ; that straddles tile 64, the solid tiles' (cell 46 = col 6): a span across
-; cols 5|6 goes out as two DMAs (C6-SPEC a.2 -- never a DMA into $B000-$B03F).
+; cols 5|6 goes out as two DMAs (C6 spec a.2 -- never a DMA into $B000-$B03F).
 ; Carry set = all of it went out; clear = refused, and !GBC_FB_RESUME[r] =
 ; the first cell still owed.
 ; ---------------------------------------------------------------------------
@@ -9010,7 +9010,7 @@ GbcFbMapNoRoom:
     rts
 
 ; ===========================================================================
-; THE SECOND STAGE (C6-SPEC a.3/a.4, contract sec. 14.8): the FB stretched to
+; THE SECOND STAGE (C6 spec a.3/a.4, contract sec. 14.8): the FB stretched to
 ; 256 x 192 -- STRETCH_H in the bridge (5 -> 8 columns, $E4 serves 32 tiles a
 ; row) and BG1VOFS by HDMA (ch0, mode 2, [1, 2, 1]).  A USER OPTION, chosen at
 ; RUN TIME: every image carries both stages, and the GBCF block at the end of
@@ -9035,7 +9035,7 @@ GbcFbMapNoRoom:
 ;     touch (tc from floor(8c/5) to floor((8c+7)/5)) come out of GbcFbExp;
 ;   * the way back re-sends everything (GbcFold marks every class dirty,
 ;     the solid tiles and the white map are owed) before the registers go
-;     back -- ~3 frames of black (C6-SPEC a.5).
+;     back -- ~3 frames of black (C6 spec a.5).
 ; ===========================================================================
 
 ; The FB set of the second stage, in the prologue: ch0 BG1VOFS (mode 2, the
@@ -9055,10 +9055,10 @@ GbcFbPublish2:
     lda.b #$02
     sta.w $4360                 ; logical ch0 = ch6: mode 2, one register written twice
     lda.b #$0E
-    sta.w $4361                 ; $210E BG1VOFS.  ⚡ SPEC: C6-SPEC a.4 and
+    sta.w $4361                 ; $210E BG1VOFS.  ⚡ SPEC: C6 spec a.4 and
                                 ; contract sec. 14.8 say BBAD = $10, which is
                                 ; $2110 = BG2VOFS; bsnes-plus shows the FB
-                                ; unscrolled with it (renderer-harness fb_ppu)
+                                ; unscrolled with it (measured in the harness)
     stz.b $73
     lda.b #!GBC_FB_BPL2
     sta.b !GBC_DP_HDMA
@@ -9110,7 +9110,7 @@ GbcFbPubBlOut:
     sta.l !GBC_HDMAEN_SH
     rts
 
-; The cut-over of the second stage (C6-SPEC a.3, contract sec. 14.8).
+; The cut-over of the second stage (C6 spec a.3, contract sec. 14.8).
 GbcFbCut2:
     lda.b #$03
     sta.w $2105
@@ -9650,7 +9650,7 @@ GbcFbBit0:
     db 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4
 ; The beam's visit of row r in the BODY CLOCK (lines after V=185; words,
 ; X = 2 r): a line before its thaw t(0, 8r), floored, and a line after its
-; freeze t(159, 8r+7), ceiled, with C6-SPEC c.1's t(x, y) = 182.35 + ((456 y
+; freeze t(159, 8r+7), ceiled, with C6 spec c.1's t(x, y) = 182.35 + ((456 y
 ; + 92 + x) / 456) * 1.7011.  Row 0's thaw is 2.3 lines BEFORE the body, so
 ; any release inside one is after it: its first line is written as 0 (no
 ; tau is below it) and its end belongs to the next body.
@@ -9764,7 +9764,7 @@ endwhile
 endwhile
 
 ; ---------------------------------------------------------------------------
-; The stretch-V table of the SECOND stage (C6-SPEC a.4, contract sec. 14.8):
+; The stretch-V table of the SECOND stage (C6 spec a.4, contract sec. 14.8):
 ; BG1VOFS per line by HDMA mode 2 (BBAD = $0E -- the spec's $10 is BG2VOFS,
 ; see GbcFbPublish2 -- two bytes into the same write-twice register), so that
 ; visible line V = 17 + j shows FB scanline

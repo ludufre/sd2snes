@@ -99,7 +99,7 @@ version:
 # ---- ludufre PT-BR fork: mk3-only targets (no mk2 = no Xilinx ISE) ----
 # `mk3`     : full from-scratch mk3 release (FPGA cores via Quartus [Make-cached]
 #             + firmware mk3/stm32 + menu + bsxpage), assembled + zipped. Nothing
-#             from the official zip. Needs QUARTUS_ROOTDIR in the env (prepare.sh).
+#             from the official zip. Needs QUARTUS_ROOTDIR in the env (set by the Quartus install).
 # `mk3-fw`  : just menu + firmware (mk3 + stm32) — fast, for device-update
 #             iteration; skips the big FPGA cores (only needs the mini cfgware).
 mk3: version $(MK3FPGA) $(MK3MINI) bsxpage mk3-fw

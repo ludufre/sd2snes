@@ -243,7 +243,7 @@ module upd77c25_extpgm (
   // download and nothing else can ever displace them. (With one shared
   // cache, a routine at words 12485-12490 evicted the inbound transfer loop
   // by aliasing, and the next transfer dropped a byte: the "freeze on
-  // capturing a piece", found with sim/replay_timed_tb.v.)
+  // capturing a piece", found in a timed replay simulation.)
   //
   // The general cache holds everything else and is filled on demand. Words
   // 256..511 index it with tag 0 and never collide with the pinned range.

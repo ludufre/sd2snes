@@ -1,3 +1,4 @@
+// The golden bridge/mapper models and the testbenches these comments cite are not part of this repository.
 // Copyright (c) 2012-2013 Ludvig Strigeus
 // This program is GPL Licensed. See COPYING for the full license.
 //
@@ -8,8 +9,8 @@
 //
 // Vendored from strigeus/fpganes `src/mmu.v` (1757 lines). This file originally
 // contained the `MultiMapper` dispatcher plus EVERY supported mapper (MMC0..MMC5,
-// Rambo1, Mapper13/15/28/34/41/66/68/69/71/79/228/234, NesEvent). Per
-// NES-FPGANES-ANALYSIS.md #5 and NES-CORE-CONTRACT.md #9, Phase -1 only needed to
+// Rambo1, Mapper13/15/28/34/41/66/68/69/71/79/228/234, NesEvent).
+// Phase -1 only needed to
 // exercise CPU+DMA+DMC+mapper 0 (nestest.nes is an NROM/mapper-0 image), so this
 // file keeps ONLY:
 //   - MMC0     (mmu.v:5-21 upstream)   -- trivial NROM fallback, kept as `default`
@@ -362,7 +363,7 @@ module Mapper28(input clk, input ce, input reset,
   // expects 8KB of PRG-RAM at $6000-$7FFF: the tests write their status byte
   // to $6000, the DE B0 61 magic to $6001-6003 and result text to $6004+, and
   // the harness reads the region back too. Mirror MMC1's prg_is_ram mapping
-  // exactly (CART-RAM window at PSRAM 0x3C0000, ANALYSIS SS2.4) for all
+  // exactly (CART-RAM window at PSRAM 0x3C0000) for all
   // mappers this module serves (0/2/3/7/28). Providing RAM where a real board
   // had none is harmless for well-behaved ROMs (they never touch it); a ROM
   // relying on open-bus reads at $6000 would now see RAM instead --
@@ -437,8 +438,8 @@ endmodule
 //        produces => `vram_a10 = chrsel[5]`, upstream's TxSROM `chrsel[7]` one
 //        bit down. It is bit 5 of chr_bank_0/chr_bank_1 shifted by the 2KB pair
 //        form, which is why the snapshot reads chr_bank_{0,1}[4].
-//        DIVERGENCE from NES-MAPPERS-LOTE2.md 1.1, which says the bit is masked
-//        out of the CHR id: the page says the opposite -- `chr_rom_addr =
+//        The bit is NOT masked out of the CHR id: the wiki page says
+//        `chr_rom_addr =
 //        namco108_chrmap(...) & 0xFFFF` KEEPS A15, and "homebrew using this
 //        mapper could use the full 64 KiB". Nothing is masked here; Dragon
 //        Buster's 32KiB image loses the bit through the ordinary size mask.
@@ -469,7 +470,7 @@ endmodule
 //     the guard it controls is constant-true and is pruned to the constant (see
 //     the IRQ block). CONSEQUENCE, by design: the "alternate"/rev-A IRQ test
 //     ROMs (mmc3_test_2/6-MMC3_alt, mmc3_irq_tests/5.MMC3_rev_A) FAIL -- they
-//     are declared expected-fails in run_mmc3.sh / run_mmc3_irq.sh. mapper_flags
+//     are declared expected failures in the MMC3 test runs. mapper_flags
 //     bit [14] (the iNES mirroring bit, which MMC3 ignores because $A000 owns
 //     mirroring) is the natural place to expose the variant one day -- RESERVED,
 //     not used.
@@ -578,8 +579,8 @@ module MMC3(input clk, input ce, input reset,
   // this module and the entire bank/IRQ/mirroring machinery is shared; only
   // the RAM window changes.  NES 2.0 calls it mapper 4 submapper 1 and
   // `mapper_flags` has no submapper field, so nes.c translates it into the
-  // internal byte $F4 -- the mechanism NES-MAPPERS-LOTE2.md 1.3 established.
-  // THREE MIRRORS: src/nes.c, this file and bridge-sim/bridge_sim/mappers.py.
+  // internal byte $F4 (an internal submapper alias).
+  // THREE MIRRORS: src/nes.c, this file and the golden mapper model.
   wire mmc6 = (mnum == 8'hF4);
   reg  m6_rd_hi, m6_wr_hi, m6_rd_lo, m6_wr_lo;
 
@@ -972,7 +973,7 @@ module MMC3(input clk, input ce, input reset,
   // four states where NTARR has three reachable ones.  (0,0) = both halves on
   // page A = 1ScA; (1,1) = 1ScB; (0,1) = CIRAM A10 follows PPU A11 = plain
   // horizontal.  (1,0) is the INVERTED horizontal arrangement and has no code
-  // -- reported as horizontal (documented in NES-MAPPERS-LOTE2.md 1.1; Dragon
+  // -- reported as horizontal (Dragon
   // Buster is the only title and never uses it).  R0.5 is chr_bank_0[4] because
   // the 2KB pair form shifts the register left by one to make the 1KB id.
   wire n95_r0 = chr_bank_0[4];
@@ -994,7 +995,7 @@ module MMC3(input clk, input ce, input reset,
   // horizontal = (0,0,1,1); 0 = A10 follows PPU A10 = vertical = (0,1,0,1).
   // 206/88: the hardwired header bit, same two codes.  154: both halves on the
   // latched page.  95: R0.5 for quadrants 0/1, R1.5 for 2/3 -- the exact
-  // hardware form, lockstep with bridge_sim/mappers.py Mapper95.nt_pages().
+  // hardware form, lockstep with the golden mapper model's Mapper95.nt_pages().
   assign snap_ntpages = m118 ? p118 : !n108 ? (mirroring ? 4'hc : 4'ha)
                       : m95   ? {n95_r1, n95_r1, n95_r0, n95_r0}
                       : m154  ? {4{ss_page}}
@@ -1040,7 +1041,7 @@ endmodule
 // submapper bit in mapper_flags (all 16 are spoken for), so the loader folds
 // (mapper, submapper) into a private byte in the $F0-$FE range that is never a
 // real iNES number. THREE PLACES SHARE THIS TABLE and must move together:
-// this file, src/nes.c and bridge-sim/mappers.py. iNES 1.0 78 (no submapper)
+// this file, src/nes.c and the golden mapper model. iNES 1.0 78 (no submapper)
 // stays Holy Diver, the famous title. On Holy Diver d[3] picks H/V through a
 // 74HC00 mux of PPU A10/A11; on Cosmo Carrier the same latch bit "is connected
 // directly to CIRAM A10, as in AxROM" = one screen A/B.
@@ -1102,9 +1103,8 @@ endmodule
 //                  mapper 185: the override path this would need DOES exist and
 //                  IS live (nes.v `chr_to_ppu = has_chr_from_ppu_mapper ?
 //                  chr_from_ppu_mapper : memory_din_ppu`), it is simply held at
-//                  the inert default by every mapper in this file.  The claim in
-//                  NES-MAPPERS-LOTE1.md 0 that `has_chr_dout` is "not consumed
-//                  by nes.v" no longer holds.
+//                  the inert default by every mapper in this file.
+//                  So `has_chr_dout` IS consumed by nes.v.
 module MapperDiscrete(input clk, input ce, input ppu_ce, input reset,
                       input [31:0] flags,
                       input [15:0] prg_ain, output [21:0] prg_aout,
@@ -1231,7 +1231,7 @@ module MapperDiscrete(input clk, input ce, input ppu_ce, input reset,
       // bank -- and therefore every one of this game's bankswitch instructions
       // -- lives, not what the TAM-S1 decodes; the board has no bus conflicts,
       // so nothing else ever writes cartridge space. The whole $8000-$FFFF
-      // range is what the golden simulator (bridge-sim/mappers.py) implements,
+      // range is what the golden mapper model implements,
       // and RTL and golden diverging is the one failure this project cannot
       // absorb (every byte-exact maptap trace would drift). Widening also
       // cannot break a game the narrow decode would run: the two differ only
@@ -1608,9 +1608,8 @@ endmodule
 //   23: reg A0 = A0|A2, reg A1 = A1|A3      (VRC2b/VRC4f + VRC4e)
 //   25: reg A0 = A1|A3, reg A1 = A0|A2      (VRC2c/VRC4b + VRC4d)
 //
-// NOTE for whoever re-reads the contract: NES-MAPPERS-LOTE3.md 0 writes mapper
-// 25 as "A1|A0 and A0|A1", which is the same term twice and cannot be right.
-// The wiki table above is what is implemented (25 = A1|A3 and A0|A2).
+// NOTE: mapper 25 is NOT "A1|A0 and A0|A1" (the same term twice cannot be
+// right); the wiki table above is what is implemented (25 = A1|A3 and A0|A2).
 //
 // VRC2 vs VRC4: only mapper 22 is treated as a VRC2 here, because the wiki says
 // "the VRC4 is always presumed for these three mappers" (21/23/25).  The VRC2
@@ -2018,7 +2017,7 @@ endmodule
 // four bits back into the protocol's NTARR code.
 //
 // NOT SUPPORTED, and why (both are the same wall -- the sd2snes video bridge
-// only ever sees CIRAM, NES-MAPPERS-LOTE3.md 0):
+// only ever sees CIRAM):
 //   * Namco 163 NAMETABLES FROM CHR-ROM.  A value BELOW $E0 in one of the four
 //     $C000-$DFFF registers selects a 1 KiB page of CHR-ROM as that nametable.
 //     Here the low bit is taken as a CIRAM page regardless, so such a title
@@ -2038,7 +2037,7 @@ endmodule
 // with FIVE-bit bank ids -- all three VRC1 titles carry 128 KiB of CHR, i.e.
 // 32 banks, and the four-bit pair mask NINA-001/Sunsoft-1 use would have hidden
 // half of it from the renderer while the address path still reached it.  That
-// is the Sunsoft-1 failure of NES-MAPPERS-LOTE2.md 5 seen from the other side,
+// is the Sunsoft-1 mask failure seen from the other side,
 // and it is why MultiMapper's pair mask is {chr_mask[3:0], 1'b1}.
 // Because a WINDOW id is ONE BYTE, every window mapper is capped at 256 KiB of
 // CHR; the registers here are sized to match, so nothing can address CHR the
@@ -2136,12 +2135,12 @@ module Mapper1K(input clk, input ce, input reset,
   wire bnd_nobank = m153 | m157;         // CHR-RAM, no CHR select registers
   wire bnd_noram  = bnd & ~m153;         // $6000-$7FFF is the EEPROM port
   wire m32any = m32 | mF1;
-  // ALIAS $F1 (the mechanism NES-MAPPERS-LOTE2.md 1.3 established for $F8 and
+  // ALIAS $F1 (the same mechanism as $F8 and
   // $F4): Major League is a mapper 32 whose board ties CIRAM A10 to +5V and
   // disables the $9000 register entirely, and NES 2.0 assigns it submapper 1.
   // `mapper_flags` has no room for a submapper, so nes.c translates (32, 1)
   // into the internal byte $F1.  THREE MIRRORS: src/nes.c, this file and
-  // bridge-sim/bridge_sim/mappers.py.
+  // the golden mapper model.
 
   // The Namco pair share one decoder: 210 IS a 163 with the IRQ, the nametable
   // selects and the internal RAM removed.
@@ -2606,7 +2605,7 @@ module MultiMapper(input clk, input ce, input ppu_ce, input reset,
                    output reg irq,
                    // sd2snes video-bridge CHR-bank snapshot (molde dbg_cpu:
                    // registered in-core, threaded out through nes.v).  Encodes
-                   // the SAME per-slot state bridge_sim/mappers.py::chr_slots()
+                   // the SAME per-slot state the golden mapper model's chr_slots()
                    // reports (the golden's CMD_CHR_BANK source):
                    //   MMC1 8KB mode: slot0 = chr_bank_0>>1, no slot1;
                    //   MMC1 4KB mode: slot0 = chr_bank_0, slot1 = chr_bank_1;
@@ -2626,7 +2625,7 @@ module MultiMapper(input clk, input ce, input ppu_ce, input reset,
                    // MASKED here exactly like every other tap masks (the
                    // Mapper28 arm's `& chr_mask[1:0]` is the precedent), so the
                    // byte is the physical 1KB bank index the PPU really fetches.
-                   // Lockstep with bridge_sim/mappers.py::Mapper4.chr_windows().
+                   // Lockstep with the golden mapper model's Mapper4.chr_windows().
                    //   chr_snap_win_en    = this mapper publishes a window
                    //                        vector (mappers 4 and 69 -- the
                    //                        bridge uses it as the emission gate
@@ -2637,7 +2636,7 @@ module MultiMapper(input clk, input ce, input ppu_ce, input reset,
                    //                pre-converted in PSRAM vs the converted
                    //                CHR-RAM mirror in WRAM, design SS5.2).
                    //     bits 7:1 = RESERVED, must stay 0.
-                   //   LOCKSTEP with bridge_sim/mailbox.py CHR8_FLAG_CHR_RAM --
+                   //   LOCKSTEP with the golden bridge model's CHR8_FLAG_CHR_RAM --
                    //   the design fixes the SIZE of this byte, not its bits, so
                    //   this is the one field where RTL and golden had to agree
                    //   by hand.  It is a BYTE, not a bit, precisely so a new
@@ -2655,7 +2654,7 @@ module MultiMapper(input clk, input ce, input ppu_ce, input reset,
                    // MMC1/AxROM change mirroring at runtime and the iNES flag
                    // does not reflect it (proven: metroid golden = 1794 V + 6
                    // 1A frames on a header-`h` cart).  Encodes exactly what
-                   // bridge_sim/mailbox.py NTARR_BY_MODE[mapper.mirror_mode]
+                   // the golden bridge model's NTARR_BY_MODE[mapper.mirror_mode]
                    // reports (the golden's FRAME_HDR ntarr source).
                    output reg [1:0]  nt_snap_arr,
                    // sd2snes video-bridge NT-CODE snapshot (Fase 3,
@@ -2693,7 +2692,7 @@ module MultiMapper(input clk, input ce, input ppu_ce, input reset,
   // NOT publish its four pages directly.  Bit-for-bit the classic table:
   // 1A = all quadrants page 0, 1B = all page 1, V = A10 follows PPU A10
   // (0,1,0,1), H = A10 follows PPU A11 (0,0,1,1).  Lockstep with
-  // bridge_sim/mappers.py NTCODE_BY_MODE.
+  // the golden mapper model's NTCODE_BY_MODE.
   function [3:0] ntcode_of;
     input [1:0] mc;
     case (mc)
@@ -3092,7 +3091,7 @@ module MultiMapper(input clk, input ce, input ppu_ce, input reset,
       // id has no bit -- while the VRC1's five-bit id needs it: on a 128 KiB
       // board (all three VRC1 titles) the old mask would have cut bank 16-31
       // out of the tap while the address path still reached them, which is the
-      // Sunsoft-1 failure of NES-MAPPERS-LOTE2.md 5 in the other direction.
+      // Sunsoft-1 mask failure in the other direction.
       else if (tap_pair) begin
         chr_snap_s1_present <= 1'b1;
         chr_snap_s0_bank    <= {3'b000, pair0_src & {chr_mask[3:0], 1'b1}};

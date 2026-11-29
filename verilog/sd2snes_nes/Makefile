@@ -5,8 +5,8 @@ CORE = nes
 # sgb.v/sgb_cpu.v/sgb_icd2.v/cheat.v are replaced by the vendored+pruned
 # fpganes core (nes.v/cpu.v/MicroCode.v/ppu.v/apu.v/mmu.v/compat.v) plus the
 # sd2snes plumbing adapter (nes_wrap.v). Not yet run through the real build
-# (`make -C _repo/verilog/sd2snes_nes CONFIG=...`) -- Phase -1's gate is the
-# iverilog testbench in tb/, not synthesis. See the Phase -1 report for what
+# (`make -C verilog/sd2snes_nes CONFIG=...`) -- Phase -1's gate is an iverilog
+# testbench (not part of this repository), not synthesis. See the Phase -1 report for what
 # is unvalidated here (COMMON_IP dropped dec_table/vram/oam/hram/row_buf,
 # which were the SGB video/VRAM/OAM/HRAM pipeline, not applicable to a
 # CPU-only core).

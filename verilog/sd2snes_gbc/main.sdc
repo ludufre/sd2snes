@@ -25,6 +25,8 @@
 ## DEVICE  "EP4CE15F17C8"
 ##
 
+# Section numbers of the core contract refer to design notes that are not part of this repository.
+
 
 #**************************************************************
 # Time Information
@@ -105,7 +107,7 @@ set_false_path  -from  [get_clocks {SPI_SCK}]  -to  [get_clocks {snes_pll|altpll
 # BEFORE the GB core leaves reset and is never touched again while the core
 # runs.  The word is therefore stable for the core's whole runtime and has no
 # synchronous timing relationship to the enable-gated captures inside it.
-# OPERATIONAL CONTRACT this false path encodes (GBC-CORE-CONTRACT.md
+# OPERATIONAL CONTRACT this false path encodes (core contract
 # invariant 2): the firmware must never re-program CHIPFEAT while the GBC core
 # is running.  Modelled on sd2snes_a26/main.sdc:137 and sd2snes_nes.
 # NOTE post-STA: check main.sta.rpt for Warning 332049/332174 pointing at this

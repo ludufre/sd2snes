@@ -1,6 +1,6 @@
 ; SPDX-License-Identifier: GPL-2.0-only
 ; Projeto: AndinhoNFS - STormNes (GPL-2.0-only)
-; gerado por player/gen_font.py -- nao editar
+; gerado por snes/nesmk2/gen_font.py -- nao editar
 FontTiles:
     db $00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00   ; ' '
     db $10,$00,$10,$00,$10,$00,$10,$00,$10,$00,$00,$00,$10,$00,$00,$00   ; '!'

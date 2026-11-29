@@ -142,7 +142,7 @@ ir_animate:
                                         ;   ON *inside the colour window only* -> BLACK outside. Colour
                                         ;   window = INSIDE the circle (above), so main is ON inside the
                                         ;   circle and black outside -- solid (colour window is 256-pos,
-                                        ;   §19.2, no hi-res dither). CGRAM 0 is NOT blacked -> the
+                                        ;   section 19.2, no hi-res dither). CGRAM 0 is NOT blacked -> the
                                         ;   gradient backdrop stays alive and shows through INSIDE the
                                         ;   shrinking circle (the "original menu background inside the
                                         ;   black circle" the user asked for).

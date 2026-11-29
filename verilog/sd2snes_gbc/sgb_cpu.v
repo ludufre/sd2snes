@@ -1,5 +1,6 @@
 `timescale 1ns / 1ps
 //////////////////////////////////////////////////////////////////////////////////
+// Section numbers of the core contract refer to design notes that are not part of this repository.
 // Company:
 // Engineer:
 //
@@ -60,7 +61,7 @@ module sgb_cpu(
   output        PPU_VSYNC_EDGE,
   output        PPU_HSYNC_EDGE,
   output        PPU_LCD_ON,
-  // C6 (GBC-CORE-CONTRACT.md section 14.4): the LCD picture, one pixel per
+  // C6 (core contract section 14.4): the LCD picture, one pixel per
   // dot, in CGB colour and with the CGB BG/OBJ priority resolved.  C6_PX_VALID
   // is a one CLK pulse a few cycles after the dot that output the pixel.
   output        C6_PX_VALID,
@@ -72,7 +73,7 @@ module sgb_cpu(
   output        CGB_COMPAT,        // KEY0[3:2] != 0 -> DMG compatibility mode
   output [2:0]  CGB_SVBK,          // SVBK[2:0], raw (0 still means bank 1)
 
-  // Bridge taps (GBC-CORE-CONTRACT.md sections 5-8).  Nothing in this module
+  // Bridge taps (core contract sections 5-8).  Nothing in this module
   // reads any of them back; they exist so gbc_bridge.v can build the dirty
   // accumulator, the LY=0 snapshot and the mid-frame log without reaching into
   // the CPU's hierarchy.
@@ -862,7 +863,7 @@ assign TAP_CRAM_IDX  = cram_a_index;
 assign TAP_CRAM_DATA = reg_wr_data_r;
 
 //-------------------------------------------------------------------
-// Mid-frame write log tap (GBC-CORE-CONTRACT.md section 8)
+// Mid-frame write log tap (core contract section 8)
 //-------------------------------------------------------------------
 
 // Every write the GAME makes to a register the SNES re-render cannot express

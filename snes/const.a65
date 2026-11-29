@@ -1277,7 +1277,7 @@ mdesc_link_led          .byt "The light on the sd2snes+ Link: A turns it on or o
 ; measured its NAT (link.a65 lk_nat_desc): "<mdesc_link_natwifi>. NAT: <type>", for an open one how
 ; the Link opened its port, and CGNAT.  mdesc_link_natwifi is a short form of mdesc_wifi_row: with
 ; the longest type, " (NAT-PMP)" and ", CGNAT" the whole text must fit TWO lines of 48 columns,
-; wrapped word by word (the box of a full Link submenu; the Ciclone test checks every language).
+; wrapped word by word (the box of a full Link submenu; a test checks every language).
 ; The methods are the same in every language.
 mdesc_link_natwifi      .byt "The Link's network: status, scan, connect, forget", 0
 text_link_nat           .byt ". NAT: ", 0

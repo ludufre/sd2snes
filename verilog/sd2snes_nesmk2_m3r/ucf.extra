@@ -23,7 +23,7 @@ TIMESPEC TS_nes_eng   = FROM "nes_eng" TO "nes_eng" 40 ns;        # motor do APU
 TIMESPEC TS_nes_s2e   = FROM "nes_slow" TO "nes_eng" 40 ns;       # estado travado no ce -> motor (consumido >= 4 clk depois)
 TIMESPEC TS_nes_e2s   = FROM "nes_eng" TO "nes_slow" 150 ns;      # saidas do motor (status, saidas de canal, dmc_req): lidas no ce seguinte, >= 17 clk apos o fim dos slots
 
-# SRAM U511: LOCs de sd2snes_base/main.ucf (comentados la'; conferidos contra o netlist RevF: out/nes_fase2.txt)
+# SRAM U511: LOCs de sd2snes_base/main.ucf (comentados la'; conferidos contra o netlist RevF)
 NET "RAM_DATA[0]" IOSTANDARD = LVCMOS33;
 NET "RAM_DATA[0]" DRIVE = 8;
 NET "RAM_DATA[0]" LOC = P26;

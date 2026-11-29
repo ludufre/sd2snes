@@ -15,7 +15,7 @@
 //   clocks to answer, so all read data is REGISTERED IN CLK and muxed after
 //   (the block RAM rule, and what the core samples at the enabled edge).
 //   The core's own DIHOLD is the memory data register that upstream expects
-//   the outside world to provide -- see arlet/README.txt, local change 2.
+//   the outside world to provide -- see arlet/cpu.v, local change 2.
 //
 //   Bus strobes are the LEVEL of WE/~WE qualified by the enable, never an edge:
 //   WE stays high for two or three consecutive cycles in JSR/BRK, and an edge

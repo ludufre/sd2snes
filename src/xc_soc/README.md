@@ -6,7 +6,7 @@ Xeno Crisis ships on a SNES cartridge with an RP2040 coprocessor. The sd2snes co
 and no PIO/DMA; this folder fills those gaps. It builds **`xc_soc.bin`**, which contains no game code or data.
 
 **Use:** copy `xc_soc.bin` to `/sd2snes/` with the firmware; mk2 and mk3 use the same file. **It must come from the
-same build as the firmware** (`src/obj-<config>/`); the loader (`src/xc_load.c`) refuses a mismatch and
+same build as the firmware** (`src/obj-<config>/`); the loader (`src/xc.c`) refuses a mismatch and
 `xc_debug.txt` says why.
 
 ## Contents

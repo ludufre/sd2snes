@@ -194,7 +194,7 @@ snes/onboarding/onb_cjk_sheets_zh.a65
 
 __pycache__
 *.sample
-# the CJK languages' game-text fonts (build.sh fetches them with the menu)
+# the CJK languages' game-text fonts (the release build ships them with the menu)
 bin/*.fnt
 
 # NES renderer: measurement build tree (make -C snes/nes perf)

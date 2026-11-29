@@ -5,7 +5,7 @@
 // endereco/rolagem (v, t, x, w), nametables (2 KB, espelhamento fixo), paletas, OAM, contador de linha/ciclo do PPU,
 // flag de vblank e NMI.  NAO gera pixels e NAO le CHR (leituras de $2007 em $0000-$1FFF devolvem 0).
 //
-// Escrito do zero para este projeto a partir da documentacao publica (NESdev wiki; copias em ref/web/).  Cada regra leva
+// Escrito do zero para este projeto a partir da documentacao publica (NESdev wiki).  Cada regra leva
 // "FONTE:" com a pagina.  Nenhum codigo de terceiros (fpganes, Mesen, MiSTer) foi copiado.
 //
 // Tempo: `ce` = um ciclo de CPU; o PPU avanca 3 pontos por ce.
@@ -27,7 +27,7 @@
 //             FONTE: PPU_registers ("ignores writes to most registers (specifically $2000, $2001, $2005 and $2006) until
 //             reaching the pre-render scanline of the next frame").
 //
-// Rolagem (v/t/x/w).  FONTE: PPU_scrolling (ref/web/nes_PPU_scrolling.html):
+// Rolagem (v/t/x/w).  FONTE: PPU_scrolling:
 //   $2000 w: t[11:10] = d[1:0]                      $2005 w1: t[4:0]=d[7:3], x=d[2:0]; w2: t[14:12]=d[2:0], t[9:5]=d[7:3]
 //   $2006 w1: t[13:8]=d[5:0], t[14]=0; w2: t[7:0]=d; v=t                     $2002 leitura zera w
 //   com imagem ligada: ponto 256 -> incrementa Y de v ("Y increment"); ponto 257 -> v[10], v[4:0] = t[10], t[4:0];
@@ -231,7 +231,7 @@ module nes_ppu_mirror #(
 
 
   // ---- avaliador exato do sprite 0 (opcao B, parte minima) ------------------------------------------------------
-  // FONTE: PPU_OAM "Sprite 0 hits" (ref/web/nes_PPU_OAM.html): hit quando um pixel opaco do sprite 0 (indice de cor != 0 no padrao do CHR) cobre um pixel
+  // FONTE: PPU_OAM "Sprite 0 hits": hit quando um pixel opaco do sprite 0 (indice de cor != 0 no padrao do CHR) cobre um pixel
   // opaco do fundo; nao ocorre com fundo ou sprites desligados, em x=0..7 se o recorte da esquerda esta' ligado (PPUMASK bit 1 ou 2 = 0), em x=255, nem
   // em pixel transparente; paleta e prioridade sao irrelevantes; "Sprite data is delayed by one scanline" (linha do sprite = Y+1+fileira).
   // Estrategia: no ponto ~258 da linha L-1 (v ja' e' o da linha L apos a copia horizontal do ponto 257), le 2 bytes de padrao do sprite e os 2 tiles de fundo que
@@ -357,7 +357,7 @@ module nes_ppu_mirror #(
 
 
   // ---- flag de overflow de sprites ($2002 bit 5) --------------------------------------------------------------
-  // FONTE: NESdev wiki PPU_sprite_evaluation (copia em ref/web): em cada linha visivel a avaliacao le' a OAM nos ciclos 65..256 (um passo = 2 ciclos: leitura nos impares,
+  // FONTE: NESdev wiki PPU_sprite_evaluation: em cada linha visivel a avaliacao le' a OAM nos ciclos 65..256 (um passo = 2 ciclos: leitura nos impares,
   // acao nos pares); ate' 8 sprites no alcance sao copiados; depois, so' para o flag, a avaliacao testa OAM[n][m] como Y e, se fora do alcance, incrementa n E m (o "bug" diagonal).
   // Aqui o resultado da linha e' calculado em alguns clk logo no inicio da linha (a OAM nao muda durante a imagem) e o flag liga no ponto 66 + 2*t do passo t.
   localparam [2:0] O_IDLE = 3'd0, O_RD = 3'd1, O_EV = 3'd2, O_RW = 3'd3;   // O_RW: saida da OAM registrada (timing, 2026-11-11: BRAM -> comparacao -> on/ovf nao cabia em 1 clk)

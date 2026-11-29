@@ -1,27 +1,27 @@
 #!/usr/bin/env python3
-"""Conversor de referência CHR NES -> formato de tile SNES (contrato da Fase 1 do core NES).
+"""Reference converter from NES CHR to the SNES tile format (CHR conversion contract of the NES core).
 
-Este arquivo é o CONTRATO canônico da conversão de tiles entre o firmware MCU (src/nes.c,
-implementação em C, grava as regiões pré-convertidas na PSRAM no load) e o harness do
-renderer 65816 (nes-tests/renderer-harness/, gera fixtures). Qualquer implementação em
-outra linguagem TEM que produzir bytes idênticos aos desta.
+This file is the canonical CONTRACT of the tile conversion between the MCU firmware (src/nes.c,
+the C implementation, which writes the pre-converted regions into PSRAM at load time) and the
+65816 renderer's test harness (which generates fixtures). Any implementation in
+another language MUST produce bytes identical to this one.
 
-Formatos (ver NES-BRIDGE-SPEC.md §2.4 e errata §13.2):
-- Tile NES 2bpp (16 B): bytes 0..7 = plano 0 (linhas 0..7), bytes 8..15 = plano 1.
-- Tile SNES 2bpp (16 B): por linha r, byte[2r] = plano 0, byte[2r+1] = plano 1 (intercalado).
-  Usado pelas BGs em Mode 0 (BG 2bpp — 1:1 em tamanho com o NES).
-- Tile SNES 4bpp (32 B): bytes 0..15 = pares plano0/plano1 por linha (igual ao 2bpp),
-  bytes 16..31 = pares plano2/plano3 por linha, SEMPRE ZERO (o NES só tem 2 planos).
-  Usado pelos OBJ (sprites SNES são sempre 4bpp — 2x o tamanho do tile NES).
+Formats:
+- NES 2bpp tile (16 B): bytes 0..7 = plane 0 (rows 0..7), bytes 8..15 = plane 1.
+- SNES 2bpp tile (16 B): for row r, byte[2r] = plane 0, byte[2r+1] = plane 1 (interleaved).
+  Used by the BGs in Mode 0 (2bpp BG -- same size as the NES tile).
+- SNES 4bpp tile (32 B): bytes 0..15 = plane0/plane1 pairs per row (same as 2bpp),
+  bytes 16..31 = plane2/plane3 pairs per row, ALWAYS ZERO (the NES has only 2 planes).
+  Used by the OBJs (SNES sprites are always 4bpp -- 2x the size of the NES tile).
 
-Regiões PSRAM de destino (gravadas pelo MCU no load; ver NES-CORE-CONTRACT.md §10):
-  0x500000+ = CHR inteira convertida p/ SNES 2bpp (BG)   [tamanho == CHR NES]
-  0x600000+ = CHR inteira convertida p/ SNES 4bpp (OBJ)  [tamanho == 2x CHR NES]
-(0x400000 é o breadcrumb NESL da Fase 0 — NÃO usar; supersede o "ex. 0x400000+" da spec §3.2.)
+Destination PSRAM regions (written by the MCU at load time):
+  0x500000+ = the whole CHR converted to SNES 2bpp (BG)   [size == NES CHR]
+  0x600000+ = the whole CHR converted to SNES 4bpp (OBJ)  [size == 2x NES CHR]
+(0x400000 is the NESL verification breadcrumb -- do NOT use it.)
 
-Uso CLI:
-  nes_chr_convert.py entrada.chr saida.bin --bpp 2|4
-  nes_chr_convert.py rom.nes saida.bin --bpp 2 --from-ines   (extrai a CHR do .nes antes)
+CLI usage:
+  nes_chr_convert.py input.chr output.bin --bpp 2|4
+  nes_chr_convert.py rom.nes output.bin --bpp 2 --from-ines   (extracts the CHR from the .nes first)
 """
 import argparse
 import sys

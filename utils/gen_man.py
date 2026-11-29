@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate a .man in-game Manual/Guide asset for the sd2snes+ Manual viewer.
 
-CICLO 2 CONTRATO RECONCILIADO (IN-GAME-MENU-PLANO.md): version byte stays 1
+Reconciled format: version byte stays 1
 FOREVER pre-release (the LAYOUT is free to change -- it's just regenerated
 assets, never a "v2" in name/byte). This encodes the reconciled format:
   - header 40B (was 16B): adds flags (zoom bit), zoom_nblocks, and a 24B

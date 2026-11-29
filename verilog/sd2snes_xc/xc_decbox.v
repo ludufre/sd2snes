@@ -2,7 +2,7 @@
 //////////////////////////////////////////////////////////////////////////////////
 // xc_decbox: Opus decode mailbox between the soft CPU (Xeno Crisis mixer) and the sd2snes MCU.
 //
-// Soft-core side (word registers, see mixer/xc_soc.h; byte offsets in a 4 KB window):
+// Soft-core side (word registers, see src/xc_soc/xc_soc.h; byte offsets in a 4 KB window):
 //   0x000 CTRL   write: bit0 submit job, bit1 ack result, bit2 request decoder reset
 //                read:  bit0 job pending, bit1 result ready, bit2 reset pending
 //   0x004 LEN    packet length in bytes (<= 1536)
@@ -12,7 +12,7 @@
 //   0x800-0xF7F  PCM (read), 480 words: one stereo sample (L low, R high) per word
 //   Reads take one extra cycle (block RAM): `ready` answers the soft core's bus.
 //
-// MCU side (driven by mcu_cmd.v from the XCA_* SPI commands, see mcu/xc_audio.h):
+// MCU side (driven by mcu_cmd.v from the XCA_* SPI commands, see src/xc.h):
 //   mcu_status = {reset pending, job pending}, mcu_len
 //   mcu_pkt_start / mcu_pkt_rd: read packet bytes from 0 (mcu_pkt_data valid the cycle after mcu_pkt_rd)
 //   mcu_pcm_start / mcu_pcm_wr + mcu_pcm_data: write PCM bytes from 0

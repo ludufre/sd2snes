@@ -10,7 +10,7 @@
 ; Layout v1.1 (documentado p/ leitura; os enderecos REAIS vem do '*=' abaixo
 ; -- nao hardcode em outro lugar, referencie sempre pelo rotulo; os UNICOS
 ; enderecos espelhados fora sao os breadcrumbs/magic do harness, lidos do
-; link log e mantidos em run_harness.py/harness_main.a65):
+; link log e mantidos no harness):
 ;   $7F0000  nes_mailbox_buf        8192B  drain da janela $6000-$7FFF (so device)
 ;   $7F2000  nes_nametable_shadow   2048B  CIRAM FISICA inteira (2 bancos, v1.1)
 ;   $7F2800  nes_tilemap_shadow     4096B  BG1 2 screens SNES (2x 32x32 words)
@@ -35,7 +35,7 @@
 ;                                          != 0, que mora no bloco chrw (esse
 ;                                          sim zerado pelo boot)
 ;   $7F7FE0  (harness-only) magic do modo PPU-suja + breadcrumb -- ver
-;            harness_main.a65/run_harness.py (fora deste arquivo de proposito)
+;            o harness (que nao faz parte deste repositorio)
 
 ; NOTA: o ponteiro de leitura indireta-longa (nes_parse_ptr/_bank/_len/
 ; _consumed) mora em nes_data_zp.a65 (banco $00 de verdade), NAO aqui --
@@ -85,7 +85,7 @@ nes_pal_dirty        .byt 0   ; !=0 -> CMD_PALETTE(_FULL) presente neste frame
 nes_frame_valid      .byt 0   ; !=0 -> parse do frame corrente terminou sem abortar
 
 ; --- handshake do transporte DEVICE (control block $2BD0 -- realocado de
-;     $2A00, ver nota do NES_CB_BASE em nes_equates.i65; NES-BRIDGE-SPEC SS3.3) ---
+;     $2A00, ver nota do NES_CB_BASE em nes_equates.i65) ---
 nes_dev_last_seq     .word 0  ; ultimo NES_FRAME_SEQ ja consumido (espelha NES_FRAME_ACK)
 nes_dev_pad1_state   .word 0  ; latch anti-refire do IGR de pad (nes_dev_igr_check):
                               ; !=0 = combo ja disparado neste hold; nasce ARMADO no
@@ -93,7 +93,7 @@ nes_dev_pad1_state   .word 0  ; latch anti-refire do IGR de pad (nes_dev_igr_che
 nes_dev_pad2_state   .word 0  ; reservado (nunca lido; manter p/ nao deslocar os
                               ; enderecos do harness abaixo)
 
-; --- handshake do transporte HARNESS (nes-tests/renderer-harness/) ---
+; --- handshake do transporte HARNESS ---
 nes_harness_next_idx .word 0  ; proximo indice de frame embutido a aplicar (0-based)
 nes_harness_applied  .word $ffff ; breadcrumb: indice do ULTIMO frame aplicado
                                   ; (lido pelo host do harness via socket bsnes-plus;
@@ -220,7 +220,7 @@ nes_hdma_sel         .byt 0  ; ultimo buffer usado pelo decode (toggle)
 ; nes_dev_last_seq APOS o process -> ACK == drain-seq (nunca uma releitura de
 ; NES_FRAME_SEQ pos-process, a causa-raiz da perda de deltas de nametable).
 ; Adicionado AQUI no FIM (convencao data.a65: nunca deslocar var existente --
-; run_harness.py hardcoda nes_harness_applied/step_req).
+; o harness hardcoda nes_harness_applied/step_req).
 nes_dev_drain_seq    .word 0
 
 ; --- OBSOLETO (v1.5.0, Sintoma A): o COMMIT GATE de 1 slot que serializava
@@ -342,7 +342,7 @@ nes_oam_hi_zero .byt 0       ; 32B de ZEROS (boot zera; ninguem escreve) --
 ; ============================================================
 ; v2.2 -- CHR RECONCILIADOR (CMD_CHR_STATE; ver nes_render.a65 nes_chr_*).
 ; PINADO em $7F4400 (acima do fim do fb ping-pong; NUNCA desloca
-; nes_harness_applied/step_req $7F3AB5/$7F3AB9 hardcoded no run_harness.py).
+; nes_harness_applied/step_req $7F3AB5/$7F3AB9 hardcoded no harness).
 ; Estado = par-alvo por REGIAO de VRAM (ids 4K; 8K bank B = par 2B/2B+1) +
 ; 2 loaders por METADE + staging NMI. Zerado no nes_boot_init. Acesso do
 ; codigo (banco 0) SEMPRE long (@). Offsets +$10..+$15 (base banks/addrs)
@@ -396,7 +396,7 @@ nes_chr_dma_count   .word 0
 ; v2.3 -- RASTER-SPLIT de CHR (CMD_CHR_SPLITS $13; ver nes_render.a65
 ; nes_chr_handle_splits). PINADO em $7F4450 (a faixa $7F4442-$7F444F fica
 ; de folga do bloco $7F4400; NUNCA desloca nes_chr_dma_count $7F4440 nem os
-; hardcodes $7F3AB5/$7F3AB9 do run_harness.py). Acesso do codigo (banco 0)
+; hardcodes $7F3AB5/$7F3AB9 do harness). Acesso do codigo (banco 0)
 ; SEMPRE long (@) -- sem o @ o snescom monta ABSOLUTO contra o DBR (open
 ; bus) e o sneslink linka SEM ERRO (foi o bug que desarmou a histerese
 ; inteira do split de scroll na v1.5.0).
@@ -447,7 +447,7 @@ nes_chdma_live     .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
 ; v2.2-lite -- CHR-RAM (mapper 2/7): SHADOW + FILA DE STAGE do CMD_CHR_RUN
 ; ($41). Controle PINADO em $7F44B0 (logo apos o nes_chdma_live; NUNCA
 ; desloca nes_chr_dma_count $7F4440 nem os hardcodes $7F3AB5/$7F3AB9 do
-; run_harness.py). Acesso do codigo (banco 0) SEMPRE long (@).
+; harness). Acesso do codigo (banco 0) SEMPRE long (@).
 ;
 ; POR QUE ESTE DESENHO (revisao W10b -- o anterior estava ERRADO):
 ; a 1a versao aplicava o payload CRU por "plane-DMA" (2 DMAs de <=8 B por
@@ -517,12 +517,12 @@ nes_chrq_fbwait  .byt 0    ; +$08: vblanks em que o forced-blank ficou barrado
 nes_chrq_pad0    .byt 0    ; +$09
 ; ---- W19: guarda de re-entrancia da NMI + cursor do rebuild FATIADO ----
 ; ANCORADOS EM ENDERECO FIXO DE PROPOSITO.  Como declaracao FLUTUANTE eles
-; ja' foram perdidos uma vez (o arquivo e' reescrito por mais de uma frente;
+; ja' foram perdidos uma vez (o arquivo e' reescrito com frequencia;
 ; nes_render/nes_snes continuaram referenciando e o sneslink EMITE A ROM com
 ; o simbolo indefinido -- o cursor foi parar num endereco nao resolvido e o
 ; rebuild fatiado nunca convergia, com (a)/(b) verdes).  Endereco fixo torna
 ; a classe impossivel.
-; *** LOCKSTEP DECLARADO: nes/tests/renderer-harness/run_chrram_gate.py ***
+; *** LOCKSTEP DECLARADO: o gate de CHR-RAM do harness ***
 ;     (W_NMI_BUSY = $7F44BA, W_CHRQ_RB_T = $7F44BB)
 *= $7F44BA
 nes_nmi_busy     .byt 0    ; +$0A: 1 = NMI em curso. A NMI e' RE-ENTRAVEL (nada
@@ -552,7 +552,7 @@ nes_chrq_bmax    .word 0   ; +$0E: maior bacc ja visto
 ; v2.3w -- RECONCILIADOR DE JANELAS DE 1KB (CMD_CHR_STATE8 $14 +
 ; CMD_CHR_SPLITS8 $15, mapper 4/MMC3). PINADO em $7F4500 (o bloco da fila de
 ; CHR-RAM acaba em $7F44CF; NUNCA desloca nes_chr_dma_count $7F4440, as
-; tabelas chdma_* $7F4480+ nem os hardcodes $7F3AB5/$7F3AB9 do run_harness).
+; tabelas chdma_* $7F4480+ nem os hardcodes $7F3AB5/$7F3AB9 do harness).
 ; Acesso do codigo (banco 0) SEMPRE long (@).
 ;
 ; POR QUE ESTE MAPA (regras que ele codifica):
@@ -818,7 +818,7 @@ nes_oam_park .byt 0          ; 256B -- pagina escondida estatica (Y=$F0)
 ; proximo uso de WRAM e' $7F8000). ENDERECO FIXO pelo mesmo motivo do
 ; nes_nmi_busy/nes_chrq_rb_t: sao gates LIDOS-ANTES-DE-ESCRITOS, o
 ; clear_wram enche a WRAM de $55, e o gate os sonda por endereco.
-; *** LOCKSTEP DECLARADO: nes/tests/renderer-harness/run_chrram_gate.py
+; *** LOCKSTEP DECLARADO: o gate de CHR-RAM do harness
 ;     (W_CHRFD_MODE = $7F4900) ***
 ;
 ; INVARIANTES (as duas que autorizam o passe a usar o BUFFER 0 como
@@ -958,8 +958,8 @@ nes_tm_rs       .word 0    ; v2.9b: inicio da linha corrente do conversor
 ; WRAM de $55 -- todas sao zeradas explicitamente no boot.  O bloco
 ; anterior (chrfd + tm) termina em $7F4926, entao $7F4930 esta' livre com
 ; folga; o proximo uso de WRAM e' $7F8000.
-; *** LOCKSTEP DECLARADO: frenteF/GATE/run_chrram_gate_f.py e
-;     frenteF/GATE/dbg_probe.py (W_DBG_BADRUN = $7F4930) ***
+; *** LOCKSTEP DECLARADO: o gate de CHR-RAM e a sonda de debug do
+;     harness (W_DBG_BADRUN = $7F4930) ***
 ;
 ; O QUE CADA UMA RESPONDE:
 ;   badrun/badop -- o residual "(203,10)" da v2.7: o renderer CHEGA a ver

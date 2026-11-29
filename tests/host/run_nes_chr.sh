@@ -5,7 +5,7 @@
 # zero hardware deps) into a small CLI, mirrors it against the canonical
 # reference utils/nes_chr_convert.py over a corpus of tiles/CHR blobs, and
 # requires byte-identical output (cmp) for both --bpp 2 and --bpp 4 on
-# every corpus item. See NES-CORE-CONTRACT.md Sec. 10.5 and src/nes_chr.h.
+# every corpus item. See src/nes_chr.h.
 #
 # Fase 2.2-lite (CHR-RAM) adds a SECOND path to the same contract: the
 # renderer no longer receives pre-converted CHR for mapper 2/7 -- it takes raw
@@ -126,16 +126,19 @@ rnd2 = random.Random(0x7E7E5713)
 with open(f"{out}/synthetic_32k_4bank.chr", "wb") as f:
     f.write(bytes(rnd2.randrange(256) for _ in range(2048 * 16)))
 
-# 5) Real CHR-ROM from a small .nes: reuse nes-tests/nestest.nes (read-only;
-#    owned by another agent's fixtures, never modified here). NROM, 1x8KB
-#    CHR bank -- exercised via --from-ines on both sides so the iNES
-#    extraction logic itself is cross-checked too, not just the tile math.
-nestest = os.path.join(repo_root, "..", "nes-tests", "nestest.nes")
-if os.path.exists(nestest):
+# 5) Real CHR-ROM from a small .nes: nestest.nes from $NES_TESTS (the same
+#    directory run_nsf.sh uses; not part of this repository, read-only).
+#    NROM, 1x8KB CHR bank -- exercised via --from-ines on both sides so the
+#    iNES extraction logic itself is cross-checked too, not just the tile math.
+nes_tests = os.environ.get("NES_TESTS", "")
+nestest = os.path.join(nes_tests, "nestest.nes") if nes_tests else ""
+if nestest and os.path.exists(nestest):
     with open(f"{out}/nestest_source.txt", "w") as f:
         f.write(os.path.abspath(nestest) + "\n")
 else:
-    print(f"WARNING: {nestest} not found, skipping real-ROM corpus item")
+    if os.path.exists(f"{out}/nestest_source.txt"):
+        os.remove(f"{out}/nestest_source.txt")  # a stale one from an earlier run
+    print("SKIP: real-ROM corpus item (fixture not part of this repository, set NES_TESTS to run)")
 
 print("corpus generated in corpus_chr/")
 EOF
@@ -301,8 +304,8 @@ render_skip() { # <motivo>
   if [ "$NES_REQUIRED" != "0" ]; then
     echo "FAIL: $1" >&2
     echo "      NES_BIN_REQUIRED is set, so not executing the renderer is a failure." >&2
-    echo "      Rode ./build.sh (que builda snes/nes no servidor e traz misc/nes_snes.{bin,map})," >&2
-    echo "      ou aponte \$NES_SNES_BIN/\$NES_SNES_MAP para um par valido." >&2
+    echo "      Run the release build (it builds snes/nes and fetches misc/nes_snes.{bin,map})," >&2
+    echo "      or point \$NES_SNES_BIN/\$NES_SNES_MAP to a valid pair." >&2
     fail=$((fail+1))
     return 1
   fi

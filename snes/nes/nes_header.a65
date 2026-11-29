@@ -8,7 +8,7 @@
 ; snes/boot/header.a65 vs snes/boot/main.a65: header pequeno e pinado
 ; perto dos vetores, o resto sem '*=' pro linker posicionar livre).
 ;
-; MESMO layout de utils/gen_nes_snes_stub.py (a Fase 0), validado por
+; MESMO layout do stub da Fase 0, validado por
 ; nes_update_romprops (src/memory.c): mapper LoROM, <=512KB, sem SRAM.
 ; romsize/checksum aqui sao PLACEHOLDER -- gen_lorom.py (Makefile) os
 ; corrige no arquivo final de 32KB (sneslink so' enxerga o dump linear de

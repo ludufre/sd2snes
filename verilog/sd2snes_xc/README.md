@@ -29,7 +29,7 @@ the SNES are still unconstrained, so a change to this core needs a test on more 
 - Music: an MSU-1 pack next to the ROM (`<rom>.msu` + `<rom>-1..26.pcm`, [`MSU1_PACK.md`](MSU1_PACK.md)). This
   firmware has no Opus decoder on any board, so without a pack the game runs with its sound effects only (on the
   Mk.III the mixer's music packets are answered as "not decoded").
-- Firmware built with `XC_DEBUG=1` (`make XC_DEBUG=1`, or `XC_DEBUG=1 ./build.sh`) writes a soft CPU halt to
+- Firmware built with `XC_DEBUG=1` (`make XC_DEBUG=1`) writes a soft CPU halt to
   `/sd2snes/xc_debug.txt` (code and address) when the game is left; the default build leaves it out.
 
 ## Design

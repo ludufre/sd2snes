@@ -2,7 +2,7 @@
 // Creditos: base sd2snes (ikari / mrehkopf); base brasileira e firmware sd2snes v1.11.2-br (ludufre); referencia tecnica: NESdev wiki; AndinhoNFS / STorm.
 // Projeto: AndinhoNFS - STormNes (GPL-2.0-only)
 //
-// (FDS) COPIA da pv6c ALTERADA (marco 3): porta de leitura de CHR-ROM retirada (chr_en/chr_a/chr_d/chr_ok/chr_present).  Ver docs/ORIGEM_COPIA.md.
+// (FDS) COPIA da pv6c ALTERADA (marco 3): porta de leitura de CHR-ROM retirada (chr_en/chr_a/chr_d/chr_ok/chr_present).
 // nes_xlat.v -- tradutor NES -> formato SNES (opcao C minima, NROM/CHR-ROM e CHR-RAM): reune nes_xl_chr (conversao do CHR), nes_xl_tmap (mapa de tiles incremental) e
 // nes_xl_frame (OAM, paletas, rolagem por linha, cabecalho, triplo buffer) e um arbitro de escrita para a PSRAM.  Escrito do zero; o PRINCIPIO (o FPGA grava tudo ja' no
 // formato do SNES e o SNES so' faz DMA/HDMA, com triplo buffer e trava) vem do STorm2600 (mesmo autor).
@@ -21,8 +21,8 @@ module nes_xlat #(
   parameter [23:0] STATIC = 24'h398000,
   parameter PAL_HEX       = "nes_pal.hex",
   parameter RC_EN         = 0,             // 1 = banco de CHR-ROM comutavel (reconversao + descarte do quadro sem tiles novos)
-  parameter AB            = 1,             // (pv5) cinza/enfase por linha (faixa B); a m3v desliga (nenhum dos 39 jogos usa: out/triagem/censo_efeitos.csv)
-  parameter FX            = 1,             // 1 = paleta no meio do quadro e cinza/enfase por linha (desligados nas familias k1/k2: decisao do usuario, censo out/triagem/censo_efeitos.csv)
+  parameter AB            = 1,             // (pv5) cinza/enfase por linha (faixa B); a m3v desliga (nenhum dos 39 jogos usa)
+  parameter FX            = 1,             // 1 = paleta no meio do quadro e cinza/enfase por linha (desligados nas familias k1/k2: decisao do usuario, pelo censo dos jogos)
   parameter CK_EN         = 0              // 1 = cache de bancos de CHR: CHR-ROM inteiro convertido no boot + lista de trechos de bancos por quadro (sem CHR-RAM, sem diario)
 ) (
   input      [5:0]  ck_n8k,               // CK_EN: CHR-ROM em unidades de 8 KB

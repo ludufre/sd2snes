@@ -752,7 +752,7 @@ static void load_set_features(const load_ctx_t *c) {
      retorno do clock do SNES) com os flags ja' estaveis, e o firmware NUNCA os
      reprograma com o core rodando. */
   /* Atari: the chipfeat (0xef) carries scheme/superchip/size_class/video width
-     (a26_feat_out; ATARI-CORE-CONTRACT sec. 7).  Same invariant as the NES above --
+     (a26_feat_out).  Same invariant as the NES above --
      written BEFORE the reset below, never with the core already running. */
   /* mk2 (sd2snes_atari, sd2snes_nesmk2_*): no CHIPFEAT -- the Atari scheme travels in the
      player image (load_setup_masks) and the player writes it to register 3 of the core; the
@@ -1215,10 +1215,10 @@ static uint32_t load_stage_consoles(load_ctx_t *c) {
     return load_abort_missing(flags, MENU_ERR_SUPPLFILE, path_leaf(SGBSR));
   }
 
-  /* NES detect and file management (espelha o fluxo SGB acima; no mk2 o nes_id e' o do
-     nesmk2.c, overlay 3).  Mapper sem core / header iNES invalido -> popup NOIMPL + NACK
-     ANTES do ACK (mesma regra do pre-check: o menu fica vivo, sem reset); no mk2, sem o
-     overlay, o popup do arquivo que falta. */
+  /* NES detect and file management (mirrors the SGB flow above; on the mk2 nes_id is the one in
+     nesmk2.c, overlay 3).  Mapper without a core / invalid iNES header -> NOIMPL popup + NACK
+     BEFORE the ACK (same rule as the pre-check: the menu stays alive, no reset); on the mk2,
+     without the overlay, the missing-file popup. */
   uint8_t *nes_filename = filename;
   nes_id(&nes_romprops, nes_filename);
 #ifdef CONFIG_FDS
@@ -1308,7 +1308,7 @@ static uint32_t load_identify(load_ctx_t *c) {
     romprops.has_dspx = 0; romprops.has_gsu = 0; romprops.has_sa1 = 0;
     romprops.error = MENU_ERR_OK;
   }
-  /* same for the Atari player. The list is CLOSED (see ATARI-CORE-CONTRACT sec. 7):
+  /* same for the Atari player. The list is CLOSED:
      anything the LoROM header of the player could fake has to be dropped here, or the
      prerequisite check below would demand a chip BIOS for a cartridge that has none. */
   if (a26_romprops.has_a26) {

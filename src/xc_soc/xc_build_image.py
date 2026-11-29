@@ -2,7 +2,7 @@
 """Build the sd2snes image for Xeno Crisis (sd2snes_xc core, Mk.III build).
 
 Not needed any more with the current sd2snes firmware: it builds the same image at load time from the 128 KB
-SNES ROM, /sd2snes/xenocrisis_rp2040.bin and /sd2snes/xc_soc.bin (from `make` in this folder, or MesenCE socfw/build.sh); see sd2snes src/xc_load.c.
+SNES ROM, /sd2snes/xenocrisis_rp2040.bin and /sd2snes/xc_soc.bin (from `make` in this folder); see src/xc.c.
 An image made by this script still loads (any Xeno Crisis file larger than 128 KB is taken as prebuilt).
 
     xc_build_image.py <kernel.sfc> <xenocrisis_rp2040.bin> <out.sfc> [--srm out.srm]
@@ -20,7 +20,7 @@ The flash image is patched for the SoC first (xc_patch_image.py). The flash save
 is not in the file: the core keeps it in the SRAM chip, which the MCU loads from / saves to the .srm file.
 --srm writes the dump's save area as a .srm (to keep the saves from the cartridge).
 
-xc_fw.bin and xc_bootrom.bin come from `make` (or MesenCE socfw/build.sh), next to this script.
+xc_fw.bin and xc_bootrom.bin come from `make`, next to this script.
 """
 import os, sys, struct
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

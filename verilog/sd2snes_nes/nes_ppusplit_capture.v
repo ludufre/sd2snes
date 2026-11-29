@@ -1,3 +1,4 @@
+// The golden bridge/mapper models and the testbenches these comments cite are not part of this repository.
 `timescale 1 ns / 1 ns
 //////////////////////////////////////////////////////////////////////////////////
 // nes_ppusplit_capture -- per-frame PPU raster-split (CMD_PPU_SPLITS, opcode
@@ -93,7 +94,7 @@
 // cnt==1 with code 0x2 in 1497/1500 frames.  Every opcode walker that assumed
 // cnt>=2 had to be taught this.
 //
-// K = 3, ONE LESS THAN ITS SIBLINGS -- lockstep with bridge_sim/mailbox.py
+// K = 3, ONE LESS THAN ITS SIBLINGS -- lockstep with the golden bridge model
 // PPUSPLIT_MAX.  Two facts justify it and both are measured, not assumed:
 //   * across the 149-trace corpus cnt NEVER exceeds 3 and ovf is 0 everywhere,
 //     i.e. no frame ever accepted a FOURTH change, so dropping the ceiling from
@@ -116,7 +117,7 @@
 // change" registers), ZERO M9K.  The change test is a 5-bit compare against a
 // single register (never a scan over the array); array writes are 3-deep
 // decodes/shifts; the eviction cone is consumed ONLY in the cnt==3 branch.
-// Mirror of the bridge_sim ppustate._ppu_capture_tick bookkeeping.
+// Mirror of the golden bridge model's ppustate._ppu_capture_tick bookkeeping.
 //////////////////////////////////////////////////////////////////////////////////
 
 module nes_ppusplit_capture(

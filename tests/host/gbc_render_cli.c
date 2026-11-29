@@ -6,13 +6,16 @@
  * GO) and then GbcFrameOnce once per frame, against a set of views served
  * from a GBVW file.  What comes out is the VRAM/CGRAM/OAM the player's own
  * DMAs wrote, and the gate compares that -- byte for byte -- against the
- * IDEAL player, gbc/tests/viewsim/snes_model.py.
+ * IDEAL player, snes_model.py (a harness that is not part of this repository).
  *
  * Nothing here reimplements the transfer engine.  The dirty-bit fold, the
  * carry-over backlog, the round-robin, the coalescing, the budget arithmetic
  * and the V guard all come out of the assembly; this file only serves the
  * views, rewrites the dirty bitmaps between frames (the bridge's job on
  * silicon -- the player clears only what it copied) and reads the result.
+ *
+ * Section numbers of the core contract and of the table spec refer to design
+ * notes that are not part of this repository.
  *
  * NO ADDRESS IS COPIED IN HERE.  Routine addresses come from
  * misc/gbc_snes_harness.map (snes/gbc/gen_map_asar.py), which carries the
@@ -1381,7 +1384,7 @@ static int il_frame(uint32_t a_nmibody, uint32_t a_rasterrun, int frame) {
  *   * no VRAM/CGRAM/OAM DMA overlaps a line the letterbox hands back to the
  *     picture (V = 40..184 with ch5 on) -- the silent-corruption failure;
  *   * no CGRAM DMA overlaps an HDMA line (0..224) while a channel writes
- *     $2121 (TABLE SPEC S9);
+ *     $2121 (table spec S9);
  *   * exactly one COMMIT, SYNC and CONSUMED per frame, and no view read
  *     outside COMMIT..CONSUMED;
  *   * the V-IRQ handler is never entered twice in one frame (a missing $4211

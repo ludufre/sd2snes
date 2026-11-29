@@ -1,3 +1,4 @@
+// The golden bridge/mapper models and the testbenches these comments cite are not part of this repository.
 `timescale 1 ns / 1 ns
 //////////////////////////////////////////////////////////////////////////////////
 // nes_chrwin_capture -- per-frame CHR raster-split over the EIGHT 1KB WINDOW
@@ -15,7 +16,7 @@
 // -------------------------------------------------------------------------------
 //   The 8-bit capture must keep behaving EXACTLY as it does today: it is what
 //   makes every mapper 0/1/2/3/7/28 frame byte-identical, and its gate
-//   (run_chrsplit_capture.sh) is auto-sensitizing against a very specific bug.
+//   (its testbench) is auto-sensitizing against a very specific bug.
 //   A width-parameterized single module would have put both payloads through one
 //   set of arrays and one comparator, i.e. it would have made a mapper-4 change
 //   able to perturb the legacy path.  Two instances cost the same LEs (the
@@ -82,7 +83,7 @@
 //   "last change" pair, + cnt/ovf/frozen/chg = ~366 FF, ZERO M9K.  The change
 //   test is ONE registered compare against a single register (never a scan over
 //   the array); array writes are 4-deep decodes/shifts; the eviction cone is
-//   consumed ONLY in the cnt==4 branch.  Mirror of the bridge_sim chr-window
+//   consumed ONLY in the cnt==4 branch.  Mirror of the golden bridge model's chr-window
 //   split bookkeeping.
 //////////////////////////////////////////////////////////////////////////////////
 

@@ -3,7 +3,7 @@
 // Projeto: AndinhoNFS - STormNes (GPL-2.0-only)
 //
 // (FDS) COPIA da pv6c ALTERADA (marco 3): leitura de CHR-ROM RETIRADA (portas chr_en/chr_a/chr_d/chr_ok/chr_present): o FDS so' tem CHR-RAM; o boot escreve
-//       zeros com os MESMOS estados e tempos de antes (C0..C4 viram so' espera), para o console partir no mesmo clk.  Ver docs/ORIGEM_COPIA.md.
+//       zeros com os MESMOS estados e tempos de antes (C0..C4 viram so' espera), para o console partir no mesmo clk.
 // nes_xl_chr.v -- converte o CHR do NES para os formatos de tile do SNES na PSRAM (area estatica STATIC): BG 2bpp (+$2000, 512 tiles x 16 B) e OBJ 4bpp (+$4000, 512 tiles x 32 B).
 //   * boot: percorre os 8 KB do CHR (CHR-ROM lido por chr_a/chr_d; sem CHR-ROM escreve zeros) e escreve, por linha de tile, a palavra {plano1, plano0} no BG e no OBJ, mais a
 //     palavra zero dos planos 2 e 3 do OBJ.  FONTE: SNESdev (formato de tile planar entrelacado: 2bpp = 16 B, byte 2r = plano 0 da linha r, byte 2r+1 = plano 1; 4bpp = 32 B:

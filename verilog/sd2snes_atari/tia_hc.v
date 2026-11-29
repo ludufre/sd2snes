@@ -3,7 +3,7 @@
 // tia_hc.v -- horizontal timing of the TIA as the original chip builds it: a 6-bit polynomial counter with a two-phase
 // clock, and the 4-bit "motion" counter that drives the HMOVE.  Passo 33, replaces the binary hcount logic of tia.v.
 //
-// Written from public documentation only (docs/tia_spec.md, sections 1, 2 and 5); every rule carries its source.
+// Written from public documentation only; every rule carries its source.
 //
 // Time base: `cc_ce` is one colour clock (CLK).  A "count" of the polynomial counter is 4 CLK.
 //
@@ -17,11 +17,11 @@
 `define TIA_PD 3
 `endif
 module tia_hc #(
-  // HMOVE strobed on the last count of the line (CPU cycle 74).  FONTE: medida, out/passo33.txt (decision of the project owner, 2026-10-20):
+  // HMOVE strobed on the last count of the line (CPU cycle 74).  FONTE: medida (decision of the project owner, 2026-10-20):
   // the three reference models of the bench (ALE, current Stella, MiSTer TIA as black box) and the game Daring Do versus the Everfree Forest
   // agree that the object moves by its nominal HMxx value.  HM74 = 1 (default) does this: the HBLANK seen by the object counters is
   // extended by 8 CLK on the next line, without the visible comb bar.  HM74 = 0 is the literal reading of the Towers sentence "(8 + value)
-  // pixels to the left" ("Playing with the HMOVE registers", quoted in docs/tia_spec.md sec. 5); kept only to reproduce old bench runs.
+  // pixels to the left" ("Playing with the HMOVE registers"); kept only to reproduce old bench runs.
   parameter HM74 = 1,
   // HMVIS = 1: every HMOVE strobed after the HBLANK has ended (hb = 0) also extends, for the object counters only, the HBLANK of the next
   // line by 8 CLK (see tia_pos: the stuffed clocks that fell in the visible part are replayed there), so a late HMOVE still moves by its
@@ -43,7 +43,7 @@ module tia_hc #(
   output           hb_nx,           // value the object clock gate (hb, plus the HM74 = 1 extension) takes on the next colour clock
   output           hb_nx2,          // same, two colour clocks from now (lets the object counters start early)
   output reg       hmove_lat,
-  // HMOVE motion sequencer (see "HMOVE" in docs/tia_spec.md)
+  // HMOVE motion sequencer
   output reg       hm_tick,         // 1 clock pulse, once every 4 CLK while the motion counter runs
   output reg [3:0] hm_v,            // motion counter value that this tick compares against
   output reg       hm_start         // 1 clock pulse on the HMOVE write: objects set their "more motion" latch
@@ -69,7 +69,7 @@ module tia_hc #(
   localparam [5:0] ST_ERR  = 6'b111111;   // illegal state: reset to 000000
 
   wire end_of_count = (ph == 2'd3);
-  // FONTE: medida, out/passo33.txt (Fase 3): the position counters of the objects start counting one CLK before the first visible pixel
+  // FONTE: medida (Fase 3): the position counters of the objects start counting one CLK before the first visible pixel
   wire hb_bd = (cnt == ST_SHB) ? 1'b1 :
                (cnt == ST_RHB  && !hmove_lat) ? 1'b0 :
                (cnt == ST_LRHB &&  hmove_lat) ? 1'b0 : hb;     // value hb takes at the end of this count

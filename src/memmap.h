@@ -117,7 +117,7 @@
 #define SRAM_DIRINDEX_ADDR           (SRAM_MENU_ADDR - SRAM_DIRINDEX_SIZE)
 /* Menu mode only, MCU only: the NSF player's tune memory (nsf.h's backing store: NES RAM,
    $6000 RAM, up to 256 ROM banks of 4 KB), right below the directory index.  The player's
-   PCM ring takes the ROM area under it (src/nsfplay/nsfmod.c).  Stays above the dirindex, so opening a
+   PCM ring takes the ROM area under it (src/modules/nsfplay/nsfmod.c).  Stays above the dirindex, so opening a
    tune does not drop the index. */
 #define SRAM_NSF_BK_SIZE             (0x110000L)
 #define SRAM_NSF_BK_ADDR             (SRAM_DIRINDEX_ADDR - SRAM_NSF_BK_SIZE)

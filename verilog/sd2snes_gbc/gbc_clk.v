@@ -1,5 +1,6 @@
 `timescale 1ns / 1ps
 //////////////////////////////////////////////////////////////////////////////////
+// Section numbers of the core contract refer to design notes that are not part of this repository.
 // Module Name:    gbc_clk
 // Project Name:   sd2snes_gbc
 // Target Devices: EP4CE15 (Mk.III)
@@ -36,7 +37,7 @@
 // output is pinned to the clamp is windup, and windup on a loop whose slew is
 // bounded by that same clamp overshoots by hundreds of dots.
 //
-// Reference: GBC-CORE-CONTRACT.md sections 2 and 13.14.
+// Reference: core contract sections 2 and 13.14.
 //////////////////////////////////////////////////////////////////////////////////
 `include "config.vh"
 
@@ -99,7 +100,7 @@ localparam [18:0] DOT_MOD  = 19'd70224;   // dots per GB frame
 localparam [18:0] DOT_HALF = 19'd35112;   // half a frame: the wrap point
 
 // kp = 2^KP_SHIFT LSB of K2 per dot, ki = 2^-KI_SHIFT LSB of K2 per dot per
-// frame.  Tuned in gbc/tests/rtl-tb/tb_p2_genlock.v: worst case over all
+// frame.  Tuned in a testbench that is not part of this repository: worst case over all
 // initial phases and +-100 ppm is lock in 60 frames (1 s), and 52 frames for
 // the four phases the test tabulates.  Raising kp past ~24 (= 1/0.04166) makes
 // the proportional step overshoot the target phase, which is where a loop like

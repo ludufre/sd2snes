@@ -1,3 +1,4 @@
+// The golden bridge/mapper models and the testbenches these comments cite are not part of this repository.
 `timescale 1ns / 1ps
 //////////////////////////////////////////////////////////////////////////////////
 // mmu_mmc5.v -- iNES mapper 5 (Nintendo MMC5 / ExROM) for the NES_MMC5 variant of
@@ -489,7 +490,7 @@ module MultiMapper(input clk, input ce, input ppu_ce, input reset,
                            (ntmap_w[3:2] > 2'd1) ? 1'b1 : ntmap_w[2],
                            (ntmap_w[1:0] > 2'd1) ? 1'b0 : ntmap_w[0] };
   // legacy 2-bit arrangement from the 4-bit code, lockstep with
-  // bridge_sim/mappers.py NTCODE_LEGACY (0=H 1=V 2=1A 3=1B)
+  // the golden mapper model's NTCODE_LEGACY (0=H 1=V 2=1A 3=1B)
   function [1:0] legacy_of;
     input [3:0] code;
     case (code)

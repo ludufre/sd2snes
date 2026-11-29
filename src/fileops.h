@@ -59,7 +59,7 @@ UINT file_writeblock(void* buf, uint32_t addr, uint16_t size);
 uint8_t file_getc(void);
 
 /* Two-letter bucket layout (firmware 2.15+). See fileops.c for THE RULE and the two host mirrors
-   that must match it (utils/sd_bucket.py, the Manager's sd-layout.ts). */
+   that must match it (a host tool and the Manager's sd-layout.ts). */
 int     path_is_gb(const char *name);                /* THE Game Boy test; .sgb does NOT match */
 int     path_is_st(const char *name);                /* THE Sufami Turbo test (.st only) */
 /* The namespace directory this ROM's sidecars live under ("sgb"/"sft"/"nes"/"sms"/"a26"), always

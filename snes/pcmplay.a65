@@ -2,7 +2,7 @@
 ;
 ; WHAT MAKES THIS DIFFERENT FROM THE SPC PLAYER.  An .spc has to be uploaded into the
 ; S-SMP, so spcplay.a65 can only run with the APU at IPL and can only STOP by resetting
-; the console.  A .pcm plays on the CARTRIDGE DAC instead (src/pcmplay.c over the
+; the console.  A .pcm plays on the CARTRIDGE DAC instead (src/modules/pcmplay/ over the
 ; menu_music_* engine in src/msu1.c), which the MCU drives on its own: starting, pausing
 ; and stopping are ordinary commands, and the menu keeps running underneath.
 ;

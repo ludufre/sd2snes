@@ -2308,8 +2308,8 @@ A26LoadPalette:
     sta.w $420B
     rts
 
-; MIRROR, not a source.  The canonical palette is atari/tests/a26sim/palette.py
-; (contract sec. 4), which also emits the core's a26_palette.vh; re-dump this
+; MIRROR, not a source.  The canonical palette is the palette script of the
+; simulator (not part of this repository), which also emits the core's a26_palette.vh; re-dump this
 ; table from it rather than editing the numbers here, because a reserve format
 ; that disagrees with the live one about colour is worse than no reserve.
 ; These values follow the classic NTSC composite model, reproducible from this

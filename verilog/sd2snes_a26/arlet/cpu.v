@@ -10,7 +10,7 @@
  */
 
 /*
- * Local changes (this copy only, see verilog/sd2snes_a26/arlet/README.txt):
+ * Local changes (this copy only):
  *   1. RES output added (the internal reset-sequence flag): the bus glue must
  *      suppress the three stack writes the core performs while res=1 -- they
  *      are an artifact of running the reset through the BRK microcode and the

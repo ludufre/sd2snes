@@ -1,25 +1,25 @@
+// The golden bridge/mapper models and the testbenches these comments cite are not part of this repository.
 `timescale 1 ns / 1 ns
 //////////////////////////////////////////////////////////////////////////////////
 // nes_wrap -- sd2snes plumbing adapter around the vendored fpganes `NES` core.
 //
-// Role: everything the CONTRACT (NES-CORE-CONTRACT.md) says main.v expects from a
+// Role: everything main.v expects from a
 // core's top module (ROM_BUS_* PSRAM handshake, a breadcrumb/config register bus
 // shaped like the SGB core's reg_group/index/value/invmask/read bus, a reset
 // input) lives here, translated into what the raw `NES` module (nes.v) actually
 // exposes (a linear 22-bit memory bus that is only valid while `ce` is held low,
-// plus a `ce` clock-enable that the *consumer* is responsible for pulsing -- see
-// NES-FPGANES-ANALYSIS.md SS2.1/SS7.1).
+// plus a `ce` clock-enable that the *consumer* is responsible for pulsing).
 //
 // THE HANDSHAKE (the one thing this file exists to get right)
 // -------------------------------------------------------------------------------
-//   ANALYSIS SS7.1 proves every register in the vendored core is gated by a single
+//   Every register in the vendored core is gated by a single
 //   `ce`, so holding `ce` low for extra CLK2 cycles is *always* safe -- there is
-//   no free-running sub-domain to fall out of sync. CONTRACT SS3.2 shows the PSRAM
+//   no free-running sub-domain to fall out of sync. The PSRAM
 //   arbiter's request/ready latency is NOT fixed (7+1+1=9 CLK2 cycles typical,
 //   ~18 worst case if a same-cycle SNES/MCU access is already in flight) -- so
 //   `ce` must be generated *on demand* from the arbiter's own busy/done signal,
-//   never from a fixed-ratio NCO (decision #1 in the task brief; ANALYSIS SS3.3
-//   risk #1 is exactly this).
+//   never from a fixed-ratio NCO (a fixed ratio is exactly the risk this
+//   design avoids).
 //
 //   Every core "tick" is one lap of a small FSM (S_PACE added by the SYSCLK
 //   pacer -- see "PACER" below):
@@ -41,7 +41,7 @@
 //   SETTLE cycle guarantees S_IDLE always evaluates already-fresh (post
 //   most-recent-ce) outputs.
 //
-//   PPU CHR-fetch turnaround (ANALYSIS SS2.3/SS7.2) needs the data available by
+//   PPU CHR-fetch turnaround needs the data available by
 //   the very next `ce` -- there is zero slack. Because `ce` is *never* pulsed
 //   while a PSRAM transaction is outstanding (S_WAIT and S_PACE both precede
 //   it), and RDDATA is latched into mem_rdata_ppu_r (or _cpu_r -- one latch
@@ -65,7 +65,7 @@
 //   ~15.65-cycle pacing period), and S_PACE then absorbs the remainder -- so
 //   PSRAM latency is hidden and the average ce rate equals the dot clock
 //   whenever memory resolves inside the window (a stall longer than the window
-//   stretches that one ce, which ANALYSIS SS7.1 proves safe; lost credit is NOT
+//   stretches that one ce, which is safe (single-`ce` gating); lost credit is NOT
 //   accumulated -- see below -- so there is never a catch-up burst).
 //
 //   Credit counter: pace_ctr saturates at 4 (increment on detected SYSCLK edge
@@ -93,18 +93,18 @@
 //        floor -- if this pacer is ever changed, re-derive BOTH numbers, and the
 //        >= 4 CLK2 ce spacing the OAM M9K of SpriteRAM (ppu.v) relies on.
 //
-// Address map (ANALYSIS SS2.4, SS7.4 item 3) -- identical to the vendored
+// Address map -- identical to the vendored
 // GameLoader's convention, so no offset needs to be re-derived by the loader:
 //   PRG      0x000000-0x0FFFFF (<=1MB)
 //   CHR      0x200000-0x2FFFFF (<=1MB)
 //   CIRAM    0x300000-0x3007FF (2KB nametable RAM)
 //   CPU-RAM  0x380000-0x3807FF (2KB CPU work RAM)
 //   CART-RAM 0x3C0000-0x3C1FFF (8KB PRG-RAM, when the mapper uses it)
-// ROM_BUS_ADDR is 24 bits (main.v/CONTRACT SS1); the core's own address is 22
+// ROM_BUS_ADDR is 24 bits (main.v); the core's own address is 22
 // bits, so ROM_BUS_ADDR = {2'b00, memory_addr} keeps everything in the PSRAM's
 // first 4MB quadrant, leaving the upper 12MB free for the MCU/SD-DMA side.
 //
-// Breadcrumb (CONTRACT SS9 item 7): a `reg_group`/`reg_index`/`reg_value`/
+// Breadcrumb: a `reg_group`/`reg_index`/`reg_value`/
 // `reg_invmask`/`reg_we`/`reg_read` bus shaped exactly like sgb.v's config_r[]
 // (mcu_cmd.v's CONFIG_READ/CONFIG_WRITE opcodes 0xf9/0xfa), reusing group 8'h04
 // (SGB already claims 8'h03; only one core is ever loaded at a time, but keeping
@@ -133,7 +133,7 @@ module nes_wrap(
   output        ROM_FREE_SLOT,
 
   // Audio interface -- same shape as sgb.v's APU_DAT/APU_CLK_EDGE (dac.v side
-  // unchanged); Phase -1 has no audio requirement (CONTRACT SS6/SS9), wired for
+  // unchanged); Phase -1 has no audio requirement, wired for
   // completeness only -- not validated.
   output [19:0] APU_DAT,
   output        APU_CLK_EDGE,
@@ -202,7 +202,7 @@ module nes_wrap(
   assign CPU_RST = RST;
 
   // ---------------------------------------------------------------------------
-  // The vendored core itself. No PPU/APU are dropped: the CONTRACT (decision #2)
+  // The vendored core itself. No PPU/APU are dropped: the design
   // requires the whole `module NES` to stay intact so CPU+DMA+DMC+mapper-0
   // interplay (MemoryMultiplex's CPU/PPU arbitration, DmaController) is exercised
   // exactly as fpganes wrote it -- dissecting the top module would risk
@@ -229,7 +229,7 @@ module nes_wrap(
   // (PPU) in the upstream interface's own words (nes.v port comments). They
   // must be separate registers: when rendering is enabled the PPU's CHR/CIRAM
   // fetch is serviced on the ce right after a CPU read, and the CPU only
-  // consumes memory_din_cpu two ce later (sub-cycle #2, ANALYSIS SS2.3) -- a
+  // consumes memory_din_cpu two ce later (sub-cycle #2) -- a
   // single shared latch gets clobbered by the PPU byte in between, turning
   // fetched opcodes/vectors into pattern-table garbage. (Found by the blargg
   // interrupt suite: nestest never enables rendering, so a single latch
@@ -392,7 +392,7 @@ module nes_wrap(
   // ---------------------------------------------------------------------------
   // On-demand `ce` generator / PSRAM handshake FSM (see header comment).
   //
-  // GOTCHA (found by simulation, not by reading the CONTRACT -- record it so it
+  // GOTCHA (found by simulation -- record it so it
   // isn't reintroduced): ROM_BUS_RDY is idle-high and, like the real main.v FSM
   // (see e.g. RQ_SGB_ROM_RDYr in sd2snes_sgb/main.v), only drops to 0 on the
   // clock edge AFTER a request pulse is sampled -- i.e. issuing RRQ/WRQ for
@@ -608,8 +608,8 @@ module nes_wrap(
             state <= S_PACE;
           end
           // else: stretch -- PSRAM/arbiter still busy (typ. 9 CLK2 cycles, up to
-          // ~18 under worst-case contention per CONTRACT SS3.2); this is exactly
-          // the "esticar e' seguro" contract ANALYSIS SS7.1 establishes.
+          // ~18 under worst-case contention); this is exactly
+          // the stretch the single-`ce` gating makes safe.
         end
         S_PACE: begin
           // Memory (if any) already resolved; wait for the pacing credit.
@@ -638,7 +638,7 @@ module nes_wrap(
 
   // ---------------------------------------------------------------------------
   // Audio: sgb.v-style [19:0] = {ch1[9:0], ch0[9:0]}, both channels fed the same
-  // mono sample (ANALYSIS SS6.2/SS7.4 item 4: unsigned/offset-binary Sample ->
+  // mono sample (unsigned/offset-binary Sample ->
   // signed via top-bit XOR, then truncated to the dac.v path's 10-bit-per-
   // channel format). Not validated -- audio is out of scope for Phase -1.
   // ---------------------------------------------------------------------------
@@ -813,7 +813,7 @@ module nes_wrap(
   // ---------------------------------------------------------------------------
   // Video bridge integration (Fase 1a).  Taps -> nes_bridge -> mailbox window +
   // control block.  See nes_bridge.v.  The bridge module itself is validated
-  // byte-exact by tb/tb_bridge.v against the golden bridge-sim mailbox streams;
+  // byte-exact by a testbench against the golden bridge-model mailbox streams;
   // here it is wired to the LIVE taps for hardware.
   //
   // Taps are accepted ALWAYS (frame-N+1 events accumulate while frame N
@@ -824,8 +824,8 @@ module nes_wrap(
   // fb_hint tied 0: forced_blank is an SNES-VRAM-residency (LRU) hint the FPGA
   // cannot observe -- the renderer computes it host-side (see nes_bridge header).
   // CHR-bank snapshot comes from the REAL mmu.v tap (chr_snap_*, registered in
-  // MultiMapper; convention == bridge_sim chr_slots(), validated by
-  // tb/run_chrtap.sh against the bridge_sim.mappers golden).
+  // MultiMapper; convention == the golden bridge model's chr_slots(), validated by
+  // a testbench against the golden mapper model).
   // ---------------------------------------------------------------------------
   // Class A taps: from the IN-CORE registered write tap (tapA_*, nes.v), NOT
   // from the raw mem_addr/mem_dout bus nets -- mem_dout's cone includes the
@@ -876,7 +876,7 @@ module nes_wrap(
   // fine_x at the first ce of scanline 120 (T only changes on writes, so
   // this equals "state after all display writes above the midline" -- the
   // playfield's own scroll in top-HUD and bottom-HUD layouts alike).
-  // Mirrored EXACTLY by bridge_sim (ppustate.note_scanline: freeze before
+  // Mirrored EXACTLY by the golden bridge model (ppustate.note_scanline: freeze before
   // the first event with 120<=scanline<=240, else at close).  Remaining v1
   // limitation (documented): true per-split rendering is Phase 3; the sky
   // strip scrolls along with the playfield.
@@ -925,14 +925,14 @@ module nes_wrap(
   // at display start; nes_bridge derives sx/sy/ntsel from each entry's raw T/fx
   // exactly like CMD_REGS and emits CMD_SPLITS only when cnt>=2 (split-less
   // games emit NOTHING).  EXTRACTED into nes_split_capture.v so it is directly
-  // testable (tb/tb_split_capture.v) -- the byte-exact bridge gate feeds the
+  // testable -- the byte-exact bridge gate feeds the
   // entries via the stimulus and never exercises this capture.
   //
   // v1.4b: the capture finalizes an entry only on a COMPLETE $2005/$2006 write
   // pair (ppu_tap_loopy_w==0), so the intermediate T of a SCANLINE-STRADDLING
   // pair (Excitebike's $2000@57 + pair@58) never becomes a phantom entry -- the
   // residual boundary flicker the v1.3.1 <=1-scanline coalescence still left
-  // (~7%/split).  See nes_split_capture.v header + bridge_sim note_split_change.
+  // (~7%/split).  See nes_split_capture.v header + the golden bridge model's note_split_change.
   wire [2:0]  spl_cnt;
   wire        spl_ovf;
   wire [31:0] spl_sl_flat;
@@ -1067,7 +1067,7 @@ module nes_wrap(
     // v2.4: the CHR tap carries OFFSET + DATA (CMD_CHR_RUN 0x41 is inline now).
     // tapA_addr_w[12:0] is the mapper-resolved BYTE offset inside the <=8 KiB
     // CHR-RAM -- the same address the old chr_tile derived (>>4) its tile index
-    // from, so the correspondence with bridge_sim's chr_flat_addr() is unchanged.
+    // from, so the correspondence with the golden bridge model's chr_flat_addr() is unchanged.
     .chr_we(br_chr_we), .chr_off(tapA_addr_w[12:0]), .chr_data(tapA_data_w),
     // pal/oam strobes are ALREADY ce-qualified 1-CLK2 pulses (registered in
     // ppu.v) -- re-gating with ce_pulse_r would kill them (they arrive one

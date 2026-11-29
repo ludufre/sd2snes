@@ -53,7 +53,7 @@ G = {
  '+': ["00000","00100","00100","11111","00100","00100","00000"],
 }
 out = ["; SPDX-License-Identifier: GPL-2.0-only", "; Projeto: AndinhoNFS - STormNes (GPL-2.0-only)",
-       "; gerado por player/gen_font.py -- nao editar", "FontTiles:"]
+       "; gerado por snes/nesmk2/gen_font.py -- nao editar", "FontTiles:"]
 for t in range(64):
     ch = chr(t + 32)
     rows = G.get(ch, G.get(ch.upper(), ["00000"] * 7))

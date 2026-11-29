@@ -19,8 +19,8 @@ module nes_xlat #(
   parameter [23:0] STATIC = 24'h398000,
   parameter PAL_HEX       = "nes_pal.hex",
   parameter RC_EN         = 0,             // 1 = banco de CHR-ROM comutavel (reconversao + descarte do quadro sem tiles novos)
-  parameter AB            = 1,             // (pv5) cinza/enfase por linha (faixa B); a m3v desliga (nenhum dos 39 jogos usa: out/triagem/censo_efeitos.csv)
-  parameter FX            = 1,             // 1 = paleta no meio do quadro e cinza/enfase por linha (desligados nas familias k1/k2: decisao do usuario, censo out/triagem/censo_efeitos.csv)
+  parameter AB            = 1,             // (pv5) cinza/enfase por linha (faixa B); a m3v desliga (nenhum dos 39 jogos usa)
+  parameter FX            = 1,             // 1 = paleta no meio do quadro e cinza/enfase por linha (desligados nas familias k1/k2: decisao do usuario, pelo censo dos jogos)
   parameter CK_EN         = 0              // 1 = cache de bancos de CHR: CHR-ROM inteiro convertido no boot + lista de trechos de bancos por quadro (sem CHR-RAM, sem diario)
 ) (
   input      [5:0]  ck_n8k,               // CK_EN: CHR-ROM em unidades de 8 KB

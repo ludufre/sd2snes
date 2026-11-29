@@ -46,8 +46,8 @@ typedef enum {
   TYPE_IPS     =   4,
   TYPE_CHT     =   5,
   TYPE_SKIN    =   6,
-  TYPE_NES     =   7,   /* .nes (iNES) -- core NES (mk2: nesmk2); lockstep com TYPE_NES em snes/memmap.i65 */
-  TYPE_PCM     =   8,   /* .pcm (MSU-1 audio track) -- played by the menu PCM player; lockstep com TYPE_PCM em snes/memmap.i65 */
+  TYPE_NES     =   7,   /* .nes (iNES) -- NES core (mk2: nesmk2); lockstep with TYPE_NES in snes/memmap.i65 */
+  TYPE_PCM     =   8,   /* .pcm (MSU-1 audio track) -- played by the menu PCM player; lockstep with TYPE_PCM in snes/memmap.i65 */
   TYPE_FILE    =   9,   /* any other file INSIDE /sd2snes (see scan_dir): listed with its size for
                            inspection, NOT actionable and NOT deletable -- this is what keeps
                            firmware.im3 / m3nu.bin / fpga_*.bi3 out of reach of the context menu.
@@ -56,7 +56,7 @@ typedef enum {
                            sidecars, .msu. Listed like TYPE_FILE but the Y context menu offers
                            Delete. Lockstep com TYPE_DATA em snes/memmap.i65 */
   TYPE_TEXT    =  12,   /* a text file the file manager's viewer opens (is_text_ext); lockstep com TYPE_TEXT em snes/memmap.i65 */
-  TYPE_NSF     =  11,   /* .nsf (NES music) -- played by the menu NSF player (nsfhost.c); lockstep com TYPE_NSF em snes/memmap.i65 */
+  TYPE_NSF     =  11,   /* .nsf (NES music) -- played by the menu NSF player (src/modules/nsfplay/); lockstep com TYPE_NSF em snes/memmap.i65 */
 #ifdef CONFIG_FDS
   TYPE_FDS     =  13,   /* .fds (Famicom Disk System, Mk.II: fdsmk2.h), firmware-internal only: listed to the
                            menu as TYPE_NES (browser_file_type), so snes/memmap.i65 has no such type */

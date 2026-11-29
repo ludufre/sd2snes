@@ -332,7 +332,7 @@ set_multicycle_path -hold  0 -from $oam_ramo -to $oam_rawr
 #   - ce_pulse_r -> NES (the clock-enable fan-out itself: consumed at the very
 #     next edge, genuinely single-cycle);
 #   - the wrap FSM and pacer registers among themselves;
-#   - the main.v arbiter FSM (full-speed by design, CONTRACT SS3.2);
+#   - the main.v arbiter FSM (full-speed by design);
 #   - breadcrumb bc_r captures (shallow mux paths, meet timing at full speed).
 
 

@@ -1,7 +1,7 @@
 /* sd2snes+ - pre-boot game info screen (MCU side).
  *
  * Parses /sd2snes/info/<ROM>.yml and stages one composited DirectColor BG image
- * (cover + screenshot, see utils/gen_dcimage.py) so the SNES menu can show a "game
+ * (cover + screenshot, made by a host tool) so the SNES menu can show a "game
  * details" screen before a ROM boots. SAFETY: gameinfo_load() is bounded and
  * fail-safe - on ANY error (missing
  * .yml, missing/garbled image, parse failure) it writes a status byte and RETURNS;

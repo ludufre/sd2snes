@@ -1,6 +1,6 @@
 // sd2snes SMS core — SMS subsystem (Z80 + Sega mapper + WRAM + VDP capture).
 //
-// RTL port of the validated C behavioral model (ciclone sms_model.cpp): the Z80
+// RTL port of the validated C behavioral model (sms_model.cpp, not part of this repository): the Z80
 // runs the SMS ROM (from PSRAM via rom_*) and the VDP captures VRAM/CRAM/regs,
 // mirroring the C model that boots Sonic. The SMS->SNES translation bridge (M7.3)
 // and the main.v PSRAM/SNES integration (M7.4) come next; VRAM/CRAM are exposed

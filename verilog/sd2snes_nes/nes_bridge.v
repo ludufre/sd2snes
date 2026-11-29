@@ -1,24 +1,25 @@
+// The golden bridge/mapper models and the testbenches these comments cite are not part of this repository.
 `timescale 1 ns / 1 ns
 //////////////////////////////////////////////////////////////////////////////////
 // nes_bridge -- NES->SNES video bridge v1 (Fase 1a).  Golden: the byte-exact
-// mailbox command stream produced by nes-tests/bridge-sim (`out/<trace>/mailbox.bin`).
+// mailbox command stream produced by the golden bridge model (one mailbox stream per trace).
 //
 // WHAT THIS MODULE IS
 // -------------------------------------------------------------------------------
 //   It is the ENCODER + dirty-tracking + double-buffered mailbox + control block.
-//   Its INPUTS are the "taps" (NES-BRIDGE-SPEC.md SS2):
+//   Its INPUTS are the "taps":
 //     * Class A (PSRAM bus, wired from nes_wrap.v): nametable writes (post-mirror
 //       physical CIRAM offset) and CHR-RAM dirty tiles.
 //     * Class B (new ppu.v ports, threaded via nes.v; molde dbg_cpu): palette
 //       writes (idx,val), OAM bytes, and a per-frame snapshot latched at
 //       scanline==241 (loopy_t + fine_x + PPUCTRL + PPUMASK + chr bank per slot).
 //   The gate testbench drives these ports DIRECTLY from a Python stimulus
-//   generator that replays each Mesen trace through bridge_sim; in hardware
+//   generator that replays each Mesen trace through the golden bridge model; in hardware
 //   nes_wrap.v wires the real taps to the same ports.
 //
 // DELIBERATE FEED-INS (documented spec/sim/RTL boundaries)
 // -------------------------------------------------------------------------------
-//   * SCROLL from loopy_T (not loopy_V): bridge_sim/ppustate.py::current_scroll
+//   * SCROLL from loopy_T (not loopy_V): the golden PPU-state model's current_scroll
 //     derives scroll from loopy_T (the reload reg).  At vblank loopy_V holds the
 //     STALE last-rendered VRAM address; loopy_T holds scroll intent.  So the ppu.v
 //     tap exports loopy_t_out (contradicting spec SS2.2 which names loopy_v).
@@ -30,8 +31,8 @@
 //     The other three flags (full_redraw, palette_present, chr_present) ARE
 //     computed here from the bridge's own dirty state.
 //
-// Byte layout is byte-exact with bridge_sim/mailbox.py (SS4.3); canonical order
-// with bridge_sim/encoder.py (SS4.2).  Multi-byte little-endian.
+// Byte layout is byte-exact with the golden bridge model (SS4.3); canonical order
+// with the golden encoder (SS4.2).  Multi-byte little-endian.
 //
 // MEMORY TIMING: shadow BRAMs use a COMBINATIONAL read-address mux (nt_rd_a/
 // chr_rd_a/oam_rd_a) feeding a registered read (1-cycle latency).  Every scan is
@@ -88,7 +89,7 @@
 //      pulses >= 13 CLK2 apart (derivation in the nes_wrap header).  MEASURED
 //      by run_nestest on the real SYSCLK pacer: min 15, max 23 CLK2 over 79,665
 //      pulses.  So >= 12 cycles of the floor remain after the deferral, and >= 14
-//      in practice.  run_split_equiv.sh and run_chrwin_equiv.sh turn this into
+//      in practice.  The equivalence testbenches turn this into
 //      an assertion rather than an argument: they sample the cycle BEFORE every
 //      ce and require the deferred module to already equal an immediate
 //      reference (6,312 samples each, zero not-settled).
@@ -213,7 +214,7 @@ module nes_bridge #(
   input  [7:0]  snap_ppumask,
   input         snap_fb_hint,
   // NT arrangement (protocol v1.1, FRAME_HDR.flags[5:4] -- lockstep with
-  // bridge_sim/mailbox.py NTARR_*): 0=horizontal mirroring (CIRAM A10=PPU
+  // the golden bridge model's NTARR_*): 0=horizontal mirroring (CIRAM A10=PPU
   // A11, DK), 1=vertical (A10=PPU A10, SMB1), 2=single-screen low,
   // 3=single-screen high.  Sampled per frame at the tick like every other
   // snap_* -- the field already carries DYNAMIC mirroring; v1.1 wiring feeds
@@ -276,7 +277,7 @@ module nes_bridge #(
   //   snap_chr_win_flags -- the 0x14 flags BYTE verbatim (bit0 = CHR-RAM, bits
   //                       7:1 reserved zero).  Carried as a byte, not a bit, so
   //                       a future flag costs no new port; LOCKSTEP with
-  //                       bridge_sim/mailbox.py CHR8_FLAG_CHR_RAM.
+  //                       the golden bridge model's CHR8_FLAG_CHR_RAM.
   //   snap_cwin_*      -- K=4 raster entries from nes_chrwin_capture.v (entry 0 =
   //                       display start, <=1-line coalescence, shortest-strip
   //                       eviction).  NO POISON port: the window vector has no
@@ -335,7 +336,7 @@ module nes_bridge #(
   // vanished for that frame.  That is a REAL, MEASURED loss, not a theoretical
   // one: l3_minelvaton_jp_gameplay frame 228 drops its CMD_CHR_SPLITS8 (0x15,
   // 20 bytes) in the end-to-end run_maptap gate while the simulator emits it.
-  // bridge_sim cannot see the class at all -- it models the tick as an atomic
+  // the golden bridge model cannot see the class at all -- it models the tick as an atomic
   // copy, with no accept and no tap collisions.
   //
   // So the modules are reseeded from THIS pulse instead.  It is registered (one
@@ -436,7 +437,7 @@ module nes_bridge #(
   // case) behaves exactly as in v2.2.
   localparam [7:0] OP_CHR_SPLITS= 8'h13;
   // v2.5 CMD_CHR_STATE8 / CMD_CHR_SPLITS8 -- the mapper-4 (MMC3) CHR model.
-  // BYTE LAYOUT (this block is the CONTRACT; bridge_sim/mailbox.py mirrors it):
+  // BYTE LAYOUT (this block is the CONTRACT; the golden bridge model mirrors it):
   //
   //   CMD_CHR_STATE8  0x14 : 14 win0 win1 win2 win3 win4 win5 win6 win7 flags
   //                          10 bytes, FIXED FRAME OFFSET 18 (= HDR 6 + REGS 8 +
@@ -466,7 +467,7 @@ module nes_bridge #(
   //       when the window vector is enabled.
   localparam [7:0] OP_CHR_STATE8 = 8'h14;
   localparam [7:0] OP_CHR_SPLITS8= 8'h15;
-  // Fase 3 -- CMD_PPU_SPLITS 0x16 (NES-MIDFRAME-SPEC.md SS2.1)
+  // Fase 3 -- CMD_PPU_SPLITS 0x16
   //   16 hdr cnt x [scanline payload], hdr = {ovf, 4'd0, cnt[2:0]},
   //   payload = {3'b0, ppuctrl[4], ntcode[3:0]}.  Canonical position:
   //   immediately AFTER the 0x11, in the raster block (NOT a fixed offset --
@@ -547,7 +548,7 @@ module nes_bridge #(
   // was a PERMANENT loss of CHR-RAM -- the one piece of state that had no
   // idempotent mirror.  Measured on the real trace with the consumer parked
   // INSIDE a 512-tile dump (Fantasy Zone JP, mapper 93, rendering off,
-  // rtl-tb/run_chrburst.sh): 245 B lost for good at seq 830 x 30 frames before
+  // a burst testbench): 245 B lost for good at seq 830 x 30 frames before
   // the ack_win_q fix, and still 32 B at 840 x 30, 245 B at 880 x 30 and 460 B
   // at 880 x 60 after it -- all of them the trim giving up.
   //
@@ -681,7 +682,7 @@ module nes_bridge #(
   // (the renderer's 0x41 handler is last-wins over an 8 KiB shadow, so the
   // post-frame state cannot differ) but it is NOT byte-identical.  Keeping the
   // write-order descriptors keeps the run BOUNDARIES and the run ORDER exactly
-  // as bridge_sim/ppustate.chr_runs produces them, so the divergence is
+  // as the golden PPU-state model's chr_runs produces them, so the divergence is
   // confined to those six frames instead of to every CHR-RAM frame in the
   // corpus (which is what an address-ordered, tile-granular emission would
   // have cost).  Do not "simplify" this into a bitmap-only encoder.
@@ -1002,7 +1003,7 @@ module nes_bridge #(
 
   // 4-bit nametable code -> the 2-bit FRAME_HDR.flags[5:4] enum (0=H, 1=V,
   // 2=1A, 3=1B).  ONE HAND-WRITTEN TABLE, NOT derived at runtime, and mirrored
-  // in bridge_sim/mappers.py NTCODE_LEGACY, mmu.v and nes_render.a65.  The
+  // in the golden mapper model's NTCODE_LEGACY, mmu.v and nes_render.a65.  The
   // naive rule "the arrangement that gets the most quadrants right" sends the
   // H-inverted code 0x3 to V, and swapping the AXIS is worse than swapping the
   // PAGE -- hence 0x3 -> H and 0x5 -> V by hand.
@@ -1220,7 +1221,7 @@ module nes_bridge #(
   // point of a monotonically incrementing 13-bit offset, so testing
   // `chr_off == 0` while a run is open covers the general case -- it is not a
   // special case of the len==255 slicing.  Mirrored EXACTLY by
-  // bridge_sim/ppustate.py (which breaks the run when flat wraps to 0).
+  // the golden PPU-state model (which breaks the run when flat wraps to 0).
   wire        cb_newrun = ~cb_open | (chr_off != cb_next_off)
                         | (chr_off == 13'd0) | (cb_len == 8'd255);
 
@@ -1718,7 +1719,7 @@ module nes_bridge #(
                                     // after this latch (see the port comment)
           // v2.4: freeze the CHR payload/descriptor slice of the closing frame
           // and force the next write to open a fresh run (runs NEVER span
-          // frames -- lockstep with bridge_sim begin_frame()).
+          // frames -- lockstep with the golden bridge model's begin_frame()).
           l_dsc_end<= dsc_wp;
           l_cb_end <= cb_wp;
           cb_open  <= 1'b0;
@@ -1806,7 +1807,7 @@ module nes_bridge #(
           //     already switched during frame 1.  An unconditional ~s0_valid
           //     would inject CHR_BANK(0,0) into frame 1 of EVERY game (goldens
           //     of no-switch games must stay byte-identical).
-          // Lockstep: bridge_sim/encoder.py first-seen rule (same two cases).
+          // Lockstep: the golden encoder's first-seen rule (same two cases).
           l_s0chg<= snap_s0_present & ((s0_valid ? (snap_s0_bank!=s0_prev)
                                                  : (snap_s0_bank!=8'd0))
                                         | (s0_valid & resync_en & (~saw_ack | lost_r | ack_skip)));
@@ -2706,7 +2707,7 @@ module nes_bridge #(
   // byte TRANSPOSED (Right read as A, Left as B, Up as Start...): the game
   // responded, but to the wrong buttons.  Post-shift fill = 1s, so reads 9+
   // return 1 (real NES controller convention; games may depend on it).
-  // Validated end-to-end by tb/run_joypad.sh (real 6502 micro-ROM doing
+  // Validated end-to-end by a joypad testbench (real 6502 micro-ROM doing
   // strobe + 10 reads against the full core + bridge).
   // Byte-tearing note: all 8 buttons live in CTRL_P1's LOW byte, written
   // atomically by ONE 8-bit bus write ($2BDA); the high byte is zero padding

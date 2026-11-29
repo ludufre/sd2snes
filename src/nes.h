@@ -23,7 +23,7 @@
 
    nes.h: NES (.nes / iNES) file structures -- Phase 0 loader, mirrors sgb.h.
 
-   Architecture (see NES-PLANO.md / NES-CORE-CONTRACT.md at the workspace root):
+   Architecture:
    a foreign-console "cartridge" boots the SAME way SGB does -- the MCU swaps the
    filename for a tiny SNES-side LoROM stub (NES_SNES_STUB), reconfigures the FPGA
    to fpga_nes, then streams the *.nes PRG/CHR data straight into PSRAM at the
@@ -48,7 +48,7 @@
 #endif
 
 /* PSRAM layout the vendored NES core (nes_wrap.v) expects -- see its header
-   comment and NES-CORE-CONTRACT.md.  Lockstep with nes_wrap.v; do not move
+   comment.  Lockstep with nes_wrap.v; do not move
    without updating both sides. */
 #define NES_PSRAM_PRG_ADDR   (0x000000L)  /* PRG-ROM, <=1MB */
 #define NES_PSRAM_CHR_ADDR   (0x200000L)  /* CHR-ROM/RAM, <=1MB, formato NES NATIVO (core-owned) */
@@ -57,8 +57,8 @@
 #define NES_PSRAM_CARTRAM_ADDR (0x3C0000L) /* 8KB PRG-RAM window (core-owned; battery saves: nesave.c) */
 
 /* CHR pre-convertida p/ SNES no load (Fase 1c) -- ver src/nes_chr.h pro
-   contrato byte-a-byte da conversao e NES-CORE-CONTRACT.md Sec. 10.5 pro
-   mapa completo.  0x400000 (breadcrumb, abaixo) fica ENTRE 0x3FFFFF (fim
+   contrato byte-a-byte da conversao.
+   0x400000 (breadcrumb, abaixo) fica ENTRE 0x3FFFFF (fim
    do espaco de 22 bits do core) e estas regioes -- nao move.  Tamanho ==
    CHR NES (2bpp) / 2x CHR NES (4bpp); CHR max 1MB => janelas de ate 1MB/2MB,
    ambas MUITO antes de 0x880000 (stub SNES-side no Bus-2 SRAM, endereco
@@ -68,14 +68,14 @@
 #define NES_PSRAM_CHR_SNES2_ADDR (0x500000L)  /* CHR->SNES 2bpp (BG), tam == CHR NES */
 #define NES_PSRAM_CHR_SNES4_ADDR (0x600000L)  /* CHR->SNES 4bpp (OBJ), tam == 2x CHR NES */
 
-/* Verification breadcrumb for the Phase 0 gate (NES-PLANO.md): a small, fixed,
-   documented block the orchestrator reads back with usb_read.py (GET
+/* Verification breadcrumb for the Phase 0 gate: a small, fixed,
+   documented block a host tool reads back over USB (GET
    space=SNES) after a load, to confirm the PSRAM layout + the exact
    mapper_flags word sent to the FPGA without needing video.  Placed well past
    the core's own 22-bit address decode (0x000000-0x3FFFFF, see nes_wrap.v) so
    it can never collide with a PRG/CHR/CIRAM/WRAM/CART-RAM access the core
-   itself makes.  Layout documented in NES-CORE-CONTRACT.md -- keep both in
-   lockstep. */
+   itself makes.  The layout is nes.c's breadcrumb writer -- keep it and the
+   host tool that reads it in lockstep. */
 #define NES_PSRAM_BREADCRUMB_ADDR (0x400000L)
 #define NES_BREADCRUMB_VERSION    (2)  /* v2 (Fase 1c): + campos chr_snes2/4_*, chr_ram, chr_converted */
 
@@ -96,7 +96,7 @@
    A/X/Y/P/SP, 7 = free-running CPU-cycle counter low byte, 8..13 = bridge
    band counters bytes_last/frames/overruns, each LE16; v3: idx 14/15 = APU
    audio evidence; v3+: idx 16/17 = DAC-side audio evidence) and publishes a
-   snapshot at PSRAM 0x400100, read back over USB (usb_read.py GET space=SNES
+   snapshot at PSRAM 0x400100, read back over USB (GET space=SNES
    @ 0x400100, 24 bytes).  Layout (packed LE, nes_ndbg_t in nes.c -- keep in
    lockstep):
      +0  magic[4]        "NDBG"
@@ -210,8 +210,7 @@ typedef struct __attribute__ ((__packed__)) _nes_romprops {
        [10:8]  prg_size class
        [13:11] chr_size class
        [14]    mirroring (0=horizontal, 1=vertical)
-       [15]    has_chr_ram
-     See NES-CORE-CONTRACT.md for the full derivation + rationale. */
+       [15]    has_chr_ram */
   uint16_t mapper_flags16;
   uint8_t  error;            /* MENU_ERR_NOIMPL on unsupported mapper / four-screen, else MENU_ERR_OK */
   const uint8_t *error_param;

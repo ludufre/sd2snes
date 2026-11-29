@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Projeto: AndinhoNFS - STormNes (GPL-2.0-only)
-// nes_mmc3.v -- mapper 4 (MMC3) (nasceu como prova de conceito da triagem, fpga/poc/poc_mmc3.v): registradores, PRG de 8 KB (ate' 512 KB), CHR em 8 janelas
+// nes_mmc3.v -- mapper 4 (MMC3) (nasceu como prova de conceito da triagem): registradores, PRG de 8 KB (ate' 512 KB), CHR em 8 janelas
 // de 1 KB (para o cache de bancos), espelhamento, PRG-RAM, e o contador de IRQ clocado pelas subidas de A12 DEDUZIDAS do PPU sombra (linha/ponto/ctrl/mask).
-// FONTE: NESdev MMC3 (ref/web/nota_MMC3.md): registradores $8000-$E001, modos de PRG/CHR, contador (recarga se 0 ou pedido; IRQ quando 0 e ligado; revisao nova),
+// FONTE: NESdev MMC3: registradores $8000-$E001, modos de PRG/CHR, contador (recarga se 0 ou pedido; IRQ quando 0 e ligado; revisao nova),
 //   A12: BG $0000/sprites $1000 -> clock no ponto 260; BG $1000/sprites $0000 -> ponto 324; 8x16 -> pelos sprites da linha (aqui: ponto 260, com a busca $FF de preenchimento);
 //   escrita em $2006 que sobe A12 tambem conta.
 `timescale 1ns / 1ps

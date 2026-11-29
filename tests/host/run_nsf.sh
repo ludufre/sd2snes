@@ -23,8 +23,8 @@ cd "$(dirname "$0")"
 CC="${CC:-cc}"
 . ./sanitizers.sh
 mkdir -p build
-NES_TESTS="${NES_TESTS:-../../../nes/tests}"
-NSF_CORPUS="${NSF_CORPUS:-../../../nsf/tests/corpus}"
+NES_TESTS="${NES_TESTS:-}"
+NSF_CORPUS="${NSF_CORPUS:-}"
 REQ="${NSF_TESTS_REQUIRED:-0}"
 
 $CC -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -I ../../src \
@@ -45,7 +45,7 @@ echo "$a"
 if [ -f "$NES_TESTS/nestest.nes" ] && [ -f "$NES_TESTS/nestest.log" ]; then
   ./build/nsf_cli nestest "$NES_TESTS/nestest.nes" "$NES_TESTS/nestest.log" || fail=1
 else
-  skip "nestest ($NES_TESTS)"
+  skip "nestest (fixture not part of this repository, set NES_TESTS to run)"
 fi
 
 apu="$NES_TESTS/nes-test-roms/apu_test/rom_singles"
@@ -56,7 +56,7 @@ if ls "$apu"/*.nes >/dev/null 2>&1; then
     [ $rc -eq 0 ] || { echo "$out"; fail=1; }
   done
 else
-  skip "apu_test ($apu)"
+  skip "apu_test (fixture not part of this repository, set NES_TESTS to run)"
 fi
 
 if ls "$NSF_CORPUS"/*.nsf >/dev/null 2>&1; then
@@ -73,7 +73,7 @@ if ls "$NSF_CORPUS"/*.nsf >/dev/null 2>&1; then
   done
   echo "corpus: $n songs rendered"
 else
-  skip "NSF corpus ($NSF_CORPUS)"
+  skip "NSF corpus (fixture not part of this repository, set NSF_CORPUS to run)"
 fi
 
 [ $fail -eq 0 ] && echo "run_nsf: OK" || echo "run_nsf: FAILED"

@@ -1,5 +1,6 @@
 `timescale 1ns / 1ps
 //////////////////////////////////////////////////////////////////////////////////
+// Section numbers of the core contract refer to design notes that are not part of this repository.
 // Company:
 // Engineer:
 //
@@ -47,7 +48,7 @@
 // MBC1M/HuC3/camera decode in sgb.v.
 `define SGB_EXTRA_MAPPERS
 
-// Deliberately NOT defined here (see GBC-CORE-CONTRACT.md invariant 17):
+// Deliberately NOT defined here (see core contract invariant 17):
 //   MSU_DATA          - no MSU-1 data port; frees the 16 M9K msu_databuf
 //   BRIGHTNESS_PATCH  - the $2100 patcher is gone from main.v
 //   BRIGHTNESS_LIMIT  - idem
@@ -69,7 +70,7 @@
 `define GBC_FEAT_CGB_HDR      4:4
 `define GBC_FEAT_SYNC_EXACT   5:5
 
-// C6, the framebuffer mode (GBC-CORE-CONTRACT.md section 14, wire $03).
+// C6, the framebuffer mode (core contract section 14, wire $03).
 // C6_CL_HYST: frames the majority vote has to name the same palette-bit
 // candidate before the CL of the frame switches (section 14.6.6).
 `define C6_CL_HYST 4'd4

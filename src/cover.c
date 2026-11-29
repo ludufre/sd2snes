@@ -94,7 +94,7 @@ int load_cover_region(const char *cov_path, uint32_t off, uint32_t sram_addr) {
   uint32_t blockmap_size = (uint32_t)w_spr * h_spr;     /*           <= 64   */
   uint32_t tiles_size    = (uint32_t)h_spr * 1024;      /* (2*h)*16*32, <= 8192 */
 
-  /* file order matches cover_conv.py: PALETTES, BLOCKMAP, TILES. Bounded chunks
+  /* file order of the .cov: PALETTES, BLOCKMAP, TILES. Bounded chunks
    * through file_buf, menu_sfx_pump after each chunk so a playing menu effect
    * stays fed while a cover loads. */
   if(!psram_stream(&file_handle, sram_addr + COVER_OFF_PAL,      pal_size,      menu_sfx_pump)

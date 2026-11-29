@@ -4,8 +4,8 @@
 
 Paleta base: a tabela "2C02" classica (64 cores RGB24), amplamente publicada e
 usada como default por varios emuladores (FCEUX, Nestopia, BizHawk) -- NAO e'
-uma medicao de hardware, e' a referencia documentada mais comum (ver
-NES-BRIDGE-SPEC.md / a doc pede "ex. a do Mesen/2C02 padrao"). O que importa
+uma medicao de hardware, e' a referencia documentada mais comum (a mesma
+do Mesen/2C02 padrao). O que importa
 para o harness e' CONSISTENCIA interna (mesma tabela nos dois lados), nao
 fidelidade de cor absoluta -- documentado em nes_render.a65.
 
@@ -60,7 +60,7 @@ def write_i65(path):
         "/* nes_palette.i65 -- LUT NES(0-63) -> BGR555, GERADO por gen_palette.py.",
         " * NAO EDITAR A MAO -- regenerar com: python3 gen_palette.py",
         " * Fonte: paleta 2C02 classica (ver gen_palette.py); mesma tabela em",
-        " * nes-tests/renderer-harness/nes_palette_data.py (consistencia harness).",
+        " * nes_palette_data.py (gerado com --py, para o verificador do harness).",
         " * Fragmento puro (sem .link page) -- inclua de um arquivo que ja",
         " * declarou '.link page $00' (mesma convencao de dma.i65/memmap.i65). */",
         "nes_palette_lut:",
@@ -76,7 +76,7 @@ def write_i65(path):
 
 def write_py(path):
     lines = [
-        '"""nes_palette_data.py -- GERADO por _repo/snes/nes/gen_palette.py.',
+        '"""nes_palette_data.py -- GERADO por snes/nes/gen_palette.py.',
         "NAO EDITAR A MAO. Mesma LUT NES->BGR555 usada pelo renderer 65816",
         '(nes_palette.i65) -- consistencia byte-exata entre os dois lados."""',
         "",

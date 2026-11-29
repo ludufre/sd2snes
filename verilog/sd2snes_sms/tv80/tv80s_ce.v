@@ -1,4 +1,4 @@
-// Ciclone/sd2snes SMS core — tv80s with a real clock-enable (cen) exposed.
+// sd2snes SMS core — tv80s with a real clock-enable (cen) exposed.
 // Identical to the vendored tv80s.v wrapper except `cen` is an input port
 // (the stock wrapper hardwires cen=1). This lets the SMS core run the Z80 at
 // ~3.58 MHz from the FPGA clock and stall it (cen=0) during slow PSRAM ROM

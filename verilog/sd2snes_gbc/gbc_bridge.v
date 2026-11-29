@@ -1,5 +1,6 @@
 `timescale 1ns / 1ps
 //////////////////////////////////////////////////////////////////////////////////
+// Section numbers of the core contract refer to design notes that are not part of this repository.
 // Module Name:    gbc_bridge
 // Project Name:   sd2snes_gbc
 // Target Devices: EP4CE15 (Mk.III)
@@ -109,7 +110,7 @@
 // real one if the player miscounts, and $00 is both a deterministic answer for
 // a byte-exact golden and a harmless one (ly_eff = 0, kind = SCX, value = 0).
 //
-// Reference: GBC-CORE-CONTRACT.md sections 3, 4, 5, 6, 7, 8, 9, 10.
+// Reference: core contract sections 3, 4, 5, 6, 7, 8, 9, 10.
 //////////////////////////////////////////////////////////////////////////////////
 `include "config.vh"
 

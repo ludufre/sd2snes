@@ -183,7 +183,7 @@ static void wd_put16(volatile uint8_t *p, uint16_t v) {
 }
 
 /* INFO reply bytes 388..511 (everything little-endian); layout mirrored by
-   usb_info.py --diag. */
+   the host diagnostic tool. */
 void wd_info_fill(volatile uint8_t *resp) {
   volatile uint8_t *b = resp + 388;
   b[0] = 'W'; b[1] = 'D'; b[2] = 'G'; b[3] = '1';

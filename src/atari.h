@@ -15,8 +15,7 @@
    Unlike the SMS, the cartridge type is NOT in a header -- an .a26 is a raw dump,
    so the bankswitch scheme has to be derived from the image itself. atari.c does
    that scan and publishes the result here; memory.c forwards feat16 to the core
-   via CHIPFEAT before the reset. See ATARI-CORE-CONTRACT.md (sec. 7) and
-   ATARI-BANKSWITCH.md at the workspace root.
+   via CHIPFEAT before the reset.
 */
 
 #ifndef ATARI_H
@@ -72,8 +71,8 @@ typedef struct __attribute__((__packed__)) _a26_romprops {
   uint8_t  size_class;        /* 0=2K 1=4K 2=8K 3=16K 4=32K -> feat16[11:8] */
   uint32_t romsize_bytes;     /* image size as found on the card */
   /* Exact 16-bit word written via fpga_set_chipfeat() (opcode 0xef, CHIPFEAT) and
-     wired in main.v to the core's a26_feat_out. Bit layout (ATARI-CORE-CONTRACT.md
-     sec. 7):
+     wired in main.v to the core's a26_feat_out. Bit
+     layout:
        [3:0]   scheme
        [4]     superchip
        [5]     video_width (0 = 160, 1 = 256)

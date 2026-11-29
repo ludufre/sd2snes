@@ -5,11 +5,11 @@
 //
 // ORIGEM: adaptado de m6507.v do STorm2600 (github.com/AndinhoNFS/STorm2600-sd2snes-Chip-mk2, passo35, fpga/m6507.v),
 // MESMO AUTOR deste projeto, GPL-2.0-or-later.  O m6507 foi escrito do zero pelo autor (nao e' codigo de terceiros).
-// Gerado por fpga/tools/make_m6502n.py (edicoes auditaveis; ver fpga/rtl/m6502n.diff).  Mudancas em relacao ao m6507:
+// Gerado por script (edicoes auditaveis; design notes, not part of this repository).  Mudancas em relacao ao m6507:
 //   1. parametro BCD (padrao 0): o 2A03 ignora a flag D; com BCD=1 o comportamento do m6507 (NMOS com decimal) e' mantido.
 //      FONTE: NESdev wiki, "CPU", "6502 ... the NES's 2A03 has decimal mode disabled" (a flag D existe e e' empilhada).
 //   2. entradas nmi (borda) e irq (nivel, mascarada por I) e a sequencia de interrupcao (BRK forcado, B=0, PC nao incrementa).
-//      FONTE: NESdev wiki, CPU_interrupts (ref/web/nes_CPU_interrupts.html): "NMI edge-sensitive, IRQ level-sensitive";
+//      FONTE: NESdev wiki, CPU_interrupts: "NMI edge-sensitive, IRQ level-sensitive";
 //      "it's really the status of the interrupt lines at the end of the second-to-last cycle that matters" (pipeline s1/s2);
 //      sequencia de 7 ticks; "At this point [end of tick 4] the signal status determines which interrupt vector is used"
 //      (hijack: NMI pendente ate o fim do 4o ciclo muda o vetor para $FFFA); sequencias de interrupcao nao fazem polling

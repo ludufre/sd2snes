@@ -16,7 +16,7 @@
                              streams as the LoROM image.
      3. a26_load_rom()    -- stage the cartridge image at PSRAM A26_ROM_PSRAM.
 
-   The detector (ATARI-BANKSWITCH.md at the workspace root) is data of our own:
+   The detector is data of our own:
    hotspot ADDRESSES are facts of the cartridge hardware, and the byte patterns
    that reference them are generated here from the 6502 opcode tables below.
 

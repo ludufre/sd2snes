@@ -2,8 +2,8 @@
 // Creditos: base sd2snes (ikari / mrehkopf); base brasileira e firmware sd2snes v1.11.2-br (ludufre); referencia tecnica: NESdev wiki; AndinhoNFS / STorm.
 // Projeto: AndinhoNFS - STormNes (GPL-2.0-only)
 //
-// (FDS) COPIA da pv6c ALTERADA: ver docs/ORIGEM_COPIA.md.
-// nes_top.v -- NES atras da lista de portas do `dma` da casca (interface de a26_top do STorm2600, mesmo autor, ref/storm2600/fpga/a26_top.v) + a SRAM U511.
+// (FDS) COPIA da pv6c ALTERADA (design notes, not part of this repository).
+// nes_top.v -- NES atras da lista de portas do `dma` da casca (interface de a26_top do STorm2600, mesmo autor, verilog/sd2snes_atari/a26_top.v) + a SRAM U511.
 //   * janela $2020-$202F (enable/reg_*).  ESCRITA: 0 = controle 1 (A B Sel Start Up Dn Lf Rt); 3 bit0 = run; 4 = PRG em unidades de 16 KB; 5 = CHR em unidades de 8 KB;
 //     8 = mapper (0 NROM, 1 MMC1).  LEITURA: 0/1 quadro; 2 ctrl; 3 mask; 4..6 "NES"; 7 versao; 8 assinatura; 9/10 v; 11/12 t; 13 x; 14 bit0 = ready (imagem na SRAM); 15 stall (x256 clk)
 //   * PRG/CHR: o firmware deixa a imagem (PRG depois CHR) em ROM_BASE da PSRAM (como o .a26 do STorm2600); depois de `run`, nes_mem copia PRG+CHR para a SRAM e
@@ -123,7 +123,7 @@ module nes_top #(parameter FAM = 0,     // familia do core: 0 = 'd' (NROM + UxRO
 
   // (pv6) TRAVA DE FASE (so' NTSC, ce pelo SNES_SYSCLK): com os clocks amarrados a linha do SNES em que o core publica cada quadro fica FIXA, mas sorteada a cada
   // partida.  Publicando entre ~100 e ~215 o preparo do cache do player (110-150 linhas) nunca termina antes do IRQ: o laco principal nao fica ocioso, a pre-carga
-  // nao roda e o player segura 40-85% dos quadros (laco fechado com o player real, out/regr/closed).  Aqui: mede o tempo da publicacao ate' a escrita da trava pelo
+  // nao roda e o player segura 40-85% dos quadros (laco fechado com o player real).  Aqui: mede o tempo da publicacao ate' a escrita da trava pelo
   // player (no IRQ do SNES, linha ~227); fora da janela boa, PAUSA o NES uma vez (como um quadro de atraso) para a publicacao cair ~15 linhas depois do IRQ.
   nes_phase u_ph (.clk(clkin), .ce_in(ce), .line(ln), .lock_we(wq_we && wq_a == 4'd7 && wq_d[6]), .ce_out(ce_ph));
 

@@ -9,7 +9,7 @@
  * and RETURNS - it must never hang, or it would wedge the menu command loop
  * and kill USB-serial access.
  *
- * .cov v4 on-disk format (produced by utils/cover_conv.py, consumed by
+ * .cov v4 on-disk format (produced by a host tool, consumed by
  * snes/cover.a65). The cover is drawn with 16x16 OBJ sprites floating OPAQUE
  * over the (untouched) file list, so the list keeps its full Mode-5 hi-res 18
  * rows. Sprites are 4bpp (16 colours each, index 0 = transparent) using up to 8

@@ -72,7 +72,7 @@ int  printf(const char *fmt, ...);
    Two rules follow.  (1) The arguments are NOT evaluated here -- a side effect inside
    a printf() argument silently does not happen on the Mk.II.  (2) Every .c that calls
    printf() must see THIS header; including only <stdio.h> binds newlib's printf and
-   links the whole stdio/syscall chain back in (mcu-check greps the Mk.II image for
+   links the whole stdio/syscall chain back in (a size check greps the Mk.II image for
    _printf_r/_write). */
 /* A DEBUG_* that fed a printf would otherwise compile to nothing and read as "debug
    output is on and says nothing".  conf2h.awk comments a "= n" line out entirely, so

@@ -18,7 +18,7 @@
 //   mixer tick, debug/panic port) and xc_bridge operations for everything on the sd2snes side
 //   (PSRAM, SRAM chip, $3000 window, decode mailbox).
 //
-// Memory map (RP2040 addresses -> sd2snes memories; see SD2SNES_CORE.md):
+// Memory map (RP2040 addresses -> sd2snes memories):
 //   0x00000000-0x00003FFF  bootrom (replacement)       PSRAM 0xD20000        cached, read-only
 //   0x10000000-0x13FFFFFF  flash (4 XIP aliases)       offset o:
 //       o < 0x020000                                   PSRAM 0xD00000 + o    cached, read-only

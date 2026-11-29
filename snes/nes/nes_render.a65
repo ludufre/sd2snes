@@ -5,10 +5,10 @@
 ; nes_process_frame -- ver nes_transport_device.a65 no device e
 ; nes_transport_harness.a65 no harness).
 ;
-; INVARIANTE DE ORCAMENTO (NES-BRIDGE-SPEC SS1.4, NAO regredir): tudo neste
+; INVARIANTE DE ORCAMENTO (NAO regredir): tudo neste
 ; arquivo (parse TLV + conversao NES->SNES) roda no DISPLAY ATIVO. O DMA de
 ; verdade p/ VRAM/OAM/CGRAM (nes_apply_vblank) roda SEPARADO, chamado so
-; durante o V-Blank (pela NMI do topo -- nes_snes.a65/harness_main.a65).
+; durante o V-Blank (pela NMI do topo -- nes_snes.a65 ou a do harness).
 ; Nunca junte os dois: decode no vblank colapsa o orcamento de ~6KiB p/ ~3KiB.
 ;
 ; FAIL-SAFE (bounded, nunca trava): o parser TLV e' limitado por
@@ -309,7 +309,7 @@ npf_no_nt:
 
 ; ============================================================
 ; nes_handle_hdr -- CMD_FRAME_HDR (v1.1): le flags (Y=5) e deriva o NT
-; ARRANGEMENT (bits 5:4 -- lockstep com bridge_sim/mailbox.py NTARR_* e
+; ARRANGEMENT (bits 5:4 -- lockstep com o NTARR_* do modelo golden da bridge e
 ; nes_bridge.v): 0=H (banco0=topo/screen0, banco1=base/screen1; BG1SC
 ; 32x64), 1=V (banco0=esq, banco1=dir; 64x32), 2=single-lower (so banco0,
 ; 32x32), 3=single-upper (so banco1 -> screen0, 32x32). Roda TODO frame
@@ -3968,7 +3968,7 @@ nsb_done:
 ; range 0..960) e pelo INCREMENTAL (nes_handle_nt_run: trechos de run +
 ; blocos de attr) -- identidade dos dois caminhos por construcao.
 ;
-; DIVIDA CONHECIDA (aceita, achado do advisor): nes_convert_range NAO honra
+; DIVIDA CONHECIDA (aceita, achado de revisao): nes_convert_range NAO honra
 ; nes_cr_bankmask -- quem chama e' que tem de recusar o banco mascarado
 ; (nhn_incr_seg, nhn_fast_seg e o laco de banco do nes_convert_nametable
 ; fazem). Chamar este nucleo direto com um banco mascarado escreve FORA do
@@ -4382,7 +4382,7 @@ nfc_fin:
         ;     cumulativos), so' o gate precisava sobreviver. ---
         lda @nes_fb_pd_acc
         beq nfc_commit
-        ; CORRIDA MAIN/NMI (achado do advisor): o combo de servico
+        ; CORRIDA MAIN/NMI (achado de revisao): o combo de servico
         ; nes_igr_palrf roda na NMI e pode setar pd_acc DEPOIS de o gate
         ; acima ter decidido NAO copiar. Armar fb_regs+11 aqui faria a NMI
         ; seguinte DMAr um fb_cg VELHO (ou o padrao de power-on: fb_cg0/cg1
@@ -6447,7 +6447,7 @@ ncwrc_vcur:
 ; nes_chrw_victim -- (MAIN, v3.13) regra 4: QUAL regiao recebe a composicao
 ; nova. Ate' a v3.12 era sempre a OUTRA -- e a outra e', quase sempre, a que
 ; guarda a composicao da faixa SECUNDARIA (a barra de status do SMB3). Medido
-; no Ciclone e no console: entrando na 1-1 a barra (bancos 5c-5f, os MESMOS do
+; no emulador e no console: entrando na 1-1 a barra (bancos 5c-5f, os MESMOS do
 ; mapa) era despejada para a fase entrar, e voltava em fatias de 3 KB sob a
 ; animacao continua dos blocos "?" = ~80 frames de lixo; e cada troca de
 ; bancos de sprite (inimigo novo, Mario grande) repetia o despejo no meio da
@@ -6904,7 +6904,7 @@ ncws_cp:
         iny
         cpx #$0010
         bcc ncws_cp
-        ; --- flags (Y=9): bit0 = CHR-RAM (BRIDGE-SPEC SS4.3). Os demais bits
+        ; --- flags (Y=9): bit0 = CHR-RAM. Os demais bits
         ;     sao reservados e o renderer NAO os le (as janelas ja chegam
         ;     normalizadas do RTL -- derivar o invert aqui seria fazer a mesma
         ;     conta duas vezes, a licao "nao inferir no renderer").
@@ -8357,7 +8357,7 @@ ncwso_hit:
 ; (a pose nova com o banco velho, no NES, e' o frame de depois). Vale so' para
 ; janela que SO' os sprites leem: janela com fundo segue carregando adiantada (a
 ; fatia de fundo nao fecha num vblank, e o adiantamento e' o que a poe na tela a
-; tempo -- o fogo do titulo do Contra no Ciclone). A geracao
+; tempo -- o fogo do titulo do Contra no emulador). A geracao
 ; (@nes_dec_gen, +1 por commit) viaja no fb_regs+16 do frame commitado; a janela
 ; guarda a geracao que o frame que a armou tera (um commit pulado herda a do
 ; proximo commit, que tambem ja' a pede).
@@ -11495,7 +11495,7 @@ nav_tm_novtmax:
         bcc nav_tm_done            ; display ativo (ou V>=256): nao arrisca
         ; --- v3.13 ABERTURA DA TELA com a faixa em voo (ver nav_tm_bgon): o BG
         ;     vai ficar oculto mesmo, entao este quadro sai em forced-blank e a
-        ;     faixa desce INTEIRA agora, sem o teto do V. Medido no Ciclone: no
+        ;     faixa desce INTEIRA agora, sem o teto do V. Medido no emulador: no
         ;     titulo -> mapa do SMB3 a faixa a ~1100 B/vblank levava mais que os
         ;     NES_BGH_MAX vblanks da retencao e o mapa abria pela metade. O
         ;     release e' o de sempre (nes_chr_reblank, no vblank seguinte). ---
@@ -12086,7 +12086,7 @@ nav_tm_bgwait:
 nav_tm_bgready:
         ; tela pronta: segura mais NES_BGH_SETTLE quadros. No console a borda
         ; da barra do SMB3 saia uma linha abaixo nos 2-4 primeiros quadros
-        ; depois da abertura em parte das entradas (nao reproduz no Ciclone).
+        ; depois da abertura em parte das entradas (nao reproduz no emulador).
         sep #$20 : .as
         lda @nes_bgh_settle
         inc
@@ -12309,11 +12309,11 @@ nav_tail:
 ; writes do BG1HOFS/BG1VOFS quando o $4212 diz que o vblank ja' acabou. Os
 ; registradores de scroll dividem UM latch de escrita e montam o valor de DOIS
 ; writes; o HDMA escreve o par dele no hblank da linha 0. Quando a cauda passa
-; do fim do vblank (medido no Ciclone: ela comeca entre V 253 e 261 e dura ~10
+; do fim do vblank (medido no emulador: ela comeca entre V 253 e 261 e dura ~10
 ; linhas), o par da CPU podia cruzar essa escrita -- o 2o byte da CPU entra com
 ; o latch do HDMA e o 1o bloco fica com o scroll errado ate' o bloco seguinte:
 ; o playfield do SMB3 ~6 linhas abaixo ate' a linha 127 num quadro (console;
-; reproduzido no Ciclone forcando o par a cruzar a linha 0). Em V 0 espera a
+; reproduzido no emulador forcando o par a cruzar a linha 0). Em V 0 espera a
 ; linha 1 (no maximo uma linha); no vblank o par termina muito antes da linha 0
 ; e nem chega aqui (o teste de integracao do host_nes_perf mede o custo: a
 ; cauda nao pode engordar). Fora do vblank V < 256, entao o byte baixo basta.
@@ -12596,7 +12596,7 @@ nvg_emit3:
 ; $14/$15 do MMC3 nao descreve isso. O core variante publica o estado CRU
 ; (registradores + modo + flags) no $17 e, durante o display, as escritas de
 ; registrador no $18; ESTE codigo resolve as visoes (tabela da wiki, espelho do
-; `chrsel` do mmu_mmc5.v e de bridge_sim `m5_views`) e as entrega ao
+; `chrsel` do mmu_mmc5.v e do `m5_views` do modelo golden da bridge) e as entrega ao
 ; reconciliador de janelas EXISTENTE (nes_chrw_*), sem alterar nenhuma de suas
 ; decisoes:
 ;

@@ -2,7 +2,7 @@
 // Projeto: AndinhoNFS - STormNes (GPL-2.0-only)
 //
 // nes_apu_mux.v -- APU do NES com os canais multiplexados NO TEMPO num unico circuito.  Mesma interface e mesmo comportamento (ao nivel do ciclo de CPU) de nes_apu.v,
-// escrito do zero a partir da NESdev wiki (copias em ref/web/).  Nenhum codigo de terceiros.
+// escrito do zero a partir da NESdev wiki.  Nenhum codigo de terceiros.
 //
 // IDEIA.  Cada canal so' precisa avancar uma vez por ciclo de CPU (`ce`, >= 53 clk de 96 MHz).  Em vez de 4 copias de temporizador/comprimento/envelope
 // (+ sweep em dois pulsos), UM bloco combinacional processa um canal por "slot" de 4 clk e grava o resultado de volta no arquivo de registradores

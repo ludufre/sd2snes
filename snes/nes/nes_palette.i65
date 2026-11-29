@@ -1,7 +1,7 @@
 /* nes_palette.i65 -- LUT NES(0-63) -> BGR555, GERADO por gen_palette.py.
  * NAO EDITAR A MAO -- regenerar com: python3 gen_palette.py
  * Fonte: paleta 2C02 classica (ver gen_palette.py); mesma tabela em
- * nes-tests/renderer-harness/nes_palette_data.py (consistencia harness).
+ * nes_palette_data.py (gerado com --py, para o verificador do harness).
  * Fragmento puro (sem .link page) -- inclua de um arquivo que ja
  * declarou '.link page $00' (mesma convencao de dma.i65/memmap.i65). */
 nes_palette_lut:

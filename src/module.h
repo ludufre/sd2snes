@@ -165,7 +165,7 @@ typedef struct {
 
 /* Module side: one MODULE_DEFINE(prefix, state type) per module, after prefix_start,
    prefix_ctl, prefix_idle and prefix_stop.  On the card it is the image header; in host
-   builds of the firmware (the Ciclone), which link the modules in, the function table. */
+   builds of the firmware (a test harness), which link the modules in, the function table. */
 #ifdef MODULE_HOST_LINKED
 #define MODULE_DEFINE(p, st) \
   const module_fns_t p##_fns = { p##_start, p##_ctl, p##_idle, p##_stop };

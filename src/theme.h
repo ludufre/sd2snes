@@ -19,8 +19,8 @@
  * baked regions carry the sd2snes+ theme it ships as a regular theme file, applied
  * by the "Restore classic theme" menu entry (SNES_CMD_RESTORE_CLASSIC). Lives in
  * the hidden /sd2snes folder -- not browsable, but the MCU opens it by full path,
- * and theme_apply only requires skin_name to start with '/'. Shipped by build.sh
- * (mcu_artifact_list) like menu.spc and the sfx_*.pcm. */
+ * and theme_apply only requires skin_name to start with '/'. Shipped by the release
+ * build like menu.spc and the sfx_*.pcm. */
 #define THEME_CLASSIC    "/sd2snes/classic.thm"
 
 /* Apply the theme whose full SD path is in CFG.skin_name onto the just-loaded

@@ -3,8 +3,8 @@
 #endif
 /* nes_equates.i65 -- constantes do renderer NES->SNES (Fase 1b).
  *
- * Fonte de verdade dos NUMEROS: NES-BRIDGE-SPEC.md SS3.3 (control block) e
- * SS4.3 (opcodes da mailbox) -- esses dois blocos sao CONTRATO FIXO, nao
+ * Fonte de verdade dos NUMEROS: o control block e os opcodes da
+ * mailbox -- esses dois blocos sao CONTRATO FIXO, nao
  * renegociar. O resto (layout de VRAM/CGRAM, janelas PSRAM de CHR-SNES) e'
  * PROVISORIO: o lado RTL fecha o lockstep depois.
  * Fragmento puro (sem .link page) -- inclua de um arquivo que ja declarou
@@ -12,7 +12,7 @@
  */
 
 /* ------------------------------------------------------------------ */
-/* Control block -- janela snescmd, banco 0 (NES-BRIDGE-SPEC SS3.3).
+/* Control block -- janela snescmd, banco 0.
  * REALOCADO $2A00 -> $2BD0 (bloco $2BD0-$2BDF; offsets internos +0x00..+0x0E
  * IDENTICOS; +0x0F = NES_DBG_REND, byte de debug do renderer -> NDBG, ultimo
  * byte livre do bloco) na rodada final do RTL da bridge: $2A00-$2A0F e' o MCU_CMD/
@@ -57,14 +57,14 @@
 #define NES_MCU_CMD        $2A00
 
 /* Mailbox (bridge real): janela SNES $6000-$7FFF, banco 0, 8 KiB, double-
- * buffer selecionado por NES_BUF_SEL (NES-BRIDGE-SPEC SS3.1). Leitura
- * registrada -> preferir DMA da janela inteira p/ WRAM (SS3.1). */
+ * buffer selecionado por NES_BUF_SEL. Leitura
+ * registrada -> preferir DMA da janela inteira p/ WRAM. */
 #define NES_MAILBOX_WINDOW $6000
 #define NES_MAILBOX_SIZE   $2000  /* 8192 -- teto de 1 drain; nunca ultrapassar */
 
 /* ------------------------------------------------------------------ */
-/* Opcodes da mailbox (NES-BRIDGE-SPEC SS4.3, byte-exato ==
- * nes-tests/bridge-sim/bridge_sim/mailbox.py OPCODES -- o golden do gate). */
+/* Opcodes da mailbox (byte-exato com a tabela OPCODES do modelo golden da
+ * bridge, que nao faz parte deste repositorio). */
 #define CMD_NOP          $00  /* 1B total */
 #define CMD_FRAME_HDR    $01  /* 6B: seq(2) frame(2) flags(1) */
 #define CMD_REGS         $10  /* 8B: scrollx(2) scrolly(2) ppuctrl(1) ppumask(1) nt_select(1) */
@@ -290,7 +290,7 @@
 
 /* ------------------------------------------------------------------ */
 /* Viewport: NES 256x240 -> SNES 256x224 (modo 224 linhas), corta 8 linhas
- * em cima + 8 embaixo (NES-BRIDGE-SPEC SS1.2, escolha default). Sprites e
+ * em cima + 8 embaixo (escolha default). Sprites e
  * BG1VOFS sao deslocados por essa constante (ver nes_render.a65). */
 #define VIEWPORT_CROP_Y  8
 
@@ -312,7 +312,7 @@
  * 1 linha atrasados, erro da MESMA ordem do que existia antes e que o HDMA
  * (granularidade de 1 linha) nao consegue representar de nenhum jeito -- o
  * conserto exato exige distinguir $2006 de $2005 na CAPTURA (RTL, sintese).
- * Medido no corpus (GATE/run_splitline_gate.py): fronteiras adiantadas
+ * Medido no corpus (gate de split por linha): fronteiras adiantadas
  * 4893 -> 10, custo 296 fronteiras atrasadas. */
 #define NES_SPLIT_EFF_DELAY 1
 
@@ -359,12 +359,12 @@
                                      * isolado), so' contornado por ser mais simples. */
 
 /* ------------------------------------------------------------------ */
-/* CHR-BANK / residencia de VRAM (Fase 2.0a -- CMD_CHR_BANK, NES-BRIDGE-SPEC
- * SS2.5/SS4.3, CONTRACT SS10.6.1). O renderer mantem um CACHE de RESIDENCIA
+/* CHR-BANK / residencia de VRAM (Fase 2.0a -- CMD_CHR_BANK).
+ * O renderer mantem um CACHE de RESIDENCIA
  * de 2 slots na VRAM p/ bancos de 8KB (CNROM/MMC1-8K): troca de banco =
  * troca de TILE-BASE (BG12NBA/OBSEL) quando o banco ja' esta' residente (o
  * caso quente do sim: chr_bank_reupload_bytes=0), re-DMA so' no MISS. Isso
- * casa BYTE-EXATO o modelo de custo do bridge_sim (residencia >= 2 bancos).
+ * casa BYTE-EXATO o modelo de custo do modelo golden da bridge (residencia >= 2 bancos).
  *
  *   VRAM (word addr):
  *     slot 0: BG $1000-$1FFF (8KB 2bpp) / OBJ $4000-$5FFF (16KB 4bpp)
@@ -436,7 +436,7 @@
 #define NES_CHR_OBSEL_SLOT1     $03
 /* sentinela "slot vazio" (nunca um indice de banco valido) */
 #define NES_CHR_BANK_EMPTY      $ffff
-/* Fatiamento (rendering-ON miss, NES-BRIDGE-SPEC SS1.4 orcamento de vblank):
+/* Fatiamento (rendering-ON miss, orcamento de vblank):
  * um banco 8K = 8KB BG + 16KB OBJ = 24KB, NAO cabe num vblank (~6KB). Com
  * rendering ON e SEM forced-blank, fatia em N vblanks apos OAM/tilemap: por
  * frame DMAa NES_CHR_SLICE_BG bytes de BG + 2x de OBJ. Escolhido pra caber na
@@ -594,7 +594,7 @@
  * ~90% de ground truth ("por banda, nao por politica", gate 2.4).
  *
  * MEDIDO (offline, modelo da casa `WinModel` sobre os goldens do
- * bridge-sim; a linha "hoje" REPRODUZ os numeros publicados do device --
+ * modelo da bridge; a linha "hoje" REPRODUZ os numeros publicados do device --
  * SMB3 89,7% / SMB2 92,5% -- o que valida o modelo):
  *
  *   politica            SMB3 GT%   SMB2 GT%   frames com fila   idade max
@@ -704,7 +704,7 @@
  *     fresh_plateau (2120 B, o platao medido do corpus) + RETX_CHUNK <= 192*16
  * Mexeu aqui, re-derive o RETX_CHUNK do nes_bridge.v (e vice-versa). Nenhum gate
  * byte-exato ve isso: os goldens nao tem retransmissao. Quem ve e' o
- * tb/run_retx_renderer.sh. */
+ * testbench de retransmissao (fora deste repositorio). */
 #define NES_CHRQ_TILES_MAX  192    /* tiles convertidos por buffer (max medido
                                     * no corpus inteiro = 133; margem de 44%) */
 #define NES_CHRQ_DSC_MAX    48     /* descritores por buffer (p99 = 1 run/frame) */

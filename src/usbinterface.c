@@ -254,9 +254,9 @@ extern cfg_t CFG;
    Proven by device investigation: under the NES core with heavy PSRAM bus
    contention, a lost/delayed MCU_RDY poll wedges the MCU forever mid-block
    -- the USB server keeps answering INFO (no SRAM touch) but every GET/PUT
-   space=SNES after that hangs with err=255 until power-cycle. See
-   NES-BRIDGE-SPEC.md SS13 (Errata), item 6.  The NDBG publisher half of
-   that errata (nes.c's nes_dbg_publish, called from the in-game main
+   space=SNES after that hangs with err=255 until power-cycle.
+   The NDBG publisher half of
+   this problem (nes.c's nes_dbg_publish, called from the in-game main
    loop) is ALREADY bounded -- it and the whole NES load path route
    through nes.c's own nes_sram_*_to/nes_fpga_err latch (same pattern as
    here); this file only had the USB-server half left to fix.

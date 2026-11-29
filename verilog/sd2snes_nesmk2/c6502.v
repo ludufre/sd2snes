@@ -3,7 +3,7 @@
 //
 // c6502.v -- CPU 6502 do NES (2A03: sem modo decimal) escrita DO ZERO para este projeto (fase B, 2026-11), compacta (v2: caminho de dados em
 // barramentos e resultado unico; v1/v2 com a mesma sequencia de ciclos em c6502_v1.v / c6502_v2.v; v4 (AND com mascara) ficou maior):
-//   * decodificacao por TABELA (256 x 36 bits em 1 RAMB16, gerada por fpga/cpu/gen_dec.py);
+//   * decodificacao por TABELA (256 x 36 bits em 1 RAMB16, gerada por verilog/sd2snes_nesmk2/tools/gen_dec.py);
 //   * um bloco de CONTROLE combinacional por estado que gera seletores pequenos (fonte do endereco baixo/alto, do PC, do dado escrito, cargas
 //     dos registradores de endereco, operacao da pilha, estrobos de execucao, proximo estado);
 //   * execucao em dois blocos: DESLOCADOR (ASL/ROL/LSR/ROR/INC/DEC/copia: acumulador, memoria, transferencias e INX/DEX/INY/DEY) e ALU

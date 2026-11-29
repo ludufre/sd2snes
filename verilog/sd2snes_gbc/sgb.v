@@ -1,5 +1,6 @@
 `timescale 1ns / 1ps
 //////////////////////////////////////////////////////////////////////////////////
+// Section numbers of the core contract refer to design notes that are not part of this repository.
 // Company:
 // Engineer:
 //
@@ -175,7 +176,7 @@ integer i;
 //   FF80-FFFE   High RAM (HRAM)                                                 // BRAM
 //   FFFF        Interrupt Enable Register                                       // Reg
 //
-// SNES (see GBC-CORE-CONTRACT.md section 3; decoded in address.v)
+// SNES (see core contract section 3; decoded in address.v)
 //   000000-07FFFF   gbc_snes.bin player (LoROM, 512KB)                          // 512KB RAM
 //   E00000-E3FFFF   bridge views (read)
 //   EF0000-EF00FF   bridge commands (write)
@@ -240,7 +241,7 @@ wire         CPU_PPU_LCD_ON;
 wire [7:0]   DBG_GBDG_DATA_OUT;
 wire         CPU_DBG_BRK;
 
-// CGB state and bridge taps (GBC-CORE-CONTRACT.md sections 5-8)
+// CGB state and bridge taps (core contract sections 5-8)
 wire         CPU_COMPAT;
 wire         C6_PX_VALID;
 wire [7:0]   C6_PX_X;

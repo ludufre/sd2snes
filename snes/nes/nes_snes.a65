@@ -6,7 +6,7 @@
 ; dentro da pagina $00 (junto de nes_render.a65/nes_boot.a65/
 ; nes_transport_device.a65, tambem sem '*=' proprio).
 ;
-; Fluxo (espelha o pseudocodigo da NES-BRIDGE-SPEC SS4.4):
+; Fluxo:
 ;   boot:    nes_boot_init (PPU Mode 0 + shadows zerados) -> nes_chr_load x2
 ;            (BG 2bpp de 0x500000, OBJ 4bpp de 0x600000) -> liga tela -> liga NMI
 ;   display: main loop chama nes_dev_poll_frame (drena+decodifica+converte
@@ -187,8 +187,8 @@ nes_snes_start:
         sep #$20 : .as
         rep #$10 : .xl
 
-        ; BUG REAL PEGO AQUI NO HARNESS, mesma classe (achado via trace, ver
-        ; harness_main.a65): WRAM nao vira bytes no ROM -- '.word 0' em
+        ; BUG REAL PEGO AQUI NO HARNESS, mesma classe (achado via trace no
+        ; harness): WRAM nao vira bytes no ROM -- '.word 0' em
         ; nes_data.a65 e' so' tamanho/simbolo, nao um valor de boot de
         ; verdade. nes_dev_last_seq comeca com lixo do power-on; se por
         ; coincidencia bater com o NES_FRAME_SEQ inicial da bridge (tipico

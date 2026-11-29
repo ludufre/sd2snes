@@ -1,5 +1,5 @@
 ; SPDX-License-Identifier: GPL-2.0-only
-; pal_emph.inc -- gerado por tools/mk_pal_emph.py (GPL-2.0-only). PalEmph + (enfase*64 + indice)*2 = cor BGR555
+; pal_emph.inc -- gerado por snes/nesmk2/mk_pal_emph.py (GPL-2.0-only). PalEmph + (enfase*64 + indice)*2 = cor BGR555
 ; Projeto: AndinhoNFS - STormNes (GPL-2.0-only)
 PalEmph:
         dw $318C, $5860, $6404, $580A, $380E, $1010, $002E, $00AA, $0104, $0140, $0160, $1140, $38E0, $0000, $0000, $0000

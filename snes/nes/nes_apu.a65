@@ -33,8 +33,8 @@
 ;     -- e nao ha' retry: quem quiser recuperar precisa resetar o console.
 ;
 ; Este arquivo NAO e' compartilhado com o harness bsnes (o harness linka so'
-; nes_data/nes_render/nes_boot -- ver o Makefile de nes/tests/renderer-
-; harness/); e' chamado so' pelo caminho DEVICE, de nes_snes.a65.
+; nes_data/nes_render/nes_boot; o harness nao faz parte deste repositorio);
+; e' chamado so' pelo caminho DEVICE, de nes_snes.a65.
 
 .link page $00
 

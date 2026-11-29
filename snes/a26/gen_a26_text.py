@@ -11,7 +11,7 @@ messages the player shows when a key changes something:
     Y      palette         Color-1 / Color-2 / Color-3 / Black/White
 
 The same words and glyph shapes as the Mk.II player of the STorm2600 core
-(player/gen_font15.py, AndinhoNFS, GPL-2.0-or-later), so both boards say the
+(its font generator, AndinhoNFS, GPL-2.0-or-later), so both boards say the
 same thing.  Each message is stored as a centred 32-entry BG2 tilemap row
 (tile 0 = blank), ready to be sent to VRAM as is.
 

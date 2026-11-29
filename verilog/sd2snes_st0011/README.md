@@ -138,7 +138,7 @@ upd77c25.v         SKIP_ALU2=1  PC_LOOKAHEAD=1  PREWARM_ENABLE=1
                    LOOPBUF_ENTRIES=0  READ_VERIFY=0
                    stack 16 entries, regs_sp 4 bits
 upd77c25_extpgm.v  CACHE_BITS=9 (512)  PIN_BITS=8 (256)  PGM_IN_PSRAM=0
-mcu/smc.c          ST0011_WAITSTATES 0
+MCU firmware       ST0011_WAITSTATES 0
 ```
 
 - `READ_VERIFY=1` doubles the cost of a miss (32 → 62 cycles); keep 0.

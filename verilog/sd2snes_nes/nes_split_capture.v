@@ -1,11 +1,12 @@
+// The golden bridge/mapper models and the testbenches these comments cite are not part of this repository.
 `timescale 1 ns / 1 ns
 //////////////////////////////////////////////////////////////////////////////////
 // nes_split_capture -- per-frame multi-scroll (CMD_SPLITS) capture (protocol
 // v1.3.1 + v1.4b w-gating).  Extracted VERBATIM from nes_wrap.v's spl_* block so
-// it is independently testable (tb/tb_split_capture.v feeds it RAW $2005/$2006
+// it is independently testable (a testbench feeds it RAW $2005/$2006
 // pairs); nes_wrap now instantiates it.  All state registered; the change test
 // compares the live tap against a single "last change" register set, never a
-// scan; array writes are 4-deep decodes/shifts.  Mirror of bridge_sim
+// scan; array writes are 4-deep decodes/shifts.  Mirror of the golden bridge model
 // ppustate.{note_scanline entry-0 seed, note_split_change}.
 //
 // v1.4b FIX (SINTOMA 2 -- scanline-straddle residue):  a split entry is now
@@ -88,7 +89,7 @@ module nes_split_capture(
   // against the emulator), so the frozen line carries the written line minus one:
   // SMB3 publishes (193, 191) and line 194 shows 192, as on the console.
   // Coalescing with an entry at most one line earlier REPLACES its scanline too
-  // (that entry only covered lines of the blank).  Lockstep with bridge_sim
+  // (that entry only covered lines of the blank).  Lockstep with the golden bridge model
   // ppustate (_va_frz).
   reg        va_frz;
   // The forced-blank entry is placed at the FROZEN line F carrying the written
@@ -100,7 +101,7 @@ module nes_split_capture(
   // 8 while scrolling; the console showed it as the bar jumping while running).
   // So the vertical a forced-blank entry publishes is HELD for the changes that
   // coalesce into it; a v write (new anchor) or any entry that is not a
-  // coalesce releases it.  Lockstep with bridge_sim ppustate (_blk_pub).
+  // coalesce releases it.  Lockstep with the golden bridge model's ppustate (_blk_pub).
   reg        blk_hold;
   reg [7:0]  blk_pl;    // the held published line
   reg        blk_pn;    // and its nametable Y
@@ -116,14 +117,14 @@ module nes_split_capture(
   // has its entry overwritten by the <=1-scanline coalescence with the $2005's
   // T (vertical 0), so the strip was published with sy=0.  Don Doko Don 2 lost
   // its "PUSH START" line and Goemon rendered 12 lines high.
-  // Lockstep with bridge_sim ppustate._eff_t():
+  // Lockstep with the golden bridge model's ppustate._eff_t():
   //     (loopy_v & 0x7BE0) | (loopy_t & 0x041F)
   // i.e. {v[14:11], t[10], v[9:5], t[4:0]}.
 
   // The module keeps its OWN copy of V because of the PRE-RENDER COPY: with
   // rendering on, the PPU does `v <= t` at dots 280-304 of the pre-render line,
   // which is the one moment the vertical of T reaches V.  It is modelled at the
-  // entry-0 seed below (same place bridge_sim does it), and from then on the
+  // entry-0 seed below (same place the golden bridge model does it), and from then on the
   // shadow follows the tap's write strobe.  A strobe and not a value-compare:
   // a $2006 pair that rewrites the same address must still be adopted.
   reg [14:0] v_shadow;

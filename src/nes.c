@@ -63,9 +63,9 @@
    (main.sdc false-path): o firmware escreve o chipfeat ANTES do
    deassert_reset() -- nunca reprograma com o core NES rodando.
 
-   mk3: este arquivo.  No mk2 (LPC1754) o NES e' outro core (STormNes, um por familia de
-   mappers): nes_id/nes_load_prg moram no nesmk2.c (overlay 3) e o ramo CONFIG_MK2 no fim
-   deste arquivo so' troca o arquivo pelo player e escolhe o core. */
+   mk3: this file.  On the mk2 (LPC1754) the NES is another core (STormNes, one per mapper
+   family): nes_id/nes_load_prg live in nesmk2.c (overlay 3) and the CONFIG_MK2 branch at the
+   end of this file only swaps the file for the player and picks the core. */
 
 #include <ctype.h>
 
@@ -136,7 +136,7 @@ static uint8_t nes_size_class(uint8_t banks) {
    for removido/gated, ESTE case volta a sair junto.  O mapper 69 depende do
    MESMO $14 (publica as 8 janelas de 1KB) e sai junto pela mesma razao.
 
-   Lote 2 (NES-MAPPERS-LOTE2.md), duas familias:
+   Lote 2, duas familias:
      - Namco 108 (206, 88, 95, 154): o MMC3 SEM IRQ e SEM $A000/$A001 -- entra
        como MODO do MMC3 que ja' existe (mesmo par $8000/$8001, d[7:6] do bank
        select mascarados, escritas em $A000-$FFFF ignoradas).  Depende do MESMO
@@ -145,7 +145,7 @@ static uint8_t nes_size_class(uint8_t banks) {
      - discretos "latch -> janela" (93, 89, 94, 97, 180, 184, 70, 152, 78, 86,
        140): entram no MapperDiscrete, decodificados por flags[7:0].
 
-   Lote 3 (NES-MAPPERS-LOTE3.md) -- os mappers com IRQ e/ou janelas de 1KB:
+   Lote 3 -- os mappers com IRQ e/ou janelas de 1KB:
      - Konami VRC: 21/22/23/25 (VRC2/VRC4, um modulo so' com o OR das duas
        fiacoes de A0/A1 de cada numero) e 75 (VRC1).  O VRC4 usa o contador
        VRC (modo scanline 114/114/113 ciclos e modo ciclo, latch/ack em
@@ -242,9 +242,10 @@ static uint8_t nes_mapper_supported(uint8_t mapper) {
   return nes_core_for(mapper) != NULL;
 }
 
-/* ALIAS INTERNO DE SUBMAPPER (NES-MAPPERS-LOTE2.md Sec. 1.3) -- TRES ESPELHOS:
+/* ALIAS INTERNO DE SUBMAPPER -- TRES ESPELHOS:
    src/nes.c (aqui, quem traduz), verilog/sd2snes_nes/mmu.v (quem decodifica) e
-   nes-tests/mappers.py (o oraculo dos testes).  Mexeu num, mexa nos tres.
+   o modelo golden de mappers dos testes (fora deste repositorio).  Mexeu num,
+   mexa nos tres.
 
    Motivo: o mapper_flags16 do GameLoader esta' CHEIO (has_chr_ram, mirroring,
    chr_size[2:0], prg_size[2:0], mapper[7:0]) -- nao ha' bit sobrando pro
@@ -830,7 +831,7 @@ void nes_id(nes_romprops_t* props, uint8_t *filename) {
      8KB -- e o check de NES 2.0 acima so' olha flags8/flags9, entao ate' aqui
      o byte 11 passava direto.
 
-     Por que ele TEM que ser checado (NES-FASE2-MMC3-DESIGN.md Sec. 5.1/7): o
+     Por que ele TEM que ser checado: o
      core so' enxerga 8KB de CHR-RAM.  Com chr_8k_banks==0 o chr_size_class e'
      0 -> chr_mask = 0 no mmu.v -> chr_aout[19:13] zerado, isto e', uma
      CHR-RAM de 32KB (Haunted Halloween '86) ALIASA EM SILENCIO pros mesmos
@@ -1404,8 +1405,8 @@ static uint32_t nes_convert_chr(uint32_t chr_done) {
 }
 
 /* Breadcrumb "NESL" -- gate de verificacao da Fase 0/1c, lido por USB
-   (usb_read.py GET space=SNES @ 0x400000).  Layout documentado no
-   NES-CORE-CONTRACT.md; manter em lockstep.  v2 (Fase 1c) SO ACRESCENTA
+   (GET space=SNES @ 0x400000).  Manter o layout em
+   lockstep com o leitor.  v2 (Fase 1c) SO ACRESCENTA
    campos no fim (+34..+51); o prefixo de 34 bytes da v1 e' byte-a-byte
    identico -- um leitor v1 continua lendo os primeiros 34 bytes certos. */
 typedef struct __attribute__ ((__packed__)) _nes_breadcrumb {

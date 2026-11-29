@@ -36,7 +36,7 @@
 #error "GBC_WEDGE_DIAG is an LPC1756 (Mk.III) instrument only"
 #endif
 
-/* site numbers -- keep in step with the table in usb_info.py --diag */
+/* site numbers -- keep in step with the host diagnostic tool's table */
 #define WD_SITE_NONE        0
 #define WD_SITE_LOOP_TEST   1   /* fpga_test() in the in-game while() condition */
 #define WD_SITE_USBINT      2   /* usbint_handler() (INFO, BOOT, RESET ...) */

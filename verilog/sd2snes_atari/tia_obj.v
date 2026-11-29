@@ -4,9 +4,9 @@
 // position counter (a 6-bit polynomial counter plus a 2-bit phase, 40 counts x 4 CLK = 160 CLK per turn) that is
 // clocked only while the line is visible, started by a START decode, and moved by extra clock pulses during HMOVE.
 // Passo 33.  tia_pos (position counter + HMOVE latch + START decodes), tia_mis (missile and ball) and tia_ply (player);
-// docs/tia_spec.md sections 3 to 5.
+// from the public TIA documentation.
 //
-// Written from public documentation only; every rule carries its source (see fpga/PROVENIENCIA_TIA.md).
+// Written from public documentation only; every rule carries its source.
 //
 `timescale 1ns / 1ps
 
@@ -17,17 +17,17 @@
 `define TIA_PD 3
 `endif
 module tia_pos #(
-  parameter [1:0] RPH = 2'd0,            // phase the 4-CLK clock has right after a reset (calibrated by measurement, see out/passo33.txt)
+  parameter [1:0] RPH = 2'd0,            // phase the 4-CLK clock has right after a reset (calibrated by measurement)
   // PUPH: phase of the 4-CLK clock after power-up, for an object that is never reset.  The state of a real counter at power-up is arbitrary
   // (no source defines it); the value is chosen so that such an object appears where the reference model of the bench puts it (pixel 0), which
   // is what a game that enables an object it never placed (Mortal Kurling! and the ball) was written and tested against.
-  // FONTE: medida, out/passo33.txt (bench powerup.s: missile and ball 2 CLK, player 3 CLK later than pixel 0 with PUPH = 0).
+  // FONTE: medida (bench powerup.s: missile and ball 2 CLK, player 3 CLK later than pixel 0 with PUPH = 0).
   parameter [1:0] PUPH = 2'd0,
   // HMVIS: what happens to a stuffed HMOVE clock that arrives while the line is visible.
   // 0: it coincides with a normal clock and moves nothing (OR).  FONTE: Towers, "HMOVE during the visible scanline" ("should have no
   //    effect"); the reference models of the bench do the same.
   // 1: it is not lost: it is applied at the next HBLANK, so a late HMOVE still moves the object by its nominal value (two of the three
-  //    reference models of the bench do this).  [ABERTO: real console, see out/passo33.txt]
+  //    reference models of the bench do this).  [ABERTO: real console]
   parameter       HMVIS = 0
 ) (
   input            clk,
@@ -72,7 +72,7 @@ module tia_pos #(
   wire       stuff = hm_tick && more && !match;
 
   // the stuffed clock reaches the position counter PD colour clocks after the comparison that decided it; tia_hc takes the same PD
-  // out of the time of the first comparison, so the pulses themselves do not move.  FONTE: medida, out/passo33.txt (Fase 3, bench
+  // out of the time of the first comparison, so the pulses themselves do not move.  FONTE: medida (Fase 3, bench
   // hmclr_mid: the window of HMCLR / HMxx writes that bypass the stop condition is the same for two of the three reference models and this model
   // only with PD = 2 to 4; 5 and 6 move the window one test (3 CLK) earlier).
   localparam PD = `TIA_PD;
@@ -82,7 +82,7 @@ module tia_pos #(
   // HMVIS = 1: backlog of the stuffed clocks that fell in the visible part, replayed one per CLK in the next HBLANK
   reg [3:0] bk;
   wire      rep  = (HMVIS != 0) && !motck && !stuff_d && (bk != 4'd0);
-  // FONTE: medida, out/passo33.txt (Fase 3, hmove_m0 contra os modelos de referencia): um pulso extra que cai na parte visivel
+  // FONTE: medida (Fase 3, hmove_m0 contra os modelos de referencia): um pulso extra que cai na parte visivel
   // coincide com um pulso normal e nao move nada (OR); so' os pulsos extras do HBLANK deslocam o objeto.  Towers, "HMOVE during the
   // visible scanline", descreve o caso como nao universal.
   assign step = motck | stuff_d | rep;
@@ -116,12 +116,12 @@ module tia_pos #(
 
       if (reset_wr) begin
         // FONTE: Towers, "Re-triggering after exactly 18, 33, 66 or 162 cycles": a reset of the position counter also
-        // resets the two-phase clock attached to it.  FONTE: Stella PG §4.A: RESxx zeroes the counter at any time.
+        // resets the two-phase clock attached to it.  FONTE: Stella PG section 4.A: RESxx zeroes the counter at any time.
         ph  <= RPH;
         cnt <= 6'd0;
         // FONTE: Towers, "Ball Horizontal Position Counter": RESBL sends a START; RESMx / RESPx do not.
         if (force_start) st1 <= 1'b1;
-        // FONTE: medida, out/passo33.txt (Fase 3, resp_double_n3): a START that is at the end of its count when the reset lands still
+        // FONTE: medida (Fase 3, resp_double_n3): a START that is at the end of its count when the reset lands still
         // reaches the graphics (the reset acts on the position counter, not on the START latch path); it is consumed here.
         else if (step && ph == 2'd3) begin st2 <= st1; st1 <= 1'b0; end
       end else if (step) begin
@@ -172,7 +172,7 @@ module tia_mis #(
   // ---- width -------------------------------------------------------------------------------------------------------
   // FONTE: Towers, "Notes on the Ball/Missile width enclockifier": START is 4 CLK wide; width 1 = one pulse of the
   // two-phase clock, 2 = a line active 2 CLK in 4, 4 = the START itself, 8 = START plus a copy delayed by 4 CLK.
-  // FONTE: Stella PG §6.B: widths 1, 2, 4 or 8 clocks.
+  // FONTE: Stella PG section 6.B: widths 1, 2, 4 or 8 clocks.
   wire wsel = size[1] | (size[0] ? (ph == PW || ph == PW + 2'd1) : (ph == PW));
   wire raw = (st1 & wsel) | (st2 & (size == 2'b11));
   // FONTE: Towers, "Player 0 and Player 1 Horizontal Position Counters": each START decode is delayed by 4 CLK plus 1 CLK to
@@ -180,7 +180,7 @@ module tia_mis #(
   // clock, so they pause in HBLANK together with the counter and a pending pixel survives the horizontal blank and a RESxx)
   reg [7:0] dl;
   always @(posedge clk) if (rst) dl <= 8'd0; else if (cc_ce && step) dl <= {dl[6:0], raw};
-  // FONTE: Stella PG §4.D: ENAxx acts on the output (it enables the object, it does not stop its counter)
+  // FONTE: Stella PG section 4.D: ENAxx acts on the output (it enables the object, it does not stop its counter)
   assign pix = en & ((DLY == 3'd0) ? raw : dl[DLY - 3'd1]);
 
 endmodule
@@ -225,7 +225,7 @@ module tia_ply #(
   // START -> graphics scan counter.  FONTE: Towers, "Player 0 and Player 1 Horizontal Position Counters" (the START decode is latched by
   // the two-phase clock): the START that rises at the beginning of a count reaches the scan counter at the end of that count (4 CLK later
   // when nothing intervenes); a RESPx in between re-phases the two-phase clock and the START waits for the new end of count.
-  // FONTE: medida, out/passo33.txt (Fase 3, resp_double_n3: the three reference models agree).
+  // FONTE: medida (Fase 3, resp_double_n3: the three reference models agree).
   wire       dbl  = (nus == 3'b101);
   wire       quad = (nus == 3'b111);
   wire       go_al = step && ph == 2'd3 && st1;
@@ -265,7 +265,7 @@ module tia_ply #(
     end
   end
   // FONTE: Towers (same section): REFPx inverts the address bits of the source bit
-  // FONTE: medida, out/passo33.txt (Fase 3, pl_mid_0: the three reference models agree): a write to REFPx reaches the address
+  // FONTE: medida (Fase 3, pl_mid_0: the three reference models agree): a write to REFPx reaches the address
   // inversion one colour clock later than a write to GRPx or VDELPx.
   reg refl_q;
   always @(posedge clk) if (rst) refl_q <= 1'b0; else if (cc_ce) refl_q <= refl;
@@ -276,7 +276,7 @@ module tia_ply #(
   // counter is at %100 and the main copy is being drawn (latch [FSTOB], cleared by the wrap-around START and set by the START of a
   // "close", "medium" or "far" copy).  The scan counter runs ahead of the pixel that reaches the screen by the START latch/decode
   // delay (the screen pixel is the output of the graphics latches), so the centre is taken from a copy of the counter that
-  // starts at the START itself, without the count alignment of `go` above.  FONTE: medida, out/passo33.txt (Fase 3, resmp_basic:
+  // starts at the START itself, without the count alignment of `go` above.  FONTE: medida (Fase 3, resmp_basic:
   // the three reference models agree for the single and the "close" copy player).
   wire [1:0] ex   = dbl ? EXD : quad ? EXQ : 2'd0;
   wire       go0  = (ex == 2'd0) ? stp : sd[ex - 2'd1];
@@ -296,7 +296,7 @@ module tia_ply #(
       end
     end
   end
-  // FONTE: medida, out/passo33.txt (Fase 3, resmp_basic NUSIZ 5 e 7): with a stretched player the missile lands at the player's first pixel
+  // FONTE: medida (Fase 3, resmp_basic NUSIZ 5 e 7): with a stretched player the missile lands at the player's first pixel
   // + 6 (double) and + 10 (quad) instead of + 4 (single); two of the three reference models agree, the third says + 7 and + 15
   // [ABERTO: console].  The source only says "scan counter at %100".
   wire [3:0] tc_c = dbl ? CTD : quad ? CTQ : 4'd4;

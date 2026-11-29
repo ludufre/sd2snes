@@ -73,7 +73,7 @@
 
 /* ---- pre-boot game info screen (snes/gameinfo.a65) ----
    One composited DirectColor (CG-Direct-Select) BG1 image (cover + screenshot,
-   utils/gen_dcimage.py) is staged by the MCU (CMD_GAME_INFO): 8bpp tiles -> bank
+   made by a host tool) is staged by the MCU (CMD_GAME_INFO): 8bpp tiles -> bank
    $CA, 16-bit tilemap -> bank $CB. The parsed metadata struct lands at GAMEINFO
    ($FF7400, just after the favorites mirror); the menu reads it by fixed offset (mirror src/gameinfo.h). */
 #define GI_TILES                    $CA0000    /* 8bpp DirectColor tiles (.gd) / FMV frame tiles (.fmv) */
@@ -686,7 +686,7 @@
 #define PCM_FLAGS                   9   /* u8, reserved: published 0 (src/pcmplay.h) */
 #define PCM_SIZE                    32
 
-/* Menu NSF player status block (src/nsfplay/nsfmod.h nsfplay_blk_t, 128 B).  Same contract as
+/* Menu NSF player status block (src/modules/nsfplay/nsfmod.h nsfplay_blk_t, 128 B).  Same contract as
  * PCMPLAY_BLK: the firmware is the sole writer and republishes it once per menu-loop pass;
  * the menu zeroes the magic before CMD_MOD_OPEN as its capability sentinel.  Lockstep with
  * SRAM_NSFPLAY_ADDR in src/memmap.h. */

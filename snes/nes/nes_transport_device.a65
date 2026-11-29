@@ -1,10 +1,10 @@
 ; nes_transport_device.a65 -- transporte "device real" (control block $2BD0
 ; -- realocado de $2A00, que colidia com o MCU_CMD/MCU_PARAM do fork; ver
 ; nota do NES_CB_BASE em nes_equates.i65 --
-; + mailbox $6000-$7FFF, NES-BRIDGE-SPEC SS3/SS5). E' a UNICA parte que
+; + mailbox $6000-$7FFF). E' a UNICA parte que
 ; sabe da bridge/FPGA; nes_render.a65 (decode/convert/apply) nao muda 1
-; byte entre este transporte e o do harness (nes-tests/renderer-harness/
-; harness_transport.a65) -- ver requisito (d) do briefing.
+; byte entre este transporte e o do harness (que nao faz parte deste
+; repositorio).
 ;
 ; Handshake (SS5.2): bridge fecha o frame no vblank do NES e faz
 ; NES_FRAME_SEQ++; o renderer compara SEQ!=ACK, dreia o buffer indicado
@@ -211,7 +211,7 @@ ndp_none:
 ; nes_dev_drain_mailbox -- seta NES_BUF_SEL=SEQ&1, DMA a janela
 ; $6000-$7FFF (NES_LEN bytes, max NES_MAILBOX_SIZE) p/ @nes_mailbox_buf,
 ; e aponta nes_parse_ptr/_bank/_len pra ela. DMA (nao leitura byte-a-
-; byte): a janela e' REGISTRADA/pipelined (NES-BRIDGE-SPEC SS3.1) --
+; byte): a janela e' REGISTRADA/pipelined --
 ; drenar de uma vez e' o caminho recomendado.
 ; ------------------------------------------------------------
 nes_dev_drain_mailbox:
@@ -278,7 +278,7 @@ ndm_len_ok:
         ; canal; so' a NMI toca $2116/$2102/$2121). O harness nunca pegou
         ; porque o transporte harness nao tem drain por DMA (device-only)
         ; -- o gate de regressao e' a checagem de CHR-intacta por frame
-        ; no run_harness.
+        ; no harness.
         ; ============================================================
         rep #$20 : .al
         ldx #!nes_mailbox_buf
@@ -616,22 +616,22 @@ nes_dev_ack_frame:
         rts
 
 ; ============================================================
-; nes_dev_send_pad -- le o auto-joypad SNES (P1/P2, $4218-421B, book1
-; p.2-28-9) e escreve NES_CTRL_P1/P2 no control block (bit7=A,bit6=B,
-; bit5=Select,bit4=Start,bit3=Up,bit2=Down,bit1=Left,bit0=Right -- ordem
-; classica de saida serial do controle NES real). Chamada apos o NMI
-; confirmar que o auto-read terminou ($4212 bit0==0).
-; O byte ALTO do P1 leva os botoes que o NES nao tem: $4218 (bit7=A,
-; bit6=X, bit5=L, bit4=R; bits 3-0 = assinatura 0 no controle padrao)
-; com o Y somado no bit 6 (X ou Y) e o bit 0 = 1 ("pad enviado").  So' o
-; core do Famicom Disk System le esse byte (a troca de lado no L,
-; sd2snes_nes_fds/mmu_fds.v); a bridge dos outros cores so' usa o byte
-; baixo (nes_bridge.v, sr1).
-; MESMOS 25 ciclos e 18 bytes do par 16 bits (sta/lda @tmp, and, sta) que
-; este trecho substituiu: o nop + xba so' completam a conta (o B
-; escondido do A e' descartado; o map_pad2 abaixo recarrega o A).  O gate
-; de integracao da telemetria (tests/host/run_nes_perf.sh) roda a NMI
-; real ciclo a ciclo: uma NMI mais longa muda onde a NMI re-entrante cai.
+; nes_dev_send_pad -- reads the SNES auto-joypad (P1/P2, $4218-421B, book1
+; p.2-28-9) and writes NES_CTRL_P1/P2 into the control block (bit7=A,bit6=B,
+; bit5=Select,bit4=Start,bit3=Up,bit2=Down,bit1=Left,bit0=Right -- the serial
+; output order of a real NES controller). Called after the NMI has
+; confirmed that the auto-read finished ($4212 bit0==0).
+; The HIGH byte of P1 carries the buttons the NES does not have: $4218 (bit7=A,
+; bit6=X, bit5=L, bit4=R; bits 3-0 = signature 0 on a standard controller)
+; with Y folded into bit 6 (X or Y) and bit 0 = 1 ("pad sent").  Only the
+; Famicom Disk System core reads that byte (side swap on L,
+; sd2snes_nes_fds/mmu_fds.v); the bridge of the other cores only uses the
+; low byte (nes_bridge.v, sr1).
+; The SAME 25 cycles and 18 bytes as the 16-bit pair (sta/lda @tmp, and, sta)
+; this code replaced: the nop + xba only round out the count (the B
+; hidden behind A is discarded; map_pad2 below reloads A).  The telemetry
+; integration gate (tests/host/run_nes_perf.sh) runs the real NMI cycle by
+; cycle: a longer NMI changes where the re-entrant NMI lands.
 ; ============================================================
 nes_dev_send_pad:
         sep #$20 : .as            ; declaracao explicita -- NAO confiar no

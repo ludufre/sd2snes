@@ -1,13 +1,16 @@
-/* gbc_c6.c -- the C6 half of the bridge (GBC-CORE-CONTRACT sec. 14, wire $03)
+/* gbc_c6.c -- the C6 half of the bridge (core contract sec. 14, wire $03)
  * as the offline harness plays it around the REAL player (gbc_render_cli.c,
  * --clock --c6-scene).
+ *
+ * Section numbers of the core contract and of the C6 spec refer to design notes
+ * that are not part of this repository.
  *
  * WHAT IS MODELLED, and where it comes from:
  *   * the row machine of sec. 14.6.1-4: a cell row freezes on the last word of
  *     its scan 8r+7, thaws on the pixel (0, 8r) of its next visit when it got a
  *     ROW_DONE and HOLD is not in force, a frozen row's pixels are dropped and
- *     counted; FB_EN and HOLD are latched at TAP_LY0 (sec. 14.2, advisor A4);
- *   * the time base of C6-SPEC c.1, NORMATIVE for this model and for the
+ *     counted; FB_EN and HOLD are latched at TAP_LY0 (sec. 14.2);
+ *   * the time base of C6 spec c.1, NORMATIVE for this model and for the
  *     golden's freeze_model.py alike: pixel (x, y) of a Game Boy frame lands
  *     ((456 y + 92 + x) / 456) * 1.7011 SNES lines after that frame's LY=0;
  *   * the dirty compare (a cell is dirty when one of its eight words DIFFERS
@@ -19,7 +22,7 @@
  *     the machine catch up to "now" before any read of them or of bank $E4;
  *   * the $E4 view (sec. 14.3): 8bpp tiles, stride 32, bit 7 = left pixel,
  *     the [0,0,1,2,2,3,4,4] stretch -- served from the FB content a row froze
- *     with, as the IMAGE OF THE BANK (C6-SPEC c.1: e4_ packed -> (tr<<11)|(tc<<6)).
+ *     with, as the IMAGE OF THE BANK (C6 spec c.1: e4_ packed -> (tr<<11)|(tc<<6)).
  *
  * WHAT ABORTS THE RUN (a player bug the picture might hide):
  *   * any DMA into VRAM $B000-$B03F (the solid tiles the quad-layer shows);
@@ -86,7 +89,7 @@
 #define W 160
 #define H 144
 #define LINE_MC 1364.0
-#define GB_LINE (1.7011 * LINE_MC)      /* C6-SPEC c.1 */
+#define GB_LINE (1.7011 * LINE_MC)      /* C6 spec c.1 */
 #define CL_HYST 4
 #define MAXSNES 4096
 #define MAXGB   4096

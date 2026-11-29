@@ -31,6 +31,9 @@
 # does not have natively, so a clean clone skips and the gate exits 0.
 # GBC_BIN_REQUIRED=1 turns every reason for checking nothing into a failure.
 #
+# Section numbers of the core contract, the C6 spec and the table spec refer to
+# design notes that are not part of this repository.
+#
 # LIMIT -- WHAT THIS GATE STRUCTURALLY CANNOT SEE.  V is a PARAMETER here
 # (--v, default 230), not a counter: it does not advance while the frame body
 # runs, so nothing measures how much of window A the body actually costs, and
@@ -44,7 +47,7 @@
 #   * the same pinning makes the deadline unreachable, so a DMA that would
 #     overrun the window on silicon simply cannot be observed as a drop.
 # Everything about the arm, the body's cost in lines and the real deadline is
-# the bsnes-plus gate's job (gbc/tests/renderer-harness).  What lives HERE is
+# the bsnes-plus gate's job (a harness that is not part of this repository).  What lives HERE is
 # the transfer engine: fold, backlog, round-robin, coalescing, block-exact
 # addressing and the byte-exact result.
 #
@@ -88,15 +91,17 @@ mkdir -p "$OUTDIR"
 pass=0; fail=0; skip=0
 
 # The viewsim model and the SameBoy state dump are not part of this repository
-# (like run_cfg.sh's golden corpus): a run without them falls back
-# to synthetic views plus the inline sec. 11.2 model at the bottom of this file.
-VIEWSIM="${GBC_VIEWSIM:-../../../gbc/tests/viewsim}"
-SB_STATE="${GBC_SB_STATE:-../../../gbc/tests/rtl-tb/sameboy/work/cgb-acid2.gbc.sameboy.bin}"
+# (like run_cfg.sh's golden corpus): point GBC_VIEWSIM / GBC_SB_STATE at them.  A
+# run without them falls back to synthetic views plus the inline sec. 11.2 model
+# at the bottom of this file.
+VIEWSIM="${GBC_VIEWSIM:-}"
+SB_STATE="${GBC_SB_STATE:-}"
 # Phase-4 golden fixtures: {status.bin, log.bin, cram.bin} in, the six HDMA
 # tables + $420C + the counters out.  Same discipline as the viewsim model
 # above -- they are not part of this repository, so a run without them SKIPs instead of
 # failing, and GBC_FIXTURES_REQUIRED=1 turns the skip back into a failure.
-FIXTURES="${GBC_FIXTURES:-../../../gbc/tests/viewsim/fixtures_p4}"
+# Point GBC_FIXTURES at them.
+FIXTURES="${GBC_FIXTURES:-}"
 FIX_REQUIRED="${GBC_FIXTURES_REQUIRED:-0}"
 
 # ---------------------------------------------------------------------------
@@ -1104,7 +1109,7 @@ PEOF
   #
   # Two sources, one format.  The twelve VERSIONED fixtures are the contract
   # (two of them are the acid2 ROMs' real logs).  The SYNTHETIC ones are the
-  # corners of the TABLE SPEC those twelve do not happen to reach -- an
+  # corners of the table spec those twelve do not happen to reach -- an
   # isolated line, a run past 127, a colour that has to wait, a log past the
   # 512 the bridge keeps -- and hdma.py compiles them here, exactly as it
   # compiled the others.
@@ -1143,7 +1148,7 @@ PEOF
       fail=$((fail+1))
     else
       echo "SKIP  (P4) raster ($p4_planned casos nao checados): fixtures da fase 4"
-      echo "      ausentes em $FIXTURES -- nao fazem parte deste repositorio"
+      echo "      fixture not part of this repository, set GBC_FIXTURES and GBC_VIEWSIM to run"
       skip=$((skip+p4_planned))
     fi
   else
@@ -1218,7 +1223,7 @@ PEOF
     # linhas DEPOIS da lida contam (o latch pode cair no ultimo ponto dela) e a
     # CPU entre o latch e o $420B tem folga propria: a fronteira antiga (258)
     # dava S9 no P5-VIRQ p4-cgb-colour com a CPU x1,3 no proprio player $02
-    # (advisor C6-PLAYER).  O controle negativo continua sendo o par sem canal
+    # O controle negativo continua sendo o par sem canal
     # de cor, que nao pode perder nada em V nenhum.
     p4_cgram "com canal de cor, V=255: cabe no vblank, os 5 passam" p4-cgb-colour 255 5
     p4_cgram "com canal de cor, V=256: o ULTIMO que cabe (850 eq de 809)" \
@@ -1453,7 +1458,7 @@ PEOF
       fi
     done
 
-    # --- MUTANTS.  Three decisions of the TABLE SPEC that a wrong player
+    # --- MUTANTS.  Three decisions of the table spec that a wrong player
     #     reproduces ALMOST right: each one assembles cleanly, moves no other
     #     test, and would show up on silicon only as a picture nobody can
     #     explain.
@@ -1505,7 +1510,7 @@ PEOF
         's/^\( *\)sta.b \$9A           ; SCX - 48, ten bits/\1sta.b $9C/' \
         syn-long-run
 
-      # --- ⚡ wire $02.  Each of these is a decision of TABLE SPEC S12/S13 or
+      # --- ⚡ wire $02.  Each of these is a decision of table spec S12/S13 or
       # of the VRAM map that a wrong player gets ALMOST right: the tables still
       # assemble, the picture still draws, and what comes out is a HUD on the
       # wrong map, a tile index read from the wrong chr base, or a window that
@@ -1664,7 +1669,7 @@ PEOF
         's/^!GBC_VER      = \$03$/!GBC_VER      = $01/' \
         p4b-lcdc3
     else
-      echo "SKIP  (P4 mut) 3 mutantes da TABLE SPEC + 7 do wire \$02: $asar_why"
+      echo "SKIP  (P4 mut) 3 mutantes da table spec + 7 do wire \$02: $asar_why"
       skip=$((skip+10))
     fi
   fi
@@ -1732,7 +1737,7 @@ PEOF
     SEQALTB=$(echo "$SEQALT" | sed 's/0x83/0x8b/g;s/0x03/0x0b/g')
     # <name>|<views before>|<views after>|<flags0 or clock>|<quiet>.  The Dragon
     # Warrior III and Harvest Moon 3 pairs are the games' own (snapshot, log)
-    # out of SameBoy (gbc/tests/viewsim/fixtures_seq/mk_seq_views.py):
+    # out of SameBoy (a harness that is not part of this repository):
     # dw3-fade-* is the palette fade (128 BCPD/OCPD writes over lines 10..106),
     # dw3-menu an EMPTY log, dw3-dream a SCX/SCY/LCDC split with no palette;
     # hm3-fade-ok the "Everything OK?" fade (98 writes) and hm3-farm an empty log;
@@ -1866,7 +1871,7 @@ SEQCASES
     if [ "$FIX_REQUIRED" != "0" ]; then
       echo "FAIL  (P5) fixtures da fase 4 ausentes"; fail=$((fail+1))
     else
-      echo "SKIP  (P5) V-IRQ ($p5_planned casos): fixtures da fase 4 ausentes"; skip=$((skip+p5_planned))
+      echo "SKIP  (P5) V-IRQ ($p5_planned casos): fixture not part of this repository, set GBC_FIXTURES to run"; skip=$((skip+p5_planned))
     fi
   else
     ck() { # <views> <log> [args...]  -- a clocked run
@@ -2218,8 +2223,8 @@ PYEOF
   # the digest instead of four.  The tables have to come out byte for byte what
   # the golden compiles -- that is GOLD, on fixtures sized to profile it: one
   # log kind each at N = 0 / 32 / 128 / 512 on one snapshot, a gradient, the
-  # two 512-entry hi-colour logs captured on hardware (gbc/tests/renderer-
-  # harness/p5b/gen_fixtures.py, compiled by hdma.py like every other case).
+  # two 512-entry hi-colour logs captured on hardware (by a harness that is
+  # not part of this repository, compiled by hdma.py like every other case).
   #
   # COST is the point of the rewrite, measured, not argued: the compiler's own
   # instructions (--compile-profile: GbcCompile's entry to GbcRrPub, V pinned,
@@ -2232,7 +2237,8 @@ PYEOF
   # running on m65816's clock at the model's CPU speed and 15 / 30 % slower.
   # -------------------------------------------------------------------------
   p5b_planned=45
-  P5B_GEN="${GBC_P5B_GEN:-../../../gbc/tests/renderer-harness/p5b/gen_fixtures.py}"
+  # The fixture generator is not part of this repository: point GBC_P5B_GEN at it.
+  P5B_GEN="${GBC_P5B_GEN:-}"
   P5B_DIR="$OUTDIR/p5b"
   # shape:ceiling (instructions per log entry) : the empty-log baseline
   P5B_COST="bcpd-hi512:60:bcpd-hi0 bcpd-mod512:60:bcpd-hi0 real-army-men:60:bcpd-hi0
@@ -2243,7 +2249,7 @@ PYEOF
     if [ "$FIX_REQUIRED" != "0" ]; then
       echo "FAIL  (P5B) gerador/golden ausentes ($P5B_GEN)"; fail=$((fail+1))
     else
-      echo "SKIP  (P5B) compilador barato ($p5b_planned casos): gerador ausente"
+      echo "SKIP  (P5B) compilador barato ($p5b_planned casos): fixture not part of this repository, set GBC_P5B_GEN and GBC_VIEWSIM to run"
       skip=$((skip+p5b_planned))
     fi
   else
@@ -2429,7 +2435,7 @@ PYEOF
         fi
       elif [ "$FIX_REQUIRED" != "0" ]; then
         # the ceilings are only proven to have teeth by this run; where the
-        # gate is REQUIRED (mcu-check --host), no old tree is a failure
+        # gate is REQUIRED (the full host test run), no old tree is a failure
         echo "FAIL  (P5B-COST mut) $P5B_OLD:snes/gbc/gbc_snes.asm nao montou (clone raso?) -- os tetos ficam sem prova"
         fail=$((fail+1))
       else
@@ -2638,10 +2644,10 @@ PYEOF
   fi
 
   # =========================================================================
-  # (C6-*) THE FRAMEBUFFER MODE (wire $03, contract sec. 14, C6-SPEC d.2).
+  # (C6-*) THE FRAMEBUFFER MODE (wire $03, contract sec. 14, C6 spec d.2).
   #
   # The CLI plays the C6 half of the bridge (gbc_c6.c): the row machine of
-  # sec. 14.6 on the normative time base of C6-SPEC c.1 (the freeze_model's),
+  # sec. 14.6 on the normative time base of C6 spec c.1 (the freeze_model's),
   # the dirty compare, the CL vote and its switch, the LIVE status +58..+91
   # and the $E4 view -- and it ABORTS the run on anything the picture could
   # hide: a DMA into $B000-$B03F, a $E4 transfer that is not whole tiles of
@@ -2666,14 +2672,16 @@ PYEOF
   #   (C6-HYST)  6 of 8 in, 5 of 8 not; 90 quiet frames out, 89 not; the
   #              256/255 COLW_N edge; LOG_OVF alone; compat and unlocked never
   # =========================================================================
-  C6FIX="${GBC_C6_PLAYER_FIX:-../../../gbc/tests/viewsim/fixtures_c6_player}"
-  C6GOLD="${GBC_C6_FIXTURES:-../../../gbc/tests/viewsim/fixtures_c6}"
+  # The C6 fixtures are not part of this repository: point GBC_C6_PLAYER_FIX and
+  # GBC_C6_FIXTURES at them.
+  C6FIX="${GBC_C6_PLAYER_FIX:-}"
+  C6GOLD="${GBC_C6_FIXTURES:-}"
   c6_planned=87
   if [ ! -d "$C6FIX/scenes" ] || [ ! -f "$C6GOLD/manifest.json" ]; then
     if [ "$FIX_REQUIRED" != "0" ]; then
       echo "FAIL  (C6) fixtures ausentes ($C6FIX, $C6GOLD)"; fail=$((fail+1))
     else
-      echo "SKIP  (C6) modo framebuffer ($c6_planned casos): fixtures ausentes"
+      echo "SKIP  (C6) modo framebuffer ($c6_planned casos): fixture not part of this repository, set GBC_C6_PLAYER_FIX and GBC_C6_FIXTURES to run"
       skip=$((skip+c6_planned))
     fi
   else
@@ -2774,10 +2782,10 @@ C6FRESH
 
     # --- (C6-CPU) ----------------------------------------------------------
     # The drain's CPU per row of cells, excluding its DMAs, on the host clock
-    # (gbc_c6.c meters it: GbcFbRow's entry to the next row).  C6-SPEC b.3's
+    # (gbc_c6.c meters it: GbcFbRow's entry to the next row).  C6 spec b.3's
     # target is 2 lines for a row with <= 3 spans; the ceiling here is the
-    # REGRESSION line over what this player measures (WORKER-C6-PLAYER.md,
-    # the gap is a ⚠ SPEC there), and the idle body (a still FB: 18
+    # REGRESSION line over what this player measures (the gap to the
+    # target is a ⚠ SPEC), and the idle body (a still FB: 18
     # ROW_DONEs, no transfer) has to close inside the vblank.
     C6CPU_ROW_MAX=${C6CPU_ROW_MAX:-5.5}
     if c6run "$BIN" "$MAP" "$C6FIX/scenes/cpu-static.scene" "$C6O/cpu-static.log" --frames 120 \
@@ -2844,7 +2852,7 @@ print(next((n for n in range(30, len(d)) if d[n][1] == 0 and d[n-1][1] == 3), -1
       echo "FAIL  (C6-HYST) a saida por quietude caiu no quadro $q, esperado 130"; fail=$((fail+1))
     fi
 
-    # --- (C6-E2-*) THE SECOND STAGE (C6-SPEC a.3/a.4), selected at RUN TIME ---
+    # --- (C6-E2-*) THE SECOND STAGE (C6 spec a.3/a.4), selected at RUN TIME ---
     # A user option (CFG GbcStretch, OFF by default): the SAME image, with the
     # GBCF block's +5 = 1 -- what the MCU writes into the staged copy.  Gated
     # here so that the stage-2 footprint stays correct: stretched tiles at
@@ -3060,7 +3068,7 @@ PYEOF
     beq GbcFbPolEnter"
       # the phase gate of the V-IRQ (">= 25") instead of the FB's own ("== 25"):
       # in Exato (LOCKED = 1, LY=0 drifting) the mode comes on with the beam
-      # somewhere else and ROW_DONE lands on open rows (advisor C6-PLAYER)
+      # somewhere else and ROW_DONE lands on open rows
       c6_mutant "LY_SYNC >= 25 em vez de == 25 (Exato)" HYST fresh-mod 600 "--ly0-drift 1.6 --locked 1" \
         $PY "$C6FIX/c6_entry.py" "$C6O/mut.json" --entries 0 -- \
         "    cmp.b #!GBC_FB_LYSYNC
@@ -3105,7 +3113,7 @@ PYEOF
 # ---------------------------------------------------------------------------
 cat > "$OUTDIR/mkviews.py" <<'MKEOF'
 #!/usr/bin/env python3
-"""Deterministic synthetic GBVW, for a clone without gbc/tests/viewsim.
+"""Deterministic synthetic GBVW, for a clone without the viewsim harness.
 
 It is NOT a golden: the byte-exact gate against snes_model.py needs the real
 model.  What it is good for is exercising the transfer engine -- every block
@@ -3175,9 +3183,9 @@ as duas tabelas de HDMA sao comparados junto -- sec. 11.3/11.4 sao tao
 normativos quanto o layout de VRAM, e uma tabela de HDMA errada nao aparece em
 byte nenhum de VRAM.
 
-Sem gbc/tests/viewsim no caminho, cai num modelo INLINE que so' cobre o layout
+Sem o harness viewsim no caminho, cai num modelo INLINE que so' cobre o layout
 de VRAM da sec. 11.2 (a copia direta das views) -- suficiente para um clone
-publico dizer "o player copiou o que devia para onde devia", insuficiente para
+limpo dizer "o player copiou o que devia para onde devia", insuficiente para
 ser o gate.
 """
 import os, struct, sys
@@ -3236,10 +3244,10 @@ def main(snst_path, views_path, model_required=False):
     snst = read_container(snst_path, b"SNST")
     here = os.path.dirname(os.path.abspath(__file__))
     vs = os.environ.get("GBC_VIEWSIM")
-    # An explicit GBC_VIEWSIM is the ONLY candidate: a run that deliberately
-    # hides viewsim (to exercise the fallback path) must not find it again
-    # by relative path and then claim it compared against the real model.
-    cands = [vs] if vs else [os.path.join(here, "../../../../../gbc/tests/viewsim")]
+    # GBC_VIEWSIM is the ONLY candidate (the model is not part of this
+    # repository): without it the inline model below is used, and a run never
+    # claims it compared against the real model.
+    cands = [vs] if vs else []
     model = None
     for c in cands:
         if c and os.path.isfile(os.path.join(c, "snes_model.py")):
@@ -3405,7 +3413,7 @@ cat > "$OUTDIR/mkcase.py" <<'MKCEOF'
 """Synthetic phase-4 cases, in the fixture format, compiled by the golden.
 
 The twelve versioned fixtures are the contract; these are the corners of the
-TABLE SPEC they do not happen to reach -- an isolated line, a run past 127, a
+table spec they do not happen to reach -- an isolated line, a run past 127, a
 colour that waits, a log past the 512 the bridge keeps.  hdma.py is the ORACLE
 here exactly as it is for the fixtures: nothing in this file knows what a table
 looks like, it only says what the Game Boy did.
@@ -3628,7 +3636,7 @@ SHAPES = {
 }
 
 # The first two entries arm BOTH scroll pairs, which is what pushes the LCDC
-# channel into ch3 (TABLE SPEC S13) -- the LAST slot of the set, and the only
+# channel into ch3 (table spec S13) -- the LAST slot of the set, and the only
 # one from which an overrun leaves the set entirely and lands in the tables the
 # HDMA is reading.
 SHAPE_N = {"lcdcdesc": 146}

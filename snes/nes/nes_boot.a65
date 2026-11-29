@@ -9,7 +9,7 @@
 ; _size) setados pelo CHAMADOR -- e' assim que o mesmo nes_chr_load serve
 ; tanto o device (fonte = janela PSRAM 0x500000/0x600000, ver
 ; nes_transport_device.a65) quanto o harness (fonte = banco de ROM com a
-; CHR da fixture, ver nes-tests/renderer-harness/harness_transport.a65).
+; CHR da fixture, no harness).
 
 .link page $00
 #include "nes_equates.i65"
@@ -441,7 +441,7 @@ nbz_hiz_loop:
         ; cores LAVADAS = color math do gradiente ($2130/$2131/$2132).
         ; O harness nunca pegou porque o bsnes nasce com a PPU zerada --
         ; por isso existe o modo "PPU suja" do harness (harness_ppu_dirty
-        ; em harness_main.a65), gate PERMANENTE deste init: qualquer reg
+        ; no harness), gate PERMANENTE deste init: qualquer reg
         ; esquecido AQUI reprova la'. Escreve TODOS os regs de display
         ; relevantes, como jogo licenciado faz.
         ; ==============================================================
@@ -839,7 +839,7 @@ nbz_park_zero:
         inx
         cpx #$0100
         bne nbz_park_zero
-        ; --- os dois fb_cg tambem nascem parkeados (achado do advisor): o
+        ; --- os dois fb_cg tambem nascem parkeados (achado de revisao): o
         ;     snapshot de CGRAM so' e' copiado em frame com paleta NOVA,
         ;     entao um DMA de CGRAM antes do 1o CMD_PALETTE mandaria o padrao
         ;     de power-on da WRAM pro hardware. Exatamente 160 B (bg 32 +

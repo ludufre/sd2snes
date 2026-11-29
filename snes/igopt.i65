@@ -47,7 +47,7 @@
 // steps a submenu +2,+1), so the in-game screen draws the same windows in the same columns.
 // Rows are the menu's minus 2: the menu's text area is scrolled up 13 lines under the logo,
 // the overlay is not, and two rows put every window 3 lines off the menu's place on the
-// screen (measured on the Ciclone, gopt_same_*.png). The menu's limits move with them:
+// screen (measured in an emulator). The menu's limits move with them:
 // MENU_VISMAX rows (10+12+1 = the bottom on row 23) and the description box between
 // DESC_TOPROW 9 and DESC_BOTROW 26, here 7 and 24 (the footer is on row 25).
 #define IGO_X0           8          // the groups' window

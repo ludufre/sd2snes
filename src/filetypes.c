@@ -496,12 +496,12 @@ SNES_FTYPE filetype_by_ext(const char *name) {
     return TYPE_SPC;
   }
   /* .pcm -- an MSU-1 audio track. Listed so the menu PCM player can play it
-     straight from the browser (src/pcmplay.c). */
+     straight from the browser (src/modules/pcmplay/). */
   if(!strcasecmp(ext+1, "PCM")) {
     return TYPE_PCM;
   }
   if(!strcasecmp(ext+1, "NSF")) {
-    return TYPE_NSF;   /* the menu NSF player (src/nsfhost.c) */
+    return TYPE_NSF;   /* the menu NSF player (src/modules/nsfplay/) */
   }
   if(!strcasecmp(ext+1, "CHT")) {
     return TYPE_CHT;

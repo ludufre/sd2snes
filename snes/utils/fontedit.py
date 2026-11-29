@@ -414,7 +414,7 @@ def add_italian():
 
 
 # -- Cyrillic (targeted: writes ONLY codes 177-223) --------------------------
-# The Russian menu's second wall (see MENU-RUSSO-PLANO.md): the font is an
+# The Russian menu's second wall: the font is an
 # 8-bit codepage and Cyrillic is a whole alphabet, not a composed accent. It
 # fits because 19 letters are drawn by tiles that already exist -- 11 uppercase
 # and 7 lowercase Latin homoglyphs, plus ё which IS ë (228) -- leaving 47 to

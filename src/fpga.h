@@ -87,8 +87,8 @@ extern const uint8_t fpga_file_cx4[], fpga_file_obc1[], fpga_file_col20[], fpga_
 #define FPGA_SA1 FPGA_FILE(sa1)
 #define FPGA_SDD1 FPGA_FILE(sdd1)
 #define FPGA_SGB FPGA_FILE(sgb)
-/* NES core (fpganes adaptado, verilog/sd2snes_nes) -- mk3-only: so existe
-   fpga_nes.bi3.  O mk2 roda outro core, FPGA_NESMK2_* abaixo (ver nesmk2.h). */
+/* NES core (adapted fpganes, verilog/sd2snes_nes) -- mk3-only: only
+   fpga_nes.bi3 exists.  The mk2 runs another core, FPGA_NESMK2_* below (see nesmk2.h). */
 #define FPGA_NES FPGA_FILE(nes)
 /* The other two NES cores: same sources and renderer, each with the mapper families of
    the others compiled out (verilog/sd2snes_nes_mmc3, sd2snes_nes_k).  nes_core_for()

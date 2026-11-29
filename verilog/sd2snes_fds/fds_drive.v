@@ -2,7 +2,7 @@
 // Creditos: base sd2snes (ikari / mrehkopf); base brasileira e firmware sd2snes v1.11.2-br (ludufre); referencia tecnica: NESdev wiki; AndinhoNFS / STorm.
 // Projeto: AndinhoNFS - STorm FDS (GPL-2.0-only)
 //
-// fds_drive.v -- drive do FDS sobre lados "esticados" (tools/fds_disco.c) na PSRAM: leitura (cliente 3 do nes_mem), gravacao (fila de escrita do tradutor,
+// fds_drive.v -- drive do FDS sobre lados "esticados" (src/fds_disco.c) na PSRAM: leitura (cliente 3 do nes_mem), gravacao (fila de escrita do tradutor,
 // pelo nes_sys), fim do lado, protecao contra gravacao, troca de lado e "carimbo de disco sujo".
 // TUDO anda no pulso `ce` (1 ciclo de CPU): fica dentro de snes_nes/sys, grupo "nes_slow" do ucf.extra.  Nenhum flip-flop daqui muda fora de `ce`.
 // (A unica parte que anda a cada clk e' o pedido de escrita no nes_sys, wx_d*, como o wx_* da RAM: grupo nes_xl.)
@@ -16,7 +16,7 @@
 //     FIM DO LADO (marco 3, decisao do Andre: seguir a NESdev): "The byte transfer flag and IRQ can still be set/asserted past the end of a disk side"
 //     ("The FDS BIOS relies on this for detecting truncated disk files").
 //   NESdev "FDS disk format": lacuna de zeros terminada num bit 1 (o byte $80 do lado esticado); CRC-16/KERMIT com o bit 1 da marca no calculo.
-//   Desmontagem da BIOS (nossa, tools/desmonta6502.py; docs/R1_RELATORIO.md e docs/MARCO3_RELATORIO.md):
+//   Desmontagem da BIOS (nossa):
 //     * partida: $4025 com o motor parado e a varredura em 0 ($26), depois varredura ($27) e motor ($25); espera $4032 bit 1 = 0;
 //     * leitura de bloco: liga o bit 6 dentro da lacuna; o 1o byte recebido e' o CODIGO do bloco -> REGRA DA MARCA: o drive procura o $80 e entrega so' o que vem depois;
 //     * gravacao de bloco ($E6B0): $4025 sem os bits 7, 6, 4 e 2 (modo gravacao, CRC desligado), espera 10 ms, $4024 = $00, liga o bit 6, depois liga o bit 7 (IRQ):
@@ -24,7 +24,7 @@
 //       espera ~6 bytes ($E73E), confere $4032 bit 1 (erro $30) e volta ao modo leitura com o bit 6 em 0 ($E74C).
 // MODELO DA GRAVACAO (escolhas nossas, coerentes com a desmontagem):
 //   * no modo gravacao, com o motor girando dentro do lado, cada byte que passa pela cabeca e' GRAVADO na posicao: $00 com o bit 6 em 0 (lacuna); com o bit 6 em 1,
-//     o byte de $4024 tomado neste instante; com os bits 6 e 4 em 1, os 2 bytes do CRC (baixo primeiro, como tools/fds_disco.c) e depois $00;
+//     o byte de $4024 tomado neste instante; com os bits 6 e 4 em 1, os 2 bytes do CRC (baixo primeiro, como src/fds_disco.c) e depois $00;
 //   * o CRC (KERMIT, inicial 0) soma todo byte tomado de $4024 com o bit 6 ligado; o $00 inicial nao muda o CRC, entao CRC = KERMIT($80 + bloco), o mesmo do esticar;
 //   * o sinal de byte anda como na leitura (bits 6 e 5); com a protecao ligada nada e' gravado (o sinal continua) -- a BIOS recusa antes (erro $03, $4032 bit 2);
 //   * depois do fim do lado nada e' gravado (a BIOS confere $4030 bit 6 / $4032 bit 1: erros $29 / $30).
@@ -33,15 +33,15 @@
 // TROCA DE LADO / EJETAR (etapa 5): entradas ins_req (disco inserido) e lado_req (lado pedido), do registrador 8 do top.  Disco dentro e pedido diferente (tirar,
 //   ou outro lado) -> o disco SAI: "sem disco" ($4032 bits 0 e 2 = 1, motor parado) por pelo menos T_FORA ciclos; depois disso, com ins_req = 1, entra o lado pedido.
 //   T_FORA = 2^21 ciclos de CPU = 1,17 s: ESCOLHA NOSSA (a NESdev e a desmontagem da BIOS nao dao tempo minimo; os lacos de espera de troca leem $4032 uma vez por
-//   quadro, ver docs/MARCO3_RELATORIO.md).  Na partida (reset do console) o estado pedido ja' vale, sem espera.
+//   quadro).  Na partida (reset do console) o estado pedido ja' vale, sem espera.
 // CARIMBO DE DISCO SUJO: uma palavra na imagem em CARIMBO_A (fora da BIOS e dos lados): byte baixo = lados gravados (bit n = lado n), byte alto = gravacoes
 //   (rajadas de escrita concluidas, modulo 256).  O core e' o UNICO escritor: grava a palavra inteira ao fim de cada rajada (quando sai do modo gravacao), pela
-//   mesma fila, DEPOIS dos bytes da rajada.  O firmware zera a palavra antes de ligar o core e so' a le (docs/PROPOSTA_FIRMWARE.md).
+//   mesma fila, DEPOIS dos bytes da rajada.  O firmware zera a palavra antes de ligar o core e so' a le.
 `timescale 1ns / 1ps
 
 module fds_drive #(
   parameter [19:0] DISCO_BASE = 20'h10000,   // inicio do lado 0 esticado na imagem (BIOS em 0x00000, RAM em 0xC6000); lado n em DISCO_BASE + n * $14000
-  parameter [16:0] LADO_TAM   = 17'd81920,   // FDS_ESTICADO (tools/fds_disco.h)
+  parameter [16:0] LADO_TAM   = 17'd81920,   // FDS_ESTICADO (src/fds_disco.h)
   parameter [15:0] PARTIDA    = 16'd29781,   // ciclos de CPU de um quadro NTSC (escolha nossa: 1 quadro)
   parameter [19:0] CARIMBO_A  = 20'h0FFF0,   // palavra do carimbo (par)
   parameter        T_FORA_LOG = 21           // tempo minimo "sem disco" = 2^T_FORA_LOG ciclos (16 bits de contador + prescala)

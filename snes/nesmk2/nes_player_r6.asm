@@ -1,18 +1,18 @@
 ; nes_player_v2.asm -- player do NES para o sd2snes Mk.II (v2 = v0 + mapeamento de controles do Mk.III 2.18.1 + controle 2 + combos + HUD de diagnostico), 65816, assembler asar.   SPDX-License-Identifier: GPL-2.0-only
 ; Projeto: AndinhoNFS - STormNes (GPL-2.0-only)
-; Escrito para este projeto a partir da arquitetura do player do STorm2600 (ref/storm2600/player/atari_snes17.s, MESMO AUTOR; ca65): IRQ de V, DMA do buffer da
+; Escrito para este projeto a partir da arquitetura do player do STorm2600 (MESMO AUTOR; ca65): IRQ de V, DMA do buffer da
 ; PSRAM, HDMA indireto lendo o proprio buffer travado, controle pela janela de registradores do core ($2020-$202F), descongelamento do S-DSP (SpcUnmute),
 ; combinacao L+R+Select+X = volta ao menu.  Nao emula nada do NES: mostra o que o FPGA (nes_xlat) gravou.
 ;
 ; MODO DE VIDEO: BG modo 0 (BG1 2bpp 4 cores por paleta) + OBJ 8x8 4bpp; 224 linhas (sem overscan; recorte das linhas NES 8..231).  ORCAMENTO DE DMA (NTSC 224 linhas =
-; 6.123 B no vblank, SNESdev Timing; ver out/nes_fase2.txt): tilemap 4096 + OAM 544 + CGRAM 32 + 4x8 = 4.704 B por quadro (77%); HDMA durante a imagem: 224 x (4 + 1) = 1.120 B.
+; 6.123 B no vblank, SNESdev Timing): tilemap 4096 + OAM 544 + CGRAM 32 + 4x8 = 4.704 B por quadro (77%); HDMA durante a imagem: 224 x (4 + 1) = 1.120 B.
 ;
 ; MAPA DA VRAM (palavras):  $0000 CHR dos BG tabela 0 (256 tiles 2bpp = 4 KB) | $1000 tabela 1 | $2000 mapa do BG1 (2 telas 32x32 = 2 KB palavras... 4 KB bytes) | $4000 CHR dos OBJ 4bpp (16 KB)
 ;   BG12NBA ($210B) e' escrito POR LINHA por HDMA (0 = tabela 0 em $0000, 1 = tabela 1 em $1000 palavras = $2000 bytes).  OBJSEL ($2101) = $02: base de nomes em $4000 palavras, 8x8.
 ; PSRAM (ver nes_xlat.v): buffer n em banco $70+n offset $8000: +$0000 cabecalho, +$1100 OAM, +$1320 paleta BG, +$1340 paleta OBJ, +$1400 rolagem (240 x 4 B), +$1800 base do BG (240 x 1 B);
 ;   area estatica em $73:8000: +$0000 mapa do BG1, +$2000 CHR BG tabela 0, +$3000 tabela 1, +$4000 CHR OBJ.
 ; Configuracao em $00:FF00..FF07: 'N','E','S',$A3, mapper, PRG/16 KB, CHR/8 KB, espelhamento (2 = vertical, 3 = horizontal).  A ROM do NES (PRG depois CHR, sem cabecalho iNES) vai no
-; mesmo arquivo, a partir de $00:8000 do arquivo (= PSRAM $008000, ROM_BASE do nes_top): ver player/mk_nes_package.py.
+; mesmo arquivo, a partir de $00:8000 do arquivo (= PSRAM $008000, ROM_BASE do nes_top): montado pelo firmware (src/nesmk2.c).
 
 ; asar 1.x evaluates expressions left to right unless told otherwise; asar 2 (the
 ; version this player was written for) always uses operator priority.  Same image from both.
@@ -257,7 +257,7 @@ endif
         lda.l $00FF03
         cmp.b #$A3
         bne .nomagic
-        lda.l $00FF04           ; bloco de configuracao em $00:FF00 (escrito por player/mk_nes_package.py; o firmware do Atari usa $FFF0/$FFF1, entao nao ali)
+        lda.l $00FF04           ; bloco de configuracao em $00:FF00 (escrito pelo firmware, src/nesmk2.c; o firmware do Atari usa $FFF0/$FFF1, entao nao ali)
         sta.b NESP              ; mapper
         lda.l $00FF05
         sta.b TMPV              ; PRG em unidades de 16 KB
@@ -1485,7 +1485,7 @@ endif
         sta.b JL2
         lda.w $421B
         sta.b JH2
-        ; ---- combos (regra do Mk.III 2.18.1, fw/base_2.18.1/snes/nes/nes_transport_device.a65: nes_dev_igr_check): comparacao EXATA da palavra {$4219,$4218}; dispara so' na
+        ; ---- combos (regra do Mk.III 2.18.1, snes/nes/nes_transport_device.a65: nes_dev_igr_check): comparacao EXATA da palavra {$4219,$4218}; dispara so' na
         ;      transicao solto -> combo (latch IGR, que nasce armado).  L+R+Select+X = menu, L+R+Start+Select = reinicia o jogo, L+R+Start+Up = liga/desliga o HUD ----
         stz.b CMB
         lda.b JL

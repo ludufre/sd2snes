@@ -12,7 +12,7 @@
 // Description: Master Control FSM
 //              sd2snes_xc: Xeno Crisis (Bitmap Bureau, RP2040 coprocessor) core, derived from sd2snes_gsu.
 //              The RP2040 is replaced by xc_top (soft Thumb CPU + $3000 window with DMA + Opus mailbox),
-//              see xc_top.v and SD2SNES_CORE.md. mk3 only.
+//              see xc_top.v. mk3 only.
 //
 // Dependencies: address
 //

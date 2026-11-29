@@ -2,20 +2,20 @@
 // Creditos: base sd2snes (ikari / mrehkopf); base brasileira e firmware sd2snes v1.11.2-br (ludufre); referencia tecnica: NESdev wiki; AndinhoNFS / STorm.
 // Projeto: AndinhoNFS - STormNes (GPL-2.0-only)
 //
-// (FDS) COPIA da pv6c ALTERADA: ver docs/ORIGEM_COPIA.md.
+// (FDS) COPIA da pv6c ALTERADA (design notes, not part of this repository).
 // nes_sys.v -- sistema minimo do NES em simulacao/sintese: m6502n + RAM de 2 KB + PRG (mapper 0/NROM) + espelho do PPU +
 // OAM DMA + captura de escritas no APU/E-S + controle 1.  Esqueleto da Fase 1 (opcao A/B): sem APU de verdade, sem mappers,
-// sem CHR.  Escrito do zero a partir da NESdev wiki (copias em ref/web/); cada regra com "FONTE:".
+// sem CHR.  Escrito do zero a partir da NESdev wiki; cada regra com "FONTE:".
 //
-// Mapa de memoria da CPU.  FONTE: CPU_memory_map (ref/web/nes_CPU_memory_map.html):
+// Mapa de memoria da CPU.  FONTE: CPU_memory_map:
 //   $0000-$07FF RAM de 2 KB, espelhada ate $1FFF;  $2000-$2007 registradores do PPU, espelhados de 8 em 8 ate $3FFF;
 //   $4000-$4017 APU e E/S;  $4018-$5FFF aberto (barramento aberto);  $6000-$7FFF nao ha' RAM no NROM;  $8000-$FFFF PRG.
 //   PRG de 16 KB (PRG_AW=14) aparece duas vezes ($8000 e $C000); de 32 KB (PRG_AW=15) ocupa tudo.
 //
-// OAM DMA.  FONTE: DMA (ref/web/nes_DMA.html): "OAM DMA halts the CPU, performs an optional alignment cycle, and then gets and
+// OAM DMA.  FONTE: DMA: "OAM DMA halts the CPU, performs an optional alignment cycle, and then gets and
 //   puts 256 times, taking 513 or 514 cycles. It attempts to halt on the first CPU cycle after the $4014 write"; "DMA can only
 //   halt on CPU read cycles."  Aqui: o halt acontece no primeiro ce em que o ciclo apresentado pela CPU e' de leitura; ha' um
-//   861337 (impar) levou 513 ciclos; ver out/nes_fase0b.txt).  A CPU nao avanca durante o DMA (ce da CPU parado); o PPU e a contagem de ciclos seguem.
+//   861337 (impar) levou 513 ciclos).  A CPU nao avanca durante o DMA (ce da CPU parado); o PPU e a contagem de ciclos seguem.
 //
 // Controle 1 ($4016).  FONTE: Standard_controller: escrita de bit0 = strobe; enquanto 1 recarrega o registrador de deslocamento;
 //   cada leitura devolve o proximo botao (A, B, Select, Start, Up, Down, Left, Right) e depois 1.  Bits 7..5 = barramento aberto

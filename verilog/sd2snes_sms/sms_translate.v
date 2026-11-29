@@ -1,6 +1,6 @@
 // sd2snes SMS core — SMS->SNES translation engine (M7.3).
 //
-// RTL port of the validated C `translate_all` (ciclone sms_model.cpp). Streams the
+// RTL port of the validated C `translate_all` (sms_model.cpp, not part of this repository). Streams the
 // SMS VDP state into SNES-native buffers that the SNES-side player DMAs:
 //   - CRAM (6-bit BGR) -> CGRAM (15-bit BGR555): BG subpals 0/1 + OBJ pal 0 + backdrop
 //   - pattern table     -> SNES 4bpp tiles (byte rearrange; bit7=leftmost both sides)

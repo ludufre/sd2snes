@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Patch the Xeno Crisis RP2040 flash dump for the sd2snes SoC (what MesenCE does in SoC mode):
-  - the firmware additions (xc_fw.bin from `make` here or MesenCE socfw/build.sh: mixer + function replacements) go to 0x10F00000;
+  - the firmware additions (xc_fw.bin from `make` here: mixer + function replacements) go to 0x10F00000;
   - every function listed in the blob's patch table is redirected (see xc_fw_header.c).
 With --split-only, only multicore_launch_core1() is patched (MesenCE Split mode).
 With --mk2, the mk2 table is applied as well (sd2snes mk2 core: software division instead of the SIO divider).

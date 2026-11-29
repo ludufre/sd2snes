@@ -11,7 +11,7 @@
 //   registers are LATCHED HERE but consumed elsewhere -- this module only
 //   exposes AUDC/AUDF/AUDV so the sound module reads one copy of the truth.
 //
-// OUTPUT ENCODING (contract §6)
+// OUTPUT ENCODING (contract section 6)
 //   One 2-bit code per visible colour clock: 0=background, 1=playfield/ball,
 //   2=player0/missile0, 3=player1/missile1, taken AFTER priority and score
 //   mode.  The video stage turns those codes into 2bpp SNES tiles and feeds

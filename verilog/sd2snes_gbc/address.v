@@ -1,5 +1,6 @@
 `timescale 1 ns / 1 ns
 //////////////////////////////////////////////////////////////////////////////////
+// Section numbers of the core contract refer to design notes that are not part of this repository.
 // Company: Rehkopf
 // Engineer: Rehkopf
 //
@@ -78,7 +79,7 @@ assign ROM_HIT = IS_ROM | IS_WRITABLE;
 
 assign msu_enable = featurebits[FEAT_MSU1] & (!SNES_ADDR[22] && ((SNES_ADDR[15:0] & 16'hfff8) == 16'h2000));
 
-// GBC bridge window (GBC-CORE-CONTRACT.md section 3).  Both live in ROMSEL
+// GBC bridge window (core contract section 3).  Both live in ROMSEL
 // territory (banks $C0-$FF assert /CART for the whole bank), so the generic
 // IS_ROM path in main.v already turns the data bus around for them; no
 // featurebit gates either one.

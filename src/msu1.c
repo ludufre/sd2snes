@@ -535,7 +535,7 @@ int msu1_loop() {
     /* Serve USB-issued commands (RESET / MENU_RESET) exactly like the ones from
        the SNES.  This used to run AFTER the switch and only assign to cmd, which
        the next iteration overwrote with snes_get_mcu_cmd() -- so every USB command
-       was silently dropped and MENU_RESET (flash.sh, Web Manager) did nothing while
+       was silently dropped and MENU_RESET (over USB, Web Manager) did nothing while
        an MSU-1 game was running.  SNES commands win; GAMELOOP just means "you are
        already in the game loop", consumed here like the main loop does. */
     if(!cmd) {
@@ -812,7 +812,7 @@ static uint32_t  menuqoa_halves;    /* DAC half-buffers (1 KB) played since the 
 static tick_t    menuqoa_t0;        /* tick of the last kick, pushed forward by every hold */
 static tick_t    menuqoa_held_at;   /* tick the current hold began */
 static uint32_t  menuqoa_cyc;       /* cycle count of the last pump, or of the DAC starting again */
-/* An endless generator (the NSF player, nsfhost.c) plays through the same fetcher with the
+/* An endless generator (the NSF player module) plays through the same fetcher with the
    area as a RING: menu_music_work has gen fill it ahead of the DAC, wrapping onto bytes the
    DAC already played, and the end-of-run re-kick takes the fetcher back to the top once a
    lap (one ~4 ms seam per lap).  The run machinery is reused as is: the run is "sealed" from
@@ -1697,7 +1697,7 @@ int menu_music_seek(uint32_t pos) {
 }
 
 /* Byte position of the clip's READ head, and its size, for a progress display (the menu
-   PCM player, src/pcmplay.c).  The handle is static in here, hence the accessors.
+   PCM player, src/modules/pcmplay/).  The handle is static in here, hence the accessors.
    NOT menu_music_samples(): that counter restarts at every loop wrap (it is the FMV frame
    clock, not a file position).  f_tell runs up to one DAC buffer (2 KB = ~11 ms) ahead of
    what is actually audible, which is invisible on a progress bar. */

@@ -10,8 +10,7 @@
    lados): utils/nes_chr_convert.py.  Este par .c/.h e' a implementacao C do
    MESMO contrato (nes_tile_to_snes2/nes_tile_to_snes4 do script Python) --
    o teste host (tests/host/run_nes_chr.sh) compila este arquivo REAL (nao
-   uma copia) e compara byte-a-byte contra o script.  Ver NES-CORE-CONTRACT.md
-   Sec. 10.5.
+   uma copia) e compara byte-a-byte contra o script.
 
    Deliberadamente SEM dependencia de nenhum header do firmware (so
    <stdint.h>) -- e' o que permite compilar isto isoladamente no host sem
@@ -19,7 +18,7 @@
    tests/host/shim/).  nes.c (que tem as dependencias de hardware/PSRAM)
    chama estas funcoes por tile durante o load; ver nes_convert_chr() la.
 
-   Formatos (NES-BRIDGE-SPEC.md Sec. 2.4 e errata Sec. 13.2):
+   Formatos:
    - Tile NES 2bpp (16 B): bytes 0..7 = plano 0 (linhas 0..7), bytes 8..15 =
      plano 1.
    - Tile SNES 2bpp (16 B): por linha r, byte[2r] = plano 0, byte[2r+1] =

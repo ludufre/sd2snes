@@ -1,3 +1,4 @@
+// The golden bridge/mapper models and the testbenches these comments cite are not part of this repository.
 `timescale 1 ns / 1 ns
 //////////////////////////////////////////////////////////////////////////////////
 // nes_chrsplit_capture -- per-frame CHR raster-split (CMD_CHR_SPLITS, opcode
@@ -61,7 +62,7 @@
 // "last change" registers), ZERO M9K.  The change test is an 8-bit compare
 // against a single register (never a scan over the array); array writes are
 // 4-deep decodes/shifts; the eviction cone is consumed ONLY in the cnt==4
-// branch.  Mirror of the bridge_sim chrsplit bookkeeping.
+// branch.  Mirror of the golden bridge model's chrsplit bookkeeping.
 //////////////////////////////////////////////////////////////////////////////////
 
 module nes_chrsplit_capture(
@@ -97,7 +98,7 @@ module nes_chrsplit_capture(
   // both entries), and jajaninpou goes from 5 frames with a 0x13 to 665.
   // s1 is gated EXACTLY like the 0x12's payload (`s1_present ? s1_bank : 0`),
   // so a 0x13 entry and a CMD_CHR_STATE payload are the same tuple -- lockstep
-  // with bridge_sim's note_chr_state (`_chr_s1 = s1_bank if s1_present else 0`).
+  // with the golden bridge model's note_chr_state (`_chr_s1 = s1_bank if s1_present else 0`).
   wire [7:0]  s1_eff    = s1_present ? s1_bank : 8'd0;
   wire [15:0] cspl_cur  = {s1_eff, s0_bank};
   wire cspl_changed = (cspl_cur != cspl_last_bk);

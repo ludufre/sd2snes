@@ -103,7 +103,7 @@ nes_data.o65: nes_data.a65
 	@if grep -q "Error:" $(@:.log=).log; then \
 	  echo "*** snescom FAILED on $< (see $(@:.log=).log)"; rm -f $(@:.log=); exit 1; fi
 
-# `make perf`: ver o bloco BUILD DE MEDICAO no topo.
+# `make perf`: see the MEASUREMENT BUILD block at the top.
 perf:
 	rm -rf $(PERF_DIR) && mkdir $(PERF_DIR)
 	cp $(PERF_SRC) $(PERF_DIR)/

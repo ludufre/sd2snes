@@ -1,3 +1,4 @@
+// The golden bridge/mapper models and the testbenches these comments cite are not part of this repository.
 // Copyright (c) 2012-2013 Ludvig Strigeus
 // This program is GPL Licensed. See COPYING for the full license.
 
@@ -21,7 +22,7 @@ module LoopyGen(input clk, input ce,
                 // and sampling it would hand the capture a fetch address
                 // instead of the address the game programmed.  This shadow only
                 // moves where the CPU moves it: the 2nd $2006 write and the
-                // $2007 auto-increment.  Lockstep with bridge_sim
+                // $2007 auto-increment.  Lockstep with the golden bridge model
                 // ppustate.apply_cpu_write/apply_cpu_read_sideeffect, which
                 // model exactly those two and nothing else.
                 output [14:0] loopy_v_cpu_out,
@@ -119,7 +120,7 @@ module LoopyGen(input clk, input ce,
   assign loopy_v_cpu_out = loopy_v_cpu;
   assign loopy_v_cpu_we  = loopy_v_cpu_wr;
   // sd2snes bridge tap: at vblank loopy_V holds the STALE last-rendered VRAM
-  // address; loopy_T holds the scroll intent (matches bridge_sim current_scroll,
+  // address; loopy_T holds the scroll intent (matches the golden bridge model's current_scroll,
   // which uses loopy_t).  See nes_bridge.v header (spec SS2.2 conflict).
   assign loopy_t_out = loopy_t;
   // Write toggle (the shared $2005/$2006 first/second-write latch; 2A03 "w"):
@@ -550,7 +551,7 @@ module PPU(input clk, input ce, input reset,   // input clock  21.48 MHz / 4. 1 
            output [8:0] scanline,
            output [8:0] cycle,
            output [19:0] mapper_ppu_flags,
-           // sd2snes video-bridge Class B taps (NES-BRIDGE-SPEC.md SS2.2; molde dbg_cpu).
+           // sd2snes video-bridge Class B taps (molde dbg_cpu).
            // ALL REGISTERED at the output -- see the "registered output stage"
            // block at the end of this module for the timing-isolation rationale
            // (this cost an STA run; do not export raw combinational taps).  The

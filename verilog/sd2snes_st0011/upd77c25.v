@@ -657,7 +657,7 @@ always @(posedge CLK) begin
             //     if(!ov1) s1 = s0;       // before the per-ALU switch
             //     ov1 = (ov0 & ov1) ? (s0 == s1) : (ov0 | ov1);
             // Same rule in ares, Mesen-S and MesenCE, and verified against the full
-            // MesenCE ST011 trace (tools/iss.c, zero mismatches). Two overflows in the
+            // MesenCE ST011 trace (zero mismatches). Two overflows in the
             // same direction leave OV1 set. The S1 guard also applies to the
             // logical/shift ops.
             4'b0001, 4'b0010, 4'b0011, 4'b1010, 4'b1101, 4'b1110, 4'b1111: begin

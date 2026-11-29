@@ -8,7 +8,7 @@
 //
 // ADAPTED FROM sd2snes_sgb/main.v. This is a mechanical, NOT synthesis-validated
 // port (see the Phase -1 report -- no Quartus run has touched this file). It
-// keeps every piece of "chassis" the CONTRACT calls generic (PSRAM/SRAM
+// keeps every piece of generic "chassis" (PSRAM/SRAM
 // arbitration FSMs, SPI, mcu_cmd, SD DMA, DAC, MSU) essentially untouched, and
 // replaces the `sgb` instantiation with `nes_wrap`. Renamed `SGB_ROM_*` signals
 // to `NES_ROM_*` throughout (same FSM, same 9-cycle-typical/~18-worst-case
@@ -19,7 +19,7 @@
 // RQ_SGB_ROM_RDYr below).
 //
 // Removed relative to sd2snes_sgb/main.v (none of this exists yet for the NES
-// core -- see CONTRACT SS3.5/SS7/SS9 for why each is out of scope for Phase -1):
+// core, so each is out of scope for Phase -1):
 //   - SGB_SAVE_STATES ctx_state_r save-state copier (no savestate concept yet
 //     without a SNES-side program to hook, and no button-combo detector).
 //   - RTC wiring (SGB_RTC_DAT/MCU_RTC_*) -- nes_wrap has no RTC port.
@@ -32,8 +32,8 @@
 //     address.v (Phase -1) has no MMIO window to arbitrate.
 // Kept: SNES bus synchronizers, sd_dma, dac, msu, spi, mcu_cmd, address, the
 // MCU<->PSRAM and MCU<->SRAM(Bus 2) arbitration FSMs (renamed ST_NES_ROM_* from
-// ST_SGB_ROM_*), r213f/r2100 compatibility patches (core-agnostic fixups, see
-// CONTRACT SS5.1).
+// ST_SGB_ROM_*), r213f/r2100 compatibility patches (core-agnostic
+// fixups).
 //////////////////////////////////////////////////////////////////////////////////
 `include "config.vh"
 

@@ -10,7 +10,7 @@
 //          (1997), mirrored on 7800.8bitdev.org -- prints, per mode, the
 //          REPEATING WAVEFORM BIT PATTERN and the shift rate it runs at.  That
 //          table is the reference this file is verified against, bit for bit,
-//          by the unit bench (see tests/rtl-tb/audio_ref.py).
+//          by a unit bench that is not part of this repository.
 //   [2K6]  problemkaputt.de/2k6specs.htm, audio section.
 // The waveforms are hardware facts; the logic that produces them here is ours.
 //

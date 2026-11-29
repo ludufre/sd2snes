@@ -7,7 +7,7 @@ conteudo so em $8000-$FFFF ainda sai como um .sfc de 65536 bytes, endereco
 de verdade: cada 'pagina' de 64KB do dump vira 32KB (a metade $8000-$FFFF,
 que e' onde TODO o codigo/dados do renderer mora -- as fontes nunca usam
 enderecos <$8000 dentro de uma pagina, ver nes_snes.a65/nes_render.a65).
-Isso e' exatamente o mesmo truque que utils/gen_nes_snes_stub.py faz na
+Isso e' exatamente o mesmo truque que o stub da Fase 0 fazia na
 mao (monta o LoROM por offset de arquivo direto) -- aqui e' so' automatizado
 em cima da saida real do snescom/sneslink.
 

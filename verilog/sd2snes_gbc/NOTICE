@@ -23,7 +23,7 @@ buffers for the SNES boot ROM to fetch, is replaced by:
 
 The picture is re-rendered on the SNES side from those views instead of being
 composed in the FPGA.  The protocol between the two halves is specified in
-GBC-CORE-CONTRACT.md.
+design notes that are not part of this repository.
 
   c6_fb.v       (wire $03) the optional framebuffer mode: the PPU's own CGB
                 pixel, quantised to SNES direct colour, kept in block RAM and

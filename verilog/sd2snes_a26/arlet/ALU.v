@@ -10,7 +10,7 @@
  * (License header replicated from cpu.v of the same project; ALU.v ships without
  * its own copyright block upstream.)
  *
- * Local change (this copy only, see verilog/sd2snes_a26/arlet/README.txt):
+ * Local change (this copy only):
  * V is derived from the BINARY carry out of bit 7, not from the BCD-corrected
  * one.  Overflow is a binary flag on the NMOS 6502 -- decimal mode does not
  * change how it is computed -- and folding CO9 into it made every decimal ADC

@@ -1,8 +1,8 @@
 /* Host CLI wrapping the REAL src/nes_chr.c tile-conversion functions,
    mirroring utils/nes_chr_convert.py's CLI 1:1 so run_nes_chr.sh can diff
    their outputs byte-for-byte over the same corpus. This is the golden
-   test for the Fase 1c CHR conversion contract -- see NES-CORE-CONTRACT.md
-   Sec. 10.5 and src/nes_chr.h. Zero shims needed: nes_chr.c has no
+   test for the Fase 1c CHR conversion contract -- see
+   src/nes_chr.h. Zero shims needed: nes_chr.c has no
    hardware/firmware header dependency (unlike src/patch.c's host harness,
    which needs tests/host/shim/). */
 #include <stdint.h>

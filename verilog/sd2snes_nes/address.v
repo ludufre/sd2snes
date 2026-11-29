@@ -1,19 +1,19 @@
 `timescale 1 ns / 1 ns
 //////////////////////////////////////////////////////////////////////////////////
 // address.v -- sd2snes_nes SNES-bus decode. Phase -1 has no SNES-side program
-// (CONTRACT SS3.5/SS9: nothing boots on the SNES yet, the MCU talks to the core
+// (nothing boots on the SNES yet, the MCU talks to the core
 // only through the PSRAM/config-register plumbing), so this is deliberately the
 // minimal decode that keeps the rest of main.v (the mailbox, the r213f/r2100
-// compatibility patches that are NOT core-specific) working, per CONTRACT SS5.3
-// ("esse bloco inteiro de address.v pode ficar minimalista").
+// compatibility patches that are NOT core-specific) working; the whole block
+// may stay minimal.
 //
 // Dropped relative to sd2snes_sgb/address.v: sgb_enable (SGB's $6000-$7FFF MMIO
 // window -- no such window exists here), button_enable/button_addr (SGB's
 // joypad-snoop shortcut, tied to the sys-sgb SNES-side program's WRAM layout,
 // meaningless without one). ROM_HIT/IS_ROM/IS_WRITABLE are tied off (no cart
 // mapped to the SNES in Phase -1); wiring in a real LoROM/HiROM map is future
-// work once a SNES-side program exists (see CONTRACT SS7 for what that would
-// need: a reset-vector hook at minimum, matching sys-sgb's convention).
+// work once a SNES-side program exists (it would
+// need a reset-vector hook at minimum, matching sys-sgb's convention).
 //////////////////////////////////////////////////////////////////////////////////
 
 module address(

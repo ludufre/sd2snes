@@ -108,7 +108,7 @@ module mcu_cmd(
 //  // DSP core features
   output reg [15:0] dsp_feat_out = 16'h0000,
 
-  // Xeno Crisis Opus decode service (xc_decbox MCU side, see mcu/xc_audio.c)
+  // Xeno Crisis Opus decode service (xc_decbox MCU side, see src/xc.c)
   //   $C0 XCA_STATUS   read: (null), status {reset, job}, length low, length high
   //   $C1 XCA_READPKT  read: (null), packet bytes from 0
   //   $C2 XCA_WRITEPCM write: 1920 PCM bytes from 0

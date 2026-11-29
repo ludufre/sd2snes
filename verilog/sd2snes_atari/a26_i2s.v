@@ -7,7 +7,7 @@
 //   FONTE: I2S bus specification, "The I2S bus": three lines, continuous serial clock SCK, word select WS (here LRCK) and serial data SD;
 //          data is MSB first; SD changes on the falling edge of SCK and is valid at the rising edge; WS changes with SCK falling edge and
 //          selects the channel (WS = 0 left, WS = 1 right); the MSB follows one SCK period after the WS edge.
-//   FONTE: medida, out/passo33.txt (pin timing of the Passo 31 build, kept bit for bit: this file must drive the same waveform).
+//   FONTE: medida (pin timing of the Passo 31 build, kept bit for bit: this file must drive the same waveform).
 //
 // Clocks, for clkin = 96 MHz (all counts are in clkin periods):
 //   MCLK  = clkin / 8           12 MHz   (256 x fs)

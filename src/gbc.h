@@ -65,7 +65,7 @@ typedef enum {
   GBC_SYNC_EXACT   = 1
 } gbc_sync_t;
 
-/* CHIPFEAT $EF, written before the core leaves reset (GBC-CORE-CONTRACT.md sec. 2).
+/* CHIPFEAT $EF, written before the core leaves reset (core contract sec. 2).
    Bits [2:0] are the DAC volume boost, exactly as the SGB core reads them. */
 #define GBC_FEAT_VOL_MASK   0x0007
 #define GBC_FEAT_FORCE_DMG  0x0008  /* mask $0143 bit 7 from the boot ROM.  DEBUG ONLY:

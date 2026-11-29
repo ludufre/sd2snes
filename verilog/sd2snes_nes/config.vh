@@ -2,8 +2,8 @@
 //////////////////////////////////////////////////////////////////////////////////
 // config.vh -- sd2snes_nes feature switches.
 //
-// Adapted from sd2snes_sgb/config.vh's mk2-vs-mk3 pattern (see
-// NES-CORE-CONTRACT.md SS8): mk3 (Cyclone IV, more headroom) turns everything
+// Adapted from sd2snes_sgb/config.vh's mk2-vs-mk3 pattern:
+// mk3 (Cyclone IV, more headroom) turns everything
 // on; mk2 (Spartan-3, tight) would need the same kind of pruning the SGB core
 // does (dropping NES_DEBUG first, since that's the CONFIG_READ/CONFIG_WRITE
 // breadcrumb bus -- see mcu_cmd.v). Phase -1 is being brought up and debugged

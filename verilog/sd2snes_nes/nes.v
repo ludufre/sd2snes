@@ -1,3 +1,4 @@
+// The golden bridge/mapper models and the testbenches these comments cite are not part of this repository.
 // Copyright (c) 2012-2013 Ludvig Strigeus
 // This program is GPL Licensed. See COPYING for the full license.
 //
@@ -205,7 +206,7 @@ module NES(input clk, input reset, input ce,
 
            // sd2snes video-bridge CHR-bank snapshot (registered in mmu.v's
            // MultiMapper; slot/bank convention documented there -- matches
-           // bridge_sim/mappers.py::chr_slots(), the golden's CMD_CHR_BANK
+           // the golden mapper model's chr_slots(), the golden's CMD_CHR_BANK
            // source.  slot0 is always present; the consumer ties s0_present=1.)
            output        chr_snap_s1_present,
            output [7:0]  chr_snap_s0_bank,
@@ -454,7 +455,7 @@ module NES(input clk, input reset, input ce,
   end
 
   // sd2snes video-bridge taps: registered output stage (see port comments).
-  // Single always block (one driver per reg -- ANALYSIS gotcha, two always
+  // Single always block (one driver per reg -- a known gotcha, two always
   // blocks on the same reg simulate but do not synthesize).
   initial begin
     tapA_we = 0;
@@ -472,7 +473,7 @@ module NES(input clk, input reset, input ce,
       // shift register advance instead of continuous reload (real-NES strobe
       // semantics: OUT0 level held until the next write; every read returns
       // the A bit while high).  Latch the written bit here -- caught by the
-      // strobe-high series of tb/run_joypad.sh; the core itself never
+      // strobe-high series of a joypad testbench; the core itself never
       // consumes joypad_strobe, so upstream behavior is untouched.
       if (joypad1_cs && mw_int) tapJ_strobe <= cpu_dout[0];
       tapJ_clock  <= joypad_clock;

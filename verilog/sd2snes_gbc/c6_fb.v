@@ -1,7 +1,8 @@
 `timescale 1ns / 1ps
 //////////////////////////////////////////////////////////////////////////////////
+// Section numbers of the core contract refer to design notes that are not part of this repository.
 // c6_fb.v -- the Game Boy picture as a framebuffer in M9K, read by the SNES as
-// 8bpp direct-colour tiles (GBC-CORE-CONTRACT.md section 14, wire $03).
+// 8bpp direct-colour tiles (core contract section 14, wire $03).
 //
 // PIXELS IN.  sgb_cpu.v hands over one pixel per LCD dot (PX_*), already in
 // CGB colour (BGR555) and with the BG/OBJ priority resolved -- the image an LCD
@@ -20,7 +21,7 @@
 // the PPU side (read the old word, then write the new one: the read-before-
 // write is what the dirty bits are made of), port B is the SNES view.
 //
-// TWO RULES FOR ANY NEW RAM IN THIS CORE (learned on the pilot fit, PILOT-C6.md):
+// TWO RULES FOR ANY NEW RAM IN THIS CORE (learned on the pilot fit):
 //   * a wide RAM deeper than 512 words gets maximum_depth = 512, or Quartus
 //     builds it out of 1K x 8 blocks and spends 16 M9K where 12 suffice (the
 //     first pilot fit asked for 59 of the 56 blocks);

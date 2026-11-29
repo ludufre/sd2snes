@@ -863,7 +863,8 @@ always @(posedge CLK2) begin
 end
 // SNES-side BRAM write enable.  The $2C00 twin of cell $1B2 ($2DB2) is not writable from
 // the SNES: a write there would change the cell the game reads back as $2BB2 without
-// touching map_r (the layout never uses $2DB2-$2DFF; lpgen.py also refuses it).
+// touching map_r (the layout never uses $2DB2-$2DFF; the Link Play descriptor generator, not part of this
+// repository, also refuses it).
 `ifdef LPMAP_CHEAP
 wire snescmd_wea = SNES_WR_end & ((snescmd_unlock | feat_cmd_unlock | map_cmd_wr) & snescmd_enable);
 `else
@@ -1003,8 +1004,8 @@ end
 // alone (any Ex bit, banks $Ex), not by IS_LPWIN: with only Ex_wr set IS_LPWIN rises with
 // /WR, which is too late to keep a GSU slot from starting under a write that is the first
 // access (the gate then holds most of the pulse).  The rd/wr bits only pick the
-// translation (address.v).  WAI/STP executed from the window hold the yield (lpgen.py
-// keeps them out of layer code).
+// translation (address.v).  WAI/STP executed from the window hold the yield (the descriptor
+// generator keeps them out of layer code).
 wire lp_win_adr = (map_Ex_rd | map_Ex_wr) & (SNES_ADDR[23:20] == 4'hE);
 assign lp_win_1bit = lp_win_adr & ~(map_Ex_rd & map_Ex_wr);
 `ifdef LPMAP_CHEAP
@@ -1143,8 +1144,8 @@ initial RQ_MCU_RDYr = 1'b1;
 
 wire MCU_WE_HIT = |(STATE & ST_MCU_WR_ADDR);
 `ifndef GSU3
-// MCU write slot, address setup (bench, 2026-11-24).  Upstream drops ROM_WE on the same CLK2
-// edge that puts the MCU address out (tAS = 0).  In the gsulp fit of 014886a4 STATE -> ROM_WE
+// MCU write slot, address setup (seen on hardware).  Upstream drops ROM_WE on the same CLK2
+// edge that puts the MCU address out (tAS = 0).  In one gsulp fit, STATE -> ROM_WE
 // starts at 10.5 ns and STATE -> ROM_ADDR at 11.9 ns: WE reached the PSRAM before ANY address
 // bit left the SNES's current address, and every MCU write also wrote the bus (mostly $00) at
 // whatever the SNES was presenting (DP, stack, WRAM code fetches, masked to the ROM): ROM

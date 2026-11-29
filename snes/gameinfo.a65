@@ -8,7 +8,7 @@
 ;
 ; Split layout, matching the menu's own mode-3-header / mode-5-body structure:
 ;   rows 0..15  (mode 3) : a DirectColor (CG-Direct-Select) BG1 image - the cover
-;                          + screenshot composited (utils/gen_dcimage.py, .gd).
+;                          + screenshot composited (.gd, made by a host tool).
 ;   rows 16..27 (mode 5) : the metadata + wrapped description, drawn with the SAME
 ;                          hiprint hires text the rest of the menu uses.
 ; A boots, B returns. Auto-skips when the ROM has no /sd2snes/info/<rom>.yml.

@@ -88,7 +88,7 @@ static uint8_t mod_live;            /* started, not stopped yet */
 static uint8_t mod_id;              /* the module in ptrcache, 0 = none (or gone) */
 
 #ifdef MODULE_HOST_LINKED
-/* Host builds of the firmware (the Ciclone) cannot run an ARM image: there the modules are
+/* Host builds of the firmware (a test harness) cannot run an ARM image: there the modules are
    linked in and nothing is loaded. */
 extern const module_fns_t nsfmod_fns, mtmod_fns, pcmmod_fns, rtcmod_fns, fopmod_fns, rixmod_fns;
 #ifdef CONFIG_FDS
