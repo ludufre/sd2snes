@@ -750,6 +750,19 @@ void xc_mix_install(void (*entry)(void))
 void xc_mix_install_mk2(void (*entry)(void))
 {
 	for(uint32_t* p = &__bss_start__; p < &__bss_end__; p++) *p = 0;
+	/* The Mk.II keeps the two stacks in block RAM (xc_scratch.v), which neither its SoC's start nor the MCU
+	   clears: what a game before left there (another session's, or the power-on contents) would be there for
+	   any read of a stack word before its write. Cleared here, at every boot of the soft CPU before the first
+	   $11: the mixer's (0x20040800-0x20040FFF, not in use yet) whole, core 0's (0x20041800-0x20041FFF) below
+	   its stack pointer (no interrupt on this core). The Mk.III's stacks are in the SRAM chip, which its SoC
+	   clears at its start. */
+	for(uint32_t* p = (uint32_t*)0x20040800u; p < (uint32_t*)0x20041000u; p++) *p = 0;
+	{
+		uint32_t* sp;
+		__asm__ volatile("mov %0, sp" : "=r"(sp));
+		if(sp >= (uint32_t*)0x20041800u && sp <= (uint32_t*)0x20042000u)
+			for(uint32_t* p = (uint32_t*)0x20041800u; p < sp; p++) *p = 0;
+	}
 	st.msu = 1;                     /* the mk2 core is MSU-1 only (no decode mailbox) */
 	st.coop = 1;
 	dbg.magic = 0x58494D58u;         /* "XMIX" */
