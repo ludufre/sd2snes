@@ -87,7 +87,7 @@ typedef struct {
     uint8_t flags;                    /* RIX_EF_* */
     uint8_t con;                      /* RIX_C_* */
     uint16_t dir;                     /* its folder's number in its part */
-    uint32_t size, mtime, crc;
+    uint32_t size, mtime, crc;        /* crc: RIX_E_CRC, a quick key with RIX_EF_KEY (romidx_fmt.h THE QUICK KEY) */
     uint8_t name_len;
     const char *name;                 /* in the reader's sector: valid until its next call */
 } rix_ent_t;

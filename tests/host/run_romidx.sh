@@ -81,6 +81,18 @@ o=$(run pick "star saga" 0); expect pick "pick 1 dir \"/SNES/RPG\" file \"Star S
 o=$(run pick "root" 0); expect pickroot "pick 1 dir \"/\" file \"Root Game.sfc\"" "$o"
 o=$(run pick "gone" 0); expect gone "pick 2 " "$o"
 o=$(run pick "gone" 3); expect badidx "pick 3 " "$o"
+# an index of minor 1 with a quick key in every record (romidx_fmt.h THE QUICK KEY): the search reads it as before,
+# the same rows for the same words (the module never decides with RIX_E_CRC or the minor)
+keyless=""
+for q in POKEMON "saga ii" sfc root "very long" ""; do keyless="$keyless$(run search "$q" | grep -v '^reads')"; done
+python3 gen_rix.py "$R/sd2snes/romindex.rix" --keys < "$LIST" 2> /dev/null || exit 1
+[ "$(od -An -tu1 -j5 -N1 "$R/sd2snes/romindex.rix" | tr -d ' ')" = 1 ] || { echo "FAIL keys: the master's minor is not 1"; fail=1; }
+o=$(run info); expect keys "state IDLE gen 7 built 1763856000 files 7 dirs 4 hflags 1" "$o"
+keyed=""
+for q in POKEMON "saga ii" sfc root "very long" ""; do keyed="$keyed$(run search "$q" | grep -v '^reads')"; done
+[ -n "$keyless" ] && [ "$keyed" = "$keyless" ] || { echo "FAIL keys: other rows with the keys"; printf '%s\n' "$keyed"; fail=1; }
+o=$(run pick "star saga" 0); expect keyspick "pick 1 dir \"/SNES/RPG\" file \"Star Saga_II (Europe).smc\"" "$o"
+python3 gen_rix.py "$R/sd2snes/romindex.rix" < "$LIST" 2> /dev/null || exit 1
 # more than RIXS_MAX matches: 120 rows and the flag
 python3 - "$B/many.txt" <<'EOT'
 import sys

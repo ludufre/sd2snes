@@ -18,6 +18,7 @@
 #include "scratch.h"  /* gameinfo_load FRAME + three LEAF helpers (see scratch.h) */
 #include "cjkglyph.h" /* a Japanese/Chinese title or description: the glyphs it needs */
 #include "crc32.h"    /* the ROM's CRC32 on the title row (gameinfo_crc_*) */
+#include "filecrc.h"  /* ... over the bytes rom_body_span names */
 #include "gameinfo_int.h"   /* what the loader on the card (giload.c) shares with this half */
 #include "netblk.h"   /* GIFILE: the file of the CRC, for the USB host */
 
@@ -361,7 +362,6 @@ void gameinfo_fmv_idle_check(void) {
  * does not send cancels it (menucmd_fmv_gate); so does a write to the card (ff_wgen). The job
  * keeps its file in the FRAME, which is free from the end of gameinfo_load to the next FRAME
  * owner, and every owner is reached through a command -- the cancel comes first. */
-uint8_t sfrom_span(FIL *fp, uint32_t *rom_offset, uint32_t *rom_size);   /* memory.c */
 
 #define GI_CRC_PENDING 1
 #define GI_CRC_READY   2
@@ -437,25 +437,9 @@ __attribute__((noinline)) void gameinfo_crc_step(void) {
   if(!gameinfo_crc_on) return;
   if(j->gen != ff_wgen) goto fail;           /* the card changed under the file */
   if(!j->left) {
-    uint32_t off = 0, len;
+    uint32_t off, len;
     if(f_open(&j->fil, j->path, FA_READ) != FR_OK) goto fail;
-    const char *dot = strrchr(j->path, '.');
-    if(!(dot && !strcasecmp(dot + 1, "sfrom") && sfrom_span(&j->fil, &off, &len))) {
-      off = 0;
-      len = j->fil.fsize;
-      /* the 16-byte header goes by extension + magic: "NES" $1A (iNES), "FDS" $1A (fwNES) */
-      uint32_t m = !dot ? 0 : !strcasecmp(dot + 1, "nes") ? 0x1a53454eu
-#ifdef CONFIG_FDS
-                 : !strcasecmp(dot + 1, "fds") ? 0x1a534446u
-#endif
-                 : 0;
-      if(m && f_read(&j->fil, file_buf, 4, &got) == FR_OK && got == 4
-         && *(uint32_t *)file_buf == m)
-        off = 16;
-      if(!off && (len & 1023) == 512) off = 512;
-      len -= off;
-    }
-    if(!len || f_lseek(&j->fil, off) != FR_OK) goto fail;
+    if(rom_body_span(&j->fil, j->path, &off, &len) < 0 || !len) goto fail;   /* (filecrc.h: the rule) */
     j->left = len;
     j->crc  = crc32_init();
     return;

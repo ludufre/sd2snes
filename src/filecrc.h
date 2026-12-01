@@ -22,6 +22,12 @@
      [8..11]    that resume offset (U32BE)        [12..15] that CRC register (U32BE)
      [16 + 12 * i], for each path done: [0] FILECRC_OK / _NOFILE / _READERR, [1..3] 0,
                 [4..7] its size (U32BE), [8..11] its CRC-32 (U32BE; the zlib one)
+   KEY MODE (command [16] = FILECRC_MODE_KEY, with NB_CAP3_FILEKEY): each path's QUICK KEY instead
+   (romidx_fmt.h, THE QUICK KEY: the CRC-32 of the body's first 64 KB and of the 64 KB at 128 KB,
+   the body being the file without the header rom_body_span names).  [8..15] are not read and a
+   path is never split: once opened, its key is done in the same command, so [7] stays 0.  Each
+   entry then has [1] = FILECRC_MODE_KEY (an older firmware leaves 0 there and hashed the whole
+   file: a host drops such a value), [2] = FILECRC_HDR_*, [4..7] the body's size, [8..11] the key.
    A command spends about FILECRC_BUDGET_MS reading: whatever is left (the rest of the
    list, or of a large file) is the host's next command.  Nothing is kept between commands
    (no open file, no state): a host that goes away leaves nothing behind.  The bound is
@@ -44,8 +50,26 @@
 
 #define FILECRC_E_BUSY  2    /* the response's error byte: not served now */
 
+#define FILECRC_C_MODE      16   /* the command's byte: FILECRC_MODE_* */
+#define FILECRC_MODE_FILE   0    /* the CRC-32 of the file from the resume offset (as ever) */
+#define FILECRC_MODE_KEY    1    /* each path's quick key (romidx_fmt.h), whole in this command */
+#define FILECRC_R_MODE      1    /* an entry's byte: FILECRC_MODE_KEY when it holds a key */
+#define FILECRC_R_HDR       2    /* an entry's byte: FILECRC_HDR_* (key mode) */
+#define FILECRC_HDR_NONE    0
+#define FILECRC_HDR_COPIER  1    /* 512 bytes, size % 1024 == 512 */
+#define FILECRC_HDR_16      2    /* .nes "NES"$1A / .fds "FDS"$1A */
+#define FILECRC_HDR_SFROM   3    /* the image inside an .sfrom */
+
 /* Serves one command (the layout above) into resp, whose other bytes the caller set (a zeroed
    block).  fil is a file object it may open and closes again; buf[bufsize] its read buffer. */
 void filecrc_serve(const uint8_t *cmd, uint8_t *resp, FIL *fil, uint8_t *buf, UINT bufsize);
+
+/* THE BODY of a ROM file, the bytes the catalog hashes (the Manager's romSpan, the Ficha's CRC,
+   the quick key): an .sfrom = the image inside its container (sfrom_span); an .nes that starts
+   with "NES" $1A or an .fds with "FDS" $1A = from byte 16; any other file (an .sfrom, .nes or
+   .fds without them too) = without its first 512 bytes when size % 1024 == 512, else whole.
+   fil is open on path (at its start); *off / *len = the body, and fil is left sought to *off.
+   Returns FILECRC_HDR_*, or -1 when a read or the seek failed. */
+int rom_body_span(FIL *fil, const char *path, uint32_t *off, uint32_t *len);
 
 #endif

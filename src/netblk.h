@@ -165,6 +165,12 @@
    with it, so that an older firmware is told apart in the menu, before a room (the xc core's file
    on the card can still say no at the load: NB_H_LPMAP 0).  Written with +24, at every menu load and
    SNES_CMD_SAVE_CFG.
+   NB_CAP3_FILEKEY: the USB server's CRC opcode (0x10, filecrc.h) takes the key mode (command byte
+   FILECRC_C_MODE = FILECRC_MODE_KEY): each path's QUICK KEY (romidx_fmt.h THE QUICK KEY: the CRC-32
+   of the body's first 64 KB and of the 64 KB at 128 KB, at most 128 KB read on the cart, never split
+   between commands) with its body's size and the header left out.  Without it (an older firmware)
+   the byte is not read and the answer is the whole file's CRC-32, which says so with its entries'
+   byte 1 at 0: a host asks for keys only with the bit.  A constant of this firmware, with +24.
 
    CAPS (+24, v2).  NB_CAP_RA_CFG: the menu image this firmware loaded last advertises
    MENU_CAP_FEAT_RA ($C0FF05, memmap.h), so the user picks the RetroAchievements mode on the
@@ -1679,6 +1685,7 @@
 #define NB_CAP2_PAL         0x40      /* CAPS2: the session's game will run at 50 Hz: the ROM's region in pair mode, else the console's (MENU_CAP_FEAT_VIDEO) */
 #define NB_CAP2_RIXPARTS    0x80      /* CAPS2: this firmware's release reads the ROM index in parts (romidx_fmt.h): a host writes one only then */
 #define NB_CAP3_LPMAP3      0x01      /* CAPS3: this firmware publishes map 3 (NB_LPMAP_ROMBLOB) and XCCRC ("Link Play", THE MAP) */
+#define NB_CAP3_FILEKEY     0x02      /* CAPS3: the CRC opcode (0x10) takes FILECRC_MODE_KEY: a ROM's quick key (romidx_fmt.h) on the cart */
 
 #define LPX_XCCRC           0         /* LPX (SRAM_LPX_ADDR): the soft CPU image's CRC32, with NB_ST_XCCRC */
 #define LPX_HOOK_RESET      4         /* ... hook words written again at the session resets (diagnostics) */

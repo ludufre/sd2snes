@@ -320,7 +320,7 @@ static void nb_caps(void) {
                   | (menu_cap_feat() & MENU_CAP_FEAT_FONTTXT ? NB_CAP2_FONTTXT << 8 : 0)
                   | nb_cap2_pal() << 8
                   , NB(NB_H_CAPS));
-  sram_writebyte(NB_CAP3_LPMAP3, NB(NB_H_CAPS3));
+  sram_writebyte(NB_CAP3_LPMAP3 | NB_CAP3_FILEKEY, NB(NB_H_CAPS3));
 }
 
 /* Every menu load, right before the menu loop: the caps from the image just loaded, then

@@ -66,7 +66,8 @@
  *                  +4  2 RIX_E_DIR    its folder's number in this part (0 .. RIX_P_NDIRS - 1)
  *                  +6  4 RIX_E_SIZE   the file's size in bytes
  *                  +10 4 RIX_E_MTIME  FAT date << 16 | FAT time, as the directory entry has them (FILINFO fdate, ftime)
- *                  +14 4 RIX_E_CRC    with RIX_EF_CRC: a CRC-32 of the ROM; 0 otherwise (THE CRC-32: always 0 today)
+ *                  +14 4 RIX_E_CRC    with RIX_EF_KEY: the ROM's quick key (THE QUICK KEY); with RIX_EF_CRC: a CRC-32 of
+ *                                     the ROM (THE CRC-32: no writer sets it); 0 otherwise
  *                  +18 .. its name (the leaf, the card's bytes), NUL-terminated
  *                A file's whole path is its folder's path, '/' (none after the root's "/") and its name: never longer
  *                than RIX_PATH_MAX bytes (a longer one is left out: the cart's USB protocol and LR_PATH take 255).
@@ -88,6 +89,20 @@
  * writer leaves them 0. A walk reads no file of the card (no ROM, no game info file), so its time is the listing's
  * alone; who needs a ROM's CRC-32 (the Link's Link Play list) reads it on the cart, for that check only. Nothing of an
  * earlier index is ever taken: the index is made again from the card each time.
+ *
+ * THE QUICK KEY (minor 1: RIX_EF_KEY). A ROM's key is the CRC-32 (IEEE, zlib's) of two stretches of its BODY put one after
+ * the other: [0, RIX_KEY_SPAN) and [RIX_KEY_AT2, RIX_KEY_AT2 + RIX_KEY_SPAN), each cut at the body's end (a body of up to
+ * 128 KB has the first one alone; an empty body's key is 0). The BODY is the file without the header the catalog's CRC-32
+ * leaves out: the image inside an .sfrom container; an .nes starting with "NES" $1A or an .fds with "FDS" $1A from byte
+ * 16; any other file without its first 512 bytes when its size % 1024 == 512, else whole. A key goes with its body's size
+ * and only with it: two different ROMs may share a key (two versions a few bytes apart; a 64 KB body and the same 64 KB
+ * followed by more), so it tells that a file can be a game, and a whole CRC-32 tells that it is. The cart takes it on
+ * request (the USB CRC opcode in key mode, NB_CAP3_FILEKEY in netblk.h, filecrc.h); a writer may store it in RIX_E_CRC
+ * with RIX_EF_KEY (never together with RIX_EF_CRC), and RIX_EF_HDR16 when the body starts at byte 16, so the body's size
+ * is RIX_E_SIZE - 16 with RIX_EF_HDR16, - 512 with RIX_EF_COPIER, else RIX_E_SIZE. An .sfrom (RIX_C_SFROM), whose body
+ * the index cannot tell, never has one. Which ROMs get a key is the writer's choice (none at all is a valid index); a
+ * writer of keys puts RIX_MINOR in RIX_H_MINOR and RIX_P_MINOR and counts them in RIX_H_NKEY / RIX_P_NKEY. A reader of
+ * minor 0 does not look at RIX_E_CRC to decide anything: an index with keys reads as before.
  *
  * FRESHNESS. RIX_H_GEN is a number of its own for every index written (never 0; a writer counts up from the one on the
  * card), RIX_H_BUILT the time it was made (Unix seconds UTC, 0 = the writer had no clock). A reader that keeps a
@@ -114,6 +129,9 @@
 #define RIX_MAGIC3          'X'       /* the master's; a part's is 'P' */
 #define RIX_MAGIC3_PART     'P'
 #define RIX_VER             1
+#define RIX_MINOR           1         /* what a writer of THE QUICK KEY puts in RIX_H_MINOR / RIX_P_MINOR (0: an older one) */
+#define RIX_KEY_SPAN        65536u    /* THE QUICK KEY: the body's [0, RIX_KEY_SPAN) and ... */
+#define RIX_KEY_AT2         131072u   /* ... [RIX_KEY_AT2, RIX_KEY_AT2 + RIX_KEY_SPAN), each cut at the body's end */
 #define RIX_PATH_MAX        255       /* a file's whole path, bytes (no NUL) */
 #define RIX_NAME_MAX        255       /* a leaf, bytes (no NUL) */
 #define RIX_DIRS_MAX        65535     /* a part's folders (RIX_E_DIR is a u16) */
@@ -126,7 +144,7 @@
 /* ---- the master's header (sector 0 of romindex.rix) ---- */
 #define RIX_H_MAGIC         0         /* 'R','I','D','X' */
 #define RIX_H_VER           4         /* u8 RIX_VER */
-#define RIX_H_MINOR         5         /* u8 0: what a later writer appended, readers ignore it */
+#define RIX_H_MINOR         5         /* u8 RIX_MINOR (0 from an older writer): what a later writer appended, readers ignore it */
 #define RIX_H_HLEN          6         /* u16 the header's bytes: 512 */
 #define RIX_H_GEN           8         /* u32 this index's number, never 0 */
 #define RIX_H_BUILT         12        /* u32 Unix seconds UTC, 0 = unknown */
@@ -134,6 +152,7 @@
 #define RIX_H_NFILES        20        /* u32 ROMs, in all the parts */
 #define RIX_H_NPARTS        24        /* u32 parts (0 = no ROM on the card) */
 #define RIX_H_PBYTES        28        /* u32 the parts' bytes, all of them */
+#define RIX_H_NKEY          32        /* u32 ROMs with RIX_EF_KEY (THE QUICK KEY; 0 from a writer of minor 0) */
 #define RIX_H_TOTAL         48        /* u32 the master's bytes: 512 */
 #define RIX_H_FLAGS         52        /* u16 RIX_HF_* */
 #define RIX_H_NCRC          56        /* u32 ROMs with RIX_EF_CRC (0: THE CRC-32) */
@@ -142,7 +161,7 @@
 #define RIX_H_WRITER        128       /* char[32] the writer, NUL-terminated ("sd2snes+ Link 0.37.0") */
 #define RIX_H_WRITER_LEN    32
 #define RIX_H_HCRC          508       /* u32 CRC-32 of the bytes 0 .. 507 */
-/* (bytes 32..47, 160..507: 0) */
+/* (bytes 36..47, 160..507: 0) */
 
 #define RIX_HF_SORTED       0x0001    /* every part's FILE section is sorted by rix_fold'ed name, then folder */
 #define RIX_HF_PARTIAL      0x0002    /* the walk did not see the whole card (a folder it could not list, too deep, a
@@ -152,7 +171,7 @@
 /* ---- a part's header (sector 0 of romindexNNN.rix) ---- */
 #define RIX_P_MAGIC         0         /* 'R','I','D','P' */
 #define RIX_P_VER           4         /* u8 RIX_VER */
-#define RIX_P_MINOR         5         /* u8 0 */
+#define RIX_P_MINOR         5         /* u8 RIX_MINOR (0 from an older writer) */
 #define RIX_P_HLEN          6         /* u16 512 */
 #define RIX_P_GEN           8         /* u32 the master's RIX_H_GEN */
 #define RIX_P_NUM           12        /* u32 this part's number (1 .. RIX_H_NPARTS) */
@@ -167,6 +186,7 @@
 #define RIX_P_TOTAL         48        /* u32 the part file's bytes */
 #define RIX_P_FLAGS         52        /* u16 RIX_HF_SORTED */
 #define RIX_P_NCRC          56        /* u32 FILE records with RIX_EF_CRC (0: THE CRC-32) */
+#define RIX_P_NKEY          60        /* u32 FILE records with RIX_EF_KEY (THE QUICK KEY; 0 from a writer of minor 0) */
 #define RIX_P_BODYCRC       160       /* u32 CRC-32 of the bytes 512 .. TOTAL - 1 (a reader may skip it) */
 #define RIX_P_HCRC          508       /* u32 CRC-32 of the bytes 0 .. 507 */
 
@@ -188,6 +208,8 @@
 
 #define RIX_EF_CRC          0x01      /* RIX_E_CRC holds the ROM's CRC-32 (no writer sets it: THE CRC-32) */
 #define RIX_EF_COPIER       0x02      /* size % 1024 == 512: a 512-byte copier header in front */
+#define RIX_EF_KEY          0x04      /* RIX_E_CRC holds the ROM's quick key (THE QUICK KEY), never with RIX_EF_CRC */
+#define RIX_EF_HDR16        0x08      /* the key's body starts at byte 16 (.nes iNES / .fds fwNES header) */
 
 /* ---- RIX_E_CON: the console, by the extension (the cart firmware's filetype_by_ext: TYPE_ROM, TYPE_NES, TYPE_FDS) --- */
 #define RIX_C_NONE          0         /* not a ROM: never in the file */

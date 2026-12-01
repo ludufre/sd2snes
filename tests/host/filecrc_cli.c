@@ -5,6 +5,10 @@
    sector and the cluster, a long name, a folder, a missing file, a list longer than one command, a name
    the block cuts, resume offsets past the end, a clock that runs out after every read.  The command and
    the response are exactly 512 bytes on the heap, so a read or a write past either is ASan's.
+   KEY MODE (FILECRC_MODE_KEY, romidx_fmt.h THE QUICK KEY): nine fixed vectors shared with the index's other
+   writers (their sizes and keys as numbers, computed elsewhere with zlib, not recomputed here), then every size
+   around 64 KB / 128 KB / 192 KB, copier headers, .nes / .fds with and without their magic and an .sfrom
+   container against a bitwise reference of the rule; a key is never split, however short the time.
    See run_filecrc.sh. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,6 +26,28 @@ uint16_t sd_offload_partial_start, sd_offload_partial_end;
 volatile enum diskstates disk_state;
 DWORD get_fattime(void) { return ((DWORD)(2026 - 1980) << 25) | ((DWORD)11 << 21) | ((DWORD)16 << 16); }
 int dirindex_find(const char *path, uint32_t *clust, uint32_t *size) { (void)path; (void)clust; (void)size; return -1; }
+
+/* memory.c's sfrom_span, the same rule (the Manager's sfromSpan): the test's own copy, since memory.c is not
+   built here; what is checked is that filecrc.c hashes the span it is given */
+static uint32_t rd32le(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+uint8_t sfrom_span(FIL *fp, uint32_t *rom_offset, uint32_t *rom_size) {
+  uint8_t hdr[0x50], foot[5];
+  UINT br;
+  uint32_t phys = fp->fsize, size = 0;
+  if(f_lseek(fp, 0) != FR_OK || f_read(fp, hdr, sizeof(hdr), &br) != FR_OK || br < 0x30) return 0;
+  if(rd32le(hdr) != 0x00000100) return 0;
+  uint32_t declared = rd32le(hdr + 4), offset = rd32le(hdr + 8), footer = rd32le(hdr + 0x14);
+  if(offset >= phys || (declared && declared > phys)) return 0;
+  if(footer && footer < phys && footer + 5 <= phys) {
+    if(f_lseek(fp, footer) != FR_OK || f_read(fp, foot, 5, &br) != FR_OK || br != 5) return 0;
+    size = rd32le(foot + 1);
+  }
+  if(!size && br >= 0x35) size = rd32le(hdr + 0x31);
+  if(!size || offset + size > phys) return 0;
+  *rom_offset = offset;
+  *rom_size = size;
+  return 1;
+}
 
 tick_t host_ticks;
 unsigned host_tick_step;
@@ -236,6 +262,146 @@ int main(void) {
     memset(cmd + 256, 'z', 255);   /* 255 + NUL at [511]: taken (and not there) */
     serve(cmd, resp);
     CHECK(resp[6] == 1 && resp[16] == FILECRC_NOFILE, "a name ending at [511]: %u", resp[6]);
+  }
+
+  /* ---- KEY MODE ---- */
+  {
+    /* the shared vectors: byte i of the FILE = (i*7 + 3 + (i>>8)*11 + (i>>16)*101) & 0xFF; v9 = "NES" $1A,
+       12 zeros, the generator over 40960 bytes */
+    static const struct { const char *path; uint32_t size, body, key; } V[] = {
+      {"/k/v1.sfc", 0, 0, 0x00000000u},          {"/k/v2.sfc", 1000, 1000, 0x915dd253u},
+      {"/k/v3.sfc", 65536, 65536, 0x12f624b1u},  {"/k/v4.sfc", 100000, 100000, 0x12f624b1u},
+      {"/k/v5.sfc", 131072, 131072, 0x12f624b1u}, {"/k/v6.sfc", 150000, 150000, 0xfd51f051u},
+      {"/k/v7.sfc", 1048576, 1048576, 0x857a7ba8u}, {"/k/v8.smc", 262656, 262144, 0x600afbc9u},
+      {"/k/v9.nes", 40976, 40960, 0xe10bc707u},
+    };
+    const int NV = sizeof(V) / sizeof(V[0]);
+    f_mkdir("/k");
+    for(int v = 0; v < NV; v++) {
+      FIL fh;
+      UINT bw;
+      uint8_t *d = malloc(V[v].size + 1);
+      uint32_t from = v == 8 ? 16 : 0;
+      if(from) { memset(d, 0, 16); memcpy(d, "NES\x1a", 4); }
+      for(uint32_t i = 0; i < V[v].size - from; i++) d[from + i] = (uint8_t)(i * 7 + 3 + (i >> 8) * 11 + (i >> 16) * 101);
+      if(f_open(&fh, V[v].path, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK
+         || (V[v].size && (f_write(&fh, d, V[v].size, &bw) != FR_OK || bw != V[v].size))) { printf("cannot make %s\n", V[v].path); return 1; }
+      f_close(&fh);
+      free(d);
+    }
+    unsigned ksteps[] = {0, 1000};
+    for(unsigned si = 0; si < 2; si++) {
+      host_tick_step = ksteps[si];
+      int i = 0, kc = 0;
+      while(i < NV) {
+        uint8_t cmd[512] = "USBA", resp[512];
+        cmd[4] = 0x10;
+        cmd[FILECRC_C_MODE] = FILECRC_MODE_KEY;
+        put_be32(cmd + 8, 0x1234);                  /* ignored in key mode */
+        put_be32(cmd + 12, 0xdeadbeef);
+        size_t pos = 256;
+        for(int k = i; k < NV; k++) { strcpy((char *)cmd + pos, V[k].path); pos += strlen(V[k].path) + 1; }
+        serve(cmd, resp);
+        kc++;
+        CHECK(!resp[5] && resp[6] >= 1 && resp[7] == 0, "key: done %u more %u err %u", resp[6], resp[7], resp[5]);
+        if(!resp[6] || resp[7]) break;
+        for(int j = 0; j < resp[6]; j++) {
+          const uint8_t *e = resp + 16 + 12 * j;
+          int v = i + j;
+          uint8_t hdr = v == 7 ? FILECRC_HDR_COPIER : v == 8 ? FILECRC_HDR_16 : FILECRC_HDR_NONE;
+          CHECK(e[0] == FILECRC_OK && e[FILECRC_R_MODE] == FILECRC_MODE_KEY && e[FILECRC_R_HDR] == hdr && !e[3]
+                && be32(e + 4) == V[v].body && be32(e + 8) == V[v].key,
+                "key step %u: %s: st %u mode %u hdr %u body %u key %08x, want %u %08x", ksteps[si], V[v].path, e[0], e[1], e[2],
+                be32(e + 4), be32(e + 8), V[v].body, V[v].key);
+        }
+        CHECK(be32(resp + 8) == 0 && be32(resp + 12) == 0, "key mode: no resume offset");
+        i += resp[6];
+      }
+      CHECK(i == NV, "key step %u: %d of %d", ksteps[si], i, NV);
+      if(ksteps[si] == 1000) CHECK(kc == NV, "out of time at once: one key a command, never split: %d commands", kc);
+      if(ksteps[si] == 0) CHECK(kc == 1, "never out of time: one command: %d", kc);
+    }
+
+    /* a bitwise reference of the rule over every size around the edges */
+    static const uint32_t sizes[] = {
+      1, 511, 512, 513, 1023, 1024, 1536, 65535, 65536, 65537, 66048, 131071, 131072, 131073, 131584, 131585,
+      196607, 196608, 196609, 197120, 262144, 262656, 3u << 20,
+    };
+    const char *exts[] = {"sfc", "nes", "fds", "gb", "sfrom"};
+    host_tick_step = 1;
+    int nk = 0;
+    for(unsigned x = 0; x < sizeof(exts) / sizeof(exts[0]); x++)
+      for(unsigned z = 0; z < sizeof(sizes) / sizeof(sizes[0]); z++)
+        for(int magic = 0; magic < 2; magic++) {
+          uint32_t size = sizes[z];
+          if(magic && (x == 0 || x == 3)) continue;           /* (only .nes / .fds / .sfrom have one) */
+          if(x == 4 && magic && size < 0x50 + 1) continue;
+          char path[64];
+          snprintf(path, sizeof(path), "/k/r%u_%u_%d.%s", x, size, magic, exts[x]);
+          uint8_t *d = malloc(size);
+          for(uint32_t i = 0; i < size; i++) d[i] = (uint8_t)((i * 2654435761u) >> 13 ^ i >> 17 ^ z);
+          uint32_t boff = 0, blen = size;
+          uint8_t hdr = FILECRC_HDR_NONE;
+          if(magic && x < 3 && size >= 16) {
+            memcpy(d, x == 1 ? "NES\x1a" : "FDS\x1a", 4);
+            boff = 16, hdr = FILECRC_HDR_16;
+          } else if(magic && x == 4) {
+            /* an .sfrom: magic, the image at 0x50 to 16 bytes before the end, its size inline at 0x31 */
+            memset(d, 0, 0x50);
+            d[1] = 1;
+            d[8] = 0x50;
+            uint32_t il = size - 0x50 - (size > 0x50 + 16 ? 16 : 0);
+            d[0x31] = il, d[0x32] = il >> 8, d[0x33] = il >> 16, d[0x34] = il >> 24;
+            boff = 0x50, blen = il, hdr = FILECRC_HDR_SFROM;
+          }
+          if(hdr == FILECRC_HDR_NONE && (size & 1023) == 512) boff = 512, hdr = FILECRC_HDR_COPIER;
+          if(hdr != FILECRC_HDR_SFROM) blen = size - boff;
+          FIL fh;
+          UINT bw;
+          if(f_open(&fh, path, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK || f_write(&fh, d, size, &bw) != FR_OK || bw != size) {
+            printf("cannot make %s\n", path);
+            return 1;
+          }
+          f_close(&fh);
+          /* the reference: the body's [0, 64K) and [128K, 192K), bitwise */
+          uint32_t c = 0xffffffffu;
+          for(uint32_t i = 0; i < blen; i++) {
+            if(i >= 65536 && i < 131072) continue;
+            if(i >= 196608) break;
+            c ^= d[boff + i];
+            for(int k = 0; k < 8; k++) c = c & 1 ? 0xedb88320u ^ (c >> 1) : c >> 1;
+          }
+          c = ~c;
+          uint8_t cmd[512] = "USBA", resp[512];
+          cmd[4] = 0x10;
+          cmd[FILECRC_C_MODE] = FILECRC_MODE_KEY;
+          strcpy((char *)cmd + 256, path);
+          serve(cmd, resp);
+          const uint8_t *e = resp + 16;
+          CHECK(resp[6] == 1 && !resp[7] && e[0] == FILECRC_OK && e[1] == FILECRC_MODE_KEY && e[2] == hdr
+                && be32(e + 4) == blen && be32(e + 8) == c,
+                "key %s: st %u hdr %u body %u key %08x, want hdr %u body %u key %08x", path, e[0], e[2], be32(e + 4), be32(e + 8),
+                hdr, blen, c);
+          f_unlink(path);
+          free(d);
+          nk++;
+        }
+    printf("key mode: %d vectors, %d reference sizes\n", NV, nk);
+
+    /* a missing path and a folder in key mode: NOFILE, with the mode byte; a mode the cart does not know = file mode */
+    uint8_t cmd[512] = "USBA", resp[512];
+    cmd[4] = 0x10;
+    cmd[FILECRC_C_MODE] = FILECRC_MODE_KEY;
+    strcpy((char *)cmd + 256, "/k/none.sfc");
+    strcpy((char *)cmd + 256 + 12, "/k");
+    strcpy((char *)cmd + 256 + 15, "/k/v8.smc");
+    host_tick_step = 0;
+    serve(cmd, resp);
+    CHECK(resp[6] == 3 && resp[16] == FILECRC_NOFILE && resp[17] == FILECRC_MODE_KEY && resp[28] == FILECRC_NOFILE
+          && resp[40] == FILECRC_OK && be32(resp + 44) == 262144, "key: missing / folder / file: %u %u %u", resp[16], resp[28], resp[40]);
+    cmd[FILECRC_C_MODE] = 7;
+    serve(cmd, resp);
+    CHECK(resp[6] == 3 && resp[41] == 0 && be32(resp + 44) == 262656, "an unknown mode: the whole file, as ever: %u", be32(resp + 44));
   }
 
   if(fails) { printf("%d check(s) failed\n", fails); return 1; }
