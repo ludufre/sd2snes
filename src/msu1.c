@@ -61,6 +61,14 @@ int msu_data_usage = MSU_IDLE;
 
 static void save_during_msu_shortreset(void) {
   snes_wait_reset_release();   /* no save inside a power cut (snes.c) */
+  /* Link Play (netblk.h, LPARM): the session writes nothing to the card, so there is nothing to hold the
+     console for -- and holding it here was a SECOND reset of the console, a few milliseconds after the
+     one the loop just served (the RESET arm's pulse, or the button), with no restart of what the first
+     one restarted with it: on the xc core the soft CPU, restarted at the first (snes_reset_held,
+     xc_session_reset), had already begun its handshake with the kernel, and the kernel booted again
+     under it -- the session stopped at tick 1 when the two met at the wrong step (found on
+     hardware).  The main loop's reset never had the second one. */
+  if(linkplay_on) return;
   snes_reset(1);
   delay_ms(1);
   if(!linkplay_on) {   /* Link Play (netblk.h, LPARM): the session writes nothing to the card */
@@ -587,7 +595,14 @@ int msu1_loop() {
     /* Combo carts: snes_reset_loop() only reloads slot 0 when the reset came from the
        button or a combo (snes.c).  The main loop raises this flag on a short reset and
        in the RESET arm below; the MSU loop raised it nowhere. */
-    if(msu_res == SNES_RESET_SHORT) resetButtonState = 1;
+    if(msu_res == SNES_RESET_SHORT) {
+      resetButtonState = 1;
+      /* the console is held (get_snes_reset_state): what the main loop's short reset puts back --
+         in the Link Play mode only (the session's save RAM from the window, LP_APPLY; the xc core
+         restarts its soft CPU: snes.c, which holds the DAC meanwhile); out of the mode this loop
+         goes on as it always did */
+      if(linkplay_on) snes_reset_held();
+    }
     if(cmd) {
       /* everything the in-game shell and the overlay issue is served by the shared
          dispatcher (snes.c), so this loop and the main one can never drift again.

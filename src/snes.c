@@ -63,6 +63,7 @@
 #include "bserase.h"
 #include "savetrack.h"
 #include "bsx_dl.h"
+#include "xc.h"     /* xc_session_reset: Link Play on the xc core */
 
 /* the pack autosave's CRC piece: the radio's pump runs between two (snes_main_loop) */
 #define BS_PACK_CRC_PIECE 0x1000
@@ -248,9 +249,17 @@ void bsx_reset_mapping(void) {
 /* Everything that has to be put back while the console is held in reset, before the
    program starts again (every caller holds it). */
 void snes_reset_held(void) {
+  /* Link Play: what follows can take a while (the window to the RAM, up to 128 KB; the xc core's
+     RAM, ~0.35 s): an MSU-1 track's DAC is held over it (a no-op when none plays) */
+  uint8_t lp = linkplay_on;
   bsx_reset_mapping();
   savestate_reset_abort();
+  if(lp) msu_dac_hold();
+  /* Link Play on the xc core (netblk.h, THE MAP, map 3): the console's reset does not reach the
+     soft CPU, which would stay in the middle of the game while the kernel starts its handshake */
+  if(romprops.has_xc && lp) xc_session_reset();
   linkplay_reset();            /* Link Play: the session's save RAM, from the host's window (netblk.h, LP_APPLY) */
+  if(lp) msu_dac_release();
 }
 
 void snes_reset_pulse() {
@@ -589,10 +598,28 @@ scans:
  */
 /* noinline: ovl/ovlreach.py checks the overlay rules from this function as a root */
 uint8_t __attribute__((noinline)) game_cmd_serve(uint8_t cmd) {
-  /* Link Play (netblk.h, LPARM): no savestate, saved or loaded (savestate_program).  The
-     handler that issues these is not installed in the mode; a command that still comes (the
-     USB, a stale request) is answered without touching the card or the console. */
-  if(linkplay_on && (cmd == SNES_CMD_SAVESTATE || cmd == SNES_CMD_LOADSTATE)) return 1;
+  /* Link Play (netblk.h, LPARM): the in-game shell (hook, menu, savestate handler) that issues every
+     command below is not installed in the mode, so one that still comes is stray -- a stale request,
+     the USB, or, on map 3 (FEAT_CMD_UNLOCK: the BRAM is the game's), any write of the 65816 to
+     $2A00 -- and is answered without doing anything.  Several of them write PSRAM that is the
+     game's own on some cores: the cheat records ($D00000-$D3FFFF) and the guide pages
+     ($C30000-$C6FFFF) lie inside the xc core's soft CPU image (xc.c), whose hook a stray write would
+     undo; savestates touch the card and the console. */
+  if(linkplay_on) switch(cmd) {
+    case SNES_CMD_SAVESTATE:
+    case SNES_CMD_LOADSTATE:
+    case SNES_CMD_CHEAT_REPROGRAM:
+    case SNES_CMD_ENABLE_CHEATS:
+    case SNES_CMD_DISABLE_CHEATS:
+    case SNES_CMD_CHEAT_NAMES_WINDOW:
+    case SNES_CMD_TRAINER_CHEAT:
+    case SNES_CMD_SET_SRM_SLOT:
+    case SNES_CMD_GAMEOPT:
+    case SNES_CMD_CHEAT_EDIT:
+    case SNES_CMD_MANUAL_ZPAGE:
+    case SNES_CMD_MANUAL_S1PAGE:
+      return 1;
+  }
 #ifdef CONFIG_RA_SNAP
   /* RetroAchievements hardcore (cheat.c): the handler and the menu that issue these
      are gone, this only makes sure nothing slips through */

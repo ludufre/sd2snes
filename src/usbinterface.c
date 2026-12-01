@@ -52,6 +52,7 @@
 #include "wdiag.h"
 #include "netblk.h"
 #include "filecrc.h"
+#include "xc.h"
 
 static inline void __DMB2(void) { asm volatile ("dmb" ::: "memory"); }
 
@@ -507,8 +508,16 @@ void usbint_recv_block(void) {
                 UINT bytesWritten = 0;
                 if (server_info.space == USBINT_SERVER_SPACE_SNES) {
                     UINT remainingBytes = min(server_info.block_size - blockBytesWritten, server_info.size - count);
-                    bytesWritten = usbint_sram_writeblock_to(recv_buffer + blockBytesWritten, server_info.offset + count, remainingBytes);
-                    server_info.error |= usbint_sram_err;
+                    /* Xeno Crisis running: the soft CPU's image is not the host's (xc.h) -- consumed, not
+                       written, and the command answers an error */
+                    if (romprops.has_xc && netblk_current_mode() == NB_MODE_GAME
+                        && xc_image_hit(server_info.offset + count, remainingBytes)) {
+                        bytesWritten = remainingBytes;
+                        server_info.error = 1;
+                    } else {
+                        bytesWritten = usbint_sram_writeblock_to(recv_buffer + blockBytesWritten, server_info.offset + count, remainingBytes);
+                        server_info.error |= usbint_sram_err;
+                    }
                 }
                 else if (server_info.space == USBINT_SERVER_SPACE_CMD) {
                     UINT remainingBytes = min(server_info.block_size - blockBytesWritten, server_info.size - count);

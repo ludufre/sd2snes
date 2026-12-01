@@ -52,7 +52,8 @@
      +26   1  state                      NB_ST_* (0 from an older firmware)       firmware
      +27   1  NB_LPMAP_*: the Link Play map of the core this game runs on ("Link Play", THE MAP
               below), with the game flags                                  firmware
-     +28   4  reserved, 0
+     +28   1  caps3                      NB_CAP3_* (0 from an older firmware), with +24  firmware
+     +29   3  reserved, 0
      +32  64  event queue: NB_EV_N entries of 8 B                                firmware
      +96  64  last save written: the file's name (leaf), NUL-terminated          firmware
      +160 32  firmware version (CONFIG_VERSION), NUL-terminated                  firmware
@@ -125,6 +126,45 @@
    (netblk_bsx_wait).  A host that moves card files reads it there as a game about to run, not as
    the menu: a file command sent then would only wait for the end of the load (and be dropped
    unanswered once it waited longer than the host would, usbinterface.c usbint_drop_stale).
+   NB_ST_XCPEND: this game's identity has a second part, XCCRC (below: Xeno Crisis on map 3) -- wait
+   for NB_ST_XCCRC and compare it as NB_H_CRC is compared; without it (every other game, the sa1
+   core's included) there is none.  NB_ST_XCCRC: LPX holds it.  This firmware sums XCCRC during the
+   load, so the GAME_START comes with both bits or with neither; a host that sees NB_ST_XCPEND alone
+   waits.  The two are written with the rest of the byte at every GAME_START.
+
+   XCCRC (LPX, SRAM_LPX_ADDR $FF43E0, +0, 4 B, BSRAM, firmware; with NB_ST_XCCRC).  Xeno Crisis (the
+   xc core) runs the cartridge's RP2040 firmware from a dump on the card (xc.h), which NB_H_CRC (the
+   128 KB SNES ROM) says nothing of; two consoles of a session must run the same dump and the same
+   xc_soc.bin.  A game of the xc core loaded in the mode with the hook (map 3) has, from its
+   GAME_START, one CRC32 (the zlib one) of, in this order:
+     - /sd2snes/xenocrisis_rp2040.bin from offset 0 for 0xD00000 bytes (the image; the save area at
+       0xFF8000 is the user's and stays out);
+     - /sd2snes/xc_soc.bin from offset 0x200 for 0x8000 bytes (the replacement bootrom and the
+       firmware additions as the load puts them in PSRAM, each padded to 16 KB with 0xFF).
+   Both read from the card, never from PSRAM, whose copy the load patches, and differently on the
+   two boards (the Mk.II's MK2P table); so two consoles show the same value exactly when they run the
+   same files, whatever their boards, and any tool can compute it from the two files.  The dump's
+   part is summed during the load (the soft CPU held, before the console runs: some seconds,
+   13 MB at the card's speed) and remembered until the power goes, with the file's size, date,
+   time, first cluster and a sum of 8 of its sectors: the loads after it (a session's BOOT, the
+   next session) read only those 8 sectors and xc_soc.bin.  A load that cannot read the files
+   publishes map 0 (no hook).  A host that runs a session of map 3 on the xc core compares XCCRC
+   between the two consoles ("Link Play", THE MAP): a different one is a different dump or
+   xc_soc.bin.  Zeroed at boot and at every GAME_START, with the rest of LPX:
+     +4  LPX_HOOK_RESET  words of the Link Play hook (xc_soc.bin's LPHK) found not as the load wrote
+                         them at a session reset, and written again then, the soft CPU held (saturates
+                         at 255): something wrote the soft CPU's image after the load
+     +5  LPX_HOOK_RUN    1 once a look of the game loop (~100 ms) found them so while the game ran
+                         (never written there: the next session reset does), again after each reset
+     +6  LPX_XC_RESTARTS soft CPU restarts by a session reset in this load (xc_session_reset, saturates)
+     +7  1 reserved, 0
+   Diagnostics for a host or a bench: the session goes on either way.
+
+   CAPS3 (+28).  NB_CAP3_LPMAP3: this firmware publishes map 3 (NB_LPMAP_ROMBLOB: the sa1 core in the
+   mode, the xc core with the hook of its own xc_soc.bin, XCCRC); a host offers a game of map 3 only
+   with it, so that an older firmware is told apart in the menu, before a room (the xc core's file
+   on the card can still say no at the load: NB_H_LPMAP 0).  Written with +24, at every menu load and
+   SNES_CMD_SAVE_CFG.
 
    CAPS (+24, v2).  NB_CAP_RA_CFG: the menu image this firmware loaded last advertises
    MENU_CAP_FEAT_RA ($C0FF05, memmap.h), so the user picks the RetroAchievements mode on the
@@ -336,8 +376,9 @@
    load configured -- for the GSU core, from the core's own answer to the probe (FPGA_CMD_CONFIG_READ,
    group $4C 'L', index 0: $02 = this bitstream has the map; an older one answers 0) -- and written
    before the GAME_START, with its flags:
-     NB_LPMAP_NONE  0  the core has no Link Play map (sa1, cx4, sdd1, spc7110, the Game Boy and NES
-                       cores, gsu3, a GSU core without it): a host installs nothing there
+     NB_LPMAP_NONE  0  the core has no Link Play map (cx4, sdd1, spc7110, the Game Boy and NES
+                       cores, gsu3, a GSU core without it; sa1 and xc out of the mode, xc without
+                       the hook): a host installs nothing there
      NB_LPMAP_IDENT 1  $2BB2 (bits 1-0: the SNESCMD BRAM, read / write; 3-2: $E0-$EF; 5-4: $F0-$FF)
                        opens those windows to the game, each on PSRAM at its own address: base, dsp,
                        st0011, st0018, sms, a26, bootleg (and the Mk.II's basex, bsx, dspx)
@@ -349,7 +390,33 @@
                        sees at $Ex:yyyy is at the USB address $Ex:yyyy | SRAM_LP_WIN_GSU_BIAS ($080000,
                        memmap.h) -- "+ the BIAS" only for $E0-$E7.  The window answers in SlowROM time
                        only (2.68 MHz): a game image that uses it runs its code and data there as SlowROM.
-   Every load of a core with a map (1 or 2) writes $2BB2 = 0 (BRAM cell $1B2) before the console
+     NB_LPMAP_ROMBLOB 3  the 512-byte BRAM at $2A00-$2BFF to the game, opened by the firmware with
+                       FEAT_CMD_UNLOCK in the mode only (the core's own bit, no register: there is
+                       no $2BB2 -- cell $1B2 is an ordinary byte -- and no $E0-$EF window); the
+                       host's code lives inside the ROM image (USB address = offset in the
+                       image), where the game's own mapping shows it to the 65816; the cells
+                       $2BAD-$2BB1 ($2DAD-$2DB1 in the host's numbering of the BRAM's second half)
+                       are the game's (G and H): no piece over them, and a restore leaves them as
+                       the game has them.  Published only for a game loaded in the mode: the sa1
+                       core's, and the xc core's when the load applied xc_soc.bin's Link Play hook
+                       (its LPHK table: the soft CPU's firmware writes H and arms G at every logic
+                       frame) -- without the hook G would never be armed, so the load publishes 0.
+                       The copy of the firmware's BRAM a host keeps for its restore ("LPK1" + the
+                       512 B) goes to SRAM_LP_KEEP3_ADDR ($EAD000, link_abi.h) on map 3, whatever
+                       the core: $E2D000 (maps 1's) is the soft CPU's RAM on the xc core and the
+                       BW-RAM of a large sa1 game.  What a host must never write on map 3 (it is the
+                       game's, the firmware's or the soft CPU's): on xc, PSRAM $020000-$D27FFF (the
+                       soft CPU's image), $E00000-$E4DFFF (the SRAM chip: save area, RP2040 RAM,
+                       its USB RAM and register shadow) and so $CC0000 (no shared save); on sa1,
+                       the BW-RAM ($E00000 + the game's RAM size) and the I-RAM; on both, the ROM
+                       image but the blobs its game image declares (and the patches), and the
+                       BRAM but the pieces.  On the xc core the shared save is refused
+                       (LP_SV_NOSAVE: the window is inside its flash image), every session reset
+                       restarts the soft CPU (snes_reset_held: held, the save area filled with
+                       LP_FILL, its RAM zeroed, released) and the game's identity is NB_H_CRC and
+                       XCCRC (LPX, with NB_ST_XCPEND / NB_ST_XCCRC).  On the sa1 core the save is
+                       shared as on any other.
+   Every load of a core with the register (1 or 2) writes $2BB2 = 0 (BRAM cell $1B2) before the console
    leaves reset, whatever a session before left there -- but a combo cart's game (loaded from its base
    ROM's menu) keeps the unlock its base ROM wrote, as before the map.  In the mode the firmware also fixes the GSU's
    speed bit (CFG.gsu_speed = 0, a game option: the next load has the user's again), so that every
@@ -357,7 +424,9 @@
    GSU core with the map and without the in-game hook, in place of fpga_gsu.bit when that file is on
    the card (without it: fpga_gsu.bit, whose probe says what it has).  A host that needs map 2 and
    finds NB_H_LPMAP != 2 after the GAME_START refuses the session with WQ_RM_R_CARTFW (the file on
-   the card is older than the firmware), never installs on it.
+   the card is older than the firmware), never installs on it.  So does a host that needs map 3 and
+   finds NB_H_LPMAP != 3 (an xc_soc.bin without the hook on the card: the two are of one build; or a
+   firmware without NB_CAP3_LPMAP3, which the host leaves out before the room already).
 
    VERSION RULE (as for SYSINFO_BLK): fields are only ever APPENDED inside the reserved bytes
    or after the host area's end, never moved; a reader gates a new field on +2.
@@ -1540,6 +1609,7 @@
 #define NB_H_CAPS2          25        /* v2: 0 from a firmware before it */
 #define NB_H_STATE          26        /* NB_ST_*: 0 from a firmware before it */
 #define NB_H_LPMAP          27        /* v2: NB_LPMAP_* of the game's core, with the GAME_START (NB_CAP2_LPMAP) */
+#define NB_H_CAPS3          28        /* NB_CAP3_*: 0 from a firmware before it */
 #define NB_EVQ              32
 #define NB_EV_SIZE          8
 #define NB_LASTSAVE         96
@@ -1580,6 +1650,8 @@
 #define NB_MODE_GAME        2
 
 #define NB_ST_LOADING       0x01      /* +26: a game load from the menu is under way (STATE above) */
+#define NB_ST_XCCRC         0x02      /* +26: LPX holds the soft CPU image's CRC32 (XCCRC above) */
+#define NB_ST_XCPEND        0x04      /* +26: this game's identity has XCCRC too (Xeno Crisis on map 3) */
 
 #define NB_GF_PATCHED       0x01      /* an IPS/BPS patch was applied at load */
 #define NB_GF_HOOK          0x02      /* the in-game hook is on for this game */
@@ -1606,10 +1678,18 @@
 #define NB_CAP2_LPGSU       0x20      /* CAPS2: this board has a GSU core with the map (NB_LPMAP_GSU): Mk.III always, Mk.II with fpga_gsulp.bit on the card */
 #define NB_CAP2_PAL         0x40      /* CAPS2: the session's game will run at 50 Hz: the ROM's region in pair mode, else the console's (MENU_CAP_FEAT_VIDEO) */
 #define NB_CAP2_RIXPARTS    0x80      /* CAPS2: this firmware's release reads the ROM index in parts (romidx_fmt.h): a host writes one only then */
+#define NB_CAP3_LPMAP3      0x01      /* CAPS3: this firmware publishes map 3 (NB_LPMAP_ROMBLOB) and XCCRC ("Link Play", THE MAP) */
+
+#define LPX_XCCRC           0         /* LPX (SRAM_LPX_ADDR): the soft CPU image's CRC32, with NB_ST_XCCRC */
+#define LPX_HOOK_RESET      4         /* ... hook words written again at the session resets (diagnostics) */
+#define LPX_HOOK_RUN        5         /* ... hook found lost while the game ran (diagnostics) */
+#define LPX_XC_RESTARTS     6         /* ... soft CPU restarts by session resets (diagnostics) */
+#define LPX_SIZE            8
 
 #define NB_LPMAP_NONE       0         /* NB_H_LPMAP: the core has no Link Play map (or an older firmware) */
 #define NB_LPMAP_IDENT      1         /* ... $2BB2 opens the BRAM and $E0-$EF on PSRAM at the same address */
 #define NB_LPMAP_GSU        2         /* ... the GSU core: USB address = the 65816's | SRAM_LP_WIN_GSU_BIAS ($E8-$EF mirrors $E0-$E7); SlowROM */
+#define NB_LPMAP_ROMBLOB    3         /* ... the BRAM at $2A00-$2BFF by FEAT_CMD_UNLOCK, the host's code in the ROM image (sa1, xc with the hook; in the mode) */
 
 #define NB_EV_MENU_READY    1
 #define NB_EV_GAME_START    2

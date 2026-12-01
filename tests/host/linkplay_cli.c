@@ -18,7 +18,11 @@
  *   map       the Link Play map a GAME_START publishes (NB_H_LPMAP): by core class and by the GSU
  *             core's answer to the probe; FPGA_GSU3 never; the Mk.II's fpga_gsulp only in the mode
  *             and only when the card has it (without it the plain core, whose probe says 0); the
- *             GSU's speed bit fixed in the mode and back at the next load; the PAL bit of CAPS2
+ *             GSU's speed bit fixed in the mode and back at the next load; the PAL bit of CAPS2;
+ *             map 3 (in the mode only: sa1, xc with the hook), who of the maps has the $2BB2 register
+ *             (the identification block's read path), FEAT_CMD_UNLOCK on map 3 in the mode only, the
+ *             shared save refused on the xc core, XCCRC's files and places (xc.h, LPX, CAPS3), map 3's
+ *             LPK1 copy away from both cores' memory
  */
 
 #include <stdio.h>
@@ -28,6 +32,7 @@
 #include "crc32.h"
 #include "linkplay.h"
 #include "memmap.h"
+#include "xc.h"
 
 static int fails;
 #define CHECK(c) do { if(!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); fails++; } } while(0)
@@ -64,13 +69,23 @@ static void t_block(void) {
 
 static void t_save_rules(void) {
   /* what is staged: a battery, one RAM, no more than the window */
-  CHECK(lp_stageable(0x800, 0x800, 0));
-  CHECK(lp_stageable(0x2000, 0x8000, 0));
-  CHECK(lp_stageable(LP_SAVE_MAX, LP_SAVE_MAX, 0));
-  CHECK(!lp_stageable(0, 0x800, 0));                   /* RAM, no battery: nothing a load reads */
-  CHECK(!lp_stageable(0x800, 0, 0));
-  CHECK(!lp_stageable(0x800, 0x800, 1));               /* Sufami Turbo: two RAMs */
-  CHECK(!lp_stageable(LP_SAVE_MAX * 2, LP_SAVE_MAX * 2, 0));
+  CHECK(lp_stageable(0x800, 0x800, 0, 0));
+  CHECK(lp_stageable(0x2000, 0x8000, 0, 0));
+  CHECK(lp_stageable(LP_SAVE_MAX, LP_SAVE_MAX, 0, 0));
+  CHECK(!lp_stageable(0, 0x800, 0, 0));                /* RAM, no battery: nothing a load reads */
+  CHECK(!lp_stageable(0x800, 0, 0, 0));
+  CHECK(!lp_stageable(0x800, 0x800, 1, 0));            /* Sufami Turbo: two RAMs */
+  CHECK(!lp_stageable(LP_SAVE_MAX * 2, LP_SAVE_MAX * 2, 0, 0));
+  /* Xeno Crisis: its 32 KB with a battery would fit, but the window is inside its flash image */
+  CHECK(!lp_stageable(0x8000, 0x8000, 0, 1));
+  CHECK(!lp_stageable(0x800, 0x800, 0, 1) && !lp_stageable(0x2000, 0x2000, 0, 1));
+  /* ... and the window is where the xc core's image is: the reason (memmap.h, xc.c) */
+  CHECK(SRAM_LP_SAVE_ADDR >= 0x020000 && SRAM_LP_SAVE_ADDR + 0x8000 <= 0xD00000);
+  /* the Kirby Super Star of map 3 (sa1, 8 KB of BW-RAM): the save is shared as on any other core */
+  CHECK(lp_stageable(0x2000, 0x2000, 0, 0));
+  /* a load with no hooks staged (xc): RetroAchievements off in the mode, as ra_snap_reset makes it elsewhere */
+  CHECK(lp_unstaged_ra_off(1) == 1 && lp_unstaged_ra_off(LP_F_ARM) == 1);
+  CHECK(lp_unstaged_ra_off(0) == 0);
   /* the window to the RAM at a reset: a v2 host's armed request, once */
   uint8_t b[LPARM_SIZE] = { 'L', 'P', 2, LP_F_ARM };
   CHECK(!lp_apply_due(b, 1));                             /* 0 is no request */
@@ -201,6 +216,9 @@ static struct {
   uint8_t  has_file, card_err;  /* the card has the save file; reading it fails */
   uint8_t  keep, save, applied; /* netblk.c's lp.keep / lp.save / lp.applied */
   uint32_t keep_crc;
+  uint8_t  xc;                  /* romprops.has_xc: Xeno Crisis, map 3 on the xc core */
+  uint8_t  rp[64];              /* the soft CPU's RAM (xc.c XC_RAM_ADDR), a sample of it */
+  int      soft_restarts;       /* xc_session_reset: xc_hold + xc_run */
 } m;
 
 static void put32(uint8_t *p, uint32_t v) {
@@ -228,7 +246,7 @@ static void load(int is_menu) {
   if(!m.ramsize) return;                                /* no battery: not called at all */
   uint8_t res = LP_SV_NONE;
   uint32_t crc = 0;
-  if(m.save && !lp_stageable(m.ramsize, m.ramsize, 0)) res = LP_SV_NOSAVE;
+  if(m.save && !lp_stageable(m.ramsize, m.ramsize, 0, m.xc)) res = LP_SV_NOSAVE;
   else if(m.save) {
     memset(m.stage, 0xff, m.ramsize);
     if(m.has_file && !m.card_err) memcpy(m.stage, m.card, m.ramsize);
@@ -247,13 +265,21 @@ static void save(void) {                                /* save_srm */
   m.card_writes++;
 }
 
-/* snes_reset_held: linkplay_reset */
+/* snes_reset_held: on the xc core in the mode, xc_session_reset (the soft CPU held, the save area
+   to LP_FILL, its RAM zeroed, released), then linkplay_reset */
 static void reset(void) {
+  uint32_t n = m.ramsize;
+  if(m.on && m.xc) {
+    memset(m.ram, m.lparm[LP_FILL], m.ramsize);       /* linkplay_fill */
+    memset(m.rp, 0, sizeof(m.rp));                    /* xc_ram_clear */
+    m.soft_restarts++;
+  }
   if(!m.on || !lp_apply_due(m.lparm, m.keep)) return;
-  memcpy(m.ram, m.stage, m.ramsize);
-  put32(m.lparm + LP_APPLY_CRC, crc_whole(m.ram, m.ramsize));
+  if(!lp_stageable(m.ramsize, m.ramsize, 0, m.xc)) n = 0;
+  memcpy(m.ram, m.stage, n);
+  put32(m.lparm + LP_APPLY_CRC, crc_whole(m.ram, n));
   m.lparm[LP_APPLY_DONE] = m.lparm[LP_APPLY];
-  m.applied = m.ramsize != 0;
+  m.applied = n != 0;
 }
 
 /* prepare_reset: the way out of a game, with its one save site */
@@ -419,7 +445,7 @@ static void t_session(void) {
 /* A v2 host: the mode, the CRC and the save staged; nothing of the KEEP yet. */
 static void host_arm2(void) {
   static const uint8_t b[LP_FILL_DONE] = { 'L', 'P', LPARM_VERSION, LP_F_ARM | LP_F_CRC | LP_F_SAVE, 0xff };
-  memcpy(m.lparm, b, sizeof(b));                        /* the host's 7 bytes, as xbmode.c writes them */
+  memcpy(m.lparm, b, sizeof(b));                        /* the host's 7 bytes, as playmode.c writes them */
   memset(m.lparm + LP_KEEP_CRC, 0, 4);
   m.heard = m.now | 1;
 }
@@ -579,6 +605,45 @@ static void t_save(void) {
   host_arm2();
   load(0);
   CHECK(m.lparm[LP_SV_RES] == LP_SV_NONE && lp_get32(m.lparm + LP_SV_LEN) == 0);
+
+  /* Xeno Crisis (the xc core, map 3): a v2 host that asks for the save gets NOSAVE and the window --
+     the soft CPU's flash there -- is never written; an LP_APPLY copies nothing and latches no KEEP;
+     every session reset restarts the soft CPU from the fill and a zeroed RAM, whatever the game and
+     the RAM held; nothing reaches the card */
+  m.ramsize = RAM; m.xc = 1; m.has_file = 1; m.soft_restarts = 0;
+  memset(m.stage, 0xa5, RAM);
+  memset(m.rp, 0x77, sizeof(m.rp));                     /* the power-on contents */
+  host_arm2();
+  {
+    int w = m.card_writes;
+    load(0);
+    CHECK(m.on && m.lparm[LP_SV_RES] == LP_SV_NOSAVE && lp_get32(m.lparm + LP_SV_LEN) == RAM);
+    CHECK(all(m.stage, 0xa5, RAM) && all(m.ram, 0xff, RAM));
+    m.ram[5] = 0x12; m.rp[9] = 0x34;                    /* the game saved, and its RAM moved */
+    m.lparm[LP_APPLY] = 1;
+    reset();
+    CHECK(m.soft_restarts == 1 && all(m.ram, 0xff, RAM) && all(m.rp, 0, sizeof(m.rp)));
+    CHECK(m.lparm[LP_APPLY_DONE] == 1 && !m.applied && all(m.stage, 0xa5, RAM));
+    CHECK(lp_get32(m.lparm + LP_APPLY_CRC) == crc_whole(m.ram, 0));
+    m.lparm[LP_FILL] = 0x00;                            /* another fill byte: the next reset's */
+    m.ram[0] = 0x99;
+    reset();
+    CHECK(m.soft_restarts == 2 && all(m.ram, 0x00, RAM));
+    put32(m.lparm + LP_KEEP_CRC, crc_whole(m.ram, RAM));
+    m.lparm[LP_FLAGS] |= LP_F_KEEP;                     /* a host that latches anyway */
+    m.heard = ++m.now | 1;
+    CHECK(poll() == 0 && !m.keep && m.lparm[LP_KEEP_ON] == 0);
+    m.ram[3] ^= 0x44;
+    leave();
+    CHECK(m.card_writes == w);
+    /* out of the mode the xc core's reset is the console's alone, as before */
+    memset(m.lparm, 0, LPARM_SIZE);
+    load(0);
+    m.rp[1] = 0x56;
+    reset();
+    CHECK(m.soft_restarts == 2 && m.rp[1] == 0x56);
+  }
+  m.xc = 0;
 }
 
 /* The layout is pinned by netblk.h's own _Static_asserts (this file does not compile when a
@@ -654,11 +719,15 @@ static void t_room(void) {
 
 /* ---- the map (netblk.h, "Link Play", THE MAP) ---- */
 
-/* the core classes netblk.c's lp_core_now sorts the core files into, by name */
+/* the core classes netblk.c's lp_core_now sorts the core files into, by name; sa1 is map 3 only in
+   the mode (`lp_on`), xc only when the load applied the soft CPU's hook (`xc_hook`, xc.c xc_lp_ready,
+   which only a load in the mode does) */
+static uint8_t xc_hook, lp_on;
 static uint8_t core_class(const char *file) {
   static const char *ident[] = { "base", "basex", "bsx", "dsp", "dspx", "st0011", "st0018", "sms", "a26", "bootleg" };
   for(unsigned i = 0; i < sizeof(ident) / sizeof(ident[0]); i++) if(!strcmp(file, ident[i])) return LP_CORE_IDENT;
   if(!strcmp(file, "gsu") || !strcmp(file, "gsulp")) return LP_CORE_GSU;
+  if((!strcmp(file, "sa1") && lp_on) || (!strcmp(file, "xc") && xc_hook)) return LP_CORE_ROMBLOB;
   return LP_CORE_OTHER;
 }
 
@@ -686,7 +755,15 @@ struct mini_cfg { uint8_t enable_ingame_hook, enable_autosave, enable_autosave_m
 static void t_map(void) {
   /* the contract's numbers */
   CHECK(NB_H_STATE == 26 && NB_H_LPMAP == 27 && NB_H_LPMAP == NB_H_STATE + 1);
-  CHECK(NB_LPMAP_NONE == 0 && NB_LPMAP_IDENT == 1 && NB_LPMAP_GSU == 2);
+  CHECK(NB_LPMAP_NONE == 0 && NB_LPMAP_IDENT == 1 && NB_LPMAP_GSU == 2 && NB_LPMAP_ROMBLOB == 3);
+  CHECK(LP_CORE_OTHER == 0 && LP_CORE_IDENT == 1 && LP_CORE_GSU == 2 && LP_CORE_ROMBLOB == 3);
+  CHECK(NB_H_CAPS3 == 28 && NB_H_CAPS3 + 4 == NB_EVQ && NB_CAP3_LPMAP3 == 0x01);   /* a reserved byte */
+  CHECK(NB_ST_XCCRC == 0x02 && NB_ST_XCPEND == 0x04 && !((NB_ST_XCCRC | NB_ST_XCPEND) & NB_ST_LOADING));
+  CHECK(SRAM_LPX_ADDR == 0xFF43E0L && LPX_XCCRC == 0 && LPX_SIZE == 8);
+  CHECK(SRAM_LPX_ADDR >= SRAM_LPARM_ADDR + LPARM_SIZE && SRAM_LPX_ADDR + LPX_SIZE <= SRAM_RA_SFX_ADDR);
+  /* map 3's LPK1 copy: above the xc core's image and its SRAM chip's window, above any sa1 BW-RAM */
+  CHECK(SRAM_LP_KEEP3_ADDR == 0xEAD000L && SRAM_LP_KEEP3_ADDR >= 0xD28000L);
+  CHECK((SRAM_LP_KEEP3_ADDR >> 19) != (0xE00000L >> 19) && SRAM_LP_KEEP3_ADDR >= SRAM_SAVE_ADDR + 0x80000L);
   CHECK(NB_CAP2_LPMAP == 0x10 && NB_CAP2_LPGSU == 0x20 && NB_CAP2_PAL == 0x40);
   CHECK(!(NB_CAP2_LPMAP & (NB_CAP2_LPSAVE | NB_CAP2_FWCHAN | NB_CAP2_FILECRC | NB_CAP2_FONTTXT | NB_CAP2_LPGSU | NB_CAP2_PAL)));
   CHECK(!(NB_CAP2_LPGSU & NB_CAP2_PAL));
@@ -697,7 +774,7 @@ static void t_map(void) {
 
   /* by core class: the identity cores whatever the probe would say, never one without the map */
   static const char *ident[] = { "base", "basex", "bsx", "dsp", "dspx", "st0011", "st0018", "sms", "a26", "bootleg" };
-  static const char *other[] = { "sa1", "cx4", "sdd1", "obc1", "spc7110", "sgb", "gbc", "nes", "atari", "xc",
+  static const char *other[] = { "cx4", "sdd1", "obc1", "spc7110", "sgb", "gbc", "nes", "atari", "xc",
                                  "col20", "gsu3" };
   for(unsigned i = 0; i < sizeof(ident) / sizeof(ident[0]); i++) {
     CHECK(lp_map_kind(core_class(ident[i]), 0) == NB_LPMAP_IDENT);
@@ -708,13 +785,48 @@ static void t_map(void) {
     CHECK(lp_map_kind(core_class(other[i]), LP_PROBE_GSU) == NB_LPMAP_NONE);   /* never asked; a stray value changes nothing */
   }
   CHECK(core_class("gsu3") == LP_CORE_OTHER);            /* FPGA_GSU3: the FX3 core is always 0 */
-  /* the GSU core: by its answer to the probe, and only the exact one */
-  CHECK(lp_map_kind(LP_CORE_GSU, LP_PROBE_GSU) == NB_LPMAP_GSU);
-  CHECK(lp_map_kind(LP_CORE_GSU, 0) == NB_LPMAP_NONE);
-  CHECK(lp_map_kind(LP_CORE_GSU, 0xff) == NB_LPMAP_NONE);   /* a floating SPI line */
-  CHECK(lp_map_kind(LP_CORE_GSU, 0x01) == NB_LPMAP_NONE);
-  CHECK(lp_map_kind(LP_CORE_GSU, 0x03) == NB_LPMAP_NONE);
-  CHECK(probe(0x03, 0) == 0 && probe(LP_PROBE_GROUP, 1) == 0);
+  /* map 3: the sa1 core in the mode, the xc core with the hook; the probe never counts */
+  for(int pa = 0; pa < 2; pa++) {
+    uint8_t pr = pa ? LP_PROBE_GSU : 0;
+    xc_hook = 0; lp_on = 0;
+    CHECK(lp_map_kind(core_class("sa1"), pr) == NB_LPMAP_NONE);   /* out of the mode: nothing to install on */
+    lp_on = 1;
+    CHECK(lp_map_kind(core_class("sa1"), pr) == NB_LPMAP_ROMBLOB);
+    CHECK(lp_map_kind(core_class("xc"), pr) == NB_LPMAP_NONE);
+    xc_hook = 1;
+    CHECK(lp_map_kind(core_class("xc"), pr) == NB_LPMAP_ROMBLOB);
+    CHECK(lp_map_kind(core_class("cx4"), pr) == NB_LPMAP_NONE && lp_map_kind(core_class("sdd1"), pr) == NB_LPMAP_NONE);
+    xc_hook = 0; lp_on = 0;
+  }
+  /* the $2BB2 register: maps 1 and 2 only (the identification block's read path and linkplay_core's
+     $2BB2 = 0); map 3 and no map open the BRAM with FEAT_CMD_UNLOCK, never by the cell */
+  CHECK(lp_map_has_reg(NB_LPMAP_IDENT) && lp_map_has_reg(NB_LPMAP_GSU));
+  CHECK(!lp_map_has_reg(NB_LPMAP_NONE) && !lp_map_has_reg(NB_LPMAP_ROMBLOB) && !lp_map_has_reg(4) && !lp_map_has_reg(0xff));
+  /* FEAT_CMD_UNLOCK from the mode: map 3, in the mode, only */
+  CHECK(lp_map_unlock(NB_LPMAP_ROMBLOB, 1));
+  CHECK(!lp_map_unlock(NB_LPMAP_ROMBLOB, 0));
+  CHECK(!lp_map_unlock(NB_LPMAP_NONE, 1) && !lp_map_unlock(NB_LPMAP_IDENT, 1) && !lp_map_unlock(NB_LPMAP_GSU, 1));
+  /* the xc core's hook table and XCCRC's two files (xc.h): the dump's image without its save area
+     (0xFF8000), xc_soc.bin's two parts as the load puts them at PSRAM 0xD20000 */
+  CHECK(XC_LPHK_MAGIC == 0x4B48504Cu && XC_LPHK_MAX == 8);
+  CHECK(XC_CRC_DUMP == 0xD00000u && XC_CRC_DUMP <= 0xFF8000u && XC_CRC_DUMP % 8 == 0 && XC_CRC_DUMP / 8 % 512 == 0);
+  CHECK(XC_CRC_SOC_OFF == 0x200u && XC_CRC_SOC == 0x8000u);
+  {
+    /* XCCRC is the zlib CRC32 of the two parts one after the other: what a tool computes from the files
+       (a model of xc.c xc_identity, the dump's part continued, never restarted) */
+    static uint8_t dump[0x1000], soc[0x300];
+    for(unsigned k = 0; k < sizeof(dump); k++) dump[k] = (uint8_t)(k * 13 + 5);
+    for(unsigned k = 0; k < sizeof(soc); k++) soc[k] = (uint8_t)(k * 7 + 1);
+    uint32_t c = crc32_init();
+    for(unsigned k = 0; k < sizeof(dump); k++) c = crc32_update(c, dump[k]);
+    uint32_t kept = c;                                  /* what the load remembers of the dump */
+    for(unsigned k = 0; k < sizeof(soc); k++) c = crc32_update(c, soc[k]);
+    uint32_t again = kept;
+    for(unsigned k = 0; k < sizeof(soc); k++) again = crc32_update(again, soc[k]);
+    uint8_t both[sizeof(dump) + sizeof(soc)];
+    memcpy(both, dump, sizeof(dump)); memcpy(both + sizeof(dump), soc, sizeof(soc));
+    CHECK(crc32_finalize(c) == crc_whole(both, sizeof(both)) && again == c);
+  }
 
   /* the Mk.III: fpga_gsu with the map, in the mode or not */
   CHECK(gsu_load(0, 1, 0, 1) == NB_LPMAP_GSU && !strcmp(fpga.file, "gsu") && fpga.bram_map == 0);

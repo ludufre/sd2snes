@@ -1,5 +1,5 @@
 /* Header at 0x10F00000: tells MesenCE and xc_patch_image.py where to put what.
- *   word 0 magic "MXCX", word 1 version, word 2 xc_mix_install (unused since v2, kept for v1 tools),
+ *   word 0 magic "MXCX", word 1 version (3), word 2 xc_mix_install (unused since v2, kept for v1 tools),
  *   word 3 number of patches, then {firmware address, target, kind} per patch:
  *     kind 0: 16-byte veneer at the function entry: push {r0}; ldr r0, =target; mov ip, r0; pop {r0}; bx ip
  *     kind 1: the function is already such a veneer (flash functions): replace its target word at +12
@@ -7,7 +7,13 @@
  *     kind 3 (mk2 table only): write the 32-bit "target" word itself at the address (code patches)
  *   then the mk2 table: word "MK2P", number of patches (at most 64), {firmware address, target, kind 0 or 3} per
  *   patch. Only a core without the SIO hardware divider (sd2snes mk2) applies it. It is outside the main table
- *   because the loaders of the mk3 firmware and older MesenCE treat an unknown kind as kind 2. */
+ *   because the loaders of the mk3 firmware and older MesenCE treat an unknown kind as kind 2.
+ *   then (version 3) the Link Play table: word "LPHK", number of entries (1..8), {firmware address, 32-bit word} per
+ *   entry (always a word write: kind 3 without the kind). Both boards read it; the sd2snes firmware writes it only
+ *   for a game loaded in the Link Play mode (src/xc.c), xc_patch_image.py with --lp. Loaders of version 2 never look
+ *   past the MK2P table. The hook: the start of the $11 frame (0x1000CCF8, "movs r0, #1; bl 0x1006763C") becomes
+ *   "bl xc_lp_prefix; nop", the halfword at 0x1000CCFE ("movs r0, #31") staying (xc_lp.c).
+ *   Everything up to here must end before XC_LP_ENTRY (xc_mix.ld asserts it). */
 #include <stdint.h>
 
 extern void xc_mix_install(void (*entry)(void)), xc_mix_install_mk2(void (*entry)(void));
@@ -21,6 +27,20 @@ extern void xc_emit8(), xc_emit16(), xc_emit_lda_imm8(), xc_emit_ldx_imm16(), xc
 
 #define P(addr, fn, kind) addr, (uint32_t)(fn), kind
 #define W(addr, word) addr, (uint32_t)(word), 3
+
+/* Link Play: the hash prefix's fixed address (xc_mix.ld) and the Thumb BL from `src` to `dst` as the 32-bit word of
+   its two halfwords, first one low (the encoding of xc_patch_image.py's bl_word; T1 BL, +-16 MB) */
+#define XC_LP_ENTRY 0x10F00800u
+#define BL_OFF(src, dst) ((uint32_t)(dst) - ((uint32_t)(src) + 4u))
+#define BL_S(o) (((o) >> 24) & 1u)
+#define BL_J(o, b) ((1u - (((o) >> (b)) & 1u)) ^ BL_S(o))
+#define BL_HI(o) (0xF000u | BL_S(o) << 10 | (((o) >> 12) & 0x3FFu))
+#define BL_LO(o) (0xD000u | BL_J(o, 23) << 13 | BL_J(o, 22) << 11 | (((o) >> 1) & 0x7FFu))
+#define BL_WORD(src, dst) (BL_HI(BL_OFF(src, dst)) | BL_LO(BL_OFF(src, dst)) << 16)
+#define LP_HOOK 0x1000CCF8u
+_Static_assert(BL_WORD(LP_HOOK, XC_LP_ENTRY) == 0xD582F2F3u, "the hook's BL to XC_LP_ENTRY");
+_Static_assert(BL_WORD(LP_HOOK, 0x10F03000u) == 0xD182F2F6u, "the BL of the stand-alone hash blob (the encoder's check)");
+#define XC_LPHK_N 2
 
 /* mk2: veneer without a stack store at a function entry, "ldr r3, =fn; bx r3" (for functions that clobber r3
    anyway); A4 at a word address (8 bytes), A2 at a halfword address (12 bytes from A - 2; the halfword before
@@ -37,8 +57,8 @@ extern void xc_emit8(), xc_emit16(), xc_emit_lda_imm8(), xc_emit_ldx_imm16(), xc
 #define MOVS_R1_EA 0x21EAu   /* movs r1, #0xEA (NOP) */
 
 __attribute__((section(".text.xc_header"), used))
-const uint32_t xc_fw_header[4 + 3 * 17 + 2 + 3 * 57] = {
-	0x5843584Du, 2, (uint32_t)xc_mix_install, 17,
+const uint32_t xc_fw_header[4 + 3 * 17 + 2 + 3 * 57 + 2 + 2 * XC_LPHK_N] = {
+	0x5843584Du, 3, (uint32_t)xc_mix_install, 17,
 	P(0x10059060u, xc_mix_install, 0),        /* multicore_launch_core1 */
 	P(0x10054288u, 0, 2),                     /* set_sys_clock_pll */
 	P(0x10056EB6u, 0, 2),                     /* stdio_init_all */
@@ -86,4 +106,8 @@ const uint32_t xc_fw_header[4 + 3 * 17 + 2 + 3 * 57] = {
 	/* the game's tile-flag loops (xc_tile.S): veneers on their outer loop heads, which load r2 anyway */
 	R2(0x1000BB10u, xc_tile_mark_a),
 	R2(0x1000C308u, xc_tile_mark_b),
+	/* Link Play table (both boards, the Link Play mode only): the $11 frame starts with the hash prefix (xc_lp.c) */
+	0x4B48504Cu, XC_LPHK_N,                    /* "LPHK" */
+	LP_HOOK, BL_WORD(LP_HOOK, XC_LP_ENTRY),   /* bl xc_lp_prefix */
+	LP_HOOK + 4, 0x201FBF00u,                 /* nop; movs r0, #31 (the original halfword at 0x1000CCFE) */
 };

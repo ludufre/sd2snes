@@ -1,0 +1,365 @@
+{
+  "regions": [
+    {
+      "start": "0x200000C0",
+      "end": "0x20004E94",
+      "reason": ".data (crt0 table at 0x10000264)"
+    },
+    {
+      "start": "0x20004F00",
+      "end": "0x200232C0",
+      "reason": ".bss"
+    },
+    {
+      "start": "0x200232C0",
+      "end": "0x20023DD0",
+      "reason": "heap (newlib malloc arena from the end of .bss), up to the highest byte core 0 ever writes (0x20023DCF, 30,000 frames on mk3 and mk2): the 256 B table at 0x20023CB0 (init 0x1000D302, written by 0x1000D2D8; read by 0x1000D28A/D2A4/D2AE/D33E) and the save-log buffer at 0x20023DB8 (0x10067336 copies a flash record there at boot; its chunk is 0x250 B but only the first 20 B are ever written, the rest is power-on RAM and left out)"
+    }
+  ],
+  "chunk_bytes": 1024,
+  "exclude": [
+    {
+      "start": "0x20004F00",
+      "end": "0x20014F00",
+      "reason": "stream builder buffer (64 KB): the 65816 code being sent, incl. the per-console BRR upload"
+    },
+    {
+      "start": "0x200174F0",
+      "end": "0x20017500",
+      "reason": "BRR upload state (object at 0x200174F4 of the RAM function 0x20000FD0, the $13 path: SPC ring position, credit, last APU byte) and the bus layer (0x10066D40)"
+    },
+    {
+      "start": "0x20017504",
+      "end": "0x20017508",
+      "reason": "mixer: MusicCurrent"
+    },
+    {
+      "start": "0x20017510",
+      "end": "0x20017514",
+      "reason": "mixer: MusicRequest (written on reset and at the end of a looping track)"
+    },
+    {
+      "start": "0x20017518",
+      "end": "0x2001752C",
+      "reason": "stream builder object (offset, length, flags)"
+    },
+    {
+      "start": "0x20017530",
+      "end": "0x20017590",
+      "reason": "mixer: Triggers (cleared by core 1)"
+    },
+    {
+      "start": "0x20017594",
+      "end": "0x200175A0",
+      "reason": "mixer: DecoderPtr, DecoderErr, SamplesDecoded"
+    },
+    {
+      "start": "0x200175A4",
+      "end": "0x20017624",
+      "reason": "mixer: Voices"
+    },
+    {
+      "start": "0x20017DD0",
+      "end": "0x20017DD4",
+      "reason": "pico-sdk clock_configure: configured_freq[clk_rtc], a 64-bit division at boot (differs between the SIO divider and xc_udiv64 in the emulator; the game never reads it)"
+    },
+    {
+      "start": "0x20018108",
+      "end": "0x2001AE1C",
+      "reason": "mixer: Core1Parked, PcmRing + its counters, MusicOffset"
+    },
+    {
+      "start": "0x2001AE24",
+      "end": "0x2001BBBC",
+      "reason": "mixer: Brr rings + counters"
+    },
+    {
+      "start": "0x2001E5E0",
+      "end": "0x2001E5E4",
+      "reason": "stream builder: positions of the frame's command-4 block (written by 0x100676F0, read by 0x10067720); stream bookkeeping, not game state"
+    },
+    {
+      "start": "0x200229DB",
+      "end": "0x20022C66",
+      "reason": "mixer: MusicLoop, MusicPaused, MusicPlaying; then the BRR upload staging (2 x 324 B copied from the Brr rings by the RAM function 0x20000FD0, the $13 path)"
+    },
+    {
+      "start": "0x20022C66",
+      "end": "0x20022C6C",
+      "reason": "shared with the mixer: Locks 0x20022C67-68 (core 0 takes them around the rings and flash writes; the mixer defers on them), ResetFlag 0x20022C69, MusicEnded 0x20022C6A (written by the mixer), LoopRequest 0x20022C6B (read by the mixer)"
+    },
+    {
+      "start": "0x200232C0",
+      "end": "0x200232C4",
+      "reason": "heap: prev_size of the first malloc chunk, never written (power-on RAM; differs between consoles on the Mk.II core, which does not clear the RAM)"
+    },
+    {
+      "start": "0x200232D0",
+      "end": "0x20023CAC",
+      "reason": "heap: body of a 2,528 B chunk (header 0x200232C4 = 0x9E9) freed at boot and never reused; power-on RAM (its free-list links at 0x200232C8/CC stay hashed)"
+    },
+    {
+      "start": "0x20023DB0",
+      "end": "0x20023DB4",
+      "reason": "heap: prev_size of the chunk after the table, unused while the table is allocated (power-on RAM)"
+    }
+  ],
+  "hot": [
+    {
+      "start": "0x20014F40",
+      "end": "0x20014F80",
+      "reason": "changes in up to 35% of 10800 play frames"
+    },
+    {
+      "start": "0x20017680",
+      "end": "0x200176A0",
+      "reason": "RNG seed (LCG at 0x1000D488, 5 callers; rare in play); changes in up to 0% of 10800 play frames"
+    },
+    {
+      "start": "0x20017DE0",
+      "end": "0x20017E00",
+      "reason": "changes in up to 43% of 10800 play frames"
+    },
+    {
+      "start": "0x2001C340",
+      "end": "0x2001C360",
+      "reason": "changes in up to 49% of 10800 play frames"
+    },
+    {
+      "start": "0x2001DAC0",
+      "end": "0x2001DAE0",
+      "reason": "changes in up to 52% of 10800 play frames"
+    },
+    {
+      "start": "0x2001DC00",
+      "end": "0x2001DC40",
+      "reason": "changes in up to 42% of 10800 play frames"
+    },
+    {
+      "start": "0x2001DE00",
+      "end": "0x2001DE20",
+      "reason": "changes in up to 60% of 10800 play frames"
+    },
+    {
+      "start": "0x2001DE40",
+      "end": "0x2001DE60",
+      "reason": "changes in up to 60% of 10800 play frames"
+    },
+    {
+      "start": "0x2001DE80",
+      "end": "0x2001DEC0",
+      "reason": "changes in up to 60% of 10800 play frames"
+    },
+    {
+      "start": "0x2001DEE0",
+      "end": "0x2001DF00",
+      "reason": "changes in up to 60% of 10800 play frames"
+    },
+    {
+      "start": "0x2001DF20",
+      "end": "0x2001DF40",
+      "reason": "changes in up to 60% of 10800 play frames"
+    },
+    {
+      "start": "0x2001DF60",
+      "end": "0x2001DFA0",
+      "reason": "changes in up to 60% of 10800 play frames"
+    },
+    {
+      "start": "0x2001DFC0",
+      "end": "0x2001DFE0",
+      "reason": "changes in up to 30% of 10800 play frames"
+    },
+    {
+      "start": "0x2001E000",
+      "end": "0x2001E020",
+      "reason": "changes in up to 58% of 10800 play frames"
+    },
+    {
+      "start": "0x2001F040",
+      "end": "0x2001F080",
+      "reason": "changes in up to 100% of 10800 play frames"
+    },
+    {
+      "start": "0x2001F100",
+      "end": "0x2001F120",
+      "reason": "pads P1/P2 of this tick ($12, 0x2001F118/A); changes in up to 100% of 10800 play frames"
+    },
+    {
+      "start": "0x2001FE40",
+      "end": "0x2001FE60",
+      "reason": "changes in up to 42% of 10800 play frames"
+    },
+    {
+      "start": "0x20020900",
+      "end": "0x20020920",
+      "reason": "changes in up to 100% of 10800 play frames"
+    },
+    {
+      "start": "0x200220C0",
+      "end": "0x20022120",
+      "reason": "changes in up to 10% of 10800 play frames"
+    },
+    {
+      "start": "0x20022160",
+      "end": "0x20022180",
+      "reason": "changes in up to 26% of 10800 play frames"
+    },
+    {
+      "start": "0x200223E0",
+      "end": "0x20022440",
+      "reason": "changes in up to 10% of 10800 play frames"
+    },
+    {
+      "start": "0x20022480",
+      "end": "0x200224A0",
+      "reason": "changes in up to 26% of 10800 play frames"
+    },
+    {
+      "start": "0x200231E0",
+      "end": "0x20023200",
+      "reason": "changes in up to 50% of 10800 play frames"
+    }
+  ],
+  "sweep": [
+    {
+      "start": "0x200000C0",
+      "end": "0x20004E94"
+    },
+    {
+      "start": "0x20014F00",
+      "end": "0x200174F0"
+    },
+    {
+      "start": "0x20017500",
+      "end": "0x20017504"
+    },
+    {
+      "start": "0x20017508",
+      "end": "0x20017510"
+    },
+    {
+      "start": "0x20017514",
+      "end": "0x20017518"
+    },
+    {
+      "start": "0x2001752C",
+      "end": "0x20017530"
+    },
+    {
+      "start": "0x20017590",
+      "end": "0x20017594"
+    },
+    {
+      "start": "0x200175A0",
+      "end": "0x200175A4"
+    },
+    {
+      "start": "0x20017624",
+      "end": "0x20017DD0"
+    },
+    {
+      "start": "0x20017DD4",
+      "end": "0x20018108"
+    },
+    {
+      "start": "0x2001AE1C",
+      "end": "0x2001AE24"
+    },
+    {
+      "start": "0x2001BBBC",
+      "end": "0x2001E5E0"
+    },
+    {
+      "start": "0x2001E5E4",
+      "end": "0x200229D8"
+    },
+    {
+      "start": "0x20022C6C",
+      "end": "0x200232C0"
+    },
+    {
+      "start": "0x200232C4",
+      "end": "0x200232D0"
+    },
+    {
+      "start": "0x20023CAC",
+      "end": "0x20023DB0"
+    },
+    {
+      "start": "0x20023DB4",
+      "end": "0x20023DD0"
+    }
+  ],
+  "state": [
+    {
+      "start": "0x200000C0",
+      "end": "0x20004E94"
+    },
+    {
+      "start": "0x20014F00",
+      "end": "0x200174F0"
+    },
+    {
+      "start": "0x20017500",
+      "end": "0x20017504"
+    },
+    {
+      "start": "0x20017508",
+      "end": "0x20017510"
+    },
+    {
+      "start": "0x20017514",
+      "end": "0x20017518"
+    },
+    {
+      "start": "0x2001752C",
+      "end": "0x20017530"
+    },
+    {
+      "start": "0x20017590",
+      "end": "0x20017594"
+    },
+    {
+      "start": "0x200175A0",
+      "end": "0x200175A4"
+    },
+    {
+      "start": "0x20017624",
+      "end": "0x20017DD0"
+    },
+    {
+      "start": "0x20017DD4",
+      "end": "0x20018108"
+    },
+    {
+      "start": "0x2001AE1C",
+      "end": "0x2001AE24"
+    },
+    {
+      "start": "0x2001BBBC",
+      "end": "0x2001E5E0"
+    },
+    {
+      "start": "0x2001E5E4",
+      "end": "0x200229D8"
+    },
+    {
+      "start": "0x20022C6C",
+      "end": "0x200232C0"
+    },
+    {
+      "start": "0x200232C4",
+      "end": "0x200232D0"
+    },
+    {
+      "start": "0x20023CAC",
+      "end": "0x20023DB0"
+    },
+    {
+      "start": "0x20023DB4",
+      "end": "0x20023DD0"
+    }
+  ],
+  "period_frames": 62
+}

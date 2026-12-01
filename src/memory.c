@@ -733,12 +733,13 @@ static void load_saveram(const load_ctx_t *c) {
 /* The identification block (snes.h, SNESCMD_IDREG), for a game whose header asks for it with
    IDREG_MARK in the extended header's reserved bytes: the read path of the BRAM window, after
    linkplay_core (it closes $2BB2) and the combo cart's own unlock, before init sets the feature
-   bits.  $2BB2 bit 1 where the core has the Link Play map (read-only, hook intact), over what is
-   there; FEAT_CMD_UNLOCK elsewhere.  Returns IDREG_CAP_RO for the first; 0 for the second and for
-   a game that did not ask, which gets nothing at all. */
+   bits.  $2BB2 bit 1 where the core has the Link Play map's register (maps 1 and 2: read-only,
+   hook intact), over what is there; FEAT_CMD_UNLOCK elsewhere -- map 3 included, whose cell $1B2
+   is an ordinary BRAM byte.  Returns IDREG_CAP_RO for the first; 0 for the second and for a game
+   that did not ask, which gets nothing at all. */
 static uint8_t idreg_open(void) {
   if(memcmp(romprops.header.fixed_00, IDREG_MARK, sizeof(romprops.header.fixed_00))) return 0;
-  if(linkplay_map() != NB_LPMAP_NONE) {
+  if(lp_map_has_reg(linkplay_map())) {
     snescmd_writebyte(snescmd_readbyte(SNESCMD_MAP) | SNESCMD_MAP_RD_UNLOCK, SNESCMD_MAP);
     return IDREG_CAP_RO;
   }
@@ -1896,7 +1897,10 @@ void init(uint8_t *filename) {
     savestate_program();
   }
 #ifdef CONFIG_RA_SNAP
-  else ra_hardcore = ra_off = ra_hook_forced = 0;   /* no hooks to lock down, and no capture either */
+  else {   /* no hooks to lock down, and no capture either: in the Link Play mode the GAME_START says so */
+    ra_hardcore = ra_hook_forced = 0;
+    ra_off = lp_unstaged_ra_off(linkplay_on);
+  }
 #endif
   fpga_set_features(romprops.fpga_features);
   fpga_reset_srtc_state();
@@ -1904,8 +1908,12 @@ void init(uint8_t *filename) {
   // init save state region - VRAM, APURAM, CGRAM, OAM only
   sram_memset(0xF70000, 0x30000, 0);
   if(idreg_caps != IDREG_NONE) idreg_publish(idreg_caps);
-  /* image and save are in place: the soft CPU starts with the SNES */
-  if(romprops.has_xc) xc_run(romprops.has_msu1);
+  /* image and save are in place: the soft CPU starts with the SNES -- in the Link Play mode from a
+     zeroed RAM, as at every session reset (xc.c xc_session_reset) */
+  if(romprops.has_xc) {
+    if(linkplay_on) xc_ram_clear();
+    xc_run(romprops.has_msu1);
+  }
 }
 
 void deassert_reset() {
@@ -1979,7 +1987,7 @@ static __attribute__((noinline)) void linkplay_stage(uint8_t* filename, char *na
   linkplay_fill();
   if(linkplay_stage_wanted()) {
     res = LP_SV_NOSAVE;
-    if(lp_stageable(romprops.sramsize_bytes, n, romprops.has_sufami)) {
+    if(lp_stageable(romprops.sramsize_bytes, n, romprops.has_sufami, romprops.has_xc)) {
       menu_sfx_stop();                        /* the window is the menu's effects' (memmap.h) */
       menu_sfx_forget();
       sram_memset(SRAM_LP_SAVE_ADDR, n, romprops.has_gsu ? 0x00 : 0xFF);   /* a fresh RAM, as load_saveram's */

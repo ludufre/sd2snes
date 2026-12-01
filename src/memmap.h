@@ -406,6 +406,12 @@
    firmware answers in its own bytes; the menu never touches it.  The first 32 B of the
    0xFF43C0..0xFF43FF gap.  Lockstep with LPARM in snes/memmap.i65 (a reservation). */
 /* SRAM_LPARM_ADDR: link_abi.h */
+/* LPX (netblk.h: LPX_* / LPX_SIZE), 8 B: the firmware's second identity of the game a Link Play load
+   ran (XCCRC); the menu never touches it.  In the 0xFF43C0..0xFF43FF gap, between LPARM and RA_SFX.
+   Lockstep with LPX in snes/memmap.i65 (a reservation).  SRAM_LPX_ADDR: link_abi.h.
+   And the copy of the firmware's BRAM a host keeps on map 3 (SRAM_LP_KEEP3_ADDR, link_abi.h, 516 B):
+   PSRAM above the SRAM chip's window of the xc core (MCU $E00000-$E7FFFF) and above any sa1 BW-RAM,
+   where no game load puts anything (the menu's RIXS tables end at $E90000, CLOUDIDX starts at $EC0000). */
 /* The Link Play mode's staging window for the save it shares (netblk.h, LP_F_SAVE): the game's save
    file as a load would read it, LP_SAVE_MAX bytes at most, for the host to copy.  The menu's effect
    window (SRAM_MENU_SFX_ADDR), which is idle in a game; in the mode RetroAchievements is off and the
@@ -432,7 +438,7 @@
    the old 0xFF4000 slot (which only fit 10 entries before LAST_GAME_FILE) into the
    free gap past IPS_LIST so growing to 20 needed only this one address (kept in
    lockstep with FAVORITE_GAMES in snes/memmap.i65).  The old 0xFF4000 slot now hosts
-   SRAM_WIFI_ADDR (437 B), at 0xFF41C0 SRAM_NETBLK_ADDR (512 B) and, at 0xFF4900, SRAM_GAMEOPT_ADDR; 0xFF43E0..0xFF43F7 stays free (LROOM takes 0xFF4640..0xFF47FF, LPFP 0xFF4800..0xFF48FF) (LPARM takes 0xFF43C0..0xFF43DF, RA_SFX 0xFF43F8..0xFF43FF) (RADIO_BLK takes 0xFF4400..0xFF453F, RADIO_DIAG 0xFF4540..0xFF457F, LINKTXT 0xFF4580..0xFF463F).  MAX_FAVORITE_GAMES
+   SRAM_WIFI_ADDR (437 B), at 0xFF41C0 SRAM_NETBLK_ADDR (512 B) and, at 0xFF4900, SRAM_GAMEOPT_ADDR; 0xFF43E8..0xFF43F7 stays free (LPX takes 0xFF43E0..0xFF43E7) (LROOM takes 0xFF4640..0xFF47FF, LPFP 0xFF4800..0xFF48FF) (LPARM takes 0xFF43C0..0xFF43DF, RA_SFX 0xFF43F8..0xFF43FF) (RADIO_BLK takes 0xFF4400..0xFF453F, RADIO_DIAG 0xFF4540..0xFF457F, LINKTXT 0xFF4580..0xFF463F).  MAX_FAVORITE_GAMES
    (cfg.h) sizes this; nothing else lives up to SCRATCHPAD. */
 #define SRAM_FAVORITEGAMES_ADDR      (0xFF6000L)
 /* base ROM basename of the most recent game, for reset_to_menu==3 (Rom) pre-select.
@@ -717,6 +723,11 @@ _Static_assert(SRAM_NETBLK_ADDR + 512 <= SRAM_RA_SFX_ADDR && SRAM_RA_SFX_ADDR + 
                "RA_SFX (8 B) must sit between NETBLK and RADIO_BLK");
 _Static_assert(SRAM_NETBLK_ADDR + 512 <= SRAM_LPARM_ADDR && SRAM_LPARM_ADDR + 32 <= SRAM_RA_SFX_ADDR,
                "LPARM (32 B) must sit between NETBLK and RA_SFX");
+_Static_assert(SRAM_LPARM_ADDR + 32 <= SRAM_LPX_ADDR && SRAM_LPX_ADDR + 8 <= SRAM_RA_SFX_ADDR,
+               "LPX between LPARM and RA_SFX");
+_Static_assert(SRAM_LP_KEEP3_ADDR >= SRAM_RIXS_END && SRAM_LP_KEEP3_ADDR + 516 <= SRAM_CLOUDIDX_ADDR
+               && SRAM_LP_KEEP3_ADDR >= SRAM_SAVE_ADDR + 0x80000L,
+               "map 3's LPK1 copy: above the SRAM chip's window and the BW-RAM, below CLOUDIDX");
 _Static_assert(SRAM_ONB_WELCOME_ADDR + SRAM_ONB_WELCOME_MAX <= SRAM_ONB_SFX_ADDR
                && SRAM_ONB_SFX_ADDR + 0x40000L <= SRAM_DIR_ADDR,
                "the tour's effect window (256 KB) sits between the welcome clip and the directory listing");

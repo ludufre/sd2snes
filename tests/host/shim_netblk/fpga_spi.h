@@ -3,6 +3,7 @@
 #define HOST_NB_FPGA_SPI_H
 #include <stdint.h>
 #define FEAT_MSU1 (1 << 3)
+#define FEAT_CMD_UNLOCK (1 << 5)
 extern uint16_t current_features;
 void    fpga_set_features(uint16_t feat);
 uint8_t fpga_msu_volume(void);

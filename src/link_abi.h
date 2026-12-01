@@ -49,6 +49,8 @@
 #define SRAM_LPFP_ADDR         (0xFF4800L) /* LPFP, the Link Play image's fingerprint (netblk.h) */
 #define SRAM_LPOLICY_ADDR      (0xFF5200L) /* LPOLICY, the host's policy and its message for the menu (netblk.h) */
 #define SRAM_GIFILE_ADDR       (0xFF5E00L) /* GIFILE, the file whose CRC32 the info screen shows (netblk.h) */
+#define SRAM_LPX_ADDR          (0xFF43E0L) /* LPX, the game's second identity (XCCRC) in the Link Play mode, 8 B (netblk.h) */
+#define SRAM_LP_KEEP3_ADDR     (0xEAD000L) /* map 3: where a host keeps "LPK1" + the firmware's 512-byte BRAM (netblk.h, THE MAP) */
 #define SRAM_LP_SAVE_ADDR      (0xCC0000L) /* the Link Play session's shared save, 128 KB at most (netblk.h, LP_F_SAVE) */
 #define SRAM_RALIST_ADDR       (0xDE0000L) /* RALIST, the RetroAchievements list, one bank (netblk.h) */
 #define SRAM_CLOUDIDX_ADDR     (0xEC0000L) /* CLOUDIDX, the cloud's save index, 32 KB (netblk.h) */

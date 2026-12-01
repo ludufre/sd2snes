@@ -8,6 +8,11 @@ ENTRY(xc_mix_install)
 SECTIONS {
   .text : {
     KEEP(*(.text.xc_header))
+    __xc_header_end = .;
+    /* Link Play: the hash prefix at a fixed address (XC_LP_ENTRY in xc_fw_header.c), so that the LPHK table holds
+       the BL to it as a constant (xc_lp.c) */
+    . = 0x800;
+    KEEP(*(.text.xc_lp_entry))
     *(.text*) *(.rodata*)
     . = ALIGN(4);
   } > FLASH
@@ -20,6 +25,8 @@ SECTIONS {
   } > SCRATCH
   .data : { *(.data*) } > SCRATCH
   ASSERT(SIZEOF(.data) == 0, "the mixer must not have initialized data (nothing copies it)")
+  ASSERT(ABSOLUTE(__xc_header_end) <= 0x10F00800, "the header and its tables reach past 0x10F00800 (XC_LP_ENTRY)")
+  ASSERT(xc_lp_prefix == 0x10F00800, "xc_lp_prefix must be at XC_LP_ENTRY, where the LPHK table's BL goes")
   __xc_stack_top = ORIGIN(SCRATCH) + LENGTH(SCRATCH);
   /DISCARD/ : { *(.ARM.exidx*) *(.comment) }
 }

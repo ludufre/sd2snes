@@ -1,6 +1,8 @@
 /* Host test of the REAL src/netblk.c (run_netblk.sh): the parts of the Link Play map and of the caps
    that only exist there -- lp_core_now / linkplay_core (which core files publish which NB_H_LPMAP, the
-   probe asked only on the GSU core, $2BB2 closed or kept), nb_caps (NB_CAP2_LPGSU: the Mk.III always,
+   probe asked only on the GSU core, $2BB2 closed or kept; map 3 in the mode only, on sa1 and on xc with
+   the hook, its FEAT_CMD_UNLOCK, and XCCRC in LPX with NB_ST_XCPEND / NB_ST_XCCRC at the GAME_START;
+   NB_CAP3_LPMAP3 with the caps), nb_caps (NB_CAP2_LPGSU: the Mk.III always,
    the Mk.II by fpga_gsulp.bit on the card, looked at with the caps, at every GAME_START and at the
    menu's request of a Link Play room or list, never per command), nb_cap2_pal /
    netblk_pal_refresh / netblk_room_game / netblk_wifi_req (NB_CAP2_PAL: the ROM's region in pair
@@ -25,6 +27,7 @@
 #include "netblk.h"
 #include "linkplay.h"
 #include "timer.h"
+#include "xc.h"
 
 static int fails;
 #define CHECK(c) do { if(!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); fails++; } } while(0)
@@ -78,6 +81,13 @@ static int ids;
 void smc_set_file_span(uint32_t n) { (void)n; }
 void smc_id(snes_romprops_t *p, uint32_t o) { (void)o; ids++; memset(p, 0, sizeof(*p)); p->region = rom_region; }
 
+/* ---- the xc core (xc.c) ---- */
+uint8_t xc_lp_ready;
+static uint32_t xcc_value = 0x0BADC0DEu;         /* what the load summed */
+uint8_t xc_crc_get(uint32_t *crc) { *crc = xcc_value; return xc_lp_ready; }
+static int hook_watches;
+void xc_hook_watch(void) { hook_watches++; }
+
 /* ---- the rest of the cart ---- */
 cfg_t CFG;
 snes_status_t STS;
@@ -115,6 +125,7 @@ static uint8_t last_event(void) {               /* the type of the newest queue 
 static uint8_t game_on(const uint8_t *core, uint8_t combo) {
   fpga_config = core;
   romprops.fpga_conf = core;
+  romprops.fpga_features = 0;
   map_cell = 0x0f; map_writes = 0; probes = 0;
   linkplay_load(0);
   linkplay_core(!combo);
@@ -127,7 +138,7 @@ static void t_core(int mk2) {
                                  fpga_file_basex, fpga_file_bsx, fpga_file_dspx };
   const uint8_t *ident_mk3[] = { fpga_file_base, fpga_file_dsp, fpga_file_st0011, fpga_file_st0018, fpga_file_bootleg,
                                  fpga_file_sms, fpga_file_a26 };
-  const uint8_t *other[] = { fpga_file_sa1, fpga_file_cx4, fpga_file_sdd1, fpga_file_gsu3, fpga_file_spc7110,
+  const uint8_t *other[] = { fpga_file_cx4, fpga_file_sdd1, fpga_file_gsu3, fpga_file_spc7110,
                              fpga_file_nes, fpga_file_xc, fpga_file_obc1, fpga_file_sgb, fpga_file_gbc,
                              mk2 ? fpga_file_sms : fpga_file_basex, mk2 ? fpga_file_a26 : fpga_file_bsx,
                              mk2 ? fpga_file_gsu3 : fpga_file_gsulp };
@@ -144,7 +155,18 @@ static void t_core(int mk2) {
     for(unsigned i = 0; i < sizeof(other) / sizeof(*other); i++) {
       CHECK(game_on(other[i], 0) == NB_LPMAP_NONE);
       CHECK(map_writes == 0 && map_cell == 0x0f && probes == 0);
+      CHECK(!(romprops.fpga_features & FEAT_CMD_UNLOCK));
     }
+    /* map 3 out of the mode: none on sa1; xc only with the hook (which only a load in the mode applies:
+       modelled here alone); the cell $1B2 is the game's, never written, and no unlock */
+    for(int hook = 0; hook < 2; hook++) {
+      xc_lp_ready = hook;
+      CHECK(game_on(fpga_file_sa1, 0) == NB_LPMAP_NONE && map_writes == 0 && map_cell == 0x0f && probes == 0);
+      CHECK(!(romprops.fpga_features & FEAT_CMD_UNLOCK));
+      CHECK(game_on(fpga_file_xc, 0) == (hook ? NB_LPMAP_ROMBLOB : NB_LPMAP_NONE));
+      CHECK(map_writes == 0 && map_cell == 0x0f && probes == 0 && !(romprops.fpga_features & FEAT_CMD_UNLOCK));
+    }
+    xc_lp_ready = 0;
   }
   /* the GSU core: its answer to the probe, the exact one only */
   const uint8_t *gsu[] = { fpga_file_gsu, fpga_file_gsulp };
@@ -172,6 +194,89 @@ static void t_core(int mk2) {
   netblk_loading(1);
   CHECK(sram_readbyte(NB(NB_H_LPMAP)) == NB_LPMAP_GSU && sram_readbyte(NB(NB_H_STATE)) == NB_ST_LOADING);
   netblk_loading(0);
+}
+
+/* map 3 in the mode: FEAT_CMD_UNLOCK for the game, before init writes the feature bits; the other
+   maps never get it from the mode.  And XCCRC: Xeno Crisis on map 3 has it in LPX from its GAME_START,
+   with NB_ST_XCPEND and NB_ST_XCCRC, every load anew; every other game has neither bit and LPX 0 */
+#define LPA(o) (SRAM_LPARM_ADDR + (o))
+static void lp_arm(uint8_t flags) {
+  uint8_t b[8] = { 'L', 'P', 1, flags, 0xff, 0, 0, 0 };
+  sram_memset(LPA(0), LPARM_SIZE, 0);
+  sram_writeblock(b, LPA(0), sizeof(b));
+}
+static uint8_t st(void) { return sram_readbyte(NB(NB_H_STATE)); }
+static uint32_t lpx(void) { return sram_readlong(SRAM_LPX_ADDR + LPX_XCCRC); }
+static void t_map3(void) {
+  romprops.romsize_bytes = 0x20000; sram_crc_romsize = 0x20000;
+  for(int on = 0; on < 2; on++) {
+    lp_arm(on ? LP_F_ARM : 0);
+    xc_lp_ready = on;                              /* the hook: a load in the mode only (xc.c) */
+    romprops.has_xc = 0;
+    CHECK(game_on(fpga_file_sa1, 0) == (on ? NB_LPMAP_ROMBLOB : NB_LPMAP_NONE));
+    CHECK(!!(romprops.fpga_features & FEAT_CMD_UNLOCK) == on);
+    CHECK(!(st() & (NB_ST_XCPEND | NB_ST_XCCRC)) && lpx() == 0);   /* the Kirby: no second identity */
+    romprops.has_xc = 1;
+    sram_writelong(0x55555555u, SRAM_LPX_ADDR);   /* what a game before left */
+    CHECK(game_on(fpga_file_xc, 0) == (on ? NB_LPMAP_ROMBLOB : NB_LPMAP_NONE));
+    CHECK(!!(romprops.fpga_features & FEAT_CMD_UNLOCK) == on);
+    CHECK((st() & (NB_ST_XCPEND | NB_ST_XCCRC)) == (on ? NB_ST_XCPEND | NB_ST_XCCRC : 0));
+    CHECK(lpx() == (on ? 0x0BADC0DEu : 0));
+    CHECK(last_event() == NB_EV_GAME_START);
+    xc_lp_ready = 0;                               /* in the mode, but no hook (an old xc_soc.bin): map 0 */
+    CHECK(game_on(fpga_file_xc, 0) == NB_LPMAP_NONE && !(romprops.fpga_features & FEAT_CMD_UNLOCK));
+    CHECK(!(st() & (NB_ST_XCPEND | NB_ST_XCCRC)) && lpx() == 0);
+    romprops.has_xc = 0;
+    CHECK(game_on(fpga_file_base, 0) == NB_LPMAP_IDENT && !(romprops.fpga_features & FEAT_CMD_UNLOCK));
+    CHECK(!(st() & (NB_ST_XCPEND | NB_ST_XCCRC)) && lpx() == 0);
+    probe_answer = LP_PROBE_GSU;
+    CHECK(game_on(fpga_file_gsu, 0) == NB_LPMAP_GSU && !(romprops.fpga_features & FEAT_CMD_UNLOCK));
+  }
+  /* the next load's value; a menu load's STATE goes back to 0 (the bits are the game's) */
+  lp_arm(LP_F_ARM);
+  romprops.has_xc = 1; xc_lp_ready = 1; xcc_value = 0x12345678u;
+  game_on(fpga_file_xc, 0);
+  CHECK(lpx() == 0x12345678u && (st() & NB_ST_XCCRC));
+  netblk_menu();
+  CHECK(!(st() & (NB_ST_XCPEND | NB_ST_XCCRC)));
+  /* the caps: NB_CAP3_LPMAP3 at every menu load and SAVE_CFG, the bytes after it 0 */
+  sram_writelong(0, NB(NB_H_CAPS3));
+  netblk_menu();
+  CHECK(sram_readbyte(NB(NB_H_CAPS3)) == NB_CAP3_LPMAP3 && sram_readbyte(NB(NB_H_CAPS3) + 1) == 0);
+  sram_writebyte(0, NB(NB_H_CAPS3));
+  netblk_cfg();
+  CHECK(sram_readbyte(NB(NB_H_CAPS3)) == NB_CAP3_LPMAP3);
+  game_on(fpga_file_base, 0);
+  CHECK(sram_readbyte(NB(NB_H_CAPS3)) == NB_CAP3_LPMAP3);   /* a game load leaves it */
+  romprops.has_xc = 0; xc_lp_ready = 0; xcc_value = 0x0BADC0DEu;
+  sram_memset(LPA(0), LPARM_SIZE, 0);
+  /* the hook's counters (LPX +4..+7) go with every GAME_START; the game loop's look asks xc.c about the
+     hook (xc_hook_watch) only for an xc game in the mode, once per look (~100 ms) */
+  sram_writelong(0x01020304u, SRAM_LPX_ADDR + LPX_HOOK_RESET);
+  lp_arm(LP_F_ARM);
+  romprops.has_xc = 1; xc_lp_ready = 1;
+  game_on(fpga_file_xc, 0);
+  CHECK(sram_readlong(SRAM_LPX_ADDR + LPX_HOOK_RESET) == 0 && LPX_HOOK_RUN == LPX_HOOK_RESET + 1);
+  hook_watches = 0;
+  for(int i = 0; i < 40; i++) { host_ticks += 1; heard = host_ticks | 1; linkplay_poll(); }   /* 40 turns, 4 looks */
+  CHECK(hook_watches >= 3 && hook_watches <= 5);
+  lp_arm(0);
+  game_on(fpga_file_xc, 0);                        /* out of the mode */
+  hook_watches = 0;
+  for(int i = 0; i < 40; i++) { host_ticks += 1; heard = host_ticks | 1; linkplay_poll(); }
+  CHECK(hook_watches == 0);
+  romprops.has_xc = 0; xc_lp_ready = 0;
+  lp_arm(LP_F_ARM);
+  game_on(fpga_file_base, 0);
+  hook_watches = 0;
+  for(int i = 0; i < 40; i++) { host_ticks += 1; heard = host_ticks | 1; linkplay_poll(); }
+  CHECK(hook_watches == 0);
+  sram_memset(LPA(0), LPARM_SIZE, 0);
+  /* boot: LPX is zeroed with LPARM */
+  sram_writelong(0x1234u, SRAM_LPX_ADDR);
+  netblk_init();
+  CHECK(lpx() == 0);
+  heard = 0; host_ticks = 0;
 }
 
 static void wifi_req(uint8_t op, uint8_t kind) {
@@ -410,6 +515,7 @@ int main(void) {
   if(!mem) return 2;
   netblk_init();
   t_core(mk2);
+  t_map3();
   t_lpgsu(mk2);
   t_pal();
   t_lpolicy();

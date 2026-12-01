@@ -27,7 +27,38 @@
 #define FPGA_CMD_XCA_DONE      (0xc3)  /* write: ret (4 bytes LE), final range (4 bytes LE) */
 #define FPGA_CMD_XCA_ACKRESET  (0xc4)  /* clear the reset request */
 #define FPGA_CMD_XC_STATUS     (0xc5)  /* read: (null), {running, halted}, halt code, halt address */
-#define FPGA_CMD_XC_RUN        (0xc6)  /* write: bit 0 release the soft CPU, bit 1 MSU-1 music */
+#define FPGA_CMD_XC_RUN        (0xc6)  /* write: bit 0 release the soft CPU (0 = hold it in reset), bit 1 MSU-1 music */
+
+/* Link Play (netblk.h, "Link Play", THE MAP: map 3 on the xc core; XCCRC).  xc_soc.bin's firmware
+   additions carry a third patch table after the MK2P one, "LPHK": {flash address, 32-bit word}
+   pairs (1..XC_LPHK_MAX), written only by a load in the mode -- the hook that makes the soft
+   CPU's firmware hash the game state and arm the session's gate at every logic frame
+   (src/xc_soc/xc_lp.c).  Out of the mode the game runs as before and the hash code is inert. */
+#define XC_LPHK_MAGIC          0x4B48504Cu   /* "LPHK" */
+#define XC_LPHK_MAX            8
+
+/* XCCRC (netblk.h): one CRC32 of the dump's first XC_CRC_DUMP bytes (the image: the save area at
+   0xFF8000 stays out) and then of xc_soc.bin's XC_CRC_SOC bytes from XC_CRC_SOC_OFF (the bootrom and
+   the firmware additions, as the load puts them at PSRAM 0xD20000), both read from the card. */
+#define XC_CRC_DUMP     0xD00000u
+/* The soft CPU's image in PSRAM (xc.c): the RP2040 flash from 0x020000, its first 128 KB at 0xD00000,
+   the bootrom and the firmware additions to 0xD27FFF.  The SNES kernel (0x000000-0x01FFFF) is below. */
+#define XC_IMAGE_LO     0x020000u
+#define XC_IMAGE_HI     0xD28000u
+
+/* ... and the soft CPU's RAM in the SRAM chip, MCU $E08000-$E4DFFF (xc.c XC_RAM_ADDR) */
+#define XC_RAM_LO       0xE08000u
+#define XC_RAM_HI       0xE4E000u
+
+/* Does a write of `len` bytes at MCU address `addr` touch the soft CPU's image or RAM?  A game of
+   the xc core refuses such a write from its USB host (usbinterface.c): nothing a host does in a game
+   goes there (netblk.h, THE MAP, map 3), and a write there changes the code the soft CPU runs (the
+   Link Play hook among it) or the state it runs on. */
+static inline uint8_t xc_image_hit(uint32_t addr, uint32_t len) {
+  return len && ((addr < XC_IMAGE_HI && addr + len > XC_IMAGE_LO) || (addr < XC_RAM_HI && addr + len > XC_RAM_LO));
+}
+#define XC_CRC_SOC_OFF  0x200u
+#define XC_CRC_SOC      0x8000u
 
 /* load_check_prereqs, before the ACK: NULL when both files are on the card and usable,
    else the basename to show in the "file missing" popup */
@@ -39,6 +70,21 @@ uint8_t xc_load_image(void);
 void xc_load_dump_save(void);
 /* init(): release the soft CPU once the image and the save are in place */
 void xc_run(uint8_t msu_music);
+/* hold the soft CPU in reset (FPGA_CMD_XC_RUN with bit 0 clear) */
+void xc_hold(void);
+/* Link Play: this load applied the LPHK table (in the mode, with XCCRC summed): only then the xc
+   core's map is 3 (netblk.c lp_core_now) */
+extern uint8_t xc_lp_ready;
+/* init() in the mode, the soft CPU held: its RAM (the SRAM chip's 0x08000-0x4DFFF) zeroed */
+void xc_ram_clear(void);
+/* snes_reset_held in the mode, the console held: the soft CPU restarts from its reset vector, the
+   save area filled with LP_FILL and the RAM zeroed first, so two consoles start a session alike */
+void xc_session_reset(void);
+/* netblk_game: this load's XCCRC; 1 = there is one (the hook is in), *crc its value */
+uint8_t xc_crc_get(uint32_t *crc);
+/* linkplay_poll's look, the game running in the mode: the hook's words as the load wrote them, or
+   counted lost (netblk.h, LPX_HOOK_RUN) */
+void xc_hook_watch(void);
 /* game loops: answer the mixer's music packets (Mk.III without a pack), cheap when idle */
 void xc_poll(void);
 /* from inside long MCU jobs (SaveRAM CRC, save), FPGA deselected: keep the music going */

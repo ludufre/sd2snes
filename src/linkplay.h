@@ -48,9 +48,11 @@ static inline uint32_t lp_get32(const uint8_t *p) {
 }
 
 /* May a load in the mode stage this game's save (LP_F_SAVE)?  A battery, one RAM (not the two of
-   a Sufami Turbo cart), and no more than the window holds. */
-static inline uint8_t lp_stageable(uint32_t sramsize, uint32_t ramsize, uint8_t sufami) {
-  return sramsize && ramsize && ramsize <= LP_SAVE_MAX && !sufami;
+   a Sufami Turbo cart), and no more than the window holds -- and not Xeno Crisis (`xc`): the
+   window (SRAM_LP_SAVE_ADDR, $CC0000) is inside the soft CPU's flash image there (xc.c), so its
+   load answers LP_SV_NOSAVE and nothing is ever written over the game. */
+static inline uint8_t lp_stageable(uint32_t sramsize, uint32_t ramsize, uint8_t sufami, uint8_t xc) {
+  return sramsize && ramsize && ramsize <= LP_SAVE_MAX && !sufami && !xc;
 }
 
 /* Does the block `b` ask for the window to go to the RAM at this reset (LP_APPLY)?  A v2 host's
@@ -114,14 +116,25 @@ static inline uint8_t lp_must_leave(uint8_t flags, uint8_t host_gone) {
   return host_gone || !(flags & LP_F_ARM);
 }
 
+/* RetroAchievements on a load whose hooks and cheats are not staged (memory.c init: the xc core,
+   whose soft CPU image covers that PSRAM).  No capture can run there either way; in the mode the
+   GAME_START has to say so (NB_GF_RA_OFF), as ra_snap_reset does for every other core, or the
+   host's RetroAchievements takes the game up while it loads and the session is refused. */
+static inline uint8_t lp_unstaged_ra_off(uint8_t linkplay) {
+  return linkplay != 0;
+}
+
 /* ---- The map (netblk.h, "Link Play", THE MAP: NB_H_LPMAP) ---- */
 
 /* What the configured core is, for the map: one of the cores whose $2BB2 opens the windows on PSRAM
-   at their own address, the GSU core (it says itself whether it has the map: the probe), or any
-   other.  netblk.c sorts the core files into these (lp_core_now). */
-#define LP_CORE_OTHER 0
-#define LP_CORE_IDENT 1
-#define LP_CORE_GSU   2
+   at their own address, the GSU core (it says itself whether it has the map: the probe), a core
+   whose BRAM the game reaches with FEAT_CMD_UNLOCK while the host's code lives in the ROM image
+   (sa1; xc only when this load hooked the soft CPU's firmware, xc.c xc_lp_ready), or any other.
+   netblk.c sorts the core files into these (lp_core_now). */
+#define LP_CORE_OTHER   0
+#define LP_CORE_IDENT   1
+#define LP_CORE_GSU     2
+#define LP_CORE_ROMBLOB 3
 
 /* The probe: FPGA_CMD_CONFIG_READ of group 'L', index 0.  A GSU core built with the map (LPMAP)
    answers LP_PROBE_GSU; every other bitstream answers 0 to a group it does not know. */
@@ -136,7 +149,25 @@ uint8_t linkplay_map(void);
 static inline uint8_t lp_map_kind(uint8_t core, uint8_t probe) {
   if(core == LP_CORE_IDENT) return NB_LPMAP_IDENT;
   if(core == LP_CORE_GSU && probe == LP_PROBE_GSU) return NB_LPMAP_GSU;
+  if(core == LP_CORE_ROMBLOB) return NB_LPMAP_ROMBLOB;
   return NB_LPMAP_NONE;
+}
+
+/* Does the map have the $2BB2 register (NB_LPMAP_IDENT, NB_LPMAP_GSU)?  The others open the BRAM
+   only with FEAT_CMD_UNLOCK, never by a cell the game could write (on map 3 the cell $1B2 is an
+   ordinary BRAM byte): who opens the BRAM to a game (the identification block, memory.c
+   idreg_open; linkplay_core's $2BB2 = 0) asks this, never "a map at all". */
+static inline uint8_t lp_map_has_reg(uint8_t map) {
+  return map == NB_LPMAP_IDENT || map == NB_LPMAP_GSU;
+}
+
+/* Does a game get FEAT_CMD_UNLOCK from the mode?  On map 3 (`map`, NB_LPMAP_ROMBLOB) in the mode
+   (`on`): the host's service and the game's pads and gate are in the BRAM at $2A00-$2BFF.  Out of
+   the mode a game of these cores runs as before.  The bit goes into romprops.fpga_features before
+   init writes them, and every later write of the feature register (gameopt's live options, the
+   MSU-1's) starts from what the FPGA holds, so it stays for the whole game. */
+static inline uint8_t lp_map_unlock(uint8_t map, uint8_t on) {
+  return on && map == NB_LPMAP_ROMBLOB;
 }
 
 /* The video mode the mode gives a game on a console whose SuperCIC is in pair mode: VIDMODE_AUTO

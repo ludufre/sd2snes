@@ -16,7 +16,8 @@ same build as the firmware** (`src/obj-<config>/`); the loader (`src/xc.c`) refu
 | Replacement bootrom (soft CPU `0x0`) | `xc_bootrom*.c/.S/.ld` | The boot ROM functions the pico-sdk looks up: tables, bit operations, memset/memcpy, soft float/double. Unused ones (sqrt, trig, exp/log) stop with a panic code. |
 | Mixer (`0x10F00000`) | `xc_mix.c`, `xc_mix_entry.S` | Core 1's work. mk3: a 1 kHz tick and a "decoded" interrupt; the MCU decodes the Opus music, `xc_brr` encodes BRR; with an MSU-1 pack the track starts go to the MSU-1. mk2: see below. |
 | Function replacements | `xc_shim.c` | SNES bus layer (→ `$3000` window), `sleep_until`, `puts`/`printf` (→ debug port), `panic`, flash write/erase (→ save area, `.srm`). |
-| Patch tables | `xc_fw_header.c` | Main table: firmware functions to redirect. mk2 table ("MK2P", up to 64 entries), applied only by the mk2 firmware. Kinds: 0 veneer to the replacement, 1 new target for a veneer, 2 "return 0", 3 write a word. |
+| Patch tables | `xc_fw_header.c` | Main table: firmware functions to redirect. mk2 table ("MK2P", up to 64 entries), applied only by the mk2 firmware. Kinds: 0 veneer to the replacement, 1 new target for a veneer, 2 "return 0", 3 write a word. Link Play table ("LPHK", header version 3, after the MK2P: {address, word} pairs), read on both boards and applied only for a game loaded in the Link Play mode. |
+| Link Play hash | `xc_lp.c`, `xc_lp_ranges.json`, `xc_lp_ranges.py`, `xc_lp_ranges.h` | At the start of every `$11` logic frame (the LPHK's hook at `0x1000CCF8`), a hash of the game state goes to the SNES with the frame's code and arms the session's gate (`src/netblk.h`, "Link Play", map 3). The entry is fixed at `0x10F00800` (`xc_mix.ld` asserts it); the state is in `xc_fw`'s `.bss`, zeroed at every boot of the soft CPU. The hashed ranges and the reason of every exclusion are in the JSON; `make ranges` regenerates the header from it, `make check-ranges` tells when it is stale. |
 | mk2 only | `xc_div.S`, `xc_mix_voice.S`, `xc_brr_sw.*`, `xc_emit.S` | Software division (no SIO divider; same results as the originals), mixing and BRR encoding in assembly, a faster 65816 code emitter. |
 | Register map | `xc_soc.h` | The SoC registers the FPGA cores add. |
 
@@ -27,7 +28,8 @@ padded to 16 KB (loaded to PSRAM `0xD20000` and `0xD24000`).
 
 **Tests and tools:** `test_mix_math.c`, `test_brr_sw.c` (C, against the firmware's own algorithms),
 `test_brr_sw_asm.py`, `test_mix_voice_asm.py` (assembly against C, in Unicorn), `xc_patch_image.py` /
-`xc_build_image.py` (apply the patches to a flash dump offline).
+`xc_build_image.py` (apply the patches to a flash dump offline; `xc_patch_image.py --lp` also writes the Link Play
+table, as the firmware does in the mode).
 
 ## mk2
 

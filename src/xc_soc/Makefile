@@ -5,7 +5,8 @@
 # Contents:
 #   0x0000 header: "XSOC", version 1, bootrom length, additions length (LE words), 0xFF to 512 bytes
 #   0x0200 replacement RP2040 bootrom (xc_bootrom*), 0xFF to 16 KB      -> PSRAM 0xD20000
-#   0x4200 firmware additions (mixer xc_mix.c, header, shim), 0xFF to 16 KB -> PSRAM 0xD24000 (RP2040 flash 0xF00000)
+#   0x4200 firmware additions (mixer xc_mix.c, header, shim, the Link Play hash xc_lp.c), 0xFF to 16 KB -> PSRAM 0xD24000
+#          (RP2040 flash 0xF00000)
 # Only needs arm-none-eabi-gcc (Cortex-M0+ code), like the firmware itself.
 
 OUT ?= .
@@ -17,7 +18,8 @@ CFLAGS := -mcpu=cortex-m0plus -mthumb -mfloat-abi=soft -Os -ffreestanding -fno-b
           -fdata-sections -Wall -Wextra -Werror -Wno-unused-parameter
 AFLAGS := -mcpu=cortex-m0plus
 
-FW_OBJ := $(B)/xc_fw_header.o $(B)/xc_mix.o $(B)/xc_shim.o $(B)/xc_mix_entry.o $(B)/xc_div.o $(B)/xc_brr_sw.o $(B)/xc_mix_voice.o $(B)/xc_emit.o $(B)/xc_tile.o
+FW_OBJ := $(B)/xc_fw_header.o $(B)/xc_mix.o $(B)/xc_shim.o $(B)/xc_mix_entry.o $(B)/xc_div.o $(B)/xc_brr_sw.o $(B)/xc_mix_voice.o $(B)/xc_emit.o $(B)/xc_tile.o \
+          $(B)/xc_lp.o
 ROM_OBJ := $(B)/xc_bootrom_tables.o $(B)/xc_bootrom.o $(B)/xc_bootrom_flags.o $(B)/xc_bootrom_memcpy.o
 
 all: $(OUT)/xc_soc.bin
@@ -30,6 +32,14 @@ $(B)/%.o: %.c xc_soc.h | $(B)
 
 $(B)/%.o: %.S | $(B)
 	$(CC) $(AFLAGS) -c $< -o $@
+
+# the Link Play hash's ranges: xc_lp_ranges.h is generated from xc_lp_ranges.json and kept in the tree (the build needs
+# no Python); `make ranges` writes it again, `make check-ranges` fails when it is stale
+$(B)/xc_lp.o: xc_lp_ranges.h
+ranges:
+	python3 xc_lp_ranges.py header > xc_lp_ranges.h
+check-ranges:
+	python3 xc_lp_ranges.py header | cmp -s - xc_lp_ranges.h || { echo "xc_lp_ranges.h is stale: make ranges"; exit 1; }
 
 # mixer + firmware function replacements, linked at 0x10F00000 (free space in the flash image)
 $(B)/xc_fw.elf: $(FW_OBJ) xc_mix.ld
@@ -60,4 +70,4 @@ $(OUT)/xc_soc.bin: $(OUT)/xc_bootrom.bin $(OUT)/xc_fw.bin xc_soc_hdr.S
 clean:
 	rm -rf $(B) $(OUT)/xc_soc.bin $(OUT)/xc_fw.bin $(OUT)/xc_bootrom.bin
 
-.PHONY: all clean
+.PHONY: all clean ranges check-ranges

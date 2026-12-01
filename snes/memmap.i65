@@ -1943,6 +1943,9 @@
 /* $FF43C0..$FF43DF: LPARM (src/netblk.h), the Link Play block between the Link and the firmware; the menu
    never touches it.  Lockstep with SRAM_LPARM_ADDR in src/memmap.h (a reservation). */
 #define LPARM                       $FF43C0
+/* $FF43E0..$FF43E7: LPX (src/netblk.h), the Link Play load's second game identity (XCCRC), firmware to Link;
+   the menu never touches it.  Lockstep with SRAM_LPX_ADDR in src/memmap.h (a reservation). */
+#define LPX                         $FF43E0
 /* $DE0000-$DEFFFF, PSRAM: RALIST (src/netblk.h), the RetroAchievements list of the game running, written by the
    Link while a game runs and read by the in-game menu alone (the menu itself never sees it: in menu mode the
    bank is the tail of the directory's string table).  Lockstep with SRAM_RALIST_ADDR in src/memmap.h and with

@@ -40,6 +40,7 @@
 #include "fileops.h"
 #include "loadctx.h"   /* file_exists */
 #include "linkplay.h"
+#include "xc.h"        /* xc_lp_ready, xc_crc_get: Xeno Crisis on map 3 */
 
 extern cfg_t CFG;
 extern snes_romprops_t romprops;
@@ -137,11 +138,16 @@ void netblk_event(uint8_t type, uint32_t arg) {
   sram_writelong(n, NB(NB_H_SEQ));
 }
 
-void netblk_mode(uint8_t mode, uint8_t type, uint32_t arg) {
+/* the mode, STATE (`st`: every mode change rewrites the byte, NB_ST_LOADING going), the event */
+static void nb_mode_st(uint8_t mode, uint8_t st, uint8_t type, uint32_t arg) {
   nb_mode = mode;
-  netblk_loading(0);
+  sram_writebyte(st, NB(NB_H_STATE));
   sram_writebyte(mode, NB(NB_H_MODE));
   netblk_event(type, arg);
+}
+
+void netblk_mode(uint8_t mode, uint8_t type, uint32_t arg) {
+  nb_mode_st(mode, 0, type, arg);
 }
 
 /* NB_ST_LOADING (netblk.h, STATE): set by the menu loop when a game load starts, cleared by the
@@ -232,10 +238,18 @@ void netblk_game(const uint8_t *path) {
   sram_writebyte(f, NB(NB_H_GFLAGS));
   sram_writebyte(lp_map, NB(NB_H_LPMAP));   /* the map of this game's core (netblk.h, THE MAP) */
   sram_writelong(f & NB_GF_CRC ? lp.crc : 0, NB(NB_H_CRC));
-  sram_writeshort(0, SRAM_RALIST_ADDR);   /* the list of the game before (netblk.h, RALIST) */
-  netblk_ra_sfx_game();
-  nb_gsu_refresh();   /* the core this load chose by its own look at the card (load_chip_core) */
-  netblk_mode(NB_MODE_GAME, NB_EV_GAME_START, f);
+  /* XCCRC (netblk.h, LPX): Xeno Crisis on map 3, summed by its load (xc.c); with its two STATE bits,
+     before the event */
+  {
+    uint32_t x = 0;
+    uint8_t st = romprops.has_xc && lp_map == NB_LPMAP_ROMBLOB && xc_crc_get(&x) ? NB_ST_XCPEND | NB_ST_XCCRC : 0;
+    sram_writelong(st ? x : 0, SRAM_LPX_ADDR + LPX_XCCRC);
+    sram_writelong(0, SRAM_LPX_ADDR + LPX_HOOK_RESET);   /* and the hook's counters (+4..+7) */
+    sram_writeshort(0, SRAM_RALIST_ADDR);   /* the list of the game before (netblk.h, RALIST) */
+    netblk_ra_sfx_game();
+    nb_gsu_refresh();   /* the core this load chose by its own look at the card (load_chip_core) */
+    nb_mode_st(NB_MODE_GAME, st, NB_EV_GAME_START, f);
+  }
 }
 
 /* Is the SuperCIC in pair mode now: the test a game load makes before it sets the video mode
@@ -306,6 +320,7 @@ static void nb_caps(void) {
                   | (menu_cap_feat() & MENU_CAP_FEAT_FONTTXT ? NB_CAP2_FONTTXT << 8 : 0)
                   | nb_cap2_pal() << 8
                   , NB(NB_H_CAPS));
+  sram_writebyte(NB_CAP3_LPMAP3, NB(NB_H_CAPS3));
 }
 
 /* Every menu load, right before the menu loop: the caps from the image just loaded, then
@@ -387,7 +402,9 @@ __attribute__((noinline)) void linkplay_load(uint8_t is_menu) {
 }
 
 /* The class of the core the FPGA holds, for the map (linkplay.h, LP_CORE_*): the cores whose $2BB2
-   opens the windows on PSRAM at their own address, and the GSU core.  fpga_bootleg is the base core's
+   opens the windows on PSRAM at their own address, the GSU core, and the cores whose BRAM a game
+   reaches with FEAT_CMD_UNLOCK (map 3: sa1, and xc when this load applied the soft CPU's hook --
+   without it nothing would arm the game's gate, xc.c).  fpga_bootleg is the base core's
    source with BOOTLEG (verilog/sd2snes_bootleg): the same $2BB2 register and IS_PATCH windows, and its
    protection unit's windows all stand back for IS_PATCH (bootleg.v, ~is_patch). */
 static uint8_t lp_core_now(void) {
@@ -404,18 +421,24 @@ static uint8_t lp_core_now(void) {
 #else
   if(c == FPGA_GSU) return LP_CORE_GSU;
 #endif
+  /* map 3 only where a session can run on it: sa1 in the mode (out of it the map would say the game
+     can be installed on, and a host that judges by NB_H_LPMAP would try), xc with the hook (the mode
+     only, xc.c) */
+  if((c == FPGA_SA1 && linkplay_on) || (c == FPGA_XC && xc_lp_ready)) return LP_CORE_ROMBLOB;
   return LP_CORE_OTHER;
 }
 
 /* load_rom, at every game load, once the game's core is configured and before the console runs it
    (netblk.h, "Link Play", THE MAP): the map that netblk_game publishes in NB_H_LPMAP -- the GSU core
-   asked by the probe -- and, on a core with one and with `close`, $2BB2 closed (a session before may
-   have left it open).  load_rom passes `close` = 0 for a combo cart's game, which runs under the
-   unlock its base ROM wrote. */
+   asked by the probe -- and, on a core with the $2BB2 register and with `close`, $2BB2 closed (a
+   session before may have left it open).  load_rom passes `close` = 0 for a combo cart's game, which
+   runs under the unlock its base ROM wrote.  On map 3, in the mode, the game gets FEAT_CMD_UNLOCK
+   (linkplay.h lp_map_unlock), before init writes the feature bits. */
 void linkplay_core(uint8_t close) {
   uint8_t core = lp_core_now();
   lp_map = lp_map_kind(core, core == LP_CORE_GSU ? fpga_read_config(LP_PROBE_GROUP, LP_PROBE_INDEX) : 0);
-  if(close && lp_map != NB_LPMAP_NONE) snescmd_writebyte(0, SNESCMD_MAP);
+  if(close && lp_map_has_reg(lp_map)) snescmd_writebyte(0, SNESCMD_MAP);
+  if(lp_map_unlock(lp_map, linkplay_on)) romprops.fpga_features |= FEAT_CMD_UNLOCK;
 }
 
 /* The map linkplay_core found for this load (NB_LPMAP_*): the identification block's read path. */
@@ -429,8 +452,8 @@ void linkplay_staged(uint8_t res, uint32_t len, uint32_t crc) {
   uint8_t a[LPARM_SIZE - LP_FW_V2];
   memset(a, 0, sizeof(a));
   a[LP_SV_RES - LP_FW_V2] = res;
-  memcpy(a + LP_SV_LEN - LP_FW_V2, &len, 4);
-  memcpy(a + LP_SV_CRC - LP_FW_V2, &crc, 4);
+  memcpy(a + (LP_SV_LEN - LP_FW_V2), &len, 4);
+  memcpy(a + (LP_SV_CRC - LP_FW_V2), &crc, 4);
   sram_writeblock(a, LP(LP_FW_V2), sizeof(a));
 }
 
@@ -447,7 +470,7 @@ void linkplay_reset(void) {
   if(!linkplay_on) return;
   sram_readblock(b, LP(0), sizeof(b));
   if(!lp_apply_due(b, lp.keep)) return;
-  if(!lp_stageable(romprops.sramsize_bytes, n, romprops.has_sufami)) n = 0;
+  if(!lp_stageable(romprops.sramsize_bytes, n, romprops.has_sufami, romprops.has_xc)) n = 0;
   for(uint32_t at = 0; at < n; at += sizeof(buf)) {
     uint16_t k = n - at < sizeof(buf) ? n - at : sizeof(buf);
     sram_readblock(buf, SRAM_LP_SAVE_ADDR + at, k);
@@ -508,6 +531,7 @@ uint8_t linkplay_poll(void) {
   }
   if(getticks() - lp.t < MS_TO_TICKS(100)) return 0;
   lp.t = getticks();
+  if(linkplay_on && romprops.has_xc) xc_hook_watch();   /* map 3's hook still in the image (LPX_HOOK_RUN) */
   sram_readblock(b, LP(0), sizeof(b));
   f = lp_flags(b);
   lp.want = f & LP_F_CRC;
