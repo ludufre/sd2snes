@@ -366,6 +366,10 @@ wire        HLT_SER_rsp;
 `ifdef SGB_LINKPORT
 wire        LP_master;
 `endif
+`ifdef SGB_FRAMECTR
+// Not reset with the GB: a host counting deltas would read a reset as a burst of frames.
+reg  [7:0]  gb_frames_r = 8'h00;
+`endif
 
 assign      HLT_RSP = HLT_REQ_sync & HLT_IFD_rsp & HLT_EXE_rsp & HLT_DMA_rsp & HLT_SER_rsp;
 
@@ -1298,6 +1302,14 @@ always @(posedge CLK) begin
           8'h7A: reg_mdr_r[7:0] <= reg_src_r ? {lp_abort_r,lp_refused_r,1'b1,cpu_speed_r,REG_SC_r[1],REG_SC_r[0],REG_SC_r[7] & ~REG_SC_r[0],LP_master} : 8'hFF;
           8'h7B: reg_mdr_r[7:0] <= reg_src_r ? lp_seq_r : 8'hFF;
           8'h7C: reg_mdr_r[7:0] <= reg_src_r ? lp_txd_r : 8'hFF;
+`endif
+
+`ifdef SGB_FRAMECTR
+          // frame counter for a host that evaluates once per GB frame (achievements).  like the link port only the
+          // debug source sees it: the GB CPU keeps reading $FF here.  no write side, so the savestate load that
+          // rewrites every $FFxx through this path leaves it alone.  $F1 at FF7F tells the host the counter exists.
+          8'h7E: reg_mdr_r[7:0] <= reg_src_r ? gb_frames_r : 8'hFF;
+          8'h7F: reg_mdr_r[7:0] <= reg_src_r ? 8'hF1 : 8'hFF;
 `endif
 
           8'hFF: begin reg_mdr_r[7:0] <= {3'h0,REG_IE_r[4:0]};          if (reg_wr_r) REG_IE_r[4:0]   <= reg_wr_data_r[4:0]; end
@@ -3207,6 +3219,12 @@ always @(posedge CLK) begin
       if (ppu_fifo_data) ppu_pix_ctr_r <= ppu_pix_ctr_r + 1;
 
       ppu_vblank_pulse_r <= 0;
+`ifdef SGB_FRAMECTR
+      // +1 per VBlank entry (LY 143->144).  the pulse is high for exactly one dot and this is the dot edge that
+      // drops it, so it counts once per frame.  with the LCD off the PPU sits in ST_PPU_OFF and never raises the
+      // pulse, so the count stops; a halted GB (DBG_advance low) doesn't count either.
+      if (ppu_vblank_pulse_r) gb_frames_r <= gb_frames_r + 8'd1;
+`endif
       ppu_stat_active_r <= |ppu_stat_match_r;
       if (~ppu_stat_active_r & |ppu_stat_match_r) begin
         dbg_ppu_stat_match_r <= ppu_stat_match_r;

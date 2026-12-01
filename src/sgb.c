@@ -332,8 +332,13 @@ void sgb_cheat_program(void) {
     if (hooks_ok && CFG.sgb_enable_ingame_hook) cheat_nmi_enable(1);
     if (hooks_ok && CFG.sgb_enable_ingame_hook) cheat_irq_enable(1);
     
-    /* save states (repurpose cheats) enabled via config */
-    cheat_enable((hooks_ok && CFG.sgb_enable_state && sgb_romprops.ramsize_bytes <= 64 * 1024) ? 1 : 0);
+    /* save states (repurpose cheats) enabled via config; RetroAchievements hardcore forbids them
+       (ra_snap_reset decided it before cheat_program, which got here) */
+    uint8_t state_ok = hooks_ok && CFG.sgb_enable_state && sgb_romprops.ramsize_bytes <= 64 * 1024;
+#ifdef CONFIG_RA_SNAP
+    if (ra_hardcore) state_ok = 0;
+#endif
+    cheat_enable(state_ok);
     
     /* wram never present */
     cheat_wram_present(0);

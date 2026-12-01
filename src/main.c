@@ -690,8 +690,13 @@ int main(void) {
           WD_SITE(WD_SITE_CIC_PRINT);
           /* debug print only, but get_cic_state() samples the CIC pin 100,000 times
              (~12 ms on the Mk.III): too long a gap for the Xeno Crisis soft CPU */
-          /* ... and for a Link Play session, whose host reads and writes the cart every frame */
+          /* ... and for a Link Play session, whose host reads and writes the cart every frame, and for a
+             RetroAchievements host following the game (ra_follow), which reads it every frame */
+#ifdef CONFIG_RA_SNAP
+          if(!romprops.has_xc && !linkplay_on && !ra_follow) printf("%s ", get_cic_statename(get_cic_state()));
+#else
           if(!romprops.has_xc && !linkplay_on) printf("%s ", get_cic_statename(get_cic_state()));
+#endif
           WD_SITE(WD_SITE_SNES_LOOP);
           cmd=snes_main_loop();
           if (usb_cmd && !cmd) cmd = usb_cmd;

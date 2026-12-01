@@ -1898,7 +1898,7 @@ void init(uint8_t *filename) {
   }
 #ifdef CONFIG_RA_SNAP
   else {   /* no hooks to lock down, and no capture either: in the Link Play mode the GAME_START says so */
-    ra_hardcore = ra_hook_forced = 0;
+    ra_hardcore = ra_hook_forced = ra_follow = 0;
     ra_off = lp_unstaged_ra_off(linkplay_on);
   }
 #endif

@@ -67,6 +67,11 @@
 
 /* the pack autosave's CRC piece: the radio's pump runs between two (snes_main_loop) */
 #define BS_PACK_CRC_PIECE 0x1000
+/* ...and the SaveRAM autosave's while a RetroAchievements host follows the game (ra_follow): the host reads
+   the game's memory every frame over the USB, which waits out a pass, and a 32 KB save summed in one pass
+   (~20 ms every 25 ms) cost it ~1 frame in 5 (Pokemon Yellow: 81.6 % of the frames evaluated, 100 % with
+   the autosave off).  4 KB is ~2.5 ms; the save then waits 8 passes more for its five equal sums. */
+#define RA_SRAM_CRC_PIECE 0x1000
 _Static_assert(SRAM_REGION_SIZE % BS_PACK_CRC_PIECE == 0 && BS_PACK_SIZE % SRAM_REGION_SIZE == 0,
                "a pass is whole pieces");
 
@@ -456,7 +461,11 @@ scans:
      base cart SRAM (name/settings) is persisted on RESET instead (prepare_reset), which is
      enough since it changes rarely. */
   if(romprops.sramsize_bytes && CFG.enable_autosave && !romprops.bsx_baseunit) {
+#ifdef CONFIG_RA_SNAP
+    uint32_t crc_bytes = min(romprops.sramsize_bytes - saveram_offset, ra_follow ? RA_SRAM_CRC_PIECE : SRAM_REGION_SIZE);
+#else
     uint32_t crc_bytes = min(romprops.sramsize_bytes - saveram_offset, SRAM_REGION_SIZE);
+#endif
     saveram_crc = calc_sram_crc(SRAM_SAVE_ADDR + romprops.srambase + saveram_offset, crc_bytes, saveram_crc);
     saveram_offset += crc_bytes;
     sram_valid = sram_reliable();

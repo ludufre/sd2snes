@@ -173,6 +173,7 @@ uint8_t cheat_hook_on;
 uint8_t ra_hardcore;
 uint8_t ra_off;
 uint8_t ra_hook_forced;
+uint8_t ra_follow;
 static const uint8_t ra_snap_code[] = {
   0xAF, 0x40, 0x00, 0xDF,   /* lda @$DF0040   selector (A 8-bit in the hook)        */
   0xF0, 0x0C,               /* beq ret        0: nothing installed                  */
@@ -229,7 +230,10 @@ void ra_snap_reset(void) {
     ra_hardcore = ra_hook_forced = 0;
   }
   if(pol & LPOL_F_RA_HC) ra_hardcore = 0;   /* the policy's softcore: nothing locked down */
-  printf("RA: off=%d hardcore=%d hook=%d\n", ra_off, ra_hardcore, ra_hook_forced);
+  /* a host that will follow this game reads its memory every frame: the game loop then keeps its
+     own long stretches without the USB short (snes_main_loop's SaveRAM CRC piece, main.c) */
+  ra_follow = !ra_off && (flags & (NB_HS_F_RA | NB_HS_F_HC)) != 0;
+  printf("RA: off=%d hardcore=%d hook=%d follow=%d\n", ra_off, ra_hardcore, ra_hook_forced, ra_follow);
   memset(hdr, 0, sizeof(hdr));
   hdr[0x12] = patched ? RA_SNAP_F_PATCHED : 0;
   hdr[0x13] = RA_SNAP_F_MAGIC;

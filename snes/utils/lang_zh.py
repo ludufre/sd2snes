@@ -681,6 +681,8 @@ TRANSLATIONS = {
     'text_ra_old': '请将Link更新到0.6或更高版本',
     'text_ra_out': '已退出登录',
     'text_ra_loading': '载入中{127}{128}',
+    'text_ra_noset': '此游戏没有成就',
+    'text_ra_noload': '无法载入成就',
     'text_svc_head': '云端',
     'text_svc_ok': '有',
     'text_svc_pend': '等待',

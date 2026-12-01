@@ -376,8 +376,8 @@ ra_tabs:
 ; ra_gopt_group: the game options' extra group (gameopt.a65 gb_extra, after c4_bank_ok):
 ; RA_GOPT = RA_TAB's title and its two value rows, and at $7E:X the submenu row that opens
 ; it, the shape of a Settings row gopt_build walks.  gox_match keeps the rows the firmware
-; publishes (the game's CFG_RA_* in GAMEOPT_BLK), so a firmware without them, or a game that
-; is not a SNES one, drops the group.  .as/.xl, DP 0, DB $7E in and out.
+; publishes (the game's CFG_RA_* in GAMEOPT_BLK), so a firmware without them, or a game of a
+; console the host does not follow (only SNES and Game Boy ones), drops the group.  .as/.xl, DP 0, DB $7E in and out.
 ra_gopt_group:
   .as : .xl
   phx

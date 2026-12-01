@@ -114,6 +114,7 @@ extern uint8_t cheat_hook_on;   /* the NMI hook cheat_program armed for this gam
 extern uint8_t ra_hardcore;
 extern uint8_t ra_off;           /* RetroAchievements off for this game: no capture */
 extern uint8_t ra_hook_forced;   /* Mk.II: the hook armed for the capture with EnableIngameHook off */
+extern uint8_t ra_follow;        /* RetroAchievements on for this game and a host ready to follow it */
 void ra_snap_reset(void);
 #endif
 

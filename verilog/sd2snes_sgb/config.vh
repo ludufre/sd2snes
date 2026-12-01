@@ -38,6 +38,7 @@
   `define SGB_SAVE_STATES
   `define SGB_SERIAL
   `define SGB_LINKPORT_MIN // the full SGB_LINKPORT doesn't fit.  never define both
+  `define SGB_FRAMECTR     // GB frame counter for the host at FF7E/FF7F (debug source only)
   `define SGB_EXTRA_MAPPERS
 `endif
 
@@ -58,6 +59,7 @@
   `define SGB_SAVE_STATES
   `define SGB_SERIAL
   `define SGB_LINKPORT
+  `define SGB_FRAMECTR
   //`define SGB_SERIAL_OVER_DBG
   `define SGB_DEBUG
   `define SGB_SPR_INCREASE

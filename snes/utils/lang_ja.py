@@ -681,6 +681,8 @@ TRANSLATIONS = {
     'text_ra_old': 'Linkを0.6以降に更新してください',
     'text_ra_out': 'ログアウトしました',
     'text_ra_loading': '読み込み中{127}{128}',
+    'text_ra_noset': 'このゲームには実績がありません',
+    'text_ra_noload': '実績を読み込めませんでした',
     'text_svc_head': 'クラウド',
     'text_svc_ok': 'あり',
     'text_svc_pend': '未送信',
