@@ -130,6 +130,9 @@ static inline uint8_t lp_must_leave(uint8_t flags, uint8_t host_gone) {
 #define LP_PROBE_GSU   0x02
 
 /* NB_LPMAP_* of a game on core class `core`, whose probe answered `probe` (read only on the GSU core). */
+/* netblk.c: the map of the core the last game load configured (linkplay_core), NB_LPMAP_* */
+uint8_t linkplay_map(void);
+
 static inline uint8_t lp_map_kind(uint8_t core, uint8_t probe) {
   if(core == LP_CORE_IDENT) return NB_LPMAP_IDENT;
   if(core == LP_CORE_GSU && probe == LP_PROBE_GSU) return NB_LPMAP_GSU;

@@ -90,6 +90,8 @@ static void cheat_init(void) {
   snescmd_writebyte(ASM_RTS, SNESCMD_WRAM_CHEATS);
 }
 
+uint8_t cheat_hook_on;
+
 #ifdef CONFIG_RA_SNAP
 /* PROTOTYPE: per-frame capture for an external RetroAchievements client (the
    network board on the USB port). The first entry of the WRAM cheat chain (run
@@ -287,7 +289,8 @@ void cheat_program() {
      would vector into game ROM bytes. DOOM times its display uploads off the
      IRQ (same reason the classic DOOM opts out below), so a hijacked vector
      drops whole frames to black. No in-game hooks on FX3 carts. */
-  cheat_nmi_enable(hook && !romprops.has_fx3);
+  cheat_hook_on = hook && !romprops.has_fx3;
+  cheat_nmi_enable(cheat_hook_on);
   cheat_irq_enable((romprops.has_fx3 || (romprops.has_gsu && !strncmp((char *)romprops.header.name, "DOOM", strlen("DOOM")))) ? 0 : hook);
   cheat_holdoff_enable(CFG.enable_hook_holdoff);
 #ifdef CONFIG_RA_SNAP

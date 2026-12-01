@@ -416,6 +416,11 @@ void linkplay_core(uint8_t close) {
   if(close && lp_map != NB_LPMAP_NONE) snescmd_writebyte(0, SNESCMD_MAP);
 }
 
+/* The map linkplay_core found for this load (NB_LPMAP_*): the identification block's read path. */
+uint8_t linkplay_map(void) {
+  return lp_map;
+}
+
 /* The firmware's bytes of the block (v2), all at once: what the load did of LP_F_SAVE; the KEEP
    and the last LP_APPLY cleared.  A host of the first layout never reads past +7. */
 void linkplay_staged(uint8_t res, uint32_t len, uint32_t crc) {

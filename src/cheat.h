@@ -107,6 +107,7 @@ void cheat_irq_enable(int enable);
 void cheat_holdoff_enable(int enable);
 void cheat_buttons_enable(int enable);
 void cheat_wram_present(int enable);
+extern uint8_t cheat_hook_on;   /* the NMI hook cheat_program armed for this game */
 
 #ifdef CONFIG_RA_SNAP
 /* RetroAchievements client on the USB port (see cheat.c) */

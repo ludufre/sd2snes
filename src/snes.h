@@ -175,6 +175,25 @@
 #define SNESCMD_APU_RETRY            (0x2be4) /* the menu's own byte, reserved here: APU_RETRY_MAGIC = its coldboot already reset the console once because the S-SMP did not answer at the IPL (snes/apugate.a65 apu_cold_check). The firmware never writes it. Lockstep with APU_RETRY in snes/memmap.i65 */
 #define SNESCMD_COMBO_VERSION        (0x2bb0)
 #define SNESCMD_MAP                  (0x2bb2)
+#define SNESCMD_MAP_RD_UNLOCK        (0x02)   /* $2BB2 bit 1: the BRAM window reads for the game (cores with the Link Play map, netblk.h THE MAP) */
+/* The identification block: 8 bytes at $00-$3F/$80-$BF:$2BC0, written by load_rom at every game
+   load once the core is configured.  The game sees it only when its header asks: the 7 reserved
+   bytes of the extended header ($xxB6-$xxBC, ten bytes below the title) hold IDREG_MARK.  The read
+   path is then $2BB2 bit 1 on a core with the Link Play map (IDREG_CAP_RO, hook and cheats intact),
+   else FEAT_CMD_UNLOCK (hook and cheats off, the window writable).  A game without the mark sees
+   what it always did.  VERSION RULE (as NETBLK): add, never move.  In the unreferenced $2BB4-$2BEF gap. */
+#define SNESCMD_IDREG                (0x2bc0)
+#define IDREG_SIZE                   (8)
+#define IDREG_MAGIC                  (0x53)   /* +0 'S'; +1 its complement.  Neither is $2B nor $00, the open bus of $2Bxx */
+#define IDREG_VERSION                (2)      /* +2.  Version 1 (3.0b33-b35) had its complement at +3, caps at +4 and the board at +5 */
+#define IDREG_CAP_HOOK               (0x01)   /* +3: the in-game NMI hook is armed for this game (menu, savestates, gestures) */
+#define IDREG_CAP_MSU1               (0x02)   /* +3: MSU-1 is on (FEAT_MSU1) */
+#define IDREG_CAP_LINK               (0x04)   /* +3: an sd2snes+ Link wrote its host area this boot (netblk.h, HOST AREA) */
+#define IDREG_CAP_RO                 (0x08)   /* +3: opened by $2BB2 bit 1 (read-only); 0 = by FEAT_CMD_UNLOCK */
+#define IDREG_BOARD_MK2              (0)      /* +4, low nibble; the high nibble is reserved (0).  +5..+7 reserved, 0 */
+#define IDREG_BOARD_MK3              (1)
+#define IDREG_BOARD_STM32            (2)
+#define IDREG_MARK                   "SD2SNES"  /* 7 bytes, no NUL, in snes_header_t.fixed_00 */
 #define SNESCMD_NMI_PAD              (0x2bf0) /* word the nmihook stub writes the pad to. The FPGA latches both halves and compares the WORD against the six hard-wired gestures (verilog/<core>/cheat.v), so this is the only channel a gesture can arrive on. Lockstep with NMI_PAD in snes/memmap.i65. */
 #define SNESCMD_NMI_ENABLE_BUTTONS   (0x2bfc)
 #define SNESCMD_NMI_DISABLE_WRAM     (0x2bfe)

@@ -730,6 +730,51 @@ static void load_saveram(const load_ctx_t *c) {
   }
 }
 
+/* The identification block (snes.h, SNESCMD_IDREG), for a game whose header asks for it with
+   IDREG_MARK in the extended header's reserved bytes: the read path of the BRAM window, after
+   linkplay_core (it closes $2BB2) and the combo cart's own unlock, before init sets the feature
+   bits.  $2BB2 bit 1 where the core has the Link Play map (read-only, hook intact), over what is
+   there; FEAT_CMD_UNLOCK elsewhere.  Returns IDREG_CAP_RO for the first; 0 for the second and for
+   a game that did not ask, which gets nothing at all. */
+static uint8_t idreg_open(void) {
+  if(memcmp(romprops.header.fixed_00, IDREG_MARK, sizeof(romprops.header.fixed_00))) return 0;
+  if(linkplay_map() != NB_LPMAP_NONE) {
+    snescmd_writebyte(snescmd_readbyte(SNESCMD_MAP) | SNESCMD_MAP_RD_UNLOCK, SNESCMD_MAP);
+    return IDREG_CAP_RO;
+  }
+  romprops.fpga_features |= FEAT_CMD_UNLOCK;
+  return 0;
+}
+
+/* What idreg_open decided for the load in progress; IDREG_NONE for the menu's own load, which
+   gets no block.  init() publishes it, so every game load gets the block, the USB host's BOOT
+   (which calls init itself, after a load_rom without LOADROM_WITH_RESET) included. */
+#define IDREG_NONE 0xff
+static uint8_t idreg_caps = IDREG_NONE;
+
+/* ... and the block itself, at the end of init, once it has armed the hook (cheat_program) and
+   with the console still in reset: a reconfiguration wipes the BRAM, and without one it holds
+   the previous game's block. */
+static void idreg_publish(uint8_t caps) {
+  uint8_t h[NB_HS_VER + 1];
+  sram_readblock(h, SRAM_NETBLK_ADDR + NB_HOST, sizeof(h));
+  if(h[NB_HS_MAGIC] == 'H' && h[NB_HS_MAGIC + 1] == 'S' && h[NB_HS_VER] >= NB_HS_VERSION) caps |= IDREG_CAP_LINK;
+  /* FEAT_CMD_UNLOCK sets cheat_hit aside in every core: the hook is not there for the game */
+  if(cheat_hook_on && !romprops.has_xc && !(romprops.fpga_features & FEAT_CMD_UNLOCK)) caps |= IDREG_CAP_HOOK;
+  if(romprops.fpga_features & FEAT_MSU1) caps |= IDREG_CAP_MSU1;
+  /* little-endian pairs: +0 magic, +1 ~magic, +2 version, +3 caps, +4 board, +5..+7 0 */
+  snescmd_writeshort(IDREG_MAGIC | (uint8_t)~IDREG_MAGIC << 8, SNESCMD_IDREG);
+  snescmd_writeshort(IDREG_VERSION | caps << 8, SNESCMD_IDREG + 2);
+#if defined(CONFIG_MK3_STM32)
+  snescmd_writeshort(IDREG_BOARD_STM32, SNESCMD_IDREG + 4);
+#elif defined(CONFIG_MK2)
+  snescmd_writeshort(IDREG_BOARD_MK2, SNESCMD_IDREG + 4);
+#else
+  snescmd_writeshort(IDREG_BOARD_MK3, SNESCMD_IDREG + 4);
+#endif
+  snescmd_writeshort(0, SNESCMD_IDREG + 6);
+}
+
 /* Everything the FPGA has to know before the SNES comes out of reset: the $213F
    override, the per-core chipfeat word, the DAC, CIC pair mode and the feature bits.
    Ordering matters -- see the NES/Atari invariant below. */
@@ -1737,6 +1782,9 @@ uint32_t load_rom(uint8_t* filename, uint32_t base_addr, uint8_t flags) {
     romprops.fpga_features |= FEAT_DMA1;
   }
 
+  /* the identification block's read path, for a game that asks (idreg_open) */
+  idreg_caps = c.is_menu ? IDREG_NONE : idreg_open();
+
 //printf("%04lx\n", romprops.header_address + ((void*)&romprops.header.vect_irq16 - (void*)&romprops.header));
   if(flags & (LOADROM_WITH_RESET|LOADROM_WAIT_SNES)) {
     assert_reset();
@@ -1855,6 +1903,7 @@ void init(uint8_t *filename) {
   snes_set_mcu_cmd(0);
   // init save state region - VRAM, APURAM, CGRAM, OAM only
   sram_memset(0xF70000, 0x30000, 0);
+  if(idreg_caps != IDREG_NONE) idreg_publish(idreg_caps);
   /* image and save are in place: the soft CPU starts with the SNES */
   if(romprops.has_xc) xc_run(romprops.has_msu1);
 }
