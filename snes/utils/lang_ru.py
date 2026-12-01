@@ -392,6 +392,7 @@ TRANSLATIONS = {
     'text_igm_ce_nosup': 'Обновите прошивку',
     'text_igm_ce_full': 'Список чит-кодов заполнен',
     'text_igm_ce_badcode': 'Неверный код',
+    'text_igm_ce_savefail': 'Не удалось записать файл чит-кодов',
     'text_si_fw': '    Версия прошивки: {2}',
     'text_si_busy': 'Подсчёт места на карте{127}{128}',
     'text_si_removed': '   *** SD извлечена / USB занят ***',

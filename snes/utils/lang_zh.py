@@ -383,6 +383,7 @@ TRANSLATIONS = {
     'text_igm_ce_nosup': '请更新固件',
     'text_igm_ce_full': '金手指列表已满',
     'text_igm_ce_badcode': '代码无效',
+    'text_igm_ce_savefail': '无法保存金手指文件',
     'text_si_fw': '    固件版本: {2}',
     'text_si_busy': '正在计算磁盘空间{127}{128}',
     'text_si_removed': '    *** SD卡已移除/USB忙碌 ***',

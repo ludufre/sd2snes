@@ -375,6 +375,7 @@ TRANSLATIONS = {
     'text_igm_ce_nosup': 'Werk de firmware A.U.B. bij',
     'text_igm_ce_full': 'De lijst met cheats zit vol',
     'text_igm_ce_badcode': 'Ongeldige code',
+    'text_igm_ce_savefail': 'Kan het cheatbestand niet opslaan',
     # System Information screen. {N} = a value the menu substitutes (see si_fmt_tbl);
     # {34} is a quote and {127}{128} the ellipsis. Every placeholder of the English
     # base must appear here exactly as often -- build_const.py fails the build otherwise.

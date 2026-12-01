@@ -903,6 +903,7 @@ text_igm_ce_confirm_keys .byt "A: yes   B: no", 0
 text_igm_ce_nosup        .byt "Please update the firmware", 0
 text_igm_ce_full         .byt "The cheat list is full", 0
 text_igm_ce_badcode      .byt "Invalid code", 0
+text_igm_ce_savefail     .byt "Could not write the cheats file", 0
 text_cheat_noname .byt "(no name)", 0
 text_igm_cheat_noname .byt "(no name)", 0
 ; ON/OFF token of each row of the in-game cheat list (at most 4 cells, OVL_FLAG_W). Two

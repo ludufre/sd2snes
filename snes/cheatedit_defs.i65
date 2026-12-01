@@ -56,6 +56,7 @@
 #define IGM_CE_NOSUP        7
 #define IGM_CE_FULL         8
 #define IGM_CE_BADCODE      9
+#define IGM_CE_SAVEFAIL     10
 
 // ---- modes (ce_mode) ----
 #define CE_MODE_LIST    0
@@ -83,7 +84,8 @@
 #define ce_kitem        $F483FC    // item the keyboard edits (0 = name, i = code i)
 #define ce_kadd         $F483FE    // 1 = that code was just appended (a cancel drops it again)
 #define ce_lang         $F48400    // CFG.language clamped
-#define ce_changed      $F48402    // 1 = a Save/Delete went through -> recount the list
+#define ce_changed      $F48402    // 1 = a Save/Delete went through -> recount the list,
+                                   //   2 = and the .yml write failed (said under the list)
 #define ce_row          $F48404    // draw loop counter
 #define ce_item         $F48406    // item on the row being drawn
 #define ce_tmp3         $F48408

@@ -383,6 +383,7 @@ TRANSLATIONS = {
     'text_igm_ce_nosup': 'ファームウェアを更新してください',
     'text_igm_ce_full': 'チートの一覧がいっぱいです',
     'text_igm_ce_badcode': '無効なコードです',
+    'text_igm_ce_savefail': 'チートファイルを保存できませんでした',
     'text_si_fw': '    ファームウェア: {2}',
     'text_si_busy': '空き容量を計算中{127}{128}',
     'text_si_removed': '    *** SDカード未挿入/USB使用中 ***',

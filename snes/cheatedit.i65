@@ -96,6 +96,19 @@ ce_draw_centered:
 	php
 	rep #$30 : .al : .xl
 	phx
+	jsr ce_center_row
+	plx
+	jsr tr_side_repair
+	plp
+	rts
+
+// ---- the same without the side cells: the LIST has no frame, and the editor's geometry is
+//      still in ig_win_x/w after it closes (two stray border cells on CE_LIST_MSG_ROW).
+//      A(16) = string index, X = absolute tile row, DBR = $F4. ----
+ce_center_row:
+	php
+	rep #$30 : .al : .xl
+	phx
 	pha
 	jsr ovl_row_clear
 	pla : pha
@@ -109,10 +122,7 @@ ce_draw_centered:
 	pla
 	jsr ce_copy
 	plx
-	phx
 	jsr ovl_flush_abs
-	plx
-	jsr tr_side_repair
 	plp
 	rts
 
@@ -245,7 +255,7 @@ coe_go:
 	rep #$30 : .al : .xl
 	lda #IGM_CE_NOSUP
 	ldx #CE_LIST_MSG_ROW
-	jsr ce_draw_centered
+	jsr ce_center_row
 	plb
 	bra coe_done
 coe_ok:
@@ -297,7 +307,9 @@ cbc_l:
 	rts
 
 // ---- back to the list.  ce_changed = 1 -> recount + re-clamp the list (a new cheat sits at
-//      index 0, so the cursor goes there).  Forced blank repaint of the CHEATS tab body. ----
+//      index 0, so the cursor goes there); 2 -> the same, and the card refused the .yml, which
+//      the row under the list says (inside the blank: the write took the SNES out of the
+//      vblank).  Forced blank repaint of the CHEATS tab body. ----
 ce_close_to_list:
 	php
 	rep #$30 : .al : .xl
@@ -361,6 +373,20 @@ cctl_empty:
 	jsr ss_ovl_draw_empty
 cctl_footer:
 	jsr igmenu_draw_footer
+	lda @ce_changed
+	cmp #$0002
+	bne cctl_nomsg
+	lda #$0001 : sta @ce_changed               // said once
+	phb
+	sep #$20 : .as
+	lda #$f4 : pha : plb
+	rep #$30 : .al : .xl
+	lda #IGM_CE_SAVEFAIL
+	ldx #CE_LIST_MSG_ROW
+	jsr ce_center_row
+	plb
+cctl_nomsg:
+	rep #$30 : .al : .xl
 	jsr ig_bar_sync
 	sep #$20 : .as
 	lda #$0f : sta @$002100
@@ -813,7 +839,7 @@ ce_result:
 	cmp #CE_RES_OK
 	beq cer_changed
 	cmp #CE_RES_SAVEFAIL
-	beq cer_changed                            // the records took it; only the SD did not
+	beq cer_savefail                           // the records took it; only the SD did not
 	cmp #CE_RES_PENDING
 	bne cer_not_nosup
 	rep #$30 : .al : .xl
@@ -833,9 +859,16 @@ cer_show:
 	jsr ce_show_msg
 	plp
 	rts
+cer_savefail:
+	rep #$30 : .al : .xl
+	lda #$0002                                 // back to the list, which says so
+	bra cer_close
 cer_changed:
 	rep #$30 : .al : .xl
-	lda #$0001 : sta @ce_changed
+	lda #$0001
+cer_close:
+	.al : .xl
+	sta @ce_changed
 	jsr ce_close_to_list
 	plp
 	rts

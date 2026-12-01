@@ -249,6 +249,7 @@ CHEATEDIT_LABELS = [
     "text_igm_ce_nosup",        # 7 old firmware (centered)
     "text_igm_ce_full",         # 8 512 records already (centered)
     "text_igm_ce_badcode",      # 9 a code the firmware refused (centered)
+    "text_igm_ce_savefail",     # 10 the card refused the .yml (centered under the list)
 ]
 
 # Editor geometry (cheatedit_defs.i65): interior 52 columns; the Name label runs from col 8
