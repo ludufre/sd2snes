@@ -47,6 +47,7 @@
 #define SRAM_RADIO_DIAG_ADDR   (0xFF4540L) /* RADIO_DIAG, the radio's diagnostics (radio.h) */
 #define SRAM_LROOM_ADDR        (0xFF4640L) /* LROOM, the rooms of Link Play and the link cable (netblk.h) */
 #define SRAM_LPFP_ADDR         (0xFF4800L) /* LPFP, the Link Play image's fingerprint (netblk.h) */
+#define SRAM_LPOLICY_ADDR      (0xFF5200L) /* LPOLICY, the host's policy and its message for the menu (netblk.h) */
 #define SRAM_GIFILE_ADDR       (0xFF5E00L) /* GIFILE, the file whose CRC32 the info screen shows (netblk.h) */
 #define SRAM_LP_SAVE_ADDR      (0xCC0000L) /* the Link Play session's shared save, 128 KB at most (netblk.h, LP_F_SAVE) */
 #define SRAM_RALIST_ADDR       (0xDE0000L) /* RALIST, the RetroAchievements list, one bank (netblk.h) */

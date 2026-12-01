@@ -170,6 +170,10 @@ cb_apu_done:
   ; WITHOUT writing it first -- so garbage here makes a fresh session pre-select the
   ; ROM even when the user configured Folder mode.
   sta @fnl_force_rom
+  ; fork: the Link's policy seen in this menu load (lpolicy.a65 lpol_idle): $55 would read as
+  ; an id already looked at, and the first message of the load would not show.
+  sta @lpol_seen
+  sta @lpol_seen+1
   jsr waitblank
   jsr snes_init
   jsr setup_gfx

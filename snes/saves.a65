@@ -503,6 +503,14 @@ svc_cdall:                                   ; "  Delete all from the cloud...",
   jsl @cv_text
   plx
   pha
+  lda #LPOL_F_CLOUD                          ; grey too while the Link's policy has the cloud off
+  jsl @lpol_pchkf
+  pla
+  bcc svc_cdpal
+  lda #$06
+svc_cdpal:
+  .as
+  pha
   jsr sv_copy
   pla
 svc_end:
@@ -1213,6 +1221,9 @@ saves_row:
   jsr sv_line_type                           ; the line's row
   cmp #SVL_CDALL
   bne sr_slot
+  lda #LPOL_F_CLOUD                          ; the Link's policy has the cloud off: why, and no more
+  jsl @lpol_ask
+  bcs sr_cdno
   jsl @svz_all                               ; the game's files deleted from the cloud
   jsr sv_env
   jmp sr_redo
@@ -1275,6 +1286,14 @@ sr_cloud:
   bcs sr_rest
   lda #$00
   jsl @cloud_label
+  pha
+  rep #$20 : .al
+  lda #!(lpol_p_cl-1)                        ; grey while the Link's policy has the cloud off
+  sta @SV_E+20                               ;   (lpolicy.a65; svr_row sets its own after it)
+  sep #$20 : .as
+  lda #^(lpol_p_cl-1)
+  sta @SV_E+22
+  pla
   ldy #!saves_act_cdel-1
   jsr sr_add
 sr_rest:
@@ -1311,6 +1330,9 @@ sr_redo:
   jsr sv_build                               ; what the action changed
   jsr sv_draw
   jmp sv_bar
+sr_cdno:
+  .as
+  rts
 sr_none:
   .as
   lda #$04
@@ -1386,14 +1408,14 @@ svr_row:
   sta @SV_E+1
   lda #!(svr_act-1)
   sta @SV_E+4
-  lda #!(svr_grey-1)
+  lda #!(lpol_p_cr-1)                        ; the Link's policy, then svr_grey (lpolicy.a65)
   sta @SV_E+20
   sep #$20 : .as
   lda print_bank
   sta @SV_E+3
   lda #^svr_act
   sta @SV_E+6
-  lda #^svr_grey
+  lda #^(lpol_p_cr-1)
   sta @SV_E+22
   ldx #!SV_ACT
   jmp sv_put                                 ; (the last row: SV_E is cleared by the next sv_head)

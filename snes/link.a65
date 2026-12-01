@@ -112,7 +112,10 @@ c4s_plain:
 #define LK_CADDR    C4_SCR+40   /* word: lk_commit, the value's address */
 #define LK_DIR      C4_SCR+42   /* msel_nosel_c4: the way the bar goes, 1 or $FF */
 #define LK_RIGHT    63          /* lk_menu: a window's right border stays on column 62 at the most */
-/* C4_SCR+43..+95: free (the LED row's text, before it was a value row) */
+/* C4_SCR+43..+51: lk_menuw's scratch (LKW_*) */
+#define LK_LBV      C4_SCR+52   /* the LED brightness row's value, 1..WQ_LEDB_LEVELS (show_menu edits it, lkc_ledb sends it) */
+#define LK_LBL      C4_SCR+53   /* ... the level the Link has (LROOM's LR_LEDLVL, then its answers) */
+/* C4_SCR+54..+95: free */
 #define CL_MAX      C4_SCR+96   /* cloud_width's widest */
 #define LK_VMIN     C4_SCR+97   /* lk_ver_ge: the version's minimum minor number */
 #define LK_CL       C4_SCR+98   /* the Link's cloud account, WQ_A_CLOUD: WQ_CLOUD_* */
@@ -1056,6 +1059,7 @@ lho_ans:
   jsl @rx_row_far           ; Index ROMs (romsrch.a65, bank $C6): a Link with the card's ROM index
   jsr ck_row
   jsl @fw_row_far           ; Firmware updates (fwdl.a65, bank $C3)
+  jsr lpol_fwrow            ; ... which says "Update required" when the Link's policy says so
   jsr rs_row                ; Restart the Link, the last row
   jsr lgx_build             ; a Link with the LED's legend: the LED's rows one step in
 lho_open:
@@ -1074,6 +1078,68 @@ lho_back:
   plb
   plp
   rtl
+
+; lpol_fwrow: the Link's policy withdraws this version (LPOLICY, LPOL_A_UPDATE: lpolicy.a65
+; lpol_updf): the Firmware updates row says so, its text "Update required" and a submenu's
+; ellipsis (in FW_ROWTXT, the row's own buffer), its description the policy's text itself (bank
+; $FF, in the menu font's codes), and it still opens the updates: the way out.  .as/.xl, DB $7E.
+lpol_fwrow:
+  .as : .xl
+  jsl @lpol_updf
+  bcc lfw_out
+  ldx #!LINK_TAB+4
+lfw_scan:
+  .as : .xl
+  lda !$0000, x
+  beq lfw_out
+  lda !$0006, x
+  cmp #^link_h_fw
+  bne lfw_next
+  rep #$20 : .al
+  lda !$0004, x
+  cmp #!link_h_fw-1
+  beq lfw_hit
+  sep #$20 : .as
+lfw_next:
+  .as : .xl
+  rep #$20 : .al
+  txa
+  clc
+  adc #MENU_ENTRY_SIZE
+  tax
+  sep #$20 : .as
+  bra lfw_scan
+lfw_hit:
+  .al : .xl
+  lda #!LPOLICY_TEXT
+  sta !$000b, x
+  sep #$20 : .as
+  lda #^LPOLICY_TEXT
+  sta !$000d, x
+  ldx #!mtext_link_lpolupd
+  jsr c4_str
+  ldy #$0000
+lfw_cp:
+  .as : .xl
+  lda [print_src], y
+  beq lfw_end
+  tyx
+  sta !FW_ROWTXT, x
+  iny
+  cpy #28                   ; FW_ROWTXT: 32 B with the ellipsis and the NUL
+  bcc lfw_cp
+lfw_end:
+  .as : .xl
+  tyx
+  lda #$7f
+  sta !FW_ROWTXT, x
+  lda #$80
+  sta !FW_ROWTXT+1, x
+  lda #$00
+  sta !FW_ROWTXT+2, x
+lfw_out:
+  .as : .xl
+  rts
 
 ; lk_led_take: an answer in WF_ANS from a Link 0.7.0 or later: its LED into LK_LED and LK_LEDV and
 ; the LED row into LINK_TAB, after the rows link_row left (a firmware with NETBLK v1 has no
@@ -4582,6 +4648,9 @@ lgx_build:
   ldy #!LG_TAB+4
   lda #MENU_ENTRY_SIZE-1
   mvn $7e, $7e              ; the on / off row, into the submenu (Y past it)
+  sep #$20 : .as
+  jsr lgx_lb_take           ; the brightness row after it, a Link that has the level (Y past it)
+  rep #$20 : .al
   lda #MENU_ENTRY_SIZE-1
   ldx #!lgx_lgrow
   jsr lk_copy               ; the legend's row after it: its texts are bank $7E's, nothing to resolve
@@ -4598,6 +4667,43 @@ lgx_build:
   plx
   jmp lk_row_fix            ; its text and description
 lgx_out:
+  .as : .xl
+  rts
+
+; lgx_lb_take: Y = where the LED submenu's next row goes.  A Link with an LED driver (LK_LED 0/1) that
+; says LR_HC2_LEDBRIGHT in LROOM, with a level 1..WQ_LEDB_LEVELS in LR_LEDLVL: the level into LK_LBL and
+; LK_LBV, and the brightness row (lgx_lbrow) at Y, Y past it.  Any other Link: nothing (an older one
+; leaves LR_HCAPS2 at 0; a level of 0 = no LED driver).  .as/.xl, DB $7E.
+lgx_lb_take:
+  .as : .xl
+  lda !LK_LED
+  cmp #$02
+  bcs llb_out
+  rep #$20 : .al
+  lda @LROOM+LR_MAGIC
+  cmp #$524c                ; 'L','R'
+  sep #$20 : .as
+  bne llb_out
+  lda @LROOM+LR_HCAPS2
+  and #LR_HC2_LEDBRIGHT
+  beq llb_out
+  lda @LROOM+LR_LEDLVL
+  beq llb_out
+  cmp #WQ_LEDB_LEVELS+1
+  bcs llb_out
+  sta !LK_LBL
+  sta !LK_LBV
+  phy
+  rep #$20 : .al
+  lda #MENU_ENTRY_SIZE-1
+  ldx #!lgx_lbrow
+  jsr lk_copy               ; Y past the row
+  .as : .xl
+  plx                       ; the row
+  phy
+  jsr lk_row_fix            ; its text and description
+  ply
+llb_out:
   .as : .xl
   rts
 
@@ -6224,6 +6330,7 @@ lkc_none:
   rtl
 lkc_tab:
   .word !LK_LEDV, lkc_led
+  .word !LK_LBV, lkc_ledb
   .word !SV_V_SRC, lkc_src
   .word !SV_V_KEEP, lkc_keep
   .word !SV_V_SPD, lkc_spd
@@ -6287,6 +6394,55 @@ lkcl_none:
   lda #$04                  ; error blip
   sta @SFX_MAILBOX
   bra lkcl_out
+
+; the LED's brightness: WIFI_OP_LED_BRIGHT with the level picked; the row shows the level of the Link's
+; answer (its OK and its FAIL both carry it, after the 'Y'), not LROOM's, which may be published later
+lkc_ledb:
+  .as : .xl
+  lda !LK_LBV
+  cmp !LK_LBL
+  beq lkcb_out
+  sta @WIFI_BLK+WQ_REQ
+  lda #$00
+  sta @WIFI_BLK+WQ_REQ+1
+  ldx #!RA_SAVE
+  jsr lk_keep
+  ldx #!text_ra_asking
+  lda #WIFI_OP_LED_BRIGHT
+  ldy #480
+  jsr ra_ask
+  cmp #WFR_CANCEL
+  beq lkcb_back
+  cmp #WFR_NOANS
+  bne lkcb_ans
+  jsr ra_noans
+  bra lkcb_back
+lkcb_ans:
+  .as : .xl
+  pha
+  lda !WF_ANS+WQ_A_LEDB_MAGIC
+  cmp #$59                  ; 'Y': this op's answer
+  bne lkcb_lv
+  lda !WF_ANS+WQ_A_LEDB_LVL
+  beq lkcb_lv
+  cmp #WQ_LEDB_LEVELS+1
+  bcs lkcb_lv
+  sta !LK_LBL
+lkcb_lv:
+  .as : .xl
+  pla
+  cmp #WFR_OK
+  beq lkcb_back
+  jsr ra_fail
+lkcb_back:
+  .as : .xl
+  ldx #!RA_SAVE
+  jsr lk_back
+lkcb_out:
+  .as : .xl
+  lda !LK_LBL
+  sta !LK_LBV
+  rts
 
 ; Satellaview's Source: a new one closes the submenu (link_h_bsx sends it, bx_setsrc); the same
 ; one, or the "?" of a transmission the list does not have, nothing
@@ -6685,7 +6841,8 @@ lk_tab:
  .byt  ^mdesc_ra_row
  .byt  0,0,0
  .byt  0,0,0
- .byt  0,0,0
+ .word !(lpol_p_ra-1)
+ .byt  ^(lpol_p_ra-1)
  .byt  0
 
 ; RA_TAB
@@ -6718,8 +6875,8 @@ lk_ra:
  .byt  ^mdesc_ra_mode
  .byt  0,0,0
  .byt  0,0,0
- .word !(ra_grey_off-1)
- .byt  ^(ra_grey_off-1)
+ .word !(lpol_p_hc-1)
+ .byt  ^(lpol_p_hc-1)
  .byt  MTYPE_VALUE
  .word !mtext_rasound
  .byt  ^mtext_rasound
@@ -6769,7 +6926,8 @@ lk_garow:
  .byt  ^mdesc_ra_row
  .byt  0,0,0
  .byt  0,0,0
- .byt  0,0,0
+ .word !(lpol_p_ra-1)
+ .byt  ^(lpol_p_ra-1)
 
 ; RA_ACC: the title is written by ra_acc_show
 lk_acc:
@@ -6834,6 +6992,29 @@ lgx_subrow:
  .byt  0,0,0
  .byt  0,0,0
  .byt  0,0,0
+lgx_lbrow:
+ .byt  MTYPE_VALUE
+ .word !text_link_ledb
+ .byt  ^text_link_ledb
+ .word !kv_ledbright
+ .byt  ^kv_ledbright
+ .byt  OPTTYPE_KVBYTE
+ .word !LK_LBV
+ .byt  $7e
+ .word !mdesc_link_ledb
+ .byt  ^mdesc_link_ledb
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+; its values: the level the Link takes (here, not in kvdata.a65: $C1 is at its floor; the row only
+; ever shows with this bank in)
+kv_ledbright:
+.word $0001, !text_1 : .byt ^text_1
+.word $0002, !text_2 : .byt ^text_2
+.word $0003, !text_3 : .byt ^text_3
+.word $0004, !text_4 : .byt ^text_4
+.word $0005, !text_5 : .byt ^text_5
+.word $ffff
 lgx_lgrow:
  .byt  MTYPE_FUNC
  .word !LG_ROWTXT
@@ -6876,7 +7057,8 @@ lk_radiorow:
  .byt  ^mdesc_lk3_radio
  .byt  0,0,0
  .byt  0,0,0
- .byt  0,0,0
+ .word !(lpol_p_rd-1)
+ .byt  ^(lpol_p_rd-1)
 
 ; a station's row of the radio's list (rls_entry: its text is its record, in bank $FB)
 rls_t_row:
@@ -6906,7 +7088,8 @@ lk_bsxrow:
  .byt  ^mdesc_link_bsx
  .byt  0,0,0
  .byt  0,0,0
- .byt  0,0,0
+ .word !(lpol_p_bx-1)
+ .byt  ^(lpol_p_bx-1)
 
 ; the clock row (ck_row): a CFG byte, edited by show_menu like RA_TAB's Enabled row
 lk_clkrow:

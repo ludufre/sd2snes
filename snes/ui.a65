@@ -152,14 +152,34 @@ ui_call_greyout:
 ; need DB = 0; menu_edit_value calls in with DB = the bank of the table on screen, and a
 ; table read straight from the menu image ($C0: In-game Settings, BS-X, ...) made them read
 ; menu code as "a cover in flight" and finish it.  A is left as the caller had it.
+; Draining a request finishes it: cover_poll draws the browser's cover.  Every caller has a
+; window or a menu up (Y on a game, the main menu, a player...), and the cover's sprites sit in
+; front of the BG: the room code of Link Play's lobby came up under the box art when Y was
+; pressed while the cover was still loading.  A cover that this drain drew goes off again, the
+; way cover_menu_off hides it under a menu, and the browser asks for it again when it is back.
 ui_call_coversync:
   php
+  rep #$20 : .al
+  pha
   phb
   pea $0000
   plb
   plb
+  sep #$20 : .as
+  lda cover_loaded          ; a cover up before the drain is not this drain's
+  pha
   jsr cover_sync_before_cmd
+  sep #$20 : .as
+  pla
+  bne ucs_out
+  lda cover_loaded
+  beq ucs_out
+  jsr cover_menu_off
+ucs_out:
+  .as
   plb
+  rep #$20 : .al
+  pla
   plp
   rtl
 

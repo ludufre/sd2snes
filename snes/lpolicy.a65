@@ -1,0 +1,464 @@
+; ===========================================================================
+; lpolicy.a65 -- the sd2snes+ Link's policy in the menu (LPOLICY $FF5200, src/netblk.h: the
+; contract, which says who writes what).
+;
+; The Link writes the block when its operator's policy takes something away from its online
+; services (RetroAchievements, hardcore, Link Play rooms, the link cable, the cloud's saves, the
+; radio, the Satellaview broadcast, the cloud's patches) or has a message to give; the Link
+; refuses those itself.  The menu only says so:
+;   - the message: the block's text (already in the menu font's codes) in a popup that wraps it
+;     (lpol_popup: the description box's word wrap, desc_next_line / desc_render_line in
+;     menu.a65, inside the error popup's closed box, show_error_msg in filesel.a65).  The
+;     browser's loop at rest asks (lpol_idle): once per menu load and whenever the block's id
+;     changes with the menu running; UPDATE (this version withdrawn) every time, NOTICE and
+;     DISABLE only when the id is not the one the menu showed last (LPOLICY_ACK, the menu's
+;     word: written here when it shows one);
+;   - the rows of the features that are off are grey (the predicates lpol_p_*, which the rows
+;     built in WRAM carry; cosmetic, as every predicate) and A on one shows the message again
+;     and does nothing else (lpol_entry, the first act of show_menu's A).
+; Valid only with the host area's 'H','S' (NETBLK +448) and 'P','L' + LPOL_VERSION: the firmware
+; zeroes the magic where it zeroes the host area, so a block left by a Link that is gone is no
+; policy.  Nothing here writes the block but its ack.
+;
+; Bank $C0: reached from show_menu, the browser's loop and the predicates, with no bank to
+; check first; everything else here is reached by jsl or from this file.
+; ===========================================================================
+.link page $c0
+#include "memmap.i65"
+
+#define LPE_MENU_ADDR   $08         /* show_menu's w_menu_addr (menu.a65), lockstep with fmres.a65 LKE_MENU_ADDR */
+#define LPU_IW          52          /* the popup's wrap width: popup_fitw makes the box 56 wide */
+#define LPU_MAXL        6           /* lines at most: menu.a65's MAX_DESC_LINES, desc_ln_start/_len's size (data.a65) */
+
+; lpol_ok: carry SET = a policy in force ('H','S', 'P','L', LPOL_VERSION).  .as in and out, A
+; lost, X and Y kept, any DB / DP.
+lpol_ok:
+  .as
+  rep #$20 : .al
+  lda @NETBLK+NB_HOST_MAGIC
+  cmp #$5348                ; 'H','S'
+  bne lok_no
+  lda @LPOLICY
+  cmp #$4c50                ; 'P','L'
+  bne lok_no
+  sep #$20 : .as
+  lda @LPOLICY_VERSION
+  cmp #LPOL_VERSION
+  bne lok_no8
+  sec
+  rts
+lok_no:
+  .al
+  sep #$20 : .as
+lok_no8:
+  .as
+  clc
+  rts
+
+; lpol_pchk: A = LPOL_F_* bits of the low byte; carry SET = the policy has one of them off.
+; .as, A lost, X and Y kept, any DB / DP.  lpol_pchkf: the same by jsl.
+lpol_pchk:
+  .as
+  pha
+  jsr lpol_ok
+  pla
+  bcc lpc_out
+  and @LPOLICY_FEATURES
+  cmp #$01                  ; carry SET: some bit
+lpc_out:
+  .as
+  rts
+lpol_pchkf:
+  .as
+  jsr lpol_pchk
+  rtl
+
+; lpol_updf (jsl): carry SET = a policy in force that withdraws this version (LPOL_A_UPDATE;
+; link.a65 lpol_fwrow).  .as, A lost.
+lpol_updf:
+  .as
+  jsr lpol_ok
+  bcc luf_out
+  lda @LPOLICY_ACTION
+  cmp #LPOL_A_UPDATE
+  beq luf_out               ; (carry SET)
+  clc
+luf_out:
+  .as
+  rtl
+
+; ---------------------------------------------------------------------------
+; The greying predicates (show_menu menu_check_disabled_func rtl's to the address the row
+; holds + 1; .as, X = the row and DB its bank, both kept).  Each one opens with lda #<its bits>:
+; lpol_entry knows a row of a feature the policy can turn off by its predicate being one of
+; these, and takes the bits from there.  The ones of a row that already had a predicate ask the
+; policy first, then that one.  Keep every one between lpol_p_lo and lpol_p_hi.
+; ---------------------------------------------------------------------------
+lpol_p_lo:
+lpol_p_ra:                  ; RetroAchievements (link.a65: the Link submenu's row, the game options' group)
+  .as
+  lda #LPOL_F_RA
+  bra lpp_go
+lpol_p_rd:                  ; the Link submenu's Radio row
+  .as
+  lda #LPOL_F_RADIO
+  bra lpp_go
+lpol_p_bx:                  ; the Link submenu's Satellaview row
+  .as
+  lda #LPOL_F_BSX
+  bra lpp_go
+lpol_p_lp:                  ; "Play online..." in a game's context menu (room.a65)
+  .as
+  lda #LPOL_F_LINKPLAY
+  bra lpp_go
+lpol_p_gb:                  ; "Link cable..." in a Game Boy game's context menu (room.a65)
+  .as
+  lda #LPOL_F_GBLINK
+  bra lpp_go
+lpol_p_px:                  ; "Patches in the cloud..." (patches.a65)
+  .as
+  lda #LPOL_F_PATCHES
+  bra lpp_go
+lpol_p_cl:                  ; the Saves screen's "Delete from the cloud" (saves.a65)
+  .as
+  lda #LPOL_F_CLOUD
+lpp_go:
+  .as
+  jsr lpol_pchk
+  rtl
+lpol_p_hc:                  ; RetroAchievements' Mode (link.a65 RA_TAB, and the game options' copy)
+  .as
+  lda #LPOL_F_RA_HC
+  jsr lpol_pchk
+  bcs lpp_rtl
+  jmp @ra_grey_off
+lpol_p_lpg:                 ; the Link submenu's Link Play row (lpgames.a65)
+  .as
+  lda #LPOL_F_LINKPLAY
+  jsr lpol_pchk
+  bcs lpp_rtl
+  jmp @lpg_grey
+lpol_p_cr:                  ; the Saves screen's "Restore from the cloud..." (saves.a65, savescv.a65)
+  .as
+  lda #LPOL_F_CLOUD
+  jsr lpol_pchk
+  bcs lpp_rtl
+  jmp @svr_grey
+lpp_rtl:
+  rtl
+lpol_p_hi:
+
+; ---------------------------------------------------------------------------
+; lpol_entry: show_menu's A, before the parental lock (menu.a65): A = the row's type, Y = where
+; its target is in [w_menu_addr] (show_menu's DP).  A row whose predicate is one of the above,
+; with its feature off by the policy: the message, carry SET (show_menu goes back to its list).
+; All registers and widths kept.
+; ---------------------------------------------------------------------------
+lpol_entry:
+  php
+  rep #$30 : .al : .xl
+  pha
+  phx
+  phy
+  tya
+  clc
+  adc #$0010                ; the target is +4: the predicate +20
+  tay
+  lda [LPE_MENU_ADDR], y    ; its address - 1
+  tax
+  iny
+  iny
+  lda [LPE_MENU_ADDR], y
+  and #$00ff                ; its bank: this file's ($C0; snescom takes no #^label with A
+  cmp #$00c0                ;   16 bits wide)
+  bne lpe_go
+  inx                       ; the predicate itself
+  cpx #!lpol_p_lo
+  bcc lpe_go
+  cpx #!lpol_p_hi
+  bcs lpe_go
+  sep #$20 : .as
+  lda @$c00000, x           ; lda #<bits>
+  cmp #$a9
+  bne lpe_go8
+  lda @$c00001, x
+  jsr lpol_pchk
+  bcc lpe_go8
+  jsr lpol_refuse
+  rep #$30 : .al : .xl
+  ply
+  plx
+  pla
+  plp
+  sec
+  rtl
+lpe_go8:
+  .as
+  rep #$30 : .al : .xl
+lpe_go:
+  .al : .xl
+  ply
+  plx
+  pla
+  plp
+  clc
+  rtl
+
+; lpol_ask (jsl): A = LPOL_F_* bits; with one of them off by the policy, the message and carry
+; SET (refused); otherwise carry CLEAR.  For a line that is not a show_menu row (saves.a65's
+; "Delete all from the cloud...").  Widths kept, A lost.
+lpol_ask:
+  php
+  sep #$20 : .as
+  jsr lpol_pchk
+  bcc lpa_no
+  jsr lpol_refuse
+  plp
+  sec
+  rtl
+lpa_no:
+  .as
+  plp
+  clc
+  rtl
+
+; lpol_popf (jsl): the message, when a policy is in force (room.a65: a room the Link refused with
+; WQ_RM_R_POLICY).  Widths kept.
+lpol_popf:
+  php
+  sep #$20 : .as
+  jsr lpol_ok
+  bcc lpf_no
+  jsr lpol_popup
+lpf_no:
+  .as
+  plp
+  rtl
+
+; lpol_refuse: the error blip and the message.  Widths kept.
+lpol_refuse:
+  php
+  sep #$20 : .as
+  lda #$04                  ; error blip
+  sta @SFX_MAILBOX
+  jsr lpol_popup
+  plp
+  rts
+
+; ---------------------------------------------------------------------------
+; lpol_idle (jsl): the browser's loop at rest (filesel.a65 fileselloop).  The block's id not
+; the one seen in this menu load (lpol_seen, data.a65, zeroed at cold boot): UPDATE shows the
+; message, NOTICE and DISABLE when the id is not the menu's ack either, which then takes it.
+; No policy: lpol_seen = 0, so one that comes (back) counts as new.  Any widths in, kept.
+; ---------------------------------------------------------------------------
+lpol_idle:
+  php
+  sep #$20 : .as
+  jsr lpol_ok
+  bcc lpi_gone
+  rep #$20 : .al
+  lda @LPOLICY_ID
+  cmp @lpol_seen
+  beq lpi_out16
+  sta @lpol_seen
+  sep #$20 : .as
+  lda @LPOLICY_ACTION
+  beq lpi_out               ; LPOL_A_NONE: nothing to say
+  cmp #LPOL_A_UPDATE
+  beq lpi_show
+  rep #$20 : .al
+  lda @LPOLICY_ID
+  cmp @LPOLICY_ACK
+  beq lpi_out16
+  sta @LPOLICY_ACK          ; the menu's word: this one was shown
+  sep #$20 : .as
+lpi_show:
+  .as
+  jsr lpol_popup
+  bra lpi_out
+lpi_gone:
+  .as
+  rep #$20 : .al
+  lda #$0000
+  sta @lpol_seen
+lpi_out16:
+  .al
+  sep #$20 : .as
+lpi_out:
+  .as
+  plp
+  rtl
+
+; ---------------------------------------------------------------------------
+; lpol_popup: LPOLICY_TEXT in a closed box, word-wrapped (desc_next_line, at most
+; LPU_MAXL lines: a text longer than that is cut), a blank row above and below the lines,
+; centred; A / B / Start / Select close it.  An empty text: nothing.  The caller's window
+; geometry, the bar and the description box's wrap state are kept (show_menu goes on with
+; them).  Any widths / DB / DP in, kept.
+; ---------------------------------------------------------------------------
+lpol_popup:
+  php
+  phb
+  phd
+  sep #$20 : .as
+  rep #$10 : .xl
+  pea $0000
+  pld
+  lda #$7e
+  pha
+  plb
+  lda @LPOLICY_TEXT
+  cmp #$02                  ; 0 and 1 end a string
+  bcs lpu_go
+  jmp lpu_out
+lpu_go:
+  .as : .xl
+  lda !cover_loaded         ; the box art is OBJ, over any window
+  beq lpu_nocov
+  jsr cover_hide
+lpu_nocov:
+  .as : .xl
+  rep #$20 : .al
+  lda !window_x             ; window_x / _y, _w / _h
+  pha
+  lda !window_w
+  pha
+  lda !desc_iw
+  pha
+  lda !desc_box_y           ; desc_box_y / desc_box_x
+  pha
+  sep #$20 : .as
+  lda !bar_xl
+  pha
+  lda !bar_yl
+  pha
+  lda !bar_wl
+  pha
+  lda #$ff                  ; the bar off the screen (as show_error_msg)
+  sta !bar_xl
+  sta !bar_yl
+  sta !bar_wl
+; the lines
+  lda #^LPOLICY_TEXT
+  sta !desc_ptr+2
+  rep #$20 : .al
+  lda #!LPOLICY_TEXT
+  sta !desc_ptr
+  lda #LPU_IW
+  sta !desc_iw
+  stz !dl_idx
+  stz !desc_maxllen
+  sep #$20 : .as
+  stz !nlines
+lpu_wrap:
+  .as : .xl
+  rep #$30 : .al : .xl
+  jsr desc_next_line        ; dl_start, dl_llen, dl_eos
+  sep #$20 : .as
+  lda !nlines
+  rep #$20 : .al
+  and #$00ff
+  asl
+  tax
+  lda !dl_start
+  sta !desc_ln_start, x
+  lda !dl_llen
+  sta !desc_ln_len, x
+  cmp !desc_maxllen
+  bcc lpu_nmax
+  sta !desc_maxllen
+lpu_nmax:
+  .al : .xl
+  sep #$20 : .as
+  inc !nlines
+  lda !dl_eos
+  bne lpu_box
+  lda !nlines
+  cmp #LPU_MAXL
+  bcc lpu_wrap
+; the box: as wide as the longest line (popup_fitw), the lines + 4 high, centred on row 18
+lpu_box:
+  .as : .xl
+  lda !desc_maxllen
+  jsr popup_fitw            ; window_w, window_x
+  lda !nlines
+  clc
+  adc #$04
+  sta !window_h
+  lsr
+  eor #$ff                  ; 18 - h / 2
+  sec
+  adc #18
+  sta !window_y
+  lda #^zero                ; empty title: a closed top border
+  sta !window_tbank
+  ldx #!zero
+  stx !window_taddr
+  jsr push_window
+  jsr draw_window
+  sep #$20 : .as
+  rep #$10 : .xl
+  lda !window_x
+  sta !desc_box_x           ; desc_render_line: column desc_box_x + 2,
+  lda !window_y
+  inc
+  sta !desc_box_y           ;   row desc_box_y + 1 + desc_li
+  stz !desc_li
+lpu_line:
+  .as : .xl
+  lda !desc_li
+  cmp !nlines
+  bcs lpu_wait
+  rep #$20 : .al
+  and #$00ff
+  asl
+  tax
+  lda !desc_ln_start, x
+  sta !dl_start
+  lda !desc_ln_len, x
+  sta !dl_llen
+  sep #$20 : .as
+  jsr desc_render_line
+  sep #$20 : .as
+  rep #$10 : .xl
+  inc !desc_li
+  bra lpu_line
+lpu_wait:
+  .as : .xl
+  jsl @bgx_loop_gate        ; the scrolling background composes while the box waits
+  lda isr_done
+  beq lpu_wait
+  stz isr_done
+  jsr printtime
+  jsr read_pad
+  lda pad_a
+  ora pad_b
+  ora pad_start
+  ora pad_select
+  beq lpu_wait
+  jsr snd_fx_back
+  jsr pop_window
+  sep #$20 : .as
+  rep #$10 : .xl
+  pla
+  sta !bar_wl
+  pla
+  sta !bar_yl
+  pla
+  sta !bar_xl
+  rep #$20 : .al
+  pla
+  sta !desc_box_y
+  pla
+  sta !desc_iw
+  pla
+  sta !window_w
+  pla
+  sta !window_x
+  sep #$20 : .as
+lpu_out:
+  .as
+  pld
+  plb
+  plp
+  rts

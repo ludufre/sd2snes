@@ -1273,6 +1273,10 @@ text_link_nodev         .byt "sd2snes+ Link not found", 0
 mtext_lk3_clock        .byt "Set clock via Link", 0
 mdesc_lk3_clock        .byt "Date and time from the internet at power-on", 0
 mdesc_link_led          .byt "The light on the sd2snes+ Link: A turns it on or off, and the Link keeps the choice", 0
+; Settings > Link > LED > the brightness row, between "Enable LED" and the legend (link.a65 lgx_lb_take: a Link with
+; LR_HC2_LEDBRIGHT in LROOM); its values are text_1..text_5 (kv_ledbright)
+text_link_ledb          .byt "LED brightness", 0
+mdesc_link_ledb         .byt "How bright the light on the sd2snes+ Link is: 1 the dimmest, 5 full, 3 as it comes. The Link keeps the choice", 0
 ; Settings > Link > the Wi-Fi row's description, after its own text, with a Link 0.26.0 or later that
 ; measured its NAT (link.a65 lk_nat_desc): "<mdesc_link_natwifi>. NAT: <type>", for an open one how
 ; the Link opened its port, and CGNAT.  mdesc_link_natwifi is a short form of mdesc_wifi_row: with
@@ -1295,14 +1299,17 @@ text_link_nat_cgnat     .byt ", CGNAT", 0
 text_link_cl            .byt "Cloud account", 0
 text_link_cl_as         .byt "Paired as", 0
 text_link_cl_open       .byt "Open this page and type the code:", 0
-text_link_cl_url        .byt "sd2snes.ludufre.com/gamesdb/devices", 0
+text_link_cl_url        .byt "sd2snes.ludufre.com/account/devices", 0
 text_link_cl_expired    .byt "The code expired", 0
 text_link_cl_ask        .byt "Unpair this cloud account?", 0
 mdesc_link_cl           .byt "Your account at sd2snes.ludufre.com, where the Link keeps the saves: A pairs the Link with it, or unpairs it", 0
 ; Settings > Link > Radio (link.a65, radio.h): the row and its description, the screen (48 columns)
 ; and what it says: the title of the window, the Link's and the cartridge's states, the buffer's label, the keys
 mtext_link_radio        .byt "Radio", 0
-mdesc_lk3_radio        .byt "Internet radio through the sd2snes+ Link: the stations come from the GameDB, the Link downloads the stream and the cartridge plays it", 0
+; Settings > Link: the Firmware updates row while the Link's policy withdraws this version (link.a65 lpol_fwrow;
+; the row's description is then the policy's own text, written by the Link)
+mtext_link_lpolupd      .byt "Update required", 0
+mdesc_lk3_radio        .byt "Internet radio through the sd2snes+ Link: the stations come from the GamesDB, the Link downloads the stream and the cartridge plays it", 0
 text_link_radio_title   .byt "Radio", 0
 text_link_radio_wait    .byt "Waiting for the Link...", 0
 text_link_radio_conn    .byt "Connecting...", 0
@@ -1325,7 +1332,7 @@ mdesc_link_bsx          .byt "Satellaview broadcasts through the sd2snes+ Link",
 text_link_bsx_src       .byt "Source", 0
 text_link_bsx_card      .byt "Card", 0
 mdesc_lk3_bsxcard       .byt "Saved on the card", 0
-mdesc_link_bsx_src      .byt "A GameDB transmission, or /sd2snes/bsx/ on the card (offline). It applies at the next start of the Town", 0
+mdesc_link_bsx_src      .byt "A GamesDB transmission, or /sd2snes/bsx/ on the card (offline). It applies at the next start of the Town", 0
 text_link_bsx_st        .byt " ", 129, "Status", 0
 mdesc_link_bsxst        .byt "Whether the chosen transmission is on the air now", 0
 text_link_bsx_on        .byt "Online", 0
@@ -1465,6 +1472,8 @@ text_rx_lp_on           .byt "On the card: A plays it online", 0
 text_rx_lp_off          .byt "Not on the card", 0
 text_rx_lp_chk          .byt "Looking for it on the card", 127, 128, 0
 text_link_rm_r34        .byt "This game is not on the card any more", 0
+; the room's reason 37, WQ_RM_R_POLICY (room.a65 rm_reason_pop: then the policy's own text, lpolicy.a65)
+text_link_rm_r37        .byt "Turned off by the Link's server", 0
 ; The Game Boy link cable of a Game Boy game's context menu (room.a65's row, gblink.a65): its title,
 ; the row with the ellipsis (mtext_link_gblx, described by mdesc_link_gbl), Local: host / Local:
 ; connect and their descriptions, the address popup (mdesc_link_gbl_myaddr), the row that turns a

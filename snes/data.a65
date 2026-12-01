@@ -779,5 +779,7 @@ mm_tab
   .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
   .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
 mm_txt          .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 ; its Link row's text, "Link" and the ellipsis
+lpol_seen       .word 0    ; the id of the Link's policy (LPOLICY_ID) this menu load looked at last, 0 = none
+                           ;   (lpolicy.a65 lpol_idle). Zeroed at cold boot (main.a65): a gate, never $55
 
 _END            .byt 0

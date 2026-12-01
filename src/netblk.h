@@ -1265,7 +1265,10 @@
                                for elsewhere (the Link's web page, its API) and waits for the menu's
                                indexing screen; LR_RIX_RUN = a walk (or its CRC32 reads) runs with
                                that screen up; 0 = none (WIFI_OP_ROMIDX, "the index's screen")
-     +86  10  0
+     +86   1  LR_HCAPS2        host: LR_HC2_*, a second byte of what the host does (0 = an older host)
+     +87   1  LR_LEDLVL        host (with LR_HC2_LEDBRIGHT): the LED's brightness level, 1..WQ_LEDB_LEVELS;
+                               0 = no LED driver
+     +88   8  0
      +96   1  LR_SEEN          menu: the LR_RES_GEN it has shown the user
      +97   1  LR_POLICY        menu: the policy the user chose (the row's own byte)
      +98   1  LR_RIXSEEN       menu: the LR_GEN of the last LR_RIX_WANT its browser opened the
@@ -1395,6 +1398,42 @@
    about, +9 is GF_READY and +10 'C','R'.  An older firmware leaves the bytes as they were (zeros, or
    anything): no such match, and the host looks the game up by its CRC32 alone.  The menu never
    reads it.
+   LPOLICY.  SRAM_LPOLICY_ADDR ($FF5200), LPOLICY_SIZE (256) B, BSRAM: what the host's online
+   services may do, as its operator's policy says (a server the host reads), and the message the menu
+   shows about it.  The host decides and enforces: it refuses itself what a policy turns off (its
+   RetroAchievements, rooms, cloud, radio, ...); the block only tells the cartridge, so the menu can say
+   why and the firmware does not lock a game down for a hardcore mode the host will not play.  The
+   policy only takes away: it never turns on what the user turned off, never stops a game from being
+   loaded or played, and never touches the updates (the host's own, the cartridge's).
+     +0   2  'P','L'   (LPOL_MAGIC0/1) a policy is in force; written last
+     +2   1  LPOL_VERSION (1), the layout
+     +3   1  action    LPOL_A_*: the strongest in force.  NOTICE = a message, nothing off; DISABLE =
+                       the features of +6 are off; UPDATE = this host's or this cartridge's version is
+                       withdrawn: every online feature is off (+6 = LPOL_F_ALL) until it is updated
+     +4   2  id        u16 LE, never 0: changes whenever what the user would see changes (action,
+                       features, text)
+     +6   2  features  u16 LE, LPOL_F_*: what is off
+     +8   1  counter   the host adds one at every write of the block
+     +9   1  reserved, 0
+     +10  2  ack       u16 LE: the id of the last message the menu showed (the MENU's: see below)
+     +12  4  reserved, 0
+     +16 240 text      the message, in the menu font's codes, NUL-terminated, in the language the menu
+                       said last (WQ_REQ_LANG; English for Japanese and Chinese, as LINKTXT), the
+                       whole of it (the host's own sentence and its operator's, if any): the menu wraps
+   The host writes +2..+9 and +12..+255 first and the magic last; +10 only in its first write after it
+   finds the cartridge (the ack it kept from an earlier read, 0 if none), never after: from then on +10
+   is the menu's.  It writes again whenever the policy, the menu's language or the cartridge changes,
+   and with its host area.  No policy, or one that takes nothing away and says nothing: magic 0.
+   Valid only while the host area (NETBLK +448) says 'H','S': the firmware zeroes the magic where it
+   zeroes the host area (at boot, and when the host goes quiet in the menu), so a block left by a host
+   that is gone is never read as a policy.  The menu: with the magic and LPOL_VERSION, at every menu
+   load and whenever it changes while the menu runs, shows the text in a window, for UPDATE at every
+   menu load, for NOTICE and DISABLE only when id != ack, and then writes the id at +10; it greys the
+   rows of the features that are off (cosmetic: the host refuses them anyway), and a greyed row's
+   activation shows the text again.  The firmware: at a game load, with CONFIG_RA_SNAP (ra_snap_reset,
+   cheat.c), LPOL_F_RA reads as RetroAchievements off for that game and LPOL_F_RA_HC as softcore (no
+   lock down).  It never writes the block but its magic.  An older firmware or menu ignores the block;
+   an older host writes none (magic 0, or zeroed as above).
    RALIST.  SRAM_RALIST_ADDR ($DE0000), RALIST_SIZE (one bank), PSRAM: the RetroAchievements list of
    the game running, published by the HOST (which holds the set and evaluates it) for the in-game
    menu's achievements screen.  Valid in GAME mode only.  A firmware that reserves the bank says so
@@ -1635,6 +1674,35 @@ _Static_assert(WQ_A_RG_CRC + 8 == WQ_A_RG_TICK && WQ_A_RG_TICK < WQ_A_RG_TEXT, "
 #define GF_PATH             16        /* the file's path, NUL-terminated */
 #define GF_PATH_LEN         256       /* with its NUL */
 #define GIFILE_SIZE         (GF_PATH + GF_PATH_LEN)
+/* LPOLICY (SRAM_LPOLICY_ADDR): the host's policy and its message */
+#define LPOLICY_SIZE        256
+#define LPOL_MAGIC0         'P'
+#define LPOL_MAGIC1         'L'
+#define LPOL_VERSION        1
+#define LPOL_O_MAGIC        0
+#define LPOL_O_VERSION      2
+#define LPOL_O_ACTION       3
+#define LPOL_O_ID           4         /* u16 LE */
+#define LPOL_O_FEATURES     6         /* u16 LE, LPOL_F_* */
+#define LPOL_O_COUNTER      8
+#define LPOL_O_ACK          10        /* u16 LE, the menu's */
+#define LPOL_O_TEXT         16
+#define LPOL_TEXT_LEN       240       /* with its NUL */
+#define LPOL_A_NONE         0
+#define LPOL_A_NOTICE       1
+#define LPOL_A_DISABLE      2
+#define LPOL_A_UPDATE       3
+#define LPOL_F_RA           0x0001    /* RetroAchievements */
+#define LPOL_F_RA_HC        0x0002    /* RetroAchievements hardcore (softcore stays) */
+#define LPOL_F_LINKPLAY     0x0004    /* Link Play rooms */
+#define LPOL_F_GBLINK       0x0008    /* the Game Boy link cable over the network */
+#define LPOL_F_CLOUD        0x0010    /* the cloud's saves (backup, the Saves screen's cloud column) */
+#define LPOL_F_RADIO        0x0020    /* internet radio */
+#define LPOL_F_BSX          0x0040    /* the Satellaview broadcast from the network */
+#define LPOL_F_PATCHES      0x0080    /* patches from the cloud */
+#define LPOL_F_PRESENCE     0x0100    /* the presence report (Discord) */
+#define LPOL_F_ALL          0xFFFF    /* with LPOL_A_UPDATE: bits a host does not know yet are off too */
+_Static_assert(LPOL_O_TEXT + LPOL_TEXT_LEN == LPOLICY_SIZE, "LPOLICY's text ends the block");
 #define WQ_A_LED            88        /* hosts >= 0.7.0, every answer but a scan's: 0 off, 1 on, $FF no driver */
 #define WQ_A_CLOUD          89        /* hosts >= 0.8.0, every answer but a scan's: WQ_CLOUD_* */
 #define WQ_A_CLOUD_CODE     90        /* char[8] NUL: the pairing code (state WQ_CLOUD_PAIRING) */
@@ -1898,6 +1966,15 @@ _Static_assert(WQ_A_GBL_CODE + WQ_GBL_CODE_LEN <= WQ_A_GBL_HOST && WQ_A_GBL_HOST
 #define WIFI_OP_GBL_SET     25        /* choose its mode (WQ_REQ_GBL_*) */
 #define WIFI_OP_RESTART     38        /* restart the host, its power only (a host 0.34.0 or later) */
 #define WIFI_OP_ROMIDX      39        /* the host's ROM index of the card (WQ_REQ_RIX_CMD): its state, a walk, a cancel */
+/* the LED's brightness from the menu (a host with LR_HC2_LEDBRIGHT) */
+#define WIFI_OP_LED_BRIGHT  44        /* WQ_REQ_LEDB_LVL: 1..WQ_LEDB_LEVELS = store that level, 0 = read it */
+#define WQ_REQ_LEDB_LVL     2         /* block offset of the request's level (WQ_REQ + 0) */
+#define WQ_LEDB_LEVELS      5
+#define WQ_A_LEDB_MAGIC     52        /* 'Y', in an OK and in a FAIL */
+#define WQ_A_LEDB_LVL       53        /* the level now, 1..WQ_LEDB_LEVELS (0 = no LED driver) */
+#define WQ_A_LEDB_N         54        /* WQ_LEDB_LEVELS */
+#define WQ_A_LEDB_RAW       55        /* the brightness now, 1..255 */
+#define WQ_A_LEDB_PCT       56        /* ... in percent, 1..100 */
 
 #define WIFI_ST_NONE        0         /* nothing answered yet */
 #define WIFI_ST_BUSY        1
@@ -2085,7 +2162,10 @@ _Static_assert(WQ_A_BSX_ORIG + WQ_A_BSX_VAL_LEN < WQ_A_BSX_LIST, "the speed row'
                                          its menu has) */
 #define WQ_RM_R_VIDEO       36        /* Link Play: the two consoles have different video standards (PAL and NTSC,
                                          NB_CAP2_PAL) */
-#define WQ_RM_R_LAST        36
+#define WQ_RM_R_POLICY      37        /* Link Play and the link cable: the host refused the room because its operator's
+                                         policy turned the feature off, or wants the host or the cartridge updated
+                                         (LPOLICY: its text says which) */
+#define WQ_RM_R_LAST        37
 #define WQ_RM_R_UNKNOWN     WQ_GBL_R_UNKNOWN   /* 255: a reason the host has no code for */
 _Static_assert(WQ_REQ_GBL_CODE + WQ_GBL_CODE_LEN <= WQ_REQ_RM_KIND && WQ_REQ_RM_POLICY < WQ_REQ_RM_CRC
                && WQ_REQ_RM_CRC + WQ_RM_CRC_LEN <= WQ_REQ_RM_FLAGS && WQ_REQ_RM_FLAGS < WQ_REQ_PASS,
@@ -2438,6 +2518,10 @@ _Static_assert(CVL_RECS + (long)CV_MAX * CVR_SIZEOF <= CLOUDVER_SIZE, "CLOUDVER 
 #define LR_HC_TZ            0x40      /* ... it answers WIFI_OP_TZ_LIST / WIFI_OP_TZ_SET (the time zone) */
 #define LR_HC_ROMIDX        0x80      /* ... it keeps a ROM index of the card: WIFI_OP_ROMIDX, WQ_LPGF_CARD, WQ_RM_RF_BYCRC */
 #define LR_RIX              85        /* host: LR_RIX_*, its index job and the menu's indexing screen */
+#define LR_HCAPS2           86        /* host: LR_HC2_*, more of what the host does (0 = an older host) */
+#define LR_LEDLVL           87        /* host, with LR_HC2_LEDBRIGHT: the LED's brightness level, 1..WQ_LEDB_LEVELS; 0 = no LED driver */
+#define LR_HC2_FRIENDS      0x01      /* LR_HCAPS2: reserved for the friends list (not yet) */
+#define LR_HC2_LEDBRIGHT    0x02      /* ... it answers WIFI_OP_LED_BRIGHT and keeps LR_LEDLVL */
 #define LR_RIX_WANT         1         /* a walk asked for by the web page / the API waits for the menu's screen */
 #define LR_RIX_RUN          2         /* the walk (or its CRC32 reads) runs, the screen up */
 #define LR_G_OK             1
@@ -2449,7 +2533,7 @@ _Static_assert(CVL_RECS + (long)CV_MAX * CVR_SIZEOF <= CLOUDVER_SIZE, "CLOUDVER 
 #define LR_GF_PATCH         0x01      /* the list entry carries a patch */
 _Static_assert(LR_POLICY_NOW + 1 == LR_HCAPS && LR_HCAPS + 1 == LR_CODE, "LROOM's host capabilities sit between the policy and the code");
 _Static_assert(LR_CODE + WQ_GBL_CODE_LEN == LR_PEER && LR_PEER + WQ_A_GBL_PEER_LEN == LR_PEERHW
-               && LR_PEERHW + WQ_RM_PEERHW_LEN == LR_RES_GEN && LR_RES_KIND < LR_RIX && LR_RIX < LR_HOST_LEN
+               && LR_PEERHW + WQ_RM_PEERHW_LEN == LR_RES_GEN && LR_RES_KIND < LR_RIX && LR_RIX < LR_HCAPS2 && LR_LEDLVL < LR_HOST_LEN
                && LR_SEEN == LR_HOST_LEN
                && LR_POLICY < LR_RIXSEEN && LR_RIXSEEN < LR_G_RES && LR_G_RES + LR_G_LEN == LR_PATH && LR_PATH + LR_PATH_LEN <= LROOM_SIZE,
                "LROOM's fields overlap");

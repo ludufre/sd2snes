@@ -5,7 +5,8 @@
    menu's request of a Link Play room or list, never per command), nb_cap2_pal /
    netblk_pal_refresh / netblk_room_game / netblk_wifi_req (NB_CAP2_PAL: the ROM's region in pair
    mode, the menu's $213F reading otherwise, published before the room's request; and equal to the
-   standard the load then gives the game, memory.c load_set_features, for every user setting).
+   standard the load then gives the game, memory.c load_set_features, for every user setting), and
+   LPOLICY's magic (netblk_init and netblk_host_watch zero +0..+1 and never the menu's ack at +10).
    Everything netblk.c calls is a stub below over a 16 MB PSRAM/BSRAM array; the headers it includes
    are the real ones (copied to build/netblk) except the hardware's (shim_netblk/). */
 #include <stdio.h>
@@ -89,7 +90,8 @@ static enum cicstates cic_now = CIC_OK; static int cic_looks;
 enum cicstates get_cic_state(void) { cic_looks++; return cic_now; }
 tick_t host_ticks;
 void sleep_ms(unsigned int ms) { (void)ms; }
-unsigned int usbint_last_heard(void) { return 0; }
+static unsigned int heard;                      /* usbint_last_heard: the last USB command, 0 = none since boot */
+unsigned int usbint_last_heard(void) { return heard; }
 int usbint_cmd_pending(void) { return 0; }
 int usbint_handler_mem(void) { return 0; }
 const char *path_leaf(const char *p) { const char *s = strrchr(p, '/'); return s ? s + 1 : p; }
@@ -358,6 +360,46 @@ static void t_pal(void) {
         }
 }
 
+/* LPOLICY (netblk.h): the firmware zeroes its magic where it zeroes the host area, at boot and
+   when the host goes quiet in the menu, and leaves the rest -- the menu's ack (+10) above all. */
+static void lpol_put(void) {
+  uint8_t b[LPOLICY_SIZE];
+  memset(b, 0x5a, sizeof(b));
+  b[LPOL_O_MAGIC] = LPOL_MAGIC0; b[LPOL_O_MAGIC + 1] = LPOL_MAGIC1;
+  b[LPOL_O_VERSION] = LPOL_VERSION; b[LPOL_O_ACTION] = LPOL_A_NOTICE;
+  b[LPOL_O_ACK] = 0x34; b[LPOL_O_ACK + 1] = 0x12;
+  sram_writeblock(b, SRAM_LPOLICY_ADDR, sizeof(b));
+}
+static int lpol_rest_kept(void) {               /* +2..+255 as lpol_put left them */
+  uint8_t b[LPOLICY_SIZE];
+  sram_readblock(b, SRAM_LPOLICY_ADDR, sizeof(b));
+  if(b[LPOL_O_VERSION] != LPOL_VERSION || b[LPOL_O_ACTION] != LPOL_A_NOTICE) return 0;
+  if(b[LPOL_O_ACK] != 0x34 || b[LPOL_O_ACK + 1] != 0x12) return 0;
+  for(int i = LPOL_O_ACK + 2; i < LPOLICY_SIZE; i++) if(b[i] != 0x5a) return 0;
+  return b[LPOL_O_ACTION + 1] == 0x5a;
+}
+static void t_lpolicy(void) {
+  uint8_t hs[] = { 'H', 'S', NB_HS_VERSION };
+  lpol_put();
+  netblk_init();
+  CHECK(sram_readshort(SRAM_LPOLICY_ADDR) == 0);
+  CHECK(lpol_rest_kept());
+  CHECK(sram_readshort(SRAM_LPOLICY_ADDR + LPOL_O_ACK) == 0x1234);
+  /* a host that talks: the block stays */
+  lpol_put();
+  sram_writeblock(hs, NB(NB_HOST + NB_HS_MAGIC), sizeof(hs));
+  host_ticks = 1000; heard = 999;
+  netblk_host_watch();
+  CHECK(sram_readshort(SRAM_LPOLICY_ADDR) == (LPOL_MAGIC0 | LPOL_MAGIC1 << 8));
+  /* ... and goes quiet: the magic goes with the host area, the ack stays */
+  host_ticks = heard + MS_TO_TICKS(NB_HOST_SILENT_MS) + 1;
+  netblk_host_watch();
+  CHECK(sram_readshort(NB(NB_HOST + NB_HS_MAGIC)) == 0);
+  CHECK(sram_readshort(SRAM_LPOLICY_ADDR) == 0);
+  CHECK(lpol_rest_kept());
+  heard = 0; host_ticks = 0;
+}
+
 int main(void) {
 #ifdef CONFIG_MK2
   int mk2 = 1;
@@ -370,6 +412,7 @@ int main(void) {
   t_core(mk2);
   t_lpgsu(mk2);
   t_pal();
+  t_lpolicy();
   if(fails) { printf("netblk %s: %d check(s) failed\n", mk2 ? "mk2" : "mk3", fails); return 1; }
   printf("netblk %s: all ok\n", mk2 ? "mk2" : "mk3");
   return 0;

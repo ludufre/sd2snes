@@ -293,9 +293,8 @@
 #define GBX_TAB                     $7EE5D0    /* 224 B: the submenu (4 + 6 x 23 + 1 = 143 B: Create, Join, Connection, Local: host, Local: connect, Off) */
 #define PX_VARS                     $7EE6B0    /* 112 B: the cloud patches screens' state (patches.a65 PX_*) */
 /* Main menu > Link > LED (link.a65 lgx_build, a Link with the LED's legend): the submenu, the on / off
-   row and the legend's (4 + 2 x 23 + 1 = 51 B) */
-#define LG_TAB                      $7EE720    /* 64 B */
-/* $7EE760-$7EE76F: free (the link cable screen of Main menu > Link had its rows' texts at $7EE720-$7EE76F) */
+   row, the brightness row of a Link with LR_HC2_LEDBRIGHT, and the legend's (4 + 3 x 23 + 1 = 74 B) */
+#define LG_TAB                      $7EE720    /* 80 B ($7EE720-$7EE76F) */
 #define GL_VARS                     $7EE770    /* 32 B: the state (gblink.a65 GL_*) */
 #define GL_HOST                     $7EE790    /* 64 B: the address of the answer (WQ_A_GBL_HOST), and of a local-connect request (room.a65 RM_HOST) */
 /* The online rooms (room.a65): the submenu's table, a line being composed, the state.  The copy of the
@@ -1238,6 +1237,15 @@
 #define WIFI_OP_LED                 11   /* WQ_REQ+0 = 0 the Link's LED off, 1 on */
 #define WIFI_OP_RESTART             38   /* restart the Link, its power only (a Link 0.34.0 or later): OK, or WIFI_ST_HOSTBUSY while it writes */
 #define WIFI_OP_ROMIDX              39   /* the Link's ROM index of the card (src/netblk.h): its state, a walk, a cancel (a Link with LR_HC_ROMIDX) */
+/* 40-43: reserved for the friends list ops */
+#define WIFI_OP_LED_BRIGHT          44   /* WQ_REQ_LEDB_LVL: 1..WQ_LEDB_LEVELS stores that level, 0 reads it (a Link with LR_HC2_LEDBRIGHT) */
+#define WQ_REQ_LEDB_LVL             2    /* = WQ_REQ+0: the level asked for */
+#define WQ_LEDB_LEVELS              5
+#define WQ_A_LEDB_MAGIC             52   /* its answer: 'Y' in an OK and in a FAIL (a FAIL without it = a Link without the op) */
+#define WQ_A_LEDB_LVL               53   /* the level now, 1..WQ_LEDB_LEVELS (0 = no LED driver) */
+#define WQ_A_LEDB_N                 54   /* WQ_LEDB_LEVELS */
+#define WQ_A_LEDB_RAW               55   /* the brightness now, 1..255 */
+#define WQ_A_LEDB_PCT               56   /* ... in percent, 1..100 */
 #define WQ_REQ_RIX_CMD              2    /* WQ_RIX_CMD_* */
 #define WQ_RIX_CMD_STATUS           0
 #define WQ_RIX_CMD_BUILD            1
@@ -1552,6 +1560,10 @@
 #define LR_RIX                      85   /* LR_RIX_*: the Link's index job and the menu's indexing screen (src/netblk.h) */
 #define LR_RIX_WANT                 1    /* a walk asked for on the Link's web page waits for the indexing screen */
 #define LR_RIX_RUN                  2    /* the walk runs, the screen up */
+#define LR_HCAPS2                   86   /* LR_HC2_*: more of what the Link does (0 = an older Link) (src/netblk.h) */
+#define LR_LEDLVL                   87   /* with LR_HC2_LEDBRIGHT: the LED brightness level, 1..WQ_LEDB_LEVELS; 0 = no LED driver */
+#define LR_HC2_FRIENDS              $01  /* LR_HCAPS2: reserved for the friends list (not yet) */
+#define LR_HC2_LEDBRIGHT            $02  /* LR_HCAPS2: the Link answers WIFI_OP_LED_BRIGHT and keeps LR_LEDLVL */
 #define LR_RIXSEEN                  98   /* MENU: the LR_GEN of the last LR_RIX_WANT the browser opened the indexing screen for (fmres.a65 rx_idle_gate) */
 #define RM_BYCRC                    $7ED960 /* room.a65: 1 = the room is for the Link Play list's entry in RM_CRC (WQ_RM_RF_BYCRC, rm_h_bycrc); any other value = a file of the browser */
 #define LR_HOST_LEN                 96   /* +0..+95: the Link's */
@@ -1922,7 +1934,8 @@
 #define WQ_RM_R_NOROM               34   /* WQ_RM_RF_BYCRC: the card has no file of that crc (any more) */
 #define WQ_RM_R_CARTFW              35   /* the cartridge's firmware (or a core file on its card) is too old for this game */
 #define WQ_RM_R_VIDEO               36   /* the two consoles have different video standards (PAL and NTSC) */
-#define WQ_RM_R_LAST                36
+#define WQ_RM_R_POLICY              37   /* the Link's policy turned the feature off, or wants an update (LPOLICY's text says which) */
+#define WQ_RM_R_LAST                37
 #define WQ_RM_R_UNKNOWN             255  /* = WQ_GBL_R_UNKNOWN: a reason the Link has no code for */
 /* $FF43F8..$FF43FF: RA_SFX (src/netblk.h), the RetroAchievements unlock sound's mailbox between the Link and
    the firmware; the menu never touches it.  Lockstep with SRAM_RA_SFX_ADDR in src/memmap.h (a reservation). */
@@ -2045,6 +2058,29 @@
 #define MSUPACK_NAMES               $DA8100
 
 #define IPS_LIST                    $FF5000  /* count + flags, SNES-writable */
+/* $FF5200..$FF52FF: LPOLICY, 256 B (src/netblk.h, the contract; SRAM_LPOLICY_ADDR in src/link_abi.h): the Link's
+   policy and its message. The Link writes it; the menu reads it and writes only LPOLICY_ACK (valid only with the
+   host area's 'H','S' and the magic 'P','L') */
+#define LPOLICY                     $FF5200
+#define LPOLICY_VERSION             $FF5202  /* LPOL_VERSION (1) */
+#define LPOLICY_ACTION              $FF5203  /* LPOL_A_*: 0 none, 1 notice, 2 disable, 3 update */
+#define LPOLICY_ID                  $FF5204  /* u16, never 0 */
+#define LPOLICY_FEATURES            $FF5206  /* u16, LPOL_F_* off */
+#define LPOLICY_ACK                 $FF520A  /* u16, the menu's: the id it showed last */
+#define LPOLICY_TEXT                $FF5210  /* 240 B, menu font codes, NUL-terminated */
+#define LPOL_VERSION                1
+#define LPOL_A_NOTICE               1
+#define LPOL_A_DISABLE              2
+#define LPOL_A_UPDATE               3
+#define LPOL_F_RA                   $0001
+#define LPOL_F_RA_HC                $0002
+#define LPOL_F_LINKPLAY             $0004
+#define LPOL_F_GBLINK               $0008
+#define LPOL_F_CLOUD                $0010
+#define LPOL_F_RADIO                $0020
+#define LPOL_F_BSX                  $0040
+#define LPOL_F_PATCHES              $0080
+#define LPOL_F_PRESENCE             $0100
 /* $FF5E00-$FF5F0F: GIFILE, the firmware's and the Link's (SRAM_GIFILE_ADDR, src/memmap.h): the menu never touches it */
 #define IPS_TEXT                    $D90000  /* names + paths, SNES read-only */
 #define IPS_FLAGS_BASE              16       /* offset of the per-patch flag bytes in IPS_LIST */

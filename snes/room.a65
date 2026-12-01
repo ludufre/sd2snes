@@ -1666,7 +1666,8 @@ rm_leave:
 ;  BADARG; with "no direct connection" and the Connection row on Direct, a second line that
 ;  says what to try; a damaged game image and a shared save that did not go through always in two lines
 ;  (text_link_rm_r32 / _r32b, text_link_rm_r33 / _r33b); a cartridge firmware too old for the game
-;  and two consoles of different video standards (35, 36) from bank $C3's pool (rm_reason_c3).  rm_reason_lbl: X = the reason's label of this bank ("not available"
+;  and two consoles of different video standards (35, 36) from bank $C3's pool (rm_reason_c3); the
+;  Link's policy (37, WQ_RM_R_POLICY): its line, then the policy's text (lpolicy.a65 lpol_popf).  rm_reason_lbl: X = the reason's label of this bank ("not available"
 ;  for one this menu has no text for); the two that name the kind come from its descriptor.
 ; ======================================================================
 rm_reason_pop:
@@ -1679,6 +1680,14 @@ rm_reason_pop:
   bne rm_reason_pop_l
   jmp ra_fail
 rm_reason_pop_l:
+  .as : .xl
+  cmp #WQ_RM_R_POLICY       ; the Link's policy: the short line, then the policy's own text
+  bne rm_reason_pop_np
+  ldx #!text_link_rm_r37
+  jsr ra_pop
+  jsl @lpol_popf            ; (lpolicy.a65: nothing without a policy in force)
+  rts
+rm_reason_pop_np:
   .as : .xl
   jsr rm_reason_c3          ; 35, 36: bank $C3's texts, one line each
   bcs rm_reason_pop_3
@@ -2911,7 +2920,8 @@ rm_t_ctxrow:
  .byt  ^mdesc_link_rm_ctx
  .byt  0,0,0
  .byt  0,0,0
- .byt  0,0,0
+ .word !(lpol_p_lp-1)
+ .byt  ^(lpol_p_lp-1)
 
 ; the same row, grey (rm_fp_grey): its handler is rm_h_nolp
 rm_t_ctxgrey:
@@ -2944,7 +2954,8 @@ rm_t_gbrow:
  .byt  ^mdesc_link_gbl
  .byt  0,0,0
  .byt  0,0,0
- .byt  0,0,0
+ .word !(lpol_p_gb-1)
+ .byt  ^(lpol_p_gb-1)
 ; ... grey, for a Link that cannot do it (its handler is rm_h_gbold)
 rm_t_gbgrey:
  .byt  MTYPE_FUNC

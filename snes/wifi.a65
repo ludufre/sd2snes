@@ -1331,6 +1331,18 @@ ni_change:
   sta !filesel_dirty
 ni_print:
   .as : .xl
+  rep #$20 : .al            ; printtime's callers print with what it leaves: the number
+  lda print_src             ;   dialogs (menu.a65 menu_value_dialog_u8/_u16) set only X/Y
+  pha                       ;   and the palette, and take stringbuf with its count from
+  lda print_count           ;   here.  Leave the icon's source/count/X behind and they
+  pha                       ;   draw the fan in place of the edited value.
+  lda print_x
+  pha
+  lda print_pal
+  pha
+  sep #$20 : .as
+  lda print_bank
+  pha
   sty print_pal             ; (hiprint reads the low bytes of print_pal/x/y/count only)
   stx print_src
   lda #^ni_icon
@@ -1344,6 +1356,20 @@ ni_print:
   lda #$02
   sta print_count
   jsl @gi_call_hiprint
+  sep #$20 : .as
+  rep #$10 : .xl
+  pla
+  sta print_bank
+  rep #$20 : .al
+  pla
+  sta print_pal
+  pla
+  sta print_x
+  pla
+  sta print_count
+  pla
+  sta print_src
+  sep #$20 : .as
 ni_out:
   .as : .xl
   pld

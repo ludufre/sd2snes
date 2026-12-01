@@ -472,6 +472,11 @@
    272 B in the free part of the IPS list's page, past its flags (0xFF510D).  MCU and host only:
    the menu never reads it. */
 /* SRAM_GIFILE_ADDR: link_abi.h */
+/* LPOLICY (netblk.h): the host's policy (what its online services may do) and its message, 256 B in
+   the free part of the IPS list's page, past its flags and below GIFILE.  Host-written; the menu reads
+   it and writes its ack (+10); the firmware reads it at game load (ra_snap_reset) and only zeroes its
+   magic, where it zeroes the host area.  Lockstep with LPOLICY in snes/memmap.i65. */
+/* SRAM_LPOLICY_ADDR: link_abi.h */
 /* The read-only half of the same list: +IPS_NAME_BASE(0) display slots
    (254*IPS_NAME_LEN=12192; each slot is a 42-byte name plus an "IPS"/"BPS" badge at
    +IPS_NAME_BADGE), +IPS_PATH_BASE(0x3000) full SD paths (254*IPS_PATH_LEN=48768 -> ends
@@ -729,6 +734,8 @@ _Static_assert(SRAM_GAMEOPT_ADDR + 168 <= SRAM_LASTGAME_FILE_ADDR,
                "GAMEOPT (168 B) must stay below LAST_GAME_FILE");
 _Static_assert(SRAM_NSF_BK_SIZE >= 0x2800L + 256L * 4096,
                "the NSF backing store holds RAM + 256 banks (nsf.h)");
+_Static_assert(SRAM_LPOLICY_ADDR >= SRAM_IPS_LIST_ADDR + 16 + 254 && SRAM_LPOLICY_ADDR + 256 <= SRAM_GIFILE_ADDR,
+               "LPOLICY (256 B) must sit past the IPS list's flags and below GIFILE");
 _Static_assert(SRAM_GIFILE_ADDR >= SRAM_IPS_LIST_ADDR + 16 + 254 && SRAM_GIFILE_ADDR + 272 <= SRAM_FAVORITEGAMES_ADDR,
                "GIFILE (272 B) must sit past the IPS list's flags and below the favorites mirror");
 _Static_assert(SRAM_GAMEINFO_CRC_ADDR + 12 <= SRAM_GAMEINFO_DESCEXT_ADDR

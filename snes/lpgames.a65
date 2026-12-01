@@ -64,6 +64,6 @@ lpg_t_row:
  .byt  ^mdesc_link_lpg
  .byt  0,0,0
  .byt  0,0,0
- .word !(lpg_grey-1)
- .byt  ^(lpg_grey-1)
+ .word !(lpol_p_lpg-1)
+ .byt  ^(lpol_p_lpg-1)
 

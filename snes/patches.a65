@@ -281,6 +281,12 @@ pxc_z:
   sep #$20 : .as
   lda #^px_h_open
   sta !$0006, x
+  lda #^(lpol_p_px-1)       ; grey while the Link's policy has them off (lpolicy.a65)
+  sta !$0016, x
+  rep #$20 : .al
+  lda #!(lpol_p_px-1)
+  sta !$0014, x
+  sep #$20 : .as
   bra pxc_txt
 pxc_old:                    ; a Link without them: grey, and A says to update it
   .as : .xl

@@ -1080,6 +1080,8 @@ show_menu_loop:
     iny
     iny
     iny
+    jsl @lpol_entry       ; fork: a row the Link's policy turned off shows why (lpolicy.a65)
+    bcs show_menu_cont
     jsl @lock_entry       ; fork: the parental lock asks first for some rows (fmres.a65)
     bcs show_menu_cont
     cmp #MTYPE_SUBMENU

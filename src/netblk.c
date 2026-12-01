@@ -104,7 +104,7 @@ static void nb_fixed(void) {
 
 /* Once per firmware boot, the host area and the host's CLOUDIDX included: PSRAM keeps
    them across a short power cycle, and a host's line on System Information (or its
-   hardcore request, or its cloud index) would outlive the host. */
+   hardcore request, its cloud index, its policy) would outlive the host. */
 void netblk_init(void) {
   nb_seq = 0;
   nb_mode = NB_MODE_BOOT;
@@ -118,6 +118,7 @@ void netblk_init(void) {
   sram_memset(SRAM_LPARM_ADDR, SRAM_RA_SFX_ADDR + RA_SFX_SIZE - SRAM_LPARM_ADDR, 0);
   _Static_assert(SRAM_LROOM_ADDR + LROOM_SIZE == SRAM_LPFP_ADDR, "one memset clears LROOM and LPFP");
   sram_memset(SRAM_LROOM_ADDR, LROOM_SIZE + LPFP_SIZE, 0);   /* the rooms block, whole, and the host's fingerprints (netblk.h) */
+  sram_writeshort(0, SRAM_LPOLICY_ADDR);   /* the host's policy: its magic only, the menu's ack (+10) stays */
   lp_room_region = LP_REGION_NONE;    /* with LR_PATH */
   radio_init();
 }
@@ -336,6 +337,7 @@ void netblk_host_watch(void) {
   sram_memset(LP(0), LPARM_SIZE, 0);   /* its Link Play block too: the next game loads as any other */
   sram_memset(SRAM_LROOM_ADDR, LR_HOST_LEN, 0);   /* and its part of the rooms block: no room without it */
   sram_writeshort(0, SRAM_LPFP_ADDR);   /* and its fingerprints: another host may come, with another list */
+  sram_writeshort(0, SRAM_LPOLICY_ADDR);   /* and its policy (the magic: the menu's ack stays) */
   if(sram_readshort(NB(NB_HOST + NB_HS_MAGIC)) != ('H' | 'S' << 8)) return;
   sram_memset(NB(NB_HOST), NB_HOST_LEN, 0);
   printf("netblk: the USB host went quiet, its area cleared\n");

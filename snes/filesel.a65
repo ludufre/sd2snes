@@ -62,6 +62,7 @@ fileselloop:
                       ; freezes NMI; also stops music when toggled off.
   jsl @msu_probe_idle ; fork: MSU-1 icons left for when the d-pad stops (msufolder.a65)
   jsl @rx_idle_gate   ; fork: the Link's web page asked for a walk of the card (fmres.a65)
+  jsl @lpol_idle      ; fork: the Link's policy has a message (lpolicy.a65)
   jsr scroll_direntry
   bra fileselloop
 fileselloop_redraw

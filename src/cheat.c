@@ -126,6 +126,9 @@ uint8_t cheat_hook_on;
        off       = 0 (the capture always runs)
        hardcore  = host flags have NB_HS_F_HC && no patch applied
        hook      = as EnableIngameHook says
+   Either way, the host's policy (LPOLICY, netblk.h, read only with that host's area)
+   has the last word: LPOL_F_RA = off (no forced hook either), LPOL_F_RA_HC = no
+   hardcore; it only takes away, never turns on what the settings left off.
    Off: entry 0 of the chain (the capture) is not installed, so the game pays nothing
    for it, and netblk_game says so in the GAME_START (NB_GF_RA_OFF); the host loads no
    achievement set.
@@ -174,11 +177,18 @@ static const uint8_t ra_snap_code[] = {
 };
 
 /* The host area's flags, or 0 while no host has written it.  The firmware zeroes
-   the area at boot (netblk_init), so 'H','S' is this boot's host. */
-static uint8_t ra_host_read(void) {
+   the area at boot (netblk_init), so 'H','S' is this boot's host.  *pol = the low
+   byte of what that host's policy turns off (LPOLICY, netblk.h: LPOL_F_RA and
+   LPOL_F_RA_HC live there), 0 without a host or a policy. */
+static uint8_t ra_host_read(uint8_t *pol) {
   uint8_t h[NB_HS_FLAGS + 1];
+  uint8_t p[LPOL_O_FEATURES + 1];
+  *pol = 0;
   sram_readblock(h, RA_HOST_ADDR, sizeof(h));
   if(h[NB_HS_MAGIC] != 'H' || h[NB_HS_MAGIC + 1] != 'S' || h[NB_HS_VER] < NB_HS_VERSION) return 0;
+  sram_readblock(p, SRAM_LPOLICY_ADDR, sizeof(p));
+  if(p[LPOL_O_MAGIC] == LPOL_MAGIC0 && p[LPOL_O_MAGIC + 1] == LPOL_MAGIC1 && p[LPOL_O_VERSION] == LPOL_VERSION)
+    *pol = p[LPOL_O_FEATURES];
   return h[NB_HS_FLAGS];
 }
 
@@ -186,7 +196,8 @@ static uint8_t ra_host_read(void) {
    selector 0. */
 void ra_snap_reset(void) {
   uint8_t hdr[32];
-  uint8_t flags = ra_host_read();
+  uint8_t pol;
+  uint8_t flags = ra_host_read(&pol);
   uint8_t patched = current_ips_srm_source[0] != 0;
   if(sram_readbyte(SRAM_NETBLK_ADDR + NB_H_CAPS) & NB_CAP_RA_CFG) {
     uint8_t ready = (flags & (NB_HS_F_RA | NB_HS_F_HC)) != 0;
@@ -204,11 +215,13 @@ void ra_snap_reset(void) {
     ra_off = ra_hook_forced = 0;
     ra_hardcore = (flags & NB_HS_F_HC) && !patched;
   }
-  /* Link Play (netblk.h, LPARM): no capture and no forced hook, whoever decides above */
-  if(linkplay_on) {
+  /* Link Play (netblk.h, LPARM), or the host's policy turning RetroAchievements off
+     (LPOLICY): no capture and no forced hook, whoever decides above */
+  if(linkplay_on || (pol & LPOL_F_RA)) {
     ra_off = 1;
     ra_hardcore = ra_hook_forced = 0;
   }
+  if(pol & LPOL_F_RA_HC) ra_hardcore = 0;   /* the policy's softcore: nothing locked down */
   printf("RA: off=%d hardcore=%d hook=%d\n", ra_off, ra_hardcore, ra_hook_forced);
   memset(hdr, 0, sizeof(hdr));
   hdr[0x12] = patched ? RA_SNAP_F_PATCHED : 0;
