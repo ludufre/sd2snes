@@ -32,6 +32,7 @@
 #include "sufami.h"
 #include "rtc.h"
 #include "sgb.h"
+#include "gbc.h"
 #include "nes.h"
 #include "sms.h"
 #include "atari.h"
@@ -139,6 +140,19 @@ uint32_t load_check_prereqs(load_ctx_t *c) {
   if(sgb_romprops.has_sgb && !file_exists(SGBFW)) {
     return load_abort_missing(flags, MENU_ERR_SUPPLFILE, path_leaf(SGBFW));
   }
+#ifndef CONFIG_MK2
+  /* The CGB boot ROM is 2304 bytes in every build of it (Nintendo's and SameBoy's): a file
+     of another size is another ROM -- the DMG's 256-byte boot ROM under that name, a
+     truncated copy -- and the core ran it into a black screen.  Not a CRC: every SameBoy
+     release rebuilds its boot ROM, and all of them boot (gbc_bios_state's CRC table is for
+     the System Information, not a gate). */
+  if(sgb_romprops.core_is_gbc) {
+    FILINFO fno;
+    fno.lfname = NULL;
+    if(f_stat((TCHAR*)SGBFW, &fno) != FR_OK || fno.fsize != GBC_BOOT_SIZE)
+      return load_abort_missing(flags, MENU_ERR_FS, path_leaf(SGBFW));
+  }
+#endif
   /* A non-combo file too small to be a real ROM would still ACK the SNES out of
      game_handshake and then stream nothing, desyncing the handshake. Abort here
      (clean NACK while the SNES is still parked) instead of half-booting. */
