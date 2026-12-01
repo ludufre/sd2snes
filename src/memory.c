@@ -2044,13 +2044,19 @@ uint32_t migrate_and_load_srm(uint8_t* filename, uint32_t base_addr) {
        legacy slot 0 name -- slots 2-4 never existed in the old layout. */
     if(srm_slot != 0) return 0;
     /* try to move SRM file from old place to new one and to load again */
+    /* The old name is the ROM's with .srm, written over the caller's path for the rename and
+       put back right after: that path is the ROM's for the rest of the session (the GAME_START's
+       path a host boots again, the reload of a reset). */
     char *dot = strrchr((char*)filename, (int)'.');
-    if(!dot) return 0;   /* ROM name has no extension: nothing to migrate (a missing save is fine) */
+    char ext[16];
+    if(!dot || strlen(dot) >= sizeof(ext)) return 0;   /* nothing to migrate (a missing save is fine) */
+    strcpy(ext, dot);
     strcpy(dot, ".srm");
     printf("%s not found, trying to load and migrate %s...\n", srmfile, filename);
     /* the bucket must exist before the rename target can be created */
     path_asset_mkdir((char*)srmfile);
     f_rename((TCHAR*)filename, (TCHAR*)srmfile);
+    strcpy(dot, ext);
     filesize = load_sram(srmfile, base_addr);
     if(file_res) {
       print_fresult(file_res, "migrate_and_load_sram: could not open %s\n", srmfile);
