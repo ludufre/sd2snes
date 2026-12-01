@@ -167,6 +167,27 @@ pxs_plain:
   sta print_bank
   rts
 
+; px_msg: the file manager's one-line popup (fileman.a65 fmf_popup) with this bank's label X, a
+; text_px_msg_* (48 columns at most): ui.a65 msg_popup, after the magics, and the cheat editor.
+; Far, .as/.xl in and out, any DBR and DP (both kept); A and X lost.
+px_msg:
+  .as : .xl
+  phb
+  phd
+  jsl @fmf_env              ; DB = $7E, DP = 0: px_str's and the popup's
+  .as : .xl
+  jsr px_str
+  ldx print_src
+  stx !FMX_PRE
+  lda print_bank
+  sta !FMX_PRE+2
+  jsl @fmf_popup
+  sep #$20 : .as
+  rep #$10 : .xl
+  pld
+  plb
+  rtl
+
 ; ======================================================================
 ;  px_ctx_row: fm_menu_hook's (fmres.a65 fmh_room, after room.a65 rm_ctx_row), with a context table
 ;  at DBR:X.  The browser's menu of a game (its "Game options" row, gopt_h_browser) gets the cloud

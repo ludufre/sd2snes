@@ -370,17 +370,19 @@ static int savestate_parse_yaml_fix(ssfix_record_t *fix, yaml_token_t *tok) {
     fix->operand = strtol(pos, &pos, 16);
   }
 
-  //rompatch
-  if(*pos) {
+  /* rompatch: ";PCADDR,BYTE" right after the operation (or after SRC when there is
+     none). The ';' is tested BEFORE skipping it: the inherited code skipped first and
+     then looked for the ';' on the address's first digit, so no ROM patch ever applied
+     (Puzzle Bobble's 9A43 entry). PCADDR is a ROM file offset; anything outside the
+     loaded ROM would land on SaveRAM or the menu's regions, so it is dropped. */
+  if(*pos == ';') {
     pos++;
-    if(*pos == ';') {
-      dst = strtol(pos, &pos, 16);
-      if(*pos == ',') {
-        pos++;
-        uint8_t byte = strtol(pos, &pos, 16);
-        if(dst > 0){
-          sram_writebyte(byte, dst);
-        }
+    dst = strtol(pos, &pos, 16);
+    if(*pos == ',') {
+      pos++;
+      uint8_t byte = strtol(pos, &pos, 16);
+      if(dst > 0 && dst < romprops.romsize_bytes) {
+        sram_writebyte(byte, dst);
       }
     }
   }

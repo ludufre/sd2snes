@@ -69,6 +69,12 @@ int theme_font_edges_stale(void);
 /* ...followed by "TI": the menu cannot clear bank $C9, so an older firmware (which leaves
    whatever was there) is told apart by these two bytes, and the menu then applies directly. */
 #define THEME_INFO_MAGIC    "TI"
+/* ...and then 1 when the file is refused (not a theme, or a font, this firmware applies:
+   theme_pick would not store it), THEME_INFO_SKIN when it is refused and reads as an official
+   firmware's skin (a chain of "SNS" chunks: it is converted in the Theme Creator), 0 otherwise.
+   A menu without the check ignores it. */
+#define THEME_INFO_BAD_OFF  (THEME_INFO_OFF + 3)
+#define THEME_INFO_SKIN     2
 
 /* The answers of the menu's box, MCU_PARAM+8 of SNES_CMD_SET_THEME. */
 #define THEME_ANSWER_FONT   0x01
@@ -100,9 +106,19 @@ void theme_font_file(void);
  * in CFG.font_name and save config. */
 void font_select(const char *name);
 
-/* The browser's A on a TYPE_SKIN entry: a .sfn goes to font_select, anything
- * else (.thm/.skin) to theme_select. */
-void theme_pick(const char *name);
+/* The browser's A on a TYPE_SKIN entry (SNES_CMD_SET_THEME): a .sfn goes to font_select,
+ * anything else (.thm/.skin) to theme_select with the answers of the menu's box
+ * (MCU_PARAM+8, THEME_ANSWER_*).  Non-zero = refused, nothing stored and nothing saved:
+ * the file is not one theme_apply / theme_font_file would apply. */
+int theme_pick(const char *name);
+
+/* Resident (themereg.c), for theme.c: open `path` into file_handle and read its `n`-byte
+ * header, which must start with the 8-byte `magic` and a version 1..`ver` (0, closed, when
+ * not); theme_open_toc does it for a .thm and reads its TOC too, with the payload's length
+ * checked against the file's (the number of regions, the file left open, or 0, closed). */
+extern const char THEME_MAGIC[8];
+int theme_open(const char *path, uint8_t *hdr, UINT n, const char *magic, uint8_t ver);
+uint8_t theme_open_toc(const char *path, uint8_t *hdr, uint8_t *toc);
 
 /* theme_select(NULL), or with `font` set font_select(NULL): the two "Restore"
  * entries of the browser settings. */

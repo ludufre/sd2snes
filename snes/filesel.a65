@@ -766,6 +766,8 @@ select_theme:
 + jsr menu_reload_unblank
   lda #$00
   sta @MCU_CMD
+  ldx #!text_px_msg_thm_bad  ; refused (src/theme.c theme_pick): nothing was stored, say why
+  jsl @msg_popup
   rts
 
 restore_theme:
@@ -1850,7 +1852,6 @@ setup_224_adjsel
   jsr hiprint
   lda #28
   sta print_y
-  jsr hiprint
   jsr hiprint
 
   plp

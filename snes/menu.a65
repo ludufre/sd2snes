@@ -961,7 +961,6 @@ mdrt_copydone:
   rts
 
 
-.byt "SHOW_MENU"
 show_menu:
 ; params:
 ; x: offset of menu structure
@@ -1024,7 +1023,15 @@ show_menu:
     inc
     inc
 +   sta window_w
-    jsr push_window
+; the title needs its own length + 6 (a corner, a piece of border and a "T" on each side): a label as
+; long as the title put the right "T" on the corner (upstream 7f693441)
+    lda w_title_len
+    clc
+    adc #$06
+    cmp window_w
+    bcc +
+    sta window_w
++   jsr push_window
     lda [w_menu_addr]
     sta listsel_step
     lda menu_presel            ; fork: the row the caller asked to open on (0 = the first),
@@ -1353,7 +1360,6 @@ smev_close:
 ; number of menu entries
 ; maximum menu label string length
 ; maximum menu option string length
-.byt "MENU_MEASURE"
 menu_measure:
 ; local variables
 #define _locals         $02
@@ -1548,7 +1554,6 @@ menu_kv_value_len:
   plp
   rts
 
-.byt "MENU_PRINT_ENTRIES"
 menu_print_entries:
 #define _locals         $01
 ; params
@@ -1640,7 +1645,6 @@ menu_print_ent_out:
 #undef _locals
 #undef w_rows_left
 
-.byt "MENU_PRINT_OPT_STRING"
 menu_print_opt_string_none:
   jmp menu_print_opt_string_out
 menu_print_opt_string:
@@ -1905,7 +1909,6 @@ menu_kv_lookup_out:
 ; params:
 ; db: bank of menu entry
 ; x: address of menu entry
-.byt "MENU_EDIT_VALUE"
 menu_edit_value:
 ; local variables (also available to callees above "#undef _locals")
 #define _locals         $11

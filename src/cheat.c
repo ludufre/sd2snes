@@ -15,6 +15,7 @@
 #include "savestate.h"
 
 #include <string.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include "util.h"
 #include "fontname.h"
@@ -22,6 +23,12 @@
 extern cfg_t CFG;
 extern sgb_romprops_t sgb_romprops;
 extern snes_romprops_t romprops;
+
+/* The record layout the SNES side reads at $D00000 + 512*i (cheatmenu.a65, the editor) and
+   cheat_load_to_menu's second write at +256 rely on; CHEAT_REC_ORIG_OFS starts right after it. */
+_Static_assert(offsetof(cheat_record_t, description) == 1 && offsetof(cheat_record_t, numpatches) == 255
+               && offsetof(cheat_record_t, patches) == 256 && sizeof(cheat_record_t) == CHEAT_REC_ORIG_OFS
+               && sizeof(cheat_patch_record_t) == 4, "cheat_record_t layout");
 
 uint8_t rom_index;
 uint8_t wram_index;
@@ -606,12 +613,26 @@ static void cheat_yaml_title_and_open(uint8_t* romfilename) {
   yaml_file_open(line, FA_READ);
 }
 
+/* The records differ from the .yml they were loaded from: a toggle in the menu list
+   (cheat_toggle_flag) or a rewrite that failed.  Closing the list (cheat_yaml_save) only
+   writes when set, so opening a list just to look at it neither rewrites the card nor
+   drops the comments and the formatting of a downloaded or hand-written file. */
+static uint8_t cheat_yml_dirty;
+
+/* The longest Name the save can write back as ONE line the parser reads whole:
+   f_gets fills YAML_BUFLEN - 1 = 255 characters, the line ends in "\n" (the CR is
+   dropped) and `- Name: "` + `"` take 10, so 244 characters once each '"' became
+   &quot; (6) and each '&' became &amp; (5).  A longer one was split by the parser into
+   a junk key that swallowed the Enabled line on the next load. */
+#define CHEAT_NAME_SAVE_MAX (YAML_BUFLEN - 1 - 11)
+
 /* read cheats from YAML file to ROM for menu usage */
 void cheat_yaml_load(uint8_t* romfilename) {
   yaml_token_t token;
   cheat_record_t cheat;
 
   cheat_yaml_title_and_open(romfilename);
+  cheat_yml_dirty = 0;
   if(file_res) {
     printf("no cheat list YML found\n");
     sram_writeshort(0, SRAM_NUM_CHEATS);
@@ -636,16 +657,27 @@ void cheat_yaml_load(uint8_t* romfilename) {
          instead of a literal " character. Decode the common ones in
          place so the menu shows the text the way a human would expect. */
       yaml_decode_entities(cheat.description);
+      int w = 0;
+      for(char *d = cheat.description; *d; d++) {
+        w += (*d == '"') ? 6 : (*d == '&') ? 5 : 1;
+        if(w > CHEAT_NAME_SAVE_MAX) { *d = 0; break; }
+      }
     }
     /* An empty Name stays empty all the way to the menu, which substitutes its own
        localized placeholder when it draws the row. Nothing here may invent text: the
        firmware would have to know the language, and cheat_yaml_save would then have to
        recognise the placeholder again to keep a load/save round trip lossless. */
     printf("%s\n", token.stringvalue);
-    yaml_get_itemvalue("Enabled", &token);
-    cheat.flags = (token.boolvalue ? 0x80 : 0x00);
-    printf("  enabled: %d\n", token.boolvalue);
-    yaml_get_itemvalue("Code", &token);
+    /* Only a real boolean enables (the record was zeroed above).  A missing key leaves
+       the token as the previous lookup left it, and boolvalue is only written for a
+       boolean: an item without Enabled, or with "Enabled: 1", took the previous item's. */
+    if(yaml_get_itemvalue("Enabled", &token) && token.type == YAML_BOOL && token.boolvalue)
+      cheat.flags = CHEAT_FLAG_ENABLE;
+    printf("  enabled: %d\n", cheat.flags);
+    /* A missing Code, or "Code:" on the last line of the file, finds nothing: the token
+       would still be the Enabled one and "true"/"false" became a code ($000000 WRAM, or
+       $FA) and, through the code string, the next save's text. */
+    if(!yaml_get_itemvalue("Code", &token)) token.type = YAML_NONE;
     if(token.type == YAML_LIST_START) {
       for(i=0; i < CHEAT_NUM_CODES_PER_CHEAT; i++) {
         if(!yaml_get_next(&token)) break;
@@ -712,6 +744,7 @@ void cheat_toggle_flag(int index) {
   uint32_t addr = SRAM_CHEAT_ADDR + 512 * index;
   uint8_t flag = sram_readbyte(addr);
   sram_writebyte(flag ^ CHEAT_FLAG_ENABLE, addr);
+  cheat_yml_dirty = 1;
 }
 
 /* In-game live re-program (CMD_CHEAT_REPROGRAM). The in-game cheat overlay
@@ -785,7 +818,13 @@ static int __attribute__((noinline)) cheat_yaml_write(const char *path) {
   /* Shared with patchmeta_save: chip-select release, bucket mkdir, attribute clear +
      unlink, open (with the truncate fallback) and the document header.  A non-zero
      return means nothing is open -- do not write. */
+  /* An error makes the records differ from the card until a write succeeds */
+  cheat_yml_dirty = 1;
   if(yaml_open_write((char*)path)) return -1;
+  /* the last write's result: a full card makes FatFs return FR_OK with a short count
+     (f_write, "disk full"), which f_error never sees, and from there on every write is
+     short -- so the final one failing says the file is incomplete */
+  int wr = 0;
   for(int cheat_idx = 0; cheat_idx < numcheats; cheat_idx++) {
     cheat_save_from_menu(cheat_idx, &cheat);
     /* Emit the Name with HTML entity re-encoding so descriptions
@@ -796,7 +835,7 @@ static int __attribute__((noinline)) cheat_yaml_write(const char *path) {
        was ever substituted on the way in, so none has to be undone here. */
     yaml_put_quoted(&file_handle, "- Name: \"", cheat.description);
     f_printf(&file_handle, "  Enabled: %s\n", cheat.flags & CHEAT_FLAG_ENABLE ? "true" : "false");
-    f_printf(&file_handle, "  Code:\n");
+    wr = f_printf(&file_handle, "  Code:\n");
     for(int i = 0; i < cheat.numpatches; i++) {
       uint32_t gg_code = cheat_raw2gg(cheat.patches[i].code);
       char str_buf[12];
@@ -810,21 +849,28 @@ static int __attribute__((noinline)) cheat_yaml_write(const char *path) {
         f_printf(&file_handle, "  - \"%-9s\"   ", str_buf);
       }
       if(cheat_is_wram_cheat(cheat.patches[i].code)) {
-        f_printf(&file_handle, "# GG code: N/A (WRAM cheat)\n");
+        wr = f_printf(&file_handle, "# GG code: N/A (WRAM cheat)\n");
       } else {
-        f_printf(&file_handle, "# GG code: %04lX-%04lX\n", gg_code >> 16, gg_code & 0xffff);
+        wr = f_printf(&file_handle, "# GG code: %04lX-%04lX\n", gg_code >> 16, gg_code & 0xffff);
       }
     }
   }
+  /* a write error (fp->err) or a short last write: the .yml on the card is truncated,
+     and the callers that have a result byte (CHEAT_EDIT_RES_SAVEFAIL) say so */
+  wr = (wr < 0) | f_error(&file_handle);
   file_close();
-  return 0;
+  wr |= file_res;
+  cheat_yml_dirty = (wr != 0);
+  return wr;
 }
 
-/* save cheats to YAML file from ROM/menu */
-void cheat_yaml_save(uint8_t *romfilename) {
+/* save cheats to YAML file from ROM/menu (closing the cheat list): only when the list
+   changed since it was loaded.  0 = nothing to write or written, non-zero = not written */
+int cheat_yaml_save(uint8_t *romfilename) {
   char line[256];
-  if(path_asset(line, sizeof(line), CHEAT_BASEDIR, (const char*)romfilename, ".yml") < 0) return;
-  cheat_yaml_write(line);
+  if(!cheat_yml_dirty) return 0;
+  if(path_asset(line, sizeof(line), CHEAT_BASEDIR, (const char*)romfilename, ".yml") < 0) return -1;
+  return cheat_yaml_write(line);
 }
 
 int __attribute__((noinline)) cheat_yaml_save_current(void) {

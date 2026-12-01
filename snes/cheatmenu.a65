@@ -249,7 +249,19 @@ cheatmenu_save_filesel:
   sta @MCU_PARAM+3
   lda #CMD_SAVE_CHT
 cheatmenu_save_send:
+  pha
+  lda #$00                          ; the save's answer (src/menucmd.c cheats_from): still 0
+  sta @CE_RESULT                    ; after the $55 = a firmware without it
+  pla
   jsr loading_cmd                   ; the "Loading" window around the command (filesel.a65)
+  lda @CE_RESULT
+  cmp #CE_RES_SAVEFAIL              ; the list changed and the card did not take it
+  bne cms_out
+  rep #$10 : .xl
+  ldx #!text_px_msg_cht_save
+  jsl @msg_popup
+cms_out:
+  .as
   plp
   rts
 

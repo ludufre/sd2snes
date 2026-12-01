@@ -289,13 +289,6 @@ menu_enttab_cfg:
  .word !mtext_mm_cfg
  .byt ^mtext_mm_cfg
 ; ENTRIES
- ;.byt MTYPE_SUBMENU
- ;.word !test_mtext_title
- ;.byt ^test_mtext_title
- ;.word !menu_enttab_test
- ;.byt ^menu_enttab_test
- ;.byt 0
- ;.byt 0,0,0
 
  .byt  MTYPE_FUNC
  .word !mtext_cfg_time

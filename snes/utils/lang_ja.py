@@ -942,6 +942,9 @@ TRANSLATIONS = {
     'text_px_r17': 'ダウンロードが壊れています',
     'text_px_min': '分',
     'text_px_r18': '画像がありません',
+    'text_px_msg_thm_bad': 'テーマファイルが無効です',
+    'text_px_msg_thm_skin': 'オリジナルの.skin: Theme Creatorで変換を',
+    'text_px_msg_cht_save': 'チートファイルを保存できませんでした',
     # The ROM index of the card (romsrch.a65 / lpglist.a65)
     'mtext_rx_search': 'ROMをさがす{127}{128}',
     'mdesc_rx_search': 'sd2snes+ Linkが作るROMのインデックスから、名前の言葉でカードのゲームをさがします',

@@ -962,6 +962,9 @@ TRANSLATIONS = {
     'text_px_r13': 'Nessun suo file si può applicare',
     'text_px_r17': 'Il download è danneggiato',
     'text_px_r18': 'Nessuna immagine',
+    'text_px_msg_thm_bad': 'File del tema non valido',
+    'text_px_msg_thm_skin': 'Skin ufficiale: convertila con Theme Creator',
+    'text_px_msg_cht_save': 'Impossibile salvare il file dei cheat',
     # The ROM index of the card (romsrch.a65 / lpglist.a65)
     'mtext_rx_search': 'Cerca ROM{127}{128}',
     'mdesc_rx_search': "Trova un gioco sulla scheda con parole del nome, nell'indice delle ROM creato dal sd2snes+ Link",

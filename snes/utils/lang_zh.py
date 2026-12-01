@@ -942,6 +942,9 @@ TRANSLATIONS = {
     'text_px_r17': '下载的文件已损坏',
     'text_px_min': '分钟',
     'text_px_r18': '没有图片',
+    'text_px_msg_thm_bad': '主题文件无效',
+    'text_px_msg_thm_skin': '原版.skin主题:请用Theme Creator转换',
+    'text_px_msg_cht_save': '无法保存金手指文件',
     # The ROM index of the card (romsrch.a65 / lpglist.a65)
     'mtext_rx_search': '搜索ROM{127}{128}',
     'mdesc_rx_search': '在sd2snes+ Link建的ROM目录中,按名称中的字查找卡上的游戏',

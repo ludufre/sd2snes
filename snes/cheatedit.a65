@@ -743,6 +743,8 @@ ce_ds_send:
 ce_saved_nosd:
   lda #$04                    ; the records took it, the SD did not
   sta @SFX_MAILBOX
+  ldx #!text_px_msg_cht_save  ; and say so (patches.a65 px_msg; this bank is there)
+  jsl @px_msg
   bra +
 ce_saved:
   lda #$02                    ; snd_fx_confirm

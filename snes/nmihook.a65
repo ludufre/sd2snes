@@ -7,8 +7,14 @@ nmihook:
   rep #$20 : .al
   pha
   lda @$004218 ; initial backup as early as possible
+nmi_padstore:  ; HOOK_PADSTORE_OFF in src/snes.c (EnableIngamePad2 rewrites this store)
   sta @NMI_PAD
   sep #$20 : .as
+; The labels below cost no byte: utils/hookcheck.py checks them, after the link, against the
+; addresses and branch offsets the FPGA writes (verilog/<core>/address.v and cheat.v) and the
+; offsets the firmware patches (src/snes.c): a byte more or less here links clean and breaks
+; every game with the hook.
+nmi_branch1:
 - bra -        ; branch1: filled in by FPGA
 ; rules for branch tgt:
 ;        if (buttons disabled OR manual read in progress) AND wram patching enabled: nmi_patches
@@ -64,9 +70,11 @@ nmi_echocmd: ; echo cmd to MCU for misc handling
   sta @MCU_CMD
 ; 2nd branch point to determine whether to jump to WRAM cheats,
 ; halt system (for reset), or continue
+nmi_branch2:
 - bra - ; branch2: nmi_patches, nmi_savestate, nmi_stop, or nmi_exit
 nmi_patches:
   jsr NMI_WRAM_CHEATS
+nmi_branch3:
 - bra - ; branch3: nmi_savestate or nmi_exit
 nmi_savestate:
   jsl @savestate_handler
@@ -76,6 +84,7 @@ nmi_exit:
   pla
   plp
   sta @NMI_VECT_DISABLE
+nmi_retvec:
   jmp ($ff77) ; '77' is replaced by FPGA depending on hook entry
 
 nmi_stop:
@@ -148,5 +157,6 @@ resethook_loop:
   bmi resethook_loop
   stz NMI_VECT_DISABLE
   jmp ($fffc)
+nmihook_end:
 
 .byt "bram_end"

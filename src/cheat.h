@@ -120,8 +120,10 @@ void ra_snap_reset(void);
 /* read cheats from YAML file and convert to SNES structure.  Also records the
    resolved .yml path in SRAM_CHEAT_YML_PATH_ADDR for cheat_yaml_save_current. */
 void cheat_yaml_load(uint8_t *romfilename);
-/* save SNES structure as YAML file */
-void cheat_yaml_save(uint8_t *romfilename);
+/* save SNES structure as YAML file, only when the list changed since the load (a toggle,
+   or an earlier write that failed).  0 = nothing to write or written, non-zero = the SD
+   refused (the menu reads it as CHEAT_EDIT_RES_SAVEFAIL in the CHEAT_EDIT result byte) */
+int cheat_yaml_save(uint8_t *romfilename);
 /* rewrite the .yml the last cheat_yaml_load opened (cheat editor: the list being
    edited is the one that came from that file).  0 = written, non-zero = nothing
    written (no path recorded, or the SD refused). */

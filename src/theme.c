@@ -45,10 +45,10 @@
 #include "psram_io.h"
 #include "cover.h"
 #include "msu1.h"
+#include "snes.h"
 
 extern cfg_t CFG;
 
-static const char THEME_MAGIC[8]  = { 'F','X','T','H','E','M','E','1' };
 static const char GFXPTR_MAGIC[8] = { '_','G','F','X','P','T','R','_' };
 #define THEME_NSLOTS    9       /* _GFXPTR_ entries */
 #define THEME_SLOT_BG   9
@@ -233,21 +233,11 @@ void theme_font_pass(uint32_t dst, uint32_t src, uint32_t save,
   }
 }
 
-/* Open `path` into file_handle and read its `n`-byte header, which must start with
-   the 8-byte `magic` and carry `ver` right after it. 0 (and the file closed) when
-   the file is missing, short or not of that kind; the .thm and the .sfn share it. */
-static __attribute__((noinline)) int theme_open(const char *path, uint8_t *hdr, UINT n,
-                                                const char *magic, uint8_t ver) {
-  UINT got;
-  file_open((const uint8_t*)path, FA_READ);
-  if(!file_res) file_res = f_read(&file_handle, hdr, n, &got);
-  if(file_res || got != n || memcmp(hdr, magic, 8) || !hdr[8] || hdr[8] > ver) {
-    printf("theme: %s rejected\n", path);
-    file_close();
-    return 0;
-  }
-  return 1;
-}
+/* theme_open and theme_open_toc, the checks a .thm/.sfn passes before anything is applied or
+   stored, are resident (themereg.c): card overlay 1 has no room for them. */
+
+static int theme_is_sfn(const char *path);
+static int theme_sfn_ok(const char *path);
 
 /* The music of the chosen theme on the SPC staging area; 1 when it is there. */
 int theme_music_load(void) {
@@ -262,24 +252,29 @@ int theme_music_load(void) {
 /* The menu is about to ask about the .thm at `path`: publish what it brings and stage its
    picture where the covers go. No picture is an answer too: the box opens without one. */
 void theme_info(const char *path) {
-  uint8_t mask = 0, e[16];
-  UINT got;
+  uint8_t mask = 0, b[16 + THEME_NREGIONS * 4];
   uint32_t off, cov_off = 0;
-  if(theme_open(path, e, sizeof(e), THEME_MAGIC, THEME_VERSION)) {
-    uint8_t n = e[9] <= THEME_NREGIONS ? e[9] : 0;
+  int sfn = theme_is_sfn(path);
+  uint8_t n = sfn ? 0 : theme_open_toc(path, b, b + 16);
+  /* THEME_INFO_BAD: the file is refused (theme_pick would not store it), so the menu
+     can say so instead of asking about it */
+  uint8_t bad = n ? 0 : !(sfn && theme_sfn_ok(path));
+  /* theme_open read the first bytes before it refused them: an official firmware's .skin
+     starts with its first chunk's "SNS" (snes/skin-format.md upstream) */
+  if(bad && !sfn && !memcmp(b, "SNS", 3)) bad = THEME_INFO_SKIN;
+  if(n) {
+    file_close();
     off = 16 + (uint32_t)n * 4;
-    for(; n; n--) {
-      if(f_read(&file_handle, e, 4, &got) != FR_OK || got != 4) break;
+    for(const uint8_t *e = b + 16; n; n--, e += 4) {
       if(e[0] == THEME_SLOT_FONT) mask |= THEME_HAS_FONT;
       else if(e[0] >= THEME_SLOT_MUSIC && e[0] < THEME_SLOT_PREVIEW) mask |= THEME_HAS_SOUND;
       else if(e[0] == THEME_SLOT_PREVIEW) cov_off = off;
       off += theme_toc_len(e);
     }
-    file_close();
   }
   if(cov_off && load_cover_region(path, cov_off, SRAM_COVER_ADDR)) mask |= THEME_HAS_PICTURE;
   else load_cover_region(NULL, 0, SRAM_COVER_ADDR);
-  uint8_t info[3] = { mask, THEME_INFO_MAGIC[0], THEME_INFO_MAGIC[1] };
+  uint8_t info[4] = { mask, THEME_INFO_MAGIC[0], THEME_INFO_MAGIC[1], bad };
   sram_writeblock(info, SRAM_COVER_ADDR + THEME_INFO_OFF, sizeof(info));
 }
 
@@ -302,24 +297,13 @@ void __attribute__((noinline)) theme_apply(void) {
   if(skin[0] != '/') return;
 
   uint8_t hdr[16];
-  UINT got;
-  if(!theme_open(skin, hdr, sizeof(hdr), THEME_MAGIC, THEME_VERSION)) return;
-  uint16_t flags = (uint16_t)hdr[10] | ((uint16_t)hdr[11] << 8);
-  uint8_t n = hdr[9];
-  if(n == 0 || n > THEME_NREGIONS) { file_close(); return; }
-
   uint8_t toc[THEME_NREGIONS * 4];
-  file_res = f_read(&file_handle, toc, (UINT)n * 4, &got);
-  if(file_res || got != (UINT)n * 4) { file_close(); return; }
-
-  /* atomicity guard: require the full payload up front so a .thm truncated
-     after the header can't leave the live menu half-themed (e.g. new palette
-     but stale logo tiles). Bail before touching menu PSRAM if the file is short. */
-  uint32_t need = 16 + (uint32_t)n * 4;
-  for(int r = 0; r < n; r++) {
-    need += theme_toc_len(toc + r * 4);
-  }
-  if(need > file_handle.fsize) { file_close(); return; }
+  /* header, region count, TOC and the atomicity guard (the full payload up front, so a
+     .thm truncated after the header can't leave the live menu half-themed): theme_open_toc,
+     the same check that keeps theme_pick from storing a file this would refuse */
+  uint8_t n = theme_open_toc(skin, hdr, toc);
+  if(!n) return;
+  uint16_t flags = (uint16_t)hdr[10] | ((uint16_t)hdr[11] << 8);
 
   uint16_t gfxptr[THEME_NSLOTS];
   uint8_t  font_bank = 0;
@@ -551,10 +535,42 @@ void theme_clear(int font) {
   else theme_select(NULL);
 }
 
-void theme_pick(const char *name) {
-  const char *ext = strrchr(name, '.');
-  if(ext && !strcasecmp(ext + 1, "SFN")) font_select(name);
-  else theme_select(name);
+static int theme_is_sfn(const char *path) {
+  const char *ext = strrchr(path, '.');
+  return ext && !strcasecmp(ext + 1, "SFN");
+}
+
+/* 1 when theme_font_file would apply the .sfn at `path`: its header and the whole body */
+static int theme_sfn_ok(const char *path) {
+  uint8_t hdr[SFN_HDR_LEN];
+  if(!theme_open(path, hdr, sizeof(hdr), SFN_MAGIC, SFN_VERSION)) return 0;
+  int ok = file_handle.fsize >= SFN_HDR_LEN + THEME_FONT_LEN;
+  file_close();
+  return ok;
+}
+
+int theme_pick(const char *name) {
+  int sfn = theme_is_sfn(name);
+  if(sfn) {
+    if(!theme_sfn_ok(name)) return -1;
+    font_select(name);
+    return 0;
+  }
+  {
+    /* a file theme_apply would refuse (an official firmware's .skin, a truncated or
+       damaged .thm) is not stored: the theme in use stays, and nothing is saved */
+    uint8_t b[16 + THEME_NREGIONS * 4];
+    if(!theme_open_toc(name, b, b + 16)) return -1;
+    file_close();
+  }
+  /* the answers of the box the menu showed (a .sfn never gets one); one for both the
+     theme's music and its effects.  theme_select drops the effects cache before anything
+     reads it again, and its cfg_save stores these with the path. */
+  uint8_t answer = snescmd_readbyte(SNESCMD_MCU_PARAM + 8);
+  CFG.theme_use_font = !!(answer & THEME_ANSWER_FONT);
+  CFG.theme_use_sound = CFG.theme_use_music = !!(answer & THEME_ANSWER_SOUND);
+  theme_select(name);
+  return 0;
 }
 
 void theme_select(const char *name) {

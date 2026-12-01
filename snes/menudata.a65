@@ -933,11 +933,7 @@ menu_enttab_filesel_favorites_context:
 
  .byt  0
 
-; dead code removed: mfunc_set_bsx_time was unreferenced.
  .as
- .byt 0,0,0,0,0,0,0,0   ; 8
- .byt 0,0,0,0,0,0,0,0   ; 8
- .byt 0                 ; 1  -> 17 bytes
 
 mfunc_isenabled_always:
   sec
@@ -991,11 +987,6 @@ mfunc_isenabled_gi_grey:
 mfunc_isenabled_gi_on:
   clc
   rtl
-
-; dead code removed: mfunc_isdisabled_hooks was an unreferenced inverse of
-; mfunc_isenabled_hooks.  4 bytes zero-filled to keep menu-binary alignment
-; (was 8; the pair of predicates above grew when they stopped using eor/ror).
- .byt 0,0,0,0           ; 4 bytes total
 
 ; Grey the "Favorites/Recents" sub-option whenever Show covers is Off. ShowCovers
 ; holds 0/1/2 (off/large/small), so the eor/ror trick used above (assumes 0/1)
@@ -1067,84 +1058,3 @@ mfunc_chg_language:
 ;  $C0 is the page that runs out, $C1 has tens of KB free.
 ; ======================================================================
 
-menu_enttab_test:
-; HEADER
- .byt 1
- .word !test_mtext_title
- .byt  ^test_mtext_title
-; ENTRIES
- .byt  MTYPE_VALUE
- .word !test_mtext_entry_byte
- .byt  ^test_mtext_entry_byte
- .word !test_mtext_entry_byte_ptab
- .byt  ^test_mtext_entry_byte_ptab
- .byt  OPTTYPE_BYTE
- .word $F000
- .byt  $7F
- .byt  MTYPE_VALUE
- .word !test_mtext_entry_word
- .byt  ^test_mtext_entry_word
- .word !test_mtext_entry_word_ptab
- .byt  ^test_mtext_entry_word_ptab
- .byt  OPTTYPE_WORD
- .word $F001
- .byt  $7F
- .byt  MTYPE_VALUE
- .word !test_mtext_entry_string
- .byt  ^test_mtext_entry_string
- .word $0008
- .byt  0
- .byt  OPTTYPE_STRING
- .word $F003
- .byt  $7F
- .byt  MTYPE_VALUE
- .word !test_mtext_entry_kvbyte
- .byt  ^test_mtext_entry_kvbyte
- .word !test_mtext_entry_kvbyte_ptab
- .byt  ^test_mtext_entry_kvbyte_ptab
- .byt  OPTTYPE_KVBYTE
- .word $F00B
- .byt  $7F
- .byt  MTYPE_VALUE
- .word !test_mtext_entry_kvword
- .byt  ^test_mtext_entry_kvword
- .word !test_mtext_entry_kvword_ptab
- .byt  ^test_mtext_entry_kvword_ptab
- .byt  OPTTYPE_KVWORD
- .word $F00C
- .byt  $7F
- .byt  MTYPE_VALUE
- .word !test_mtext_entry_file
- .byt  ^test_mtext_entry_file
- .word !test_mtext_entry_file_path
- .byt  ^test_mtext_entry_file_path
- .byt  OPTTYPE_FILESEL
- .word $F00E
- .byt  $7F
-
- .byt 0
-
-test_mtext_title              .byt "Test Menu", 0
-test_mtext_entry_byte         .byt "Byte Select", 0
-test_mtext_entry_word         .byt "Word Select", 0
-test_mtext_entry_string       .byt "String Select", 0
-test_mtext_entry_kvbyte       .byt "8bit Key-Value Select", 0
-test_mtext_entry_kvword       .byt "16bit Key-Value Select", 0
-test_mtext_entry_file         .byt "File Select", 0
-test_mtext_entry_byte_ptab    .word $000e, $00e9
-test_mtext_entry_word_ptab    .word $0052, $fecd
-test_mtext_entry_kvbyte_ptab  .word $0000, !text_on : .byt ^text_on
-                              .word $0003, !text_off : .byt ^text_off
-                              .word $0001, !text_yes : .byt ^text_yes
-                              .word $000e, !text_no : .byt ^text_no
-                              .word $0004, !text_fast : .byt ^text_fast
-                              .word $ffff
-
-test_mtext_entry_kvword_ptab  .word $10f0, !text_50Hz : .byt ^text_50Hz
-                              .word $20e3, !text_60Hz : .byt ^text_60Hz
-                              .word $0008, !text_normal : .byt ^text_normal
-                              .word $0133, !text_rtc : .byt ^text_rtc
-                              .word $010a, !text_auto : .byt ^text_auto
-                              .word $ffff
-
-test_mtext_entry_file_path    .byt TYPE_IPS : .word !rootdir : .byt ^rootdir

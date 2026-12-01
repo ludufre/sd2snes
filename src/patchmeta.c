@@ -215,11 +215,12 @@ void __attribute__((noinline)) patchmeta_save(const uint8_t *rom_path, uint32_t 
     if(mode == PATCH_HDR_AUTO && !strcmp(cur, def)) continue;  /* nothing to remember */
 
     /* EVERY item carries ALL THREE keys, even when a value is the default.  This is
-       not cosmetic: yaml_get_itemvalue() on a key that is absent from the current
-       item runs the search off the end of it, consumes the NEXT item's ITEM_START
-       and leaves ystate.parent_offset pointing at that next item -- so the reader
-       silently skips it and drops its overrides, and the next save then prunes them
-       from the file for good.  cheat_yaml_save avoids this the same way. */
+       not cosmetic: in older firmware yaml_get_itemvalue() on a key absent from the
+       current item ran the search off the end of it, consumed the NEXT
+       item's ITEM_START and left ystate.parent_offset pointing at that next item --
+       so the reader silently skipped it and dropped its overrides, and the next save
+       pruned them from the file for good.  yaml.c stays in the item now, but a card
+       written here may be read by an older firmware.  cheat_yaml_save does the same. */
     yaml_put_quoted(&file_handle, "- Patch: \"", pm_leaf);
     yaml_put_quoted(&file_handle, "  Name: \"", cur);
     f_printf(&file_handle, "  Header: \"%s\"\n", pm_hdr_name(mode));

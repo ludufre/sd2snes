@@ -789,6 +789,7 @@ fadeloop_start
   sta MCU_CMD
   jmp @$7fffe0
 - bra -
+fadeloop_copy_end:  ; utils/hookcheck.py: what store_wram_routines and store_blockram_routine copy has to fit
 .byt "fadeloop_end"
 
 ; stores routines in WRAM (including payload for block ram copy)
@@ -841,6 +842,7 @@ store_blockram_routine_src:
   plb
   plp
   rtl
+store_blockram_routine_end:
 
 ; *=$7ef000
 wram_routine_src:
@@ -860,6 +862,7 @@ wram_routine_src:
   jsl @BRAM_ROUTINE
   plp
   rtl
+wram_routine_end:
 
 ; *=$7ef200
 wram_wait_mcu_src:
@@ -868,6 +871,7 @@ wram_wait_mcu_src:
   cmp #$55
   bne -
   rtl
+wram_wait_mcu_end:
 
 ; *=$7ef210
 wram_load_ultra16_cfg_src:
@@ -883,6 +887,7 @@ wram_load_ultra16_cfg_src:
   pla
   sta @ST_U16_CFG
   rtl
+wram_load_ultra16_cfg_end:
 
 ; fork: bank-$C1 entry point for bgm_clear_aram_for_launch, which is a near (rts) routine
 ; in this bank.  A in, A out (the launch command), exactly like the wipe itself.

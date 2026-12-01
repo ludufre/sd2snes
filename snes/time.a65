@@ -111,6 +111,8 @@ time_update
     lda StackParam(p_time_y)
     sta print_y
     stz print_pal
+    lda #$13                ; the 19 columns of the date and time: not what the last print left (upstream 78193523)
+    sta print_count
     jsr hiprint
     jsr time_date_order     ; X = the date order, which picks the six boxes
     lda @timebox_ofs, x

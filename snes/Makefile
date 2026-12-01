@@ -148,6 +148,7 @@ map: $(MAP)
 $(MAP) &: menu.bin $(LOG) link.log
 	utils/mkmap.sh $(OBJS)
 	@python3 utils/hdrcheck.py $(MAP)
+	@python3 utils/hookcheck.py .
 
 # generate menu.bin / m3nu.bin / link.log
 # The `| tee` masks sneslink's exit code, so a bank overflow / undefined symbol

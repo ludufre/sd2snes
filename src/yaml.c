@@ -299,12 +299,22 @@ int yaml_get_next(yaml_token_t *tok) {
    and only the one candidate buffer lives on the stack.
    Matches the next token of `type`; for KEY/STRING an optional `keystr`
    (NULL or "" = match any name).  Writes the match into `out` if out != NULL. */
+static void yaml_seek(uint32_t offset);
 static int yaml_search_core(yaml_token_type type, const char *keystr,
                             yaml_scope scope, yaml_token_t *out) {
   yaml_token_t cand;
   int found = 0;
+  uint32_t item = ystate.parent_offset;
   while(!found && yaml_get_next(&cand)) {
     if(scope == YAML_SCOPE_ITEM && cand.type == YAML_ITEM_START) {
+      /* The key is not in this item.  Stay in it: the bullet that was just read moved
+         parent_offset to the NEXT item, so the following lookup searched that one and
+         yaml_next_item skipped it (a cheat or a patch override without one optional
+         key ate the entry after it).  Read the bullet's line again next time. */
+      yaml_seek(ystate.line_offset);
+      ystate.state = YAML_PSTATE_KEY;
+      ystate.delim = YAML_DELIM_KEY;
+      ystate.parent_offset = item;
       break;
     }
     if(cand.type == type) {

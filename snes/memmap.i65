@@ -65,6 +65,7 @@
 #define COVER_C9_BLOCKMAP           $C92100    /* per-16x16-block palette index (0..7) */
 #define THEME_INFO                  $C93A10    /* its answer: THEME_HAS_* (src/theme.h) */
 #define THEME_INFO_MAGIC            $C93A11    /* "TI" after it; an older firmware leaves bank $C9 as it was (src/theme.h) */
+#define THEME_INFO_BAD              $C93A13    /* after "TI": 0 = the file is applied, 1 = refused (not a theme or font this firmware applies), 2 = refused, an official firmware's .skin (src/theme.h THEME_INFO_BAD_OFF) */
 #define COVER_C9_STATUS             $C93A00    /* meta: status,w_spr,h_spr,npal,rsvd,flags */
 #define COVER_C9_META_W             $C93A01    /* w_spr */
 #define COVER_C9_META_H             $C93A02    /* h_spr */
@@ -851,7 +852,7 @@
    the game's ROM in-game), hence the round trip. */
 #define CHEAT_EDIT                  $FF0800
 #define CE_OP                       $FF0800 /* u8: CE_OP_* -- written LAST by the SNES, cleared by the MCU */
-#define CE_RESULT                   $FF0801 /* u8: CE_RES_*, written by the MCU BEFORE the ACK. The SNES writes 0 before the command; 0 after the ACK = firmware without the editor (it ACKs unknown commands). */
+#define CE_RESULT                   $FF0801 /* u8: CE_RES_*, written by the MCU BEFORE the ACK. The SNES writes 0 before the command; 0 after the ACK = firmware without the editor (it ACKs unknown commands). Also the answer of CMD_SAVE_CHT/_FAV/_RECENT (closing the cheat list): OK, or SAVEFAIL when the list changed and the .yml could not be written (src/menucmd.c cheats_from). */
 #define CE_IDX                      $FF0802 /* u16 LE: record index for FETCH / REPLACE / DELETE */
 #define CE_FLAGS                    $FF0804 /* u8: bit0 = the name field is authoritative (REPLACE rewrites the description only then, so a >63-char name survives an edit of the codes alone) */
 #define CE_NUMCODES                 $FF0805 /* u8: 1..CE_MAX_CODES */

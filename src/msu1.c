@@ -243,6 +243,12 @@ static void prepare_audio_track(uint16_t msu_track, uint32_t audio_offset) {
   }
   DBG_MSU1 printf("filename: %s\n", file_buf);
   dac_reset(audio_sect_offset_sample);
+  /* The DAC now reads the LOWER half (the sample offset is < 128 of the 512-sample
+     buffer, dac.v DAC_STATUS = bit 8).  Without this, a track started while the previous
+     one was in the upper half left dac_msb_prev at 1: the first msu_audio_refill saw a
+     "change", wrote the file's 2048-3071 over the 1024-2047 just loaded below, and the
+     track lost 1 KB (~5.8 ms) right at its start. */
+  dac_msb_prev = 0;
   set_msu_status(MSU_SNES_STATUS_CLEAR_AUDIO_PLAY | MSU_SNES_STATUS_CLEAR_AUDIO_REPEAT);
   if(f_open(&msuaudio, (const TCHAR*)file_buf, FA_READ) == FR_OK) {
     msuaudio.cltbl = pcm_cltbl;

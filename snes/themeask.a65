@@ -90,7 +90,17 @@ tb_done:
   bne tb_nomagic              ; the byte is junk: no box, the pick goes on as before
   lda @THEME_INFO_MAGIC+1
   cmp #$49                    ; 'I'
-  beq tb_magic
+  bne tb_nomagic
+  lda @THEME_INFO_BAD         ; a file the firmware would refuse (theme.c theme_pick): say so and
+  beq tb_magic                ; stay in the browser, the theme in use untouched
+  ldx #!text_px_msg_thm_bad
+  dec
+  beq tb_bad
+  ldx #!text_px_msg_thm_skin  ; 2 = an official firmware's .skin (THEME_INFO_SKIN)
+tb_bad:
+  .as : .xl
+  jsl @msg_popup
+  jmp tb_no
 tb_nomagic:
   .as
   lda #$00

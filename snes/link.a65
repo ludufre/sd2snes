@@ -6769,9 +6769,19 @@ lkw_w:
   pla
   clc
   adc #$03
-  rts
+  pha
 lkw_out:
   .as : .xl
+  lda !LKW_TTL              ; and at least the title + 6, as show_menu (menu.a65)
+  clc
+  adc #$06
+  cmp 1, s
+  bcs lkw_t
+  pla
+  rts
+lkw_t:
+  .as : .xl
+  sta 1, s
   pla
   rts
 ; lkw_len: Y = the length of the string at A:Y (resolve_str's language first: kv_onoff's values)

@@ -14,7 +14,8 @@ void theme_font_edges(void)      { V(M1, 2, fv_t); }
 void theme_font_file(void)       { V(M1, 3, fv_t); }
 void font_select(const char *n)  { V(M1, 4, fs_t, n); }
 void theme_clear(int f)          { V(M1, 5, void (*)(int), f); }
-void theme_pick(const char *n)   { V(M1, 6, fs_t, n); }
+/* no overlay: nothing stored, and the menu reloads as it did before the check */
+int  theme_pick(const char *n)   { int r; R(M1, 6, int (*)(const char *), 0, n); }
 void theme_select(const char *n) { V(M1, 7, fs_t, n); }
 /* no overlay: a block that only says so (every other field zero, the header written
    last), so the menu names ovl1 instead of asking for a firmware update; 0 = no passes */

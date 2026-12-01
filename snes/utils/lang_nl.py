@@ -962,6 +962,9 @@ TRANSLATIONS = {
     'text_px_r13': 'Geen van de bestanden is toe te passen',
     'text_px_r17': 'De download is beschadigd',
     'text_px_r18': 'Geen plaatje',
+    'text_px_msg_thm_bad': 'Ongeldig themabestand',
+    'text_px_msg_thm_skin': 'Officiële .skin: omzetten in Theme Creator',
+    'text_px_msg_cht_save': 'Kan het cheatbestand niet opslaan',
     # The ROM index of the card (romsrch.a65 / lpglist.a65)
     'mtext_rx_search': 'ROM zoeken{127}{128}',
     'mdesc_rx_search': 'Vindt een spel op de kaart met woorden uit de naam, in de ROM-index die de sd2snes+ Link maakt',

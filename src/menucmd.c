@@ -156,7 +156,10 @@ static void cheats_from(sel_src_t s, int save) {
   char *src = sel_sidecar(s);
   printf(save ? "Save cheats for: %s (src %d)\n" : "Load cheats for: %s (src %d)\n",
          src, (int)s);
-  if(save) cheat_yaml_save((uint8_t*)src);
+  /* the list's save answers in the cheat editor's result byte (the SNES pre-zeroes it;
+     a 0 after the $55 is a firmware without the answer): OK also when nothing changed */
+  if(save) sram_writebyte(cheat_yaml_save((uint8_t*)src) ? CHEAT_EDIT_RES_SAVEFAIL : CHEAT_EDIT_RES_OK,
+                          SRAM_CHEAT_EDIT_ADDR + CHEAT_EDIT_OFS_RESULT);
   else     cheat_yaml_load((uint8_t*)src);
 }
 
@@ -823,17 +826,14 @@ uint8_t menucmd_dispatch(uint8_t cmd, uint8_t *menu_reload) {
          yields the full SD path; store it and reload the menu so theme_apply
          patches the gfxptr regions of the fresh menu image. */
       get_selected_name(file_lfn);
-      {
-        /* the answers of the box the menu showed; a .sfn never gets here with one */
-        uint8_t answer = snescmd_readbyte(SNESCMD_MCU_PARAM + 8);
-        if(strcasecmp(strrchr((char*)file_lfn, '.') ?: "", ".sfn")) {
-          CFG.theme_use_font = !!(answer & THEME_ANSWER_FONT);
-          /* one answer for both: the theme's music and its effects. theme_pick ->
-             theme_select drops the effects cache before anything reads it again. */
-          CFG.theme_use_sound = CFG.theme_use_music = !!(answer & THEME_ANSWER_SOUND);
-        }
+      /* a .sfn is a font, the rest a theme, stored with the box's answers.  A file the
+         firmware would not apply (an official firmware's .skin, a damaged .thm or .sfn) is
+         refused before anything is stored: NACK, no reload, the theme in use stays.  The
+         menu can tell it beforehand from THEME_INFO_BAD_OFF (theme_info). */
+      if(theme_pick((char*)file_lfn)) {
+        snescmd_writebyte(0xaa, SNESCMD_SNES_CMD);
+        return 0;
       }
-      theme_pick((char*)file_lfn);       /* a .sfn is a font, the rest a theme */
       browser_pos_save((char*)file_lfn); /* come back to this .thm, not to the root */
       *menu_reload = 1; /* leave loop -> outer loop reloads + themes the menu */
       return cmd;

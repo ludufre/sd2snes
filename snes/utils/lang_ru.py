@@ -951,6 +951,9 @@ TRANSLATIONS = {
     'text_px_r17': 'Загрузка повреждена',
     'text_px_min': 'мин',
     'text_px_r18': 'Нет картинки',
+    'text_px_msg_thm_bad': 'Неверный файл темы',
+    'text_px_msg_thm_skin': 'Официальный .skin: конвертируйте в Theme Creator',
+    'text_px_msg_cht_save': 'Не удалось записать файл чит-кодов',
     # The ROM index of the card (romsrch.a65 / lpglist.a65)
     'mtext_rx_search': 'Поиск ROM{127}{128}',
     'mdesc_rx_search': 'Находит игру на карте по словам из названия, в индексе ROM, который строит sd2snes+ Link',
