@@ -1,0 +1,53 @@
+Game Boy Color on the sd2snes Mk.II
+
+Copyright (C) 2026 AndinhoNFS
+https://github.com/AndinhoNFS
+
+Licensed under the GNU General Public License, version 2 (the same text as
+LICENSE at the top of this repository).  The files that carry an SPDX header
+(gb_i2s.v, sm83u_mc.v) are GPL-2.0-or-later; the rest are derived from
+GPL-2.0 files of this repository and keep that license.
+
+Experimental core (beta v0.1): the menu warns before it starts a game.
+
+The core is the Game Boy Color of the Mk.III (verilog/sd2snes_gbc, itself
+derived from the Super Game Boy core verilog/sd2snes_sgb) cut down to fit the
+XC3S400 of the Mk.II.  What this directory holds:
+  - sgb_cpu_m52f.v   the Game Boy: the sgb_cpu.v of sd2snes_gbc with the
+                     instruction fetch/execute pipeline replaced by the
+                     microcoded SM83 below, the PPU reduced to its timing (the
+                     SNES-side player draws the picture from the bridge's
+                     views, as on the Mk.III), a distributed wave RAM, the MCU
+                     debug window left out (GBC_MCU_DBG) and the register
+                     decode reworked for timing
+  - sm83u_mc.v       the SM83 CPU, microcoded and multicycle (the author's own
+                     design); the microcode is ucode.hex, turned into the
+                     block RAM init of ucode_init.vh, with the field layout in
+                     ucode_campos.vh
+  - gbc_bridge_m51.v the bridge of sd2snes_gbc (views of the Game Boy state
+                     for the SNES-side player), with the SNES address
+                     registered, an extra stage on the RAM views, the OAM
+                     view over the whole frame and repeated writes filtered
+                     out of the mid-frame log
+  - gbc_clk_exato.v  the clock of sd2snes_gbc in the Exact mode only (no
+                     genlock)
+  - gb_i2s.v         the Game Boy audio to the Mk.II's DAC over I2S, in place
+                     of dac.v
+  - stub_c6_fb.v, stub_cheat.v, stub_msu.v
+                     empty modules for what does not fit: the C6 frame
+                     buffer, the in-game hook and the MSU-1
+  - address.v, clk_test.v, dcm.v, main.v, mcu_cmd.v, sd_dma.v, sgb.v, spi.v
+                     the shell of sd2snes_sgb / sd2snes_gbc (sd2snes, GPL-2.0)
+                     with the edits of this core
+  - main.ucf         the constraints of sd2snes_sgb plus the multicycle
+                     constraint of the microcoded CPU (TS_MC)
+  - sd2snes_gbcmk2.xise the ISE project: the macros (MK2, SM83U_IDU_DEC_REG)
+                     and the placer cost table of the fit
+The IP cores (vram, oam, hram, snescmd_buf) are those of
+verilog/sd2snes_sgb/ip/mk2.  The file on the card is fpga_gbc.bit, the name
+the Mk.II firmware loads for a Game Boy Color game; its SNES-side player is
+snes/gbcmk2.
+
+Changes made in this repository (sd2snes+, by ludufre and contributors: the
+build next to the other Mk.II cores and what came after it) are recorded in
+its git history and are distributed under the same license.
