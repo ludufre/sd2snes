@@ -1,0 +1,323 @@
+; ===========================================================================
+; sdkask.a65 -- the game SDK's question (src/sdk_abi.h, THE USER'S ANSWER): a game whose
+; header asks for the SDK is loading, the user has not answered for it yet, and the firmware
+; waits (src/memory.c load_sdk_consent, EXP_KIND_SDK) to know whether it may use the internet
+; through the sd2snes+ Link.
+;
+; Bank $C5, entered only from game_handshake's wait through gh_ask (main.a65), after
+; fm_bank_ok and c4_bank_okf: the guide viewer of the Ficha borrows this bank, and the gates
+; take it back from the firmware, which serves FM_OP_BANK while it waits for the answer.  We
+; arrive as gh_exp_ask (expwarn.a65) does: the iris has run, the PPU is black and disarmed,
+; NMI is off, the loading window is still on the window stack.  So the menu graphics come
+; back the same way, then the box: a heading, the game's title (EXP_TITLE, from its ROM
+; header) in green, what it asks for and where to take the answer back, and two options.
+;   Allow / Don't allow: answer EXP_ANSWER_START / EXP_ANSWER_SDK_DENY (the firmware keeps
+;        the answer in the card's consent file and starts the game, its window open or not),
+;        blank the screen again with the iris and return C clear -- game_handshake goes back
+;        to waiting for the ACK.
+;   B: answer 2, nothing kept, wait (bounded) for the firmware's refusal so LOAD_NACK is set
+;        the way the Recents/Favorites callers expect, and return C set -- back to the menu.
+; Strings: text_px_sdk_* (this bank's pool, px_str in patches.a65).  Variables: the
+; experimental box's (exp_sel, exp_row), which never runs at the same time.
+; ===========================================================================
+.link page $c5
+#include "memmap.i65"
+; memmap.i65 re-asserts '.link page $c0' on include; re-declare $c5 AFTER it.
+.link page $c5
+
+#define SK_WIN_X     8
+; rows above 8 are the logo (not text)
+#define SK_WIN_Y     9
+#define SK_WIN_W     48
+#define SK_WIN_H     17
+; the game's title; the text on the rows of sk_body_tbl
+#define SK_GAME_ROW  3
+; options: window_y + 11 .. + 12
+#define SK_OPT_ROW   11
+#define SK_HINT_ROW  15
+; palette 2: the green of the key hints
+#define SK_GREEN     2
+; rows of sk_body_tbl
+#define SK_BODY_N    5
+
+sdk_ask:
+  php
+  phd
+  phb
+  sep #$20 : .as
+  rep #$10 : .xl
+  pea $0000
+  pld                         ; DP = 0: Recents/Favorites reach game_handshake from a
+                              ; show_menu FUNC, whose DP is the AllocStack frame
+  lda #$7e
+  pha
+  plb                         ; DB = WRAM: window_*, bar_* and print_* are absolute
+  lda @GH_SDD_SAVE            ; as game_handshake_error: restore screen_dma_disable so
+  sta @screen_dma_disable     ; the NMI repaints the box
+  jsl @ui_call_wclose         ; the loading window
+  jsl @gi_call_dc_restore     ; the menu graphics (the iris left the PPU disarmed)
+  sep #$20 : .as
+  rep #$10 : .xl
+  lda #$81
+  sta @$004200                ; NMI + auto-joypad: the box waits on isr_done
+  jsr sk_box
+  sep #$20 : .as
+  rep #$10 : .xl
+  lda exp_sel
+  bmi ska_back                ; $ff: B
+  beq ska_allow
+  lda #EXP_ANSWER_SDK_DENY
+  bra ska_start
+ska_allow:
+  .as : .xl
+  lda #EXP_ANSWER_START
+; ---- either answer starts the game: answer, then black again for the boot --
+ska_start:
+  .as : .xl
+  sta @EXP_ANSWER
+  lda #$00
+  sta @EXP_ASK                ; answered: game_handshake's wait must not ask again
+  sta @$004200
+  sei
+  lda #$5f                    ; the menu HDMA set game_handshake uses when no ficha is up
+  sta @IRIS_HDMA_EN
+  jsl @iris_out
+  sep #$20 : .as
+  lda #$00
+  sta @cur_bright             ; the fadeloop must not light the screen up again
+  plb
+  pld
+  plp
+  clc
+  rtl
+; ---- back to the menu, nothing kept ------------------------------------------
+ska_back:
+  .as : .xl
+  lda #$02
+  sta @EXP_ANSWER
+  lda #$00
+  sta @EXP_ASK
+  ldx #$00b4                  ; up to 3 s for the firmware to refuse the load: it sets
+ska_wait:                     ; LOAD_NACK and republishes Recents, which the callers read
+  .as : .xl
+  lda @LOAD_NACK
+  bne ska_done
+  jsl @bgx_loop_gate          ; the scrolling background composes while the loop waits
+  lda isr_done
+  beq ska_wait
+  stz isr_done
+  dex
+  bne ska_wait
+ska_done:
+  .as : .xl
+  lda #$01
+  sta @LOAD_NACK
+  plb
+  pld
+  plp
+  sec
+  rtl
+
+; ---------------------------------------------------------------------------
+; sk_box: draw the box, run it, close it.  exp_sel = the option taken (0 Allow,
+; 1 Don't allow, $ff = B).  Entry/exit .as/.xl, DB = $7E, DP = 0.
+; ---------------------------------------------------------------------------
+sk_box:
+  .as : .xl
+  lda bar_xl                  ; the caller's bar comes back on exit
+  pha
+  lda bar_yl
+  pha
+  lda bar_wl
+  pha
+  lda #SK_WIN_X
+  sta window_x
+  lda #SK_WIN_Y
+  sta window_y
+  lda #SK_WIN_W
+  sta window_w
+  lda #SK_WIN_H
+  sta window_h
+  lda #^zero
+  sta window_tbank
+  ldx #!zero
+  stx window_taddr
+  jsl @ui_call_wopen
+  sep #$20 : .as
+  rep #$10 : .xl
+  stz print_pal
+  ldx #!text_px_sdk_title
+  lda #SK_WIN_Y+1
+  jsr sk_px
+; the game's title, in green
+  lda #^EXP_TITLE
+  sta print_bank
+  ldx #!EXP_TITLE
+  stx print_src
+  lda #SK_GREEN
+  sta print_pal
+  lda #SK_WIN_Y+SK_GAME_ROW
+  jsr sk_center
+  stz print_pal
+; the text, one label per row (every language wraps its own)
+  stz exp_row
+skb_body:
+  .as : .xl
+  rep #$20 : .al
+  lda exp_row
+  and #$00ff
+  asl
+  asl                         ; * 4: label, row, pad
+  tax
+  lda @sk_body_tbl, x
+  pha
+  sep #$20 : .as
+  lda @sk_body_tbl+2, x
+  plx
+  jsr sk_px
+  inc exp_row
+  lda exp_row
+  cmp #SK_BODY_N
+  bcc skb_body
+; the options
+  ldx #!text_px_sdk_allow
+  lda #SK_WIN_Y+SK_OPT_ROW
+  jsr sk_px
+  ldx #!text_px_sdk_deny
+  lda #SK_WIN_Y+SK_OPT_ROW+1
+  jsr sk_px
+; the key hint, keys in green
+  lda #^text_confirm_hint
+  sta print_bank
+  ldx #!text_confirm_hint
+  stx print_src
+  jsl @ui_call_resolve
+  sep #$20 : .as
+  rep #$10 : .xl
+  lda #SK_WIN_Y+SK_HINT_ROW
+  jsr sk_center
+  jsl @hint_keys
+  sep #$20 : .as
+  rep #$10 : .xl
+  stz exp_sel                 ; Allow: the user picked a game made to go online
+  jsr sk_bar
+  stz screen_dma_disable      ; the NMI uploads the box from here on
+skb_loop:
+  .as : .xl
+  jsl @bgx_loop_gate          ; the scrolling background composes while the loop waits
+  lda isr_done
+  beq skb_loop
+  stz isr_done
+  jsl @ui_call_pad
+  sep #$20 : .as
+  rep #$10 : .xl
+  lda pad_b
+  bne skb_cancel
+  lda pad_a
+  bne skb_take
+  lda pad_up
+  bne skb_up
+  lda pad_down
+  bne skb_down
+  bra skb_loop
+skb_up:
+  .as : .xl
+  lda exp_sel
+  beq skb_loop
+  dec exp_sel
+  bra skb_moved
+skb_down:
+  .as : .xl
+  lda exp_sel
+  bne skb_loop
+  inc exp_sel
+skb_moved:
+  .as : .xl
+  lda #$01                    ; snd_fx_cursor
+  sta @SFX_MAILBOX
+  jsr sk_bar
+  bra skb_loop
+skb_cancel:
+  .as : .xl
+  lda #$ff
+  sta exp_sel                 ; B: back
+  lda #$03                    ; snd_fx_back
+  bra skb_sfx
+skb_take:
+  .as : .xl
+  lda #$02                    ; snd_fx_confirm: the game starts either way
+skb_sfx:
+  .as : .xl
+  sta @SFX_MAILBOX
+  jsl @ui_call_wclose
+  sep #$20 : .as
+  rep #$10 : .xl
+  pla
+  sta bar_wl
+  pla
+  sta bar_yl
+  pla
+  sta bar_xl
+  rts
+
+; sk_bar: the selection bar on the focused option (bar_yl is the row above the text).
+sk_bar:
+  .as : .xl
+  lda #SK_WIN_X+1
+  sta bar_xl
+  lda #SK_WIN_W-2
+  sta bar_wl
+  lda exp_sel
+  clc
+  adc #SK_WIN_Y+SK_OPT_ROW-1
+  sta bar_yl
+  rts
+
+; ---------------------------------------------------------------------------
+; sk_px: this bank's label X (a text_px_*), in the menu's language, centred on row A in
+; print_pal.  sk_center: the same with print_bank/print_src already this language's.
+; Entry/exit .as/.xl, DB = $7E, DP = 0.
+; ---------------------------------------------------------------------------
+sk_px:
+  .as : .xl
+  pha
+  jsr px_str
+  pla
+sk_center:
+  .as : .xl
+  sta print_y
+  lda print_bank
+  sta longptr+2
+  ldx print_src
+  stx longptr
+  ldy #$0000
+skc_len:
+  .as : .xl
+  lda [longptr], y
+  beq skc_end
+  iny
+  cpy #SK_WIN_W-2
+  bcc skc_len
+skc_end:
+  .as : .xl
+  tya
+  sta print_count
+  eor #$ff
+  sec
+  adc #SK_WIN_W               ; SK_WIN_W - length
+  lsr
+  clc
+  adc #SK_WIN_X
+  sta print_x
+  jsl @gi_call_hiprint
+  sep #$20 : .as
+  rep #$10 : .xl
+  rts
+
+; the text below the game's title: a 16-bit label of this bank and its row, a pad byte
+sk_body_tbl:
+  .word !text_px_sdk_l1 : .byt SK_WIN_Y+4, 0
+  .word !text_px_sdk_l2 : .byt SK_WIN_Y+5, 0
+  .word !text_px_sdk_l3 : .byt SK_WIN_Y+6, 0
+  .word !text_px_sdk_l4 : .byt SK_WIN_Y+8, 0
+  .word !text_px_sdk_l5 : .byt SK_WIN_Y+9, 0

@@ -11,7 +11,7 @@ CC="${CC:-cc}"
 . ./sanitizers.sh   # ASAN_OPTIONS/UBSAN_OPTIONS + san_report(); see the file
 B=build/netblk
 rm -rf "$B"; mkdir -p "$B"
-for f in netblk.h linkplay.h link_abi.h memmap.h crc32.h crc32.c smc.h sgb.h snes.h cfg.h cic.h fpga.h radio.h msu1.h util.h xc.h; do
+for f in netblk.h linkplay.h link_abi.h sdk_abi.h sdkgate.h memmap.h crc32.h crc32.c smc.h sgb.h snes.h cfg.h cic.h fpga.h radio.h msu1.h util.h xc.h; do
   cp "../../src/$f" "$B/" || exit 1
 done
 cp ../../src/netblk.c "$B/netblk_under_test.c" || exit 1

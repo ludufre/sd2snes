@@ -477,6 +477,8 @@ void gameinfo_load(uint8_t *rom_path) {
   }
 
   gi_cjk_sheet();                        /* the glyphs the text above indexed */
+  /* a game that loads with the game SDK's window open: RetroAchievements does not follow it */
+  if(sdk_file_allowed(rom_path)) f->meta.flags |= GAMEINFO_FLAG_NORA;
   sram_writeblock(&f->meta, SRAM_GAMEINFO_ADDR, sizeof(f->meta));
   gi_crc_start(rom_path);                /* takes the FRAME over: last */
 }

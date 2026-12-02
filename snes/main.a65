@@ -1003,7 +1003,7 @@ gh_wait:
   lda @EXP_ASK
   cmp #EXP_ASK_MAGIC
   bne gh_wait_cmd
-  jsl gh_exp_ask
+  jsl gh_ask
   bcc gh_wait
   plp
   rts
@@ -1073,6 +1073,42 @@ wait_mcu_ready:
   bne -
 + plp
   rts
+
+; gh_ask: the firmware's question in game_handshake's wait (EXP_ASK), by EXP_KIND.  The game
+; SDK's (EXP_KIND_SDK) is sdk_ask's (sdkask.a65), in bank $C5 behind the file manager's gates,
+; which take the banks back from the firmware when a guide holds them -- it serves FM_OP_BANK
+; while it waits, answering with $55 on SNES_CMD, cleared here so the wait below never takes it
+; for the load's ACK.  Without the bank: EXP_ANSWER_SDK_NOBOX, the screen stays black and the
+; game starts without the SDK.  Any other kind is the experimental core's (expwarn.a65).
+; Carry as gh_exp_ask's: clear = keep waiting, set = back to the menu.
+gh_ask:
+  php
+  sep #$20 : .as
+  lda @EXP_KIND
+  cmp #EXP_KIND_SDK
+  beq gha_sdk
+  plp
+  jmp @gh_exp_ask
+gha_sdk:
+  .as
+  jsl @fm_bank_ok
+  bcc gha_nobox
+  jsl @c4_bank_okf
+  bcc gha_nobox
+  lda #$00
+  sta @SNES_CMD
+  plp
+  jmp @sdk_ask
+gha_nobox:
+  .as
+  lda #$00
+  sta @SNES_CMD
+  sta @EXP_ASK
+  lda #EXP_ANSWER_SDK_NOBOX
+  sta @EXP_ANSWER
+  plp
+  clc
+  rtl
 
 ; autoboot_cmd_handshake: run game_handshake with CMD_LOAD_AUTOBOOT
 autoboot_cmd_handshake:

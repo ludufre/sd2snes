@@ -171,9 +171,14 @@ rlm_db0:
 
 ; rlm_link: carry SET = a sd2snes+ Link is on the port (its area in NETBLK: 'H','S') and its
 ; version is 0.20 or later, the first that answers WIFI_OP_RA_GAME with a list.  Long
-; addresses only: any DB.  .as/.xl in and out.
+; addresses only: any DB.  .as/.xl in and out.  Carry CLEAR too for a game that loads with the
+; game SDK's window open (GI_FLAG_NORA, giload.c): RetroAchievements does not follow it, so the
+; screen has no hint and START no list.
 rlm_link:
   .as : .xl
+  lda @GI_FLAGS
+  and #GI_FLAG_NORA
+  bne rlk_no
   rep #$20 : .al
   lda @NETBLK+NB_HOST_MAGIC
   cmp #$5348                ; 'H','S'
@@ -828,7 +833,9 @@ rmb_ret:
 ;  carries the CRC) and only when THIS visit to the menu asked for it (gira_asked): WIFI_BLK
 ;  outlives a game, and the answer of before a game was played is an old count over a list
 ;  the firmware took away.  Until the line comes, and with a Link that opens the list
-;  (rlm_link), the row says "Start: RA": the key works from the start.
+;  (rlm_link), the row says "Start: RA": the key works from the start.  A game that loads
+;  with the game SDK's window open (GI_FLAG_NORA: its descriptor and a stored Y) is not
+;  followed by RetroAchievements (src/cheat.c ra_snap_reset): no ask, no hint, the row blank.
 ;  Entered from gicrcres.a65 ($C1) by jsl, with any DB: long addresses, but for gira_hint.
 ; ======================================================================
 #define GIRA_ROW   18        ; the blank row between the title and the publisher
@@ -1023,6 +1030,9 @@ grt_out16:
   rtl
 grt_ask:
   .as : .xl
+  lda @GI_FLAGS
+  and #GI_FLAG_NORA
+  bne grt_out               ; an SDK game: RetroAchievements does not follow it, no line
   lda @GI_CRC+9
   cmp #$02
   bne grt_out               ; the CRC is not there yet

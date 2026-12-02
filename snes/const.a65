@@ -1574,3 +1574,14 @@ text_px_min             .byt "min", 0
 text_px_msg_thm_bad     .byt "Invalid theme file", 0
 text_px_msg_thm_skin    .byt "Official theme (.skin): convert in Theme Creator", 0
 text_px_msg_cht_save    .byt "Could not write the cheats file", 0
+; ---- The game SDK's question (sdkask.a65, this pool, bank $C5): may a game use the internet through
+;      the Link?  The box shows the game's title (its ROM header's) on its own row first, then l1..l5
+;      (l1-l3 one sentence, l4-l5 another; 44 columns each), then the two options.
+text_px_sdk_title       .byt "Internet access", 0
+text_px_sdk_l1          .byt "wants to use the internet through", 0
+text_px_sdk_l2          .byt "the sd2snes+ Link. It can download", 0
+text_px_sdk_l3          .byt "content for this game.", 0
+text_px_sdk_l4          .byt "Your answer is remembered: revoke it", 0
+text_px_sdk_l5          .byt "on the Link's web page.", 0
+text_px_sdk_allow       .byt "Allow", 0
+text_px_sdk_deny        .byt "Don't allow", 0

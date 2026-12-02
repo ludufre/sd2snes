@@ -53,6 +53,11 @@
                                         * so it coexists with the .fmv/.gss. The OBJ render path in
                                         * snes/gameinfo.a65 (gi_cover_float) is now dead code. */
 
+#define GAMEINFO_FLAG_NORA    (0x10)   /* a game that loads with the game SDK's window open (its
+                                        * descriptor and a stored Y, memory.c sdk_file_allowed):
+                                        * RetroAchievements does not follow it, so the screen's
+                                        * RetroAchievements line, its hint and START stay off */
+
 /* .fmv container (paletted, little-endian). A fixed-size 8bpp box (FMV_BOX_W x FMV_BOX_H tiles) per
  * frame, NO dedup (same slots every frame) so the firmware streams one block per frame and the SNES
  * re-DMAs it in place. Geometry MUST match GI_FMV_W/GI_FMV_H in snes/gameinfo.a65. */

@@ -25,6 +25,7 @@
 #include "fpga_spi.h"
 #include "fileops.h"
 #include "netblk.h"
+#include "sdkgate.h"
 #include "linkplay.h"
 #include "timer.h"
 #include "xc.h"
@@ -239,15 +240,25 @@ static void t_map3(void) {
   CHECK(lpx() == 0x12345678u && (st() & NB_ST_XCCRC));
   netblk_menu();
   CHECK(!(st() & (NB_ST_XCPEND | NB_ST_XCCRC)));
-  /* the caps: NB_CAP3_LPMAP3 and NB_CAP3_FILEKEY at every menu load and SAVE_CFG, the bytes after it 0 */
+  /* the caps: NB_CAP3_LPMAP3, _FILEKEY, _SDK, _FILEOFF and _FILELEN at every menu load and SAVE_CFG, the bytes after it 0 */
   sram_writelong(0, NB(NB_H_CAPS3));
   netblk_menu();
-  CHECK(sram_readbyte(NB(NB_H_CAPS3)) == (NB_CAP3_LPMAP3 | NB_CAP3_FILEKEY) && sram_readbyte(NB(NB_H_CAPS3) + 1) == 0);
+  CHECK(sram_readbyte(NB(NB_H_CAPS3)) == (NB_CAP3_LPMAP3 | NB_CAP3_FILEKEY | NB_CAP3_SDK | NB_CAP3_FILEOFF | NB_CAP3_FILELEN) && sram_readbyte(NB(NB_H_CAPS3) + 1) == 0);
   sram_writebyte(0, NB(NB_H_CAPS3));
   netblk_cfg();
-  CHECK(sram_readbyte(NB(NB_H_CAPS3)) == (NB_CAP3_LPMAP3 | NB_CAP3_FILEKEY));
+  CHECK(sram_readbyte(NB(NB_H_CAPS3)) == (NB_CAP3_LPMAP3 | NB_CAP3_FILEKEY | NB_CAP3_SDK | NB_CAP3_FILEOFF | NB_CAP3_FILELEN));
   game_on(fpga_file_base, 0);
-  CHECK(sram_readbyte(NB(NB_H_CAPS3)) == (NB_CAP3_LPMAP3 | NB_CAP3_FILEKEY));   /* a game load leaves it */
+  CHECK(sram_readbyte(NB(NB_H_CAPS3)) == (NB_CAP3_LPMAP3 | NB_CAP3_FILEKEY | NB_CAP3_SDK | NB_CAP3_FILEOFF | NB_CAP3_FILELEN));   /* a game load leaves it */
+  /* the game SDK's flags with the GAME_START (NB_H_GFLAGS2): open, asked but closed, not asked */
+  sdk_status = IDREG_SDK_OPEN;
+  game_on(fpga_file_base, 0);
+  CHECK(sram_readbyte(NB(NB_H_GFLAGS2)) == (NB_GF2_SDK | NB_GF2_SDK_ASKED));
+  sdk_status = IDREG_SDK_NO_ASK;
+  game_on(fpga_file_base, 0);
+  CHECK(sram_readbyte(NB(NB_H_GFLAGS2)) == NB_GF2_SDK_ASKED);
+  sdk_status = IDREG_SDK_NONE;
+  game_on(fpga_file_base, 0);
+  CHECK(sram_readbyte(NB(NB_H_GFLAGS2)) == 0);
   romprops.has_xc = 0; xc_lp_ready = 0; xcc_value = 0x0BADC0DEu;
   sram_memset(LPA(0), LPARM_SIZE, 0);
   /* the hook's counters (LPX +4..+7) go with every GAME_START; the game loop's look asks xc.c about the

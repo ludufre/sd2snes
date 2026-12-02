@@ -56,5 +56,6 @@
 #define SRAM_CLOUDIDX_ADDR     (0xEC0000L) /* CLOUDIDX, the cloud's save index, 32 KB (netblk.h) */
 #define SRAM_CLOUDVER_ADDR     (0xECA000L) /* CLOUDVER, a save's cloud versions (netblk.h) */
 #define SRAM_RALOOK_ADDR       (0xEE0000L) /* RALOOK, the RetroAchievements lookup, one bank (netblk.h) */
+#define SRAM_SDK_MB_ADDR       (0xEF0000L) /* the game SDK's mailbox, one bank, the game's and the host's (sdk_abi.h) */
 
 #endif

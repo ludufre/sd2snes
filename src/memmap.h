@@ -77,6 +77,9 @@
 #define MENU_CAP_FEAT_VIDEO          (0x40) /* the menu writes the console's video standard at every boot ($213F bit 4 into
                                                     ST_IS_PAL, SRAM_SNES_STATUS_ADDR +3, snes_status_t.is_pal): netblk.c publishes
                                                     it as NB_CAP2_PAL. Lockstep with memmap.i65 */
+#define MENU_CAP_FEAT_SDKASK         (0x80) /* the menu asks the game SDK's question (EXP_KIND_SDK, snes/sdkask.a65): the
+                                                    firmware asks for the user's answer only when it is set (memory.c
+                                                    load_sdk_consent). Lockstep with memmap.i65 */
 #define MENU_ADDR_HXPAD              (0xFF06)
 #define MENU_HXPAD_BANK              (0xC1) /* bank byte the menu stamps at MENU_ADDR_HXPAD+2; a literal on that side too (IPS output cannot carry a segment-type extern). Only read here to sanity-check the pointer. Lockstep with MENU_HXPAD_BANK in snes/memmap.i65. */
 
@@ -224,9 +227,16 @@
                                                     0 for the other cores. A menu that does not know it never reads it.
                                                     Lockstep with EXP_KIND in snes/memmap.i65. */
 #define EXP_KIND_FDS                 (0xFD)
+#define EXP_KIND_SDK                 (0x5D) /* the game SDK's question instead (sdk_abi.h, THE USER'S ANSWER): may this game
+                                                    use the internet?  The game's title is at SRAM_EXP_TITLE_ADDR.  Answers:
+                                                    EXP_ANSWER_START = allow, EXP_ANSWER_SDK_DENY, 2 = back to the menu,
+                                                    EXP_ANSWER_SDK_NOBOX = the menu could not show the box (its bank is gone):
+                                                    started closed, nothing stored */
 #define EXP_ASK_MAGIC                (0x5A)
 #define EXP_ANSWER_START             (1)
 #define EXP_ANSWER_START_NOWARN      (3)
+#define EXP_ANSWER_SDK_DENY          (4)
+#define EXP_ANSWER_SDK_NOBOX         (5)
 #define SRAM_SAVEINFO_ADDR           (0xFF0730L) /* in-game SAVES tab (igmenu.bin) staging block, 48 bytes ($FF0730-$FF075F -- ABOVE the BPS/copier breadcrumbs $FF0720-$FF072E, below the free tail of the $FF0701..$FF07FF gap). Layout: +0 flags (bit0 = game has SRAM, bit1 = .srm exists on SD, bit2 = autosave enabled), +1 size string (16B ASCII NUL-term, e.g. "8 KB"), +17 datetime string (24B ASCII NUL-term, e.g. "2026-07-16 11:30"), +42 = selected/next SRAM slot (0..3; sidecar value, 0 when EnableSramSlots OFF), +41/+43..47 reserved. The slot occupancy bitmask lives separately at SRAM_SRM_SLOT_STATUS_ADDR $FF0717. Strings pre-formatted by the MCU (ASCII == font codes for digits/letters). Staged at game load; refreshed after a successful in-game autosave. Lockstep with SAVEINFO in snes/memmap.i65. */
 /* --- in-game manual viewer, SCROLLABLE 1x page (scale-1 twin of the 2x page). 256px wide = 32
  * tiles = 1024B per row, so a 29-row ring is 928 tiles and fits ONE BG layer -- no split, no
@@ -265,9 +275,13 @@
 #define SRAM_EXPORT_PATH_ADDR        (0xFF4D00L) /* full SD path of the ROM the last "create patched ROM" wrote, 256 B. Parked in the free gap between SRAM_LASTGAME_FILE_ADDR's 256 bytes and IPS_LIST at 0xFF5000, because the menu reload rewrites SRAM_LASTGAME_DIR/FILE from the recents list before the SNES boots -- so the export cannot just fill those in directly; the reload path copies from here afterwards. Was 0xFF4B00 until the browser-restore feature landed on that same "free" address from another branch; it now owns 0xFF4B00/0xFF4C00, so this moved up to 0xFF4D00. 0xFF4E00 is the NSF player's block (128 B), 0xFF4E80 the module status byte; 0xFF4E90 the saves screen's (296 B), 0xFF4FC0 its file sizes (36 B), then free up to IPS_LIST. */
 #define SRAM_MODULE_STATUS           (0xFF4E80L) /* MODULE_ST_* (module.h): what the last SNES_CMD_MOD_OPEN did, 1 B. Lockstep with MODULE_STATUS in snes/memmap.i65. */
 #define SRAM_SAVES_ADDR              (0xFF4E90L) /* the saves screen's block (SAVES_BLK), 296 B: header + the 4 battery saves + the 4 savestates of one game + its Link Play save (the menu's only), each with its date and size as text (layout: SAVES_* in memory.h). The firmware writes it for SNES_CMD_SAVES (menu) and with the in-game SAVES tab's staging (saveinfo_stage, battery saves only); the menu zeroes the magic before the command. Lockstep with SAVES_BLK in snes/memmap.i65. */
+#define SRAM_EXP_TITLE_ADDR          (0xFF4FE4L) /* SRAM_EXP_TITLE_LEN B the firmware writes with EXP_KIND_SDK: the game's title from
+                                                    its ROM header, printable ASCII, NUL-terminated (sdkgate.h sdk_title), for the
+                                                    question's box (snes/sdkask.a65). Lockstep with EXP_TITLE in snes/memmap.i65. */
+#define SRAM_EXP_TITLE_LEN           24
 #define SRAM_SAVES_FSIZE_ADDR        (0xFF4FC0L) /* 36 B, MCU only: the exact size of each of SAVES_BLK's 9 files (u32 each, 0 = none), which the block itself only holds as text; saves_entry writes them, the saves screen's cloud column (saves_cloud, savesop.c) compares them with CLOUDIDX. */
 #define SRAM_GAMEOPT_ADDR            (0xFF4900L) /* the game's per-game settings (GAMEOPT_BLK), GAMEOPT_BLK_SIZE (168) B, layout GAMEOPT_* in gameopt.h: written at every game load (the in-game menu's options screen) and for every SNES_CMD_GAMEOPT (the menu's); the menu zeroes the magic before the command. The top of the free 0xFF43C0..0xFF49FF gap above NETBLK (it was 32 B at 0xFF4FA0 while it held one option). Lockstep with GAMEOPT_BLK in snes/memmap.i65. */
-#define SRAM_NSFPLAY_ADDR            (0xFF4E00L) /* menu NSF player status block, 128 B (nsfplay_blk_t in src/nsfplay/nsfmod.h), in the free tail of the 0xFF4B00..0xFF4FFF gap after EXPORT_PATH. The module is the sole writer (once per menu-loop pass); the menu only zeroes the magic before CMD_MOD_OPEN. Lockstep with NSFPLAY_BLK in snes/memmap.i65. */
+#define SRAM_NSFPLAY_ADDR            (0xFF4E00L) /* menu NSF player status block, 128 B (nsfplay_blk_t in src/modules/nsfplay/nsfmod.h), in the free tail of the 0xFF4B00..0xFF4FFF gap after EXPORT_PATH. The module is the sole writer (once per menu-loop pass); the menu only zeroes the magic before CMD_MOD_OPEN. Lockstep with NSFPLAY_BLK in snes/memmap.i65. */
 #define SRAM_EXPORT_RESULT_ADDR      (0xFF071EL) /* result of the last "create patched ROM" export, reported to the user AFTER the menu reload (the export resets the SNES, so nothing can be shown while it runs): 0 = nothing to report, 1 = written, 2 = failed, 3 = ROM written but a sidecar that existed did not copy, 4 = refused because the .sfc already exists (patch_export_exists, checked before the SNES is halted), 0xff = capability sentinel the MENU pre-loads before SNES_CMD_EXPORT_CHECK (PATCH_EXPORT_PROBE; the firmware must never write it -- the check handler overwrites it unconditionally, so an 0xff surviving the ACK means this firmware has no export). Values are the PATCH_EXPORT_* constants in src/patch.h. The reloaded browser pops a modal and clears it. Free $FF0701..$FF07FF gap, after LOAD_NACK. Lockstep with EXPORT_RESULT in snes/memmap.i65. */
 #define SRAM_PATCH_HDR_SEL_ADDR      (0xFF071CL) /* 1 byte: scratch the patch selector's context menu uses to edit one patch's copier-header mode (0 auto, 1 headered, 2 headerless). The menu entry is a plain MTYPE_VALUE over this byte; patchsel_contextmenu seeds it from the patch's flags byte and folds the result back afterwards, which keeps the menu machinery unaware of the packed flags layout. Free $FF0701..$FF07FF gap, after SS_STAGED_SLOT and below the BPS breadcrumbs at $FF0720. Lockstep with PATCH_HDR_SEL in snes/memmap.i65. */
 #define SRAM_SS_STAGED_SLOT_ADDR     (0xFF071BL) /* 1 byte: savestate slot whose image is RESIDENT in PSRAM 0xF00000 (1..4; 0 = none). The in-game load is a pure PSRAM->console replay (snes/savestate.a65 load_state -> run_vm), so selecting a slot only changes CS_SLOT -- the handler compares it with this byte and requests a CMD_LOADSTATE when they differ. Written by load_backup_state (on a successful stage) and by save_backup_state (a fresh save leaves that slot's image resident). Lockstep with SS_STAGED_SLOT in snes/memmap.i65. */
@@ -713,6 +727,8 @@ _Static_assert(SRAM_MODULE_STATUS + 1 <= SRAM_SAVES_ADDR,
                "MODULE_STATUS must stay below SAVES");
 _Static_assert(SRAM_SAVES_ADDR + 296 <= SRAM_SAVES_FSIZE_ADDR && SRAM_SAVES_FSIZE_ADDR + 36 <= SRAM_IPS_LIST_ADDR,
                "SAVES (296 B) and its file sizes (36 B) must stay below IPS_LIST");
+_Static_assert(SRAM_SAVES_FSIZE_ADDR + 36 <= SRAM_EXP_TITLE_ADDR && SRAM_EXP_TITLE_ADDR + SRAM_EXP_TITLE_LEN <= SRAM_IPS_LIST_ADDR,
+               "EXP_TITLE must stay between the saves screen's file sizes and IPS_LIST");
 _Static_assert(SRAM_WIFI_ADDR + 437 <= SRAM_NETBLK_ADDR,
                "the WiFi block (437 B) must stay below NETBLK");
 _Static_assert(SRAM_NETBLK_ADDR + 512 <= SRAM_GAMEOPT_ADDR,
@@ -809,6 +825,11 @@ _Static_assert(SRAM_PATCHPIC_ADDR >= SRAM_CLOUDIDX_ADDR + 0x8000L && SRAM_PATCHP
                "PATCHPIC and PATCHLIST must sit between CLOUDIDX and RALOOK");
 _Static_assert(SRAM_RALOOK_ADDR >= SRAM_CLOUDIDX_ADDR + 0x8000L && SRAM_RALOOK_ADDR + 0x10000L <= SRAM_SKIN_ADDR,
                "RALOOK (one bank) must sit above CLOUDIDX and below the theme");
+/* SRAM_SDK_MB_ADDR (link_abi.h, sdk_abi.h): the game SDK's mailbox, the bank after RALOOK and below the
+   skin's $F0; the game reaches it through $2BB2's $E0-$EF window (memory.c idreg_open). */
+_Static_assert(SRAM_RALOOK_ADDR + 0x10000L <= SRAM_SDK_MB_ADDR && SRAM_SDK_MB_ADDR + 0x10000L <= SRAM_SKIN_ADDR
+               && (SRAM_SDK_MB_ADDR >> 20) == 0xE,
+               "the SDK mailbox: one bank of $E0-$EF of its own");
 _Static_assert(SRAM_CLOUDIDX_ADDR >= SRAM_FM_WORK_END && SRAM_CLOUDIDX_ADDR >= SUFAMI_SLOTB_SAVE_ADDR
                && SRAM_CLOUDIDX_ADDR + 0x8000L <= SRAM_SKIN_ADDR,
                "CLOUDIDX (32 KB) must stay above the file manager's PSRAM and below the theme");

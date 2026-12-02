@@ -52,6 +52,14 @@ extern char current_filename[];
  _a < _b ? _a : _b; })
 
 uint32_t load_rom(uint8_t* filename, uint32_t base_addr, uint8_t flags);
+/* The game SDK's question (sdk_abi.h, THE USER'S ANSWER): set by menucmd_launch_rom around a load
+   from the menu's lists, the only one that may ask; sdk_consent_commit stores the answer after the
+   load (0 = nothing to store or stored). */
+extern uint8_t sdk_may_ask;
+int sdk_consent_commit(void);
+/* The info screen: 1 = the game in `path` asks for the SDK and its stored answer is Y (it loads with
+   the window open, without RetroAchievements). */
+int sdk_file_allowed(const uint8_t *path);
 /* How the last load_rom's stream of the file into PSRAM ended: 0 = to the end of the file, a FatFs
    error, or 0xff = it stopped before the end.  The menu's load checks it (main.c): a menu image
    that is not whole is never booted. */

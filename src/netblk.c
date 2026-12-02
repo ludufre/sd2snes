@@ -40,6 +40,7 @@
 #include "fileops.h"
 #include "loadctx.h"   /* file_exists */
 #include "linkplay.h"
+#include "sdkgate.h"
 #include "xc.h"        /* xc_lp_ready, xc_crc_get: Xeno Crisis on map 3 */
 
 extern cfg_t CFG;
@@ -199,6 +200,9 @@ static void nb_gsu_refresh(void) {
 #endif
 }
 
+/* the game SDK's decision of the last load (sdkgate.h; written by memory.c idreg_open) */
+uint8_t sdk_status;
+
 /* A game is running: path, flags and the CRC when it is the image of before, then the mode and
    the event. */
 void netblk_game(const uint8_t *path) {
@@ -236,6 +240,9 @@ void netblk_game(const uint8_t *path) {
 #endif
     f |= NB_GF_GBCORE;
   sram_writebyte(f, NB(NB_H_GFLAGS));
+  /* the game SDK (sdk_abi.h): its mailbox open, or asked for (memory.c idreg_open) */
+  sram_writebyte(sdk_status == IDREG_SDK_OPEN ? NB_GF2_SDK | NB_GF2_SDK_ASKED
+                 : sdk_status ? NB_GF2_SDK_ASKED : 0, NB(NB_H_GFLAGS2));
   sram_writebyte(lp_map, NB(NB_H_LPMAP));   /* the map of this game's core (netblk.h, THE MAP) */
   sram_writelong(f & NB_GF_CRC ? lp.crc : 0, NB(NB_H_CRC));
   /* XCCRC (netblk.h, LPX): Xeno Crisis on map 3, summed by its load (xc.c); with its two STATE bits,
@@ -320,7 +327,8 @@ static void nb_caps(void) {
                   | (menu_cap_feat() & MENU_CAP_FEAT_FONTTXT ? NB_CAP2_FONTTXT << 8 : 0)
                   | nb_cap2_pal() << 8
                   , NB(NB_H_CAPS));
-  sram_writebyte(NB_CAP3_LPMAP3 | NB_CAP3_FILEKEY, NB(NB_H_CAPS3));
+  sram_writebyte(NB_CAP3_LPMAP3 | NB_CAP3_FILEKEY | NB_CAP3_SDK | NB_CAP3_FILEOFF | NB_CAP3_FILELEN,
+                 NB(NB_H_CAPS3));
 }
 
 /* Every menu load, right before the menu loop: the caps from the image just loaded, then

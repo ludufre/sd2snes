@@ -156,6 +156,7 @@ static const char *usbint_server_space_s[] = { FOREACH_SERVER_SPACE(GENERATE_STR
   OP(USBINT_SERVER_FLAGS_CLRX=4)               \
   OP(USBINT_SERVER_FLAGS_SETX=8)               \
   OP(USBINT_SERVER_FLAGS_STREAMBURST=16)       \
+  OP(USBINT_SERVER_FLAGS_FILEOFF=32)           \
   OP(USBINT_SERVER_FLAGS_NORESP=64)            \
   OP(USBINT_SERVER_FLAGS_64BDATA=128)
 enum usbint_server_flags_e { FOREACH_SERVER_FLAGS(GENERATE_ENUM) };
@@ -486,7 +487,7 @@ void usbint_recv_block(void) {
                stops being written; its data phase still ends where the host's does. */
             UINT blockBytes = min(server_info.block_size, server_info.size - count);
             UINT bytesRecv = 0;
-            if (!server_info.error) server_info.error |= f_lseek(&fh, count);
+            if (!server_info.error) server_info.error |= f_lseek(&fh, server_info.offset + count);
             while (bytesRecv < blockBytes) {
                 UINT bytesWritten = 0;
                 if (!server_info.error) {
@@ -786,6 +787,13 @@ int usbint_handler(void) {
     return ret;
 }
 
+/* a big-endian word of the command (size, offset) */
+static uint32_t usbint_be32(const volatile unsigned char *p) {
+    return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+}
+_Static_assert(USBINT_SERVER_FLAGS_FILEOFF == NB_USB_F_FILEOFF && NB_USB_FILEOFF_AT + 4 <= 252,
+               "the file offset's flag and place (netblk.h NB_CAP3_FILEOFF)");
+
 int usbint_handler_cmd(void) {
     int ret = 0;
     uint8_t *stringParam = (uint8_t *)cmd_buffer + 256;
@@ -802,10 +810,7 @@ int usbint_handler_cmd(void) {
     server_info.space = cmd_buffer[5];
     server_info.flags = cmd_buffer[6];
 
-    server_info.size  = cmd_buffer[252]; server_info.size <<= 8;
-    server_info.size |= cmd_buffer[253]; server_info.size <<= 8;
-    server_info.size |= cmd_buffer[254]; server_info.size <<= 8;
-    server_info.size |= cmd_buffer[255]; server_info.size <<= 0;
+    server_info.size = usbint_be32(cmd_buffer + 252);
 
     server_info.total_size = server_info.size;
 
@@ -830,8 +835,17 @@ int usbint_handler_cmd(void) {
             fi.lfsize = MAX_STRING_LENGTH;
             server_info.error |= f_stat((TCHAR*)stringParam, &fi);
             server_info.error |= f_open(&fh, (TCHAR*)stringParam, FA_READ);
-            /* a failed f_stat leaves fi (static) with the previous file's size */
-            server_info.size = server_info.error ? 0 : fi.fsize;
+            /* NB_CAP3_FILEOFF: from an offset (netblk.h); past the end is an error */
+            if (server_info.flags & USBINT_SERVER_FLAGS_FILEOFF) server_info.offset = usbint_be32(cmd_buffer + NB_USB_FILEOFF_AT);
+            if (!server_info.error && server_info.offset > fi.fsize) {
+                f_close(&fh);
+                server_info.error = FR_INVALID_PARAMETER;
+            }
+            /* a failed f_stat leaves fi (static) with the previous file's size; with the offset's flag a
+               non-zero size in the command (bytes 252..255) is a maximum (NB_CAP3_FILELEN) */
+            uint32_t rest = server_info.error ? 0 : fi.fsize - server_info.offset;
+            if ((server_info.flags & USBINT_SERVER_FLAGS_FILEOFF) && server_info.size - 1 < rest) rest = server_info.size;
+            server_info.size = rest;
             server_info.total_size = server_info.size;
             if(!server_info.error && !server_info.size) f_close(&fh);
         }
@@ -842,23 +856,26 @@ int usbint_handler_cmd(void) {
             server_info.total_size = server_info.size;
         }
         else {
-            server_info.offset  = cmd_buffer[256]; server_info.offset <<= 8;
-            server_info.offset |= cmd_buffer[257]; server_info.offset <<= 8;
-            server_info.offset |= cmd_buffer[258]; server_info.offset <<= 8;
-            server_info.offset |= cmd_buffer[259]; server_info.offset <<= 0;
+            server_info.offset = usbint_be32(cmd_buffer + 256);
         }
         break;
     }
     case USBINT_SERVER_OPCODE_PUT: {
         if (server_info.space == USBINT_SERVER_SPACE_FILE) {
-            // file
-            server_info.error = f_open(&fh, (TCHAR*)stringParam, FA_WRITE | FA_CREATE_ALWAYS);
+            if (server_info.flags & USBINT_SERVER_FLAGS_FILEOFF) {
+                /* NB_CAP3_FILEOFF: written from an offset up to the file's size, never truncated
+                   (netblk.h); usbint_recv_block writes at server_info.offset + count */
+                server_info.offset = usbint_be32(cmd_buffer + NB_USB_FILEOFF_AT);
+                server_info.error = f_open(&fh, (TCHAR*)stringParam, FA_WRITE | FA_OPEN_ALWAYS);
+                if (!server_info.error && server_info.offset > fh.fsize) {
+                    f_close(&fh);
+                    server_info.error = FR_INVALID_PARAMETER;
+                }
+            }
+            else server_info.error = f_open(&fh, (TCHAR*)stringParam, FA_WRITE | FA_CREATE_ALWAYS);
         }
         else {
-            server_info.offset  = cmd_buffer[256]; server_info.offset <<= 8;
-            server_info.offset |= cmd_buffer[257]; server_info.offset <<= 8;
-            server_info.offset |= cmd_buffer[258]; server_info.offset <<= 8;
-            server_info.offset |= cmd_buffer[259]; server_info.offset <<= 0;
+            server_info.offset = usbint_be32(cmd_buffer + 256);
         }
         break;
     }

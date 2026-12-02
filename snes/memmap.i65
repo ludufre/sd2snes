@@ -135,6 +135,8 @@
 #define GI_FLAG_COVER_OBJ           $08        /* FALLBACK (no .gcv): the <rom>.cov staged in C9 -> float it
                                                   as OBJ box-art CENTERED in the .gcv 128x128 cover box.
                                                   Mutually exclusive with GI_FLAG_COVER (.gcv wins). */
+#define GI_FLAG_NORA                $10        /* the game loads with the SDK's window open: no RetroAchievements
+                                                  line, hint nor START list (ralistm.a65) */
 /* ---- small (half-size) cover: WRAM scratch + downscale LUT ----
    When ShowCovers == 2 the menu resamples the staged 16x16-block tiles down to
    one 8x8 tile per block (nearest-neighbour, even pixels) into COVER_SMALL_TILEBUF,
@@ -584,6 +586,10 @@
 #define EXP_ASK_MAGIC               $5A
 #define EXP_KIND                    $FF07F4 /* byte the firmware writes with every EXP_ASK: EXP_KIND_FDS = a Famicom Disk System game, and the box (expwarn.a65) adds the line on L, which changes the disk side; 0 = any other core. Lockstep with SRAM_EXP_KIND_ADDR in src/memmap.h. */
 #define EXP_KIND_FDS                $FD
+#define EXP_KIND_SDK                $5D /* the game SDK's question instead (sdkask.a65): may this game use the internet through the Link?  The game's title is at EXP_TITLE.  Answers EXP_ANSWER_START (allow), EXP_ANSWER_SDK_DENY, 2 (back), EXP_ANSWER_SDK_NOBOX (the box's bank $C5 is gone: started closed, nothing stored). Lockstep with EXP_KIND_SDK in src/memmap.h. */
+#define EXP_ANSWER_START            1
+#define EXP_ANSWER_SDK_DENY         4
+#define EXP_ANSWER_SDK_NOBOX        5
 #define ONB_START                   $FF07E8 /* word the menu writes before CMD_LOAD_ONBOARDING (onboarding_gate.a65): low byte = the release section the tour starts at (Settings > tour; 0 = from the start), high byte = ONB_START_MAGIC. The gate writes 0 (the tour then picks its cards by CFG_ONBOARDING_VERSION). The tour reads it on every boot of its own and never clears it. Lockstep with SRAM_ONB_START_ADDR in src/memmap.h and snes/onboarding/onb_memmap.i65. */
 #define ONB_START_MAGIC             $B5
 #define SRM_SLOT_STATUS             $FF0717 /* battery-SRAM slot occupancy bitmask. EnableSramSlots ON: bit i = slot i (0..3: <stem>.srm, <stem>.02/03/04.srm) exists; OFF: bit0 = legacy <stem>.srm exists. Staged by saveinfo_stage at game load, refreshed after autosave; read by the SAVES tab. The selected/next slot is published separately at SAVEINFO+42. Lockstep with SRAM_SRM_SLOT_STATUS_ADDR in src/memmap.h. */
@@ -1030,7 +1036,8 @@
 #define MENU_CAP_FEAT_FWCHAN        $10 /* bit 4 of MENU_CAP_FEAT: the menu has the update channel's row (fwchan.a65): the firmware publishes NB_CAP2_FWCHAN, and the Link offers a menu without it the betas. Lockstep with MENU_CAP_FEAT_FWCHAN in src/memmap.h. */
 #define MENU_CAP_FEAT_FONTTXT       $20 /* bit 5 of MENU_CAP_FEAT: the menu takes the host's names (WQ_A_CLOUD_USER, LR_PEER, WQ_A_GBL_PEER, the WQ_A_BSX_LIST names) in its font's codes, bytes $80-$F0 included (link.a65, room.a65, gblink.a65): the firmware publishes NB_CAP2_FONTTXT, and the Link sends them so instead of ASCII. Lockstep with MENU_CAP_FEAT_FONTTXT in src/memmap.h. */
 #define MENU_CAP_FEAT_VIDEO         $40 /* bit 6 of MENU_CAP_FEAT: the menu writes the console's video standard ($213F bit 4) to ST_IS_PAL at every boot (main.a65 detect_satellaview): the firmware publishes NB_CAP2_PAL, which a Link Play room compares. Lockstep with MENU_CAP_FEAT_VIDEO in src/memmap.h. */
-#define MENU_CAP_FEAT               MENU_CAP_FEAT_HXPAD|MENU_CAP_FEAT_EXPWARN|MENU_CAP_FEAT_GOPT|MENU_CAP_FEAT_RA|MENU_CAP_FEAT_FWCHAN|MENU_CAP_FEAT_FONTTXT|MENU_CAP_FEAT_VIDEO /* the feature bitmask the header stamps at $C0FF05 (the marker's old reserved byte). Add new bits here; never reuse one. */
+#define MENU_CAP_FEAT_SDKASK        $80 /* bit 7 of MENU_CAP_FEAT: the menu asks the game SDK's question (EXP_KIND_SDK, sdkask.a65): the firmware asks for the user's answer only then. Lockstep with MENU_CAP_FEAT_SDKASK in src/memmap.h. */
+#define MENU_CAP_FEAT               MENU_CAP_FEAT_HXPAD|MENU_CAP_FEAT_EXPWARN|MENU_CAP_FEAT_GOPT|MENU_CAP_FEAT_RA|MENU_CAP_FEAT_FWCHAN|MENU_CAP_FEAT_FONTTXT|MENU_CAP_FEAT_VIDEO|MENU_CAP_FEAT_SDKASK /* the feature bitmask the header stamps at $C0FF05 (the marker's old reserved byte). Add new bits here; never reuse one. */
 #define MENU_GOPT_PTRS              $C0FF09 /* MENU_CAP_FEAT_GOPT: one bank byte ($C1, all five live there; utils/hdrcheck.py checks it at build), then the words of menu_enttab_cfg, strtab_lo, strtab_hi, strpool_bank, strtab_nlang_latin (snes/header.a65). */
 #define MENU_ADDR_HXPAD             $C0FF06 /* DOCUMENTAL: 3-byte far address of hx_pad, valid only when MENU_CAP_FEAT bit 0 is set. Lockstep with MENU_ADDR_HXPAD in src/memmap.h. */
 #define MENU_HXPAD_BANK             $C1 /* the bank hookxlate.a65 is linked into, stamped as a LITERAL into the far address at MENU_ADDR_HXPAD because header.a65 assembles to IPS and snescom refuses a segment-type extern (`^label`) there. If hookxlate.a65 ever changes banks this literal must change with it -- the link would stay silent, and the firmware would `jsl` into the wrong bank. Lockstep with MENU_HXPAD_BANK in src/memmap.h and with the `.link page` in snes/hookxlate.a65. */
@@ -1144,6 +1151,7 @@
 #define SVC_ONLY                    4   /* no file on the card, a copy in the cloud */
 #define SVC_UNK                     5   /* the cloud could not be asked: the Link has no list */
 /* $FF4FC0, 36 B after SAVES_BLK: SRAM_SAVES_FSIZE_ADDR, the MCU's own (the exact size of each slot's file), reserved */
+#define EXP_TITLE                   $FF4FE4 /* 24 B the firmware writes with EXP_KIND_SDK: the game's title (its ROM header's, printable ASCII, NUL-terminated) for the SDK question's box (sdkask.a65). Lockstep with SRAM_EXP_TITLE_ADDR in src/memmap.h. */
 #define SV_SLOT_LP                  4   /* SAVES_SLOT_LP: kind << 4 | slot of the Link Play save (a battery save) */
 #define CMD_GAMEOPT                 $51 /* per-game settings (src/gameopt.h): MCU_PARAM+8 = SVW_* (menu only; +0..7 as for that family's other commands), +9 = GOOP_*, +10 = option, +11 = value. In game it acts on the running game and the value takes effect at once (only an option with the live bit). The answer is GAMEOPT_BLK. Lockstep with SNES_CMD_GAMEOPT in src/snes.h. */
 #define GOOP_INFO                   0

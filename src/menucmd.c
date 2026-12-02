@@ -514,12 +514,15 @@ uint32_t menucmd_launch_rom(uint8_t cmd) {
   /* MUST run before load_rom: it is what resolves and stages the Slot B path
      the load then reads.  Also persists the A+B pair to the .stb sidecar. */
   sufami_stage_slotb(file_lfn, sufami_sel);
+  sdk_may_ask = cmd != SNES_CMD_LOAD_AUTOBOOT;   /* the game SDK's question: not on an autoboot */
   filesize = load_rom(file_lfn, SRAM_ROM_ADDR, LOADROM_WITH_SRAM | LOADROM_WITH_RESET | LOADROM_WAIT_SNES);
+  sdk_may_ask = 0;
   if(filesize) {                  /* ROM loaded and SNES reset, leave the menu loop */
     if(exp_warn_dismissed) {      /* "don't warn again" on the experimental-core box */
       exp_warn_dismissed = 0;
       cfg_save();
     }
+    if(sdk_consent_commit()) printf("sdk: the answer was not stored\n");
     return filesize;
   }
   /* load aborted (missing chip BIOS etc.): clear the file error state -- or the LED

@@ -188,6 +188,7 @@ _Static_assert(__builtin_offsetof(fm_stat_t, rm_dirs) == 36, "FMS_RM_DIRS");
 
 /* firmware side (fileman.c) */
 void fileman_command(void);     /* SNES_CMD_FM */
+void fileman_bank(void);        /* FM_OP_BANK: the menu's banks $C3-$C6 back from the card */
 void fileman_publish(void);     /* FM_CLIPINFO, on every menu load and after each change */
 void fileman_forget(void);      /* empty the clipboard: every game load */
 /* the clipboard's state (fileman.c), built by FM_OP_CLIP in menuovl.c */

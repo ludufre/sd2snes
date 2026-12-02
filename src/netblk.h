@@ -53,7 +53,9 @@
      +27   1  NB_LPMAP_*: the Link Play map of the core this game runs on ("Link Play", THE MAP
               below), with the game flags                                  firmware
      +28   1  caps3                      NB_CAP3_* (0 from an older firmware), with +24  firmware
-     +29   3  reserved, 0
+     +29   1  game flags 2               NB_GF2_* of the game running, with +6 (0 from an
+              older firmware): the game SDK (sdk_abi.h)                     firmware
+     +30   2  reserved, 0
      +32  64  event queue: NB_EV_N entries of 8 B                                firmware
      +96  64  last save written: the file's name (leaf), NUL-terminated          firmware
      +160 32  firmware version (CONFIG_VERSION), NUL-terminated                  firmware
@@ -171,6 +173,21 @@
    between commands) with its body's size and the header left out.  Without it (an older firmware)
    the byte is not read and the answer is the whole file's CRC-32, which says so with its entries'
    byte 1 at 0: a host asks for keys only with the bit.  A constant of this firmware, with +24.
+   NB_CAP3_SDK: this firmware opens the game SDK's mailbox (sdk_abi.h) and writes NB_H_GFLAGS2.
+   NB_CAP3_FILEOFF: the USB server's GET and PUT of the FILE space take the flag NB_USB_F_FILEOFF
+   (command byte 6) with a big-endian offset at NB_USB_FILEOFF_AT (bytes 248..251; the name stays at
+   256): a GET sends the file from the offset (the answer's size is the file's size minus the offset;
+   an offset past the end is an error, nothing sent), a PUT opens the file without truncating it
+   (created when missing) and writes from the offset, which must not be past the file's size (equal
+   appends).  A host moves a big file in pieces with it, serving the rest between them (the game
+   SDK's files, sdk_abi.h THE CARD).  Without it the flag is ignored: a GET from byte 0, a PUT that
+   rewrites the whole file -- a host sends the flag only with the bit.  A constant, with +24.
+   NB_CAP3_FILELEN: with NB_USB_F_FILEOFF a GET of the FILE space takes the command's size (bytes
+   252..255, big-endian) as a maximum when it is not 0: the answer's size is the smaller of it and
+   the rest of the file, and only that much is sent (a host reads a piece of a big file without
+   draining the rest).  0 = to the end, as before.  Without the bit the size is not read and the
+   whole rest comes; the answer's size says which, so a host may send it either way.  A constant,
+   with +24.
 
    CAPS (+24, v2).  NB_CAP_RA_CFG: the menu image this firmware loaded last advertises
    MENU_CAP_FEAT_RA ($C0FF05, memmap.h), so the user picks the RetroAchievements mode on the
@@ -1616,6 +1633,7 @@
 #define NB_H_STATE          26        /* NB_ST_*: 0 from a firmware before it */
 #define NB_H_LPMAP          27        /* v2: NB_LPMAP_* of the game's core, with the GAME_START (NB_CAP2_LPMAP) */
 #define NB_H_CAPS3          28        /* NB_CAP3_*: 0 from a firmware before it */
+#define NB_H_GFLAGS2        29        /* NB_GF2_*: 0 from a firmware before it */
 #define NB_EVQ              32
 #define NB_EV_SIZE          8
 #define NB_LASTSAVE         96
@@ -1667,6 +1685,8 @@
 #define NB_GF_LINKPLAY      0x20      /* the game was loaded in Link Play mode (LPARM) */
 #define NB_GF_GBCORE        0x40      /* a Game Boy core runs (SGB or GBC) and the host reaches its registers at 0x80FF00-0x80FFFF */
 #define NB_GF_CRC           0x80      /* +12 holds the ROM's CRC32 */
+#define NB_GF2_SDK          0x01      /* GFLAGS2: the game SDK's mailbox is open for this game (sdk_abi.h, SRAM_SDK_MB_ADDR) */
+#define NB_GF2_SDK_ASKED    0x02      /* GFLAGS2: the game carries the SDK descriptor, open or not (the reason: IDREG +5) */
 
 #define NB_CAP_RA_CFG       0x01      /* the RetroAchievements mode comes from the cartridge's CFG */
 #define NB_CAP_RADIO        0x02      /* this firmware serves internet radio (radio.h, SNES_CMD_RADIO) */
@@ -1686,6 +1706,11 @@
 #define NB_CAP2_RIXPARTS    0x80      /* CAPS2: this firmware's release reads the ROM index in parts (romidx_fmt.h): a host writes one only then */
 #define NB_CAP3_LPMAP3      0x01      /* CAPS3: this firmware publishes map 3 (NB_LPMAP_ROMBLOB) and XCCRC ("Link Play", THE MAP) */
 #define NB_CAP3_FILEKEY     0x02      /* CAPS3: the CRC opcode (0x10) takes FILECRC_MODE_KEY: a ROM's quick key (romidx_fmt.h) on the cart */
+#define NB_CAP3_SDK         0x04      /* CAPS3: this firmware opens the game SDK's mailbox (sdk_abi.h) and writes NB_H_GFLAGS2 */
+#define NB_CAP3_FILEOFF     0x08      /* CAPS3: the FILE space's GET and PUT take NB_USB_F_FILEOFF (a file in pieces) */
+#define NB_CAP3_FILELEN     0x10      /* CAPS3: with NB_USB_F_FILEOFF a FILE GET's non-zero size (bytes 252..255) is a maximum */
+#define NB_USB_F_FILEOFF    0x20      /* the USB command's flag (byte 6): an offset at NB_USB_FILEOFF_AT (NB_CAP3_FILEOFF) */
+#define NB_USB_FILEOFF_AT   248       /* ... big-endian, bytes 248..251 of the command */
 
 #define LPX_XCCRC           0         /* LPX (SRAM_LPX_ADDR): the soft CPU image's CRC32, with NB_ST_XCCRC */
 #define LPX_HOOK_RESET      4         /* ... hook words written again at the session resets (diagnostics) */
@@ -1788,6 +1813,7 @@ _Static_assert(WQ_A_RG_CRC + 8 == WQ_A_RG_TICK && WQ_A_RG_TICK < WQ_A_RG_TEXT, "
 #define LPOL_F_BSX          0x0040    /* the Satellaview broadcast from the network */
 #define LPOL_F_PATCHES      0x0080    /* patches from the cloud */
 #define LPOL_F_PRESENCE     0x0100    /* the presence report (Discord) */
+#define LPOL_F_SDK          0x0200    /* the game SDK: a host serves no mailbox (sdk_abi.h) */
 #define LPOL_F_ALL          0xFFFF    /* with LPOL_A_UPDATE: bits a host does not know yet are off too */
 _Static_assert(LPOL_O_TEXT + LPOL_TEXT_LEN == LPOLICY_SIZE, "LPOLICY's text ends the block");
 #define WQ_A_LED            88        /* hosts >= 0.7.0, every answer but a scan's: 0 off, 1 on, $FF no driver */

@@ -46,8 +46,9 @@ void fileman_forget(void) {
    writes its top (memmap.h), but the menu checks that bank's magic too.  So does the 6th,
    $C5 and the 7th, $C6, which the viewer's 2x page takes whole (SRAM_MANUAL_ZTILES_A_ADDR /
    _B_ADDR).  Everything the file has from $C3 on, up to the end of $C6.  Bounded: one stream of
-   at most 256 KB. */
-static void fm_bank(void) {
+   at most 256 KB.  Also asked for while the firmware waits for the answer to a question of a
+   game load (memory.c load_ask). */
+void fileman_bank(void) {
   uint32_t end;
   file_open((const uint8_t *)MENU_FILENAME, FA_READ);
   end = f_size(&file_handle);
@@ -91,7 +92,7 @@ void fileman_command(void) {
       menuaux_cmd(SNES_CMD_FM);   /* the name check and the clipboard (menuaux.c) */
       break;
     case FM_OP_BANK:
-      fm_bank();
+      fileman_bank();
       break;
     case FM_OP_UNCLIP:
       fileman_forget();

@@ -82,6 +82,8 @@ memory.c: RAM operations
 #include "ovl.h"
 #include "loadctx.h"
 #include "savetrack.h"
+#include "sdkgate.h"
+#include "cfglist.h"    /* listed_game_commit: a file rewritten through a temporary one */
 char* hex = "0123456789ABCDEF";
 
 uint8_t current_ips_srm_source[256];
@@ -736,11 +738,35 @@ static void load_saveram(const load_ctx_t *c) {
    bits.  $2BB2 bit 1 where the core has the Link Play map's register (maps 1 and 2: read-only,
    hook intact), over what is there; FEAT_CMD_UNLOCK elsewhere -- map 3 included, whose cell $1B2
    is an ordinary BRAM byte.  Returns IDREG_CAP_RO for the first; 0 for the second and for a game
-   that did not ask, which gets nothing at all. */
+   that did not ask, which gets nothing at all.
+   The game SDK (sdk_abi.h) asks with the same mark and its descriptor below the extended header:
+   on map 1 (a SNES core: sms and a26 share the map) and with the user's answer (sdk_answer,
+   load_sdk_consent) the window becomes SDK_MAP_BITS -- the $E0-$EF window too, never bit 0 -- and
+   sdk_status says why it did or did not (the block's +5, NB_H_GFLAGS2, ra_snap_reset turning
+   RetroAchievements off; sdk_status lives in netblk.c). */
+
+/* The answer this game load goes with (SDK_ACCESS_*): load_sdk_consent, before the console gets
+   the load's $55, from SDK_CONSENT_FILE or the menu's question; idreg_open decides with it. */
+uint8_t sdk_answer = SDK_ACCESS_NONE;
+
+static void sdk_desc(uint8_t *d) {
+  sram_readblock(d, SRAM_ROM_ADDR + romprops.load_address + romprops.header_address - SDK_DESC_SIZE, SDK_DESC_SIZE);
+}
+
 static uint8_t idreg_open(void) {
+  uint8_t d[SDK_DESC_SIZE];
+  sdk_status = IDREG_SDK_NONE;
   if(memcmp(romprops.header.fixed_00, IDREG_MARK, sizeof(romprops.header.fixed_00))) return 0;
   if(lp_map_has_reg(linkplay_map())) {
-    snescmd_writebyte(snescmd_readbyte(SNESCMD_MAP) | SNESCMD_MAP_RD_UNLOCK, SNESCMD_MAP);
+    uint8_t map = SNESCMD_MAP_RD_UNLOCK;
+    sdk_desc(d);
+    sdk_status = sdk_decide(d, linkplay_map() == NB_LPMAP_IDENT
+#ifndef CONFIG_MK2
+                            && romprops.fpga_conf != FPGA_SMS && romprops.fpga_conf != FPGA_A26
+#endif
+                            , linkplay_on, sdk_answer);
+    if(sdk_status == IDREG_SDK_OPEN) map = SDK_MAP_BITS;
+    snescmd_writebyte(snescmd_readbyte(SNESCMD_MAP) | map, SNESCMD_MAP);
     return IDREG_CAP_RO;
   }
   romprops.fpga_features |= FEAT_CMD_UNLOCK;
@@ -755,25 +781,33 @@ static uint8_t idreg_caps = IDREG_NONE;
 
 /* ... and the block itself, at the end of init, once it has armed the hook (cheat_program) and
    with the console still in reset: a reconfiguration wipes the BRAM, and without one it holds
-   the previous game's block. */
+   the previous game's block.  With the SDK open, the mailbox's header too (sdk_abi.h). */
 static void idreg_publish(uint8_t caps) {
-  uint8_t h[NB_HS_VER + 1];
-  sram_readblock(h, SRAM_NETBLK_ADDR + NB_HOST, sizeof(h));
+  uint8_t h[SDK_MB_FW_BYTES];
+  sram_readblock(h, SRAM_NETBLK_ADDR + NB_HOST, NB_HS_VER + 1);
   if(h[NB_HS_MAGIC] == 'H' && h[NB_HS_MAGIC + 1] == 'S' && h[NB_HS_VER] >= NB_HS_VERSION) caps |= IDREG_CAP_LINK;
   /* FEAT_CMD_UNLOCK sets cheat_hit aside in every core: the hook is not there for the game */
   if(cheat_hook_on && !romprops.has_xc && !(romprops.fpga_features & FEAT_CMD_UNLOCK)) caps |= IDREG_CAP_HOOK;
   if(romprops.fpga_features & FEAT_MSU1) caps |= IDREG_CAP_MSU1;
-  /* little-endian pairs: +0 magic, +1 ~magic, +2 version, +3 caps, +4 board, +5..+7 0 */
+  if(sdk_status == IDREG_SDK_OPEN) {
+    uint8_t d[SDK_DESC_SIZE];
+    sdk_desc(d);
+    sdk_fw_header(h, d, sdk_answer);
+    sram_memset(SRAM_SDK_MB_ADDR, SDK_MB_HDR_SIZE, 0);
+    sram_writeblock(h, SRAM_SDK_MB_ADDR, SDK_MB_FW_BYTES);
+    caps |= IDREG_CAP_SDK;
+  }
+  /* little-endian pairs: +0 magic, +1 ~magic, +2 version, +3 caps, +4 board, +5 SDK, +6 bank, +7 0 */
   snescmd_writeshort(IDREG_MAGIC | (uint8_t)~IDREG_MAGIC << 8, SNESCMD_IDREG);
   snescmd_writeshort(IDREG_VERSION | caps << 8, SNESCMD_IDREG + 2);
 #if defined(CONFIG_MK3_STM32)
-  snescmd_writeshort(IDREG_BOARD_STM32, SNESCMD_IDREG + 4);
+  snescmd_writeshort(IDREG_BOARD_STM32 | sdk_status << 8, SNESCMD_IDREG + 4);
 #elif defined(CONFIG_MK2)
-  snescmd_writeshort(IDREG_BOARD_MK2, SNESCMD_IDREG + 4);
+  snescmd_writeshort(IDREG_BOARD_MK2 | sdk_status << 8, SNESCMD_IDREG + 4);
 #else
-  snescmd_writeshort(IDREG_BOARD_MK3, SNESCMD_IDREG + 4);
+  snescmd_writeshort(IDREG_BOARD_MK3 | sdk_status << 8, SNESCMD_IDREG + 4);
 #endif
-  snescmd_writeshort(0, SNESCMD_IDREG + 6);
+  snescmd_writeshort(sdk_status == IDREG_SDK_OPEN ? SDK_MB_BANK : 0, SNESCMD_IDREG + 6);
 }
 
 /* Everything the FPGA has to know before the SNES comes out of reset: the $213F
@@ -1542,39 +1576,166 @@ static void load_reconfigure_fpga(const load_ctx_t *c) {
 #endif
 }
 
-/* The experimental core's question (load_check_prereqs answered 2): the menu, parked in
-   game_handshake's wait, shows the warning, and the answer is waited for here.  The wait is
-   bounded: no answer in 10 minutes counts as "back to the menu", so the firmware can never
-   sit here forever.  The USB host's memory commands are served meanwhile (usbint_handler_mem:
-   the sd2snes+ Link reads NETBLK every half second and takes a cart silent for 15 s as one gone
-   mute, and NB_ST_LOADING tells it a game is coming); a card command waits for the end of the
-   load, and one left waiting past its host's patience is dropped (usbint_drop_stale).  Resident,
-   not in overlay 5 with the rest of the check: what an overlay calls may not reach the USB
-   server (ovlreach.py).  1 = start the game. */
-static int load_confirm_experimental(void) {
+/* A question to the user, asked through the menu parked in game_handshake's wait (memory.h
+   SRAM_EXP_ASK_ADDR): the menu shows the box of `kind` and answers; the answer is waited for here.
+   The wait is bounded: no answer in 10 minutes counts as none (0), so the firmware can never sit
+   here forever.  The USB host's memory commands are served meanwhile (usbint_handler_mem: the
+   sd2snes+ Link reads NETBLK every half second and takes a cart silent for 15 s as one gone mute,
+   and NB_ST_LOADING tells it a game is coming); a card command waits for the end of the load, and
+   one left waiting past its host's patience is dropped (usbint_drop_stale).  So is the menu's
+   request for its banks $C3-$C6 back (FM_OP_BANK): the game SDK's box lives in $C5, which the
+   Ficha's guide viewer borrows (sdkask.a65; file_handle, which held the ROM, is free again here:
+   load_stream opens the ROM anew).  Resident, not in overlay 5 with the rest of the check: what
+   an overlay calls may not reach the USB server (ovlreach.py). */
+static uint8_t load_ask(uint8_t kind, const char *what) {
   uint8_t answer = 0;
   tick_t start;
   sram_writebyte(0, SRAM_EXP_ANSWER_ADDR);
-#ifdef CONFIG_FDS
-  sram_writebyte(fds_on ? EXP_KIND_FDS : 0, SRAM_EXP_KIND_ADDR);   /* the box adds the disk side's key */
-#else
-  sram_writebyte(0, SRAM_EXP_KIND_ADDR);
-#endif
+  sram_writebyte(kind, SRAM_EXP_KIND_ADDR);
   sram_writebyte(EXP_ASK_MAGIC, SRAM_EXP_ASK_ADDR);
-  printf("experimental core: asking the menu\n");
+  printf("%s: asking the menu\n", what);
   start = getticks();
   while(!(answer = sram_readbyte(SRAM_EXP_ANSWER_ADDR))) {
     if(getticks() - start > 600 * HZ) break;
+    if(snes_get_mcu_cmd() == SNES_CMD_FM) {
+      echo_mcu_cmd();
+      if(snescmd_readbyte(SNESCMD_MCU_PARAM + 8) == FM_OP_BANK) fileman_bank();
+      snes_set_mcu_cmd(0);
+      snescmd_writebyte(MCU_CMD_RDY, SNESCMD_SNES_CMD);
+      continue;
+    }
     if(!usbint_handler_mem()) delay_ms(10);
   }
   sram_writebyte(0, SRAM_EXP_ASK_ADDR);
-  printf("experimental core: answer %u\n", answer);
+  printf("%s: answer %u\n", what, answer);
+  return answer;
+}
+
+/* The experimental core's question (load_check_prereqs answered 2).  1 = start the game. */
+static int load_confirm_experimental(void) {
+#ifdef CONFIG_FDS
+  uint8_t answer = load_ask(fds_on ? EXP_KIND_FDS : 0, "experimental core");   /* the box adds the disk side's key */
+#else
+  uint8_t answer = load_ask(0, "experimental core");
+#endif
   if(answer == EXP_ANSWER_START_NOWARN) {
     CFG.warn_experimental = 0;
     exp_warn_dismissed = 1;
     return 1;
   }
   return answer == EXP_ANSWER_START;
+}
+
+/* THE USER'S ANSWER for the game SDK (sdk_abi.h).  Read with a FIL of its own: file_handle holds
+   the ROM.  The file through f_gets / f_write (sdkgate.h). */
+#define SDK_CONSENT_TMP "/sd2snes/sdk/consent.tmp"
+uint8_t sdk_may_ask;                  /* menucmd_launch_rom: a load from the menu's lists */
+static uint8_t sdk_store;             /* 'Y' / 'N' for sdk_consent_commit, 0 = nothing */
+static uint8_t sdk_others;            /* the other games' lines in the file */
+static uint8_t sdk_id[8];             /* the game's app_id */
+
+static char *sdk_gets(char *b, int n, void *f) { return f_gets(b, n, (FIL *)f); }
+static int sdk_puts(const char *s, void *f) {   /* f_write, not f_puts: the lines end in LF alone */
+  UINT n = strlen(s), w;
+  return f_write((FIL *)f, s, n, &w) != FR_OK || w != n;
+}
+
+static uint8_t __attribute__((noinline)) sdk_consent_lookup(void) {
+  FIL f;
+  char a = 0;
+  sdk_others = 0;
+  if(f_open(&f, SDK_CONSENT_FILE, FA_READ) == FR_OK) {
+    a = sdk_consent_find(sdk_gets, &f, sdk_id, &sdk_others);
+    f_close(&f);
+  }
+  return a == 'Y' ? SDK_ACCESS_ALLOW : a == 'N' ? SDK_ACCESS_DENY : SDK_ACCESS_NONE;
+}
+
+/* The info screen's question (giload.c, GAMEINFO_FLAG_NORA): does the game in `path` load with the
+   window open -- its header asks for the SDK (the mark and a valid descriptor at the LoROM, HiROM or
+   ExHiROM place of the file, past a 512-byte copier header; before a patch) and its stored answer is
+   Y?  RetroAchievements does not follow such a game (cheat.c ra_snap_reset).  A game with no line
+   yet is asked at its load and may be declined: 0.  The shared file_handle, free on the info screen;
+   sdk_id is the load's again at the next load_sdk_consent. */
+int sdk_file_allowed(const uint8_t *path) {
+  static const uint32_t at[] = { 0x7fa0, 0xffa0, 0x40ffa0 };
+  uint8_t h[0xbd - 0xa0];             /* $xxA0 (the descriptor) .. $xxBC (the mark's end) */
+  UINT br;
+  int ok = 0;
+  if(f_open(&file_handle, (const TCHAR *)path, FA_READ) != FR_OK) return 0;
+  uint32_t base = (f_size(&file_handle) & 1023) == 512 ? 512 : 0;
+  for(unsigned i = 0; i < sizeof(at) / sizeof(at[0]) && !ok; i++)
+    ok = f_lseek(&file_handle, base + at[i]) == FR_OK
+         && f_read(&file_handle, h, sizeof(h), &br) == FR_OK && br == sizeof(h)
+         && !memcmp(h + 0x16, IDREG_MARK, 7)
+         && sdk_decide(h, 1, 0, SDK_ACCESS_ALLOW) == IDREG_SDK_OPEN;
+  f_close(&file_handle);
+  if(!ok) return 0;
+  memcpy(sdk_id, h + SDK_DESC_APPID, sizeof(sdk_id));
+  return sdk_consent_lookup() == SDK_ACCESS_ALLOW;
+}
+
+/* Before the console gets the load's $55, while the menu can still be asked: the answer this game
+   load goes with (sdk_answer), for a game whose header asks for the SDK (the mark and a valid
+   descriptor, read from the ROM file).  A stored line decides; with none, a load from the menu's
+   lists (not an autoboot, a USB boot nor the recore reload) with a menu that has the question and
+   a core that can open the window asks the user.  0 = the user went back to the menu. */
+static int load_sdk_consent(const load_ctx_t *c, uint8_t flags) {
+  uint8_t d[SDK_DESC_SIZE];
+  UINT br;
+  uint8_t a;
+  const uint8_t *conf = romprops.fpga_conf;
+  sdk_answer = SDK_ACCESS_NONE;
+  sdk_store = 0;
+  if(memcmp(romprops.header.fixed_00, IDREG_MARK, sizeof(romprops.header.fixed_00)) || linkplay_on
+     || romprops.header_address < SDK_DESC_SIZE
+     /* the file again: the prerequisite check may have used file_handle since (load_stream opens it anew too) */
+     || f_open(&file_handle, (const TCHAR *)c->filename, FA_READ)
+     || f_lseek(&file_handle, c->file_offset + romprops.offset + romprops.header_address - SDK_DESC_SIZE)
+     || f_read(&file_handle, d, SDK_DESC_SIZE, &br) || br != SDK_DESC_SIZE
+     || sdk_decide(d, 1, 0, SDK_ACCESS_ALLOW) != IDREG_SDK_OPEN) return 1;
+  memcpy(sdk_id, d + SDK_DESC_APPID, sizeof(sdk_id));
+  sdk_answer = sdk_consent_lookup();
+  if(sdk_answer != SDK_ACCESS_NONE || !sdk_may_ask || !(flags & LOADROM_WAIT_SNES)
+     || !(menu_cap_feat() & MENU_CAP_FEAT_SDKASK)
+     /* a core whose window can open (the map 1 cores of netblk.c lp_core_now that run a SNES game;
+        the base core is NULL here): idreg_open decides with the core configured */
+     || (conf && conf != FPGA_DSP && conf != FPGA_ST0011 && conf != FPGA_ST0018 && conf != FPGA_BOOTLEG)) return 1;
+  {
+    char t[SRAM_EXP_TITLE_LEN];
+    sdk_title(t, romprops.header.name, sizeof(romprops.header.name));
+    sram_writeblock(t, SRAM_EXP_TITLE_ADDR, sizeof(t));
+  }
+  a = load_ask(EXP_KIND_SDK, "sdk");
+  if(a == EXP_ANSWER_START) { sdk_answer = SDK_ACCESS_ALLOW; sdk_store = 'Y'; }
+  else if(a == EXP_ANSWER_SDK_DENY) { sdk_answer = SDK_ACCESS_DECLINE; sdk_store = 'N'; }
+  else if(a != EXP_ANSWER_SDK_NOBOX) return 0;
+  return 1;
+}
+
+/* After a load that asked (menucmd_launch_rom, as the experimental box's cfg_save: never inside
+   load_rom, whose file_handle held the ROM): the answer appended to SDK_CONSENT_FILE, rewritten
+   through a temporary file (sdkgate.h sdk_consent_write).  0 = nothing to do or stored. */
+int sdk_consent_commit(void) {
+  char path[] = SDK_CONSENT_FILE;
+  char t[SRAM_EXP_TITLE_LEN];
+  FIL dst;
+  int r;
+  uint8_t a = sdk_store, have;
+  sdk_store = 0;
+  if(!a) return 0;
+  sdk_title(t, romprops.header.name, sizeof(romprops.header.name));
+  if(path_asset_mkdir(path) != FR_OK
+     || f_open(&dst, SDK_CONSENT_TMP, FA_CREATE_ALWAYS | FA_WRITE) != FR_OK) return -1;
+  have = f_open(&file_handle, SDK_CONSENT_FILE, FA_READ) == FR_OK;
+  r = sdk_consent_write(have ? sdk_gets : NULL, &file_handle, sdk_puts, &dst, sdk_others, sdk_id, a, t);
+  if(have) f_close(&file_handle);
+  if(r) {
+    f_close(&dst);
+    f_unlink(SDK_CONSENT_TMP);
+    return -1;
+  }
+  return listed_game_commit((const uint8_t *)SDK_CONSENT_FILE, SDK_CONSENT_TMP, &dst);
 }
 
 uint32_t load_rom(uint8_t* filename, uint32_t base_addr, uint8_t flags) {
@@ -1642,6 +1803,9 @@ uint32_t load_rom(uint8_t* filename, uint32_t base_addr, uint8_t flags) {
     if(ok == 2 && (flags & LOADROM_WAIT_SNES) && !load_confirm_experimental())
       return load_abort_missing(flags, MENU_ERR_EXPCANCEL, "");
   }
+  /* the game SDK: the user's answer, asked here when there is none (sdk_abi.h) */
+  if(!c.is_menu && !ips_recore_active && !load_sdk_consent(&c, flags))
+    return load_abort_missing(flags, MENU_ERR_EXPCANCEL, "");
   /* the game is going to run: the clipboard's names in $E1.. are about to be its save RAM */
   if(!c.is_menu) {
     fileman_forget();
@@ -1784,6 +1948,7 @@ uint32_t load_rom(uint8_t* filename, uint32_t base_addr, uint8_t flags) {
   }
 
   /* the identification block's read path, for a game that asks (idreg_open) */
+  sdk_status = IDREG_SDK_NONE;
   idreg_caps = c.is_menu ? IDREG_NONE : idreg_open();
 
 //printf("%04lx\n", romprops.header_address + ((void*)&romprops.header.vect_irq16 - (void*)&romprops.header));

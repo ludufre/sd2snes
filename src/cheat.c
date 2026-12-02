@@ -19,6 +19,7 @@
 #include <stdlib.h>
 #include "util.h"
 #include "fontname.h"
+#include "sdkgate.h"
 
 extern cfg_t CFG;
 extern sgb_romprops_t sgb_romprops;
@@ -223,9 +224,10 @@ void ra_snap_reset(void) {
     ra_off = ra_hook_forced = 0;
     ra_hardcore = (flags & NB_HS_F_HC) && !patched;
   }
-  /* Link Play (netblk.h, LPARM), or the host's policy turning RetroAchievements off
-     (LPOLICY): no capture and no forced hook, whoever decides above */
-  if(linkplay_on || (pol & LPOL_F_RA)) {
+  /* Link Play (netblk.h, LPARM), a game with the SDK's window open (sdk_abi.h: a game that talks
+     to the network is not followed), or the host's policy turning RetroAchievements off (LPOLICY):
+     no capture and no forced hook, whoever decides above */
+  if(linkplay_on || sdk_status == IDREG_SDK_OPEN || (pol & LPOL_F_RA)) {
     ra_off = 1;
     ra_hardcore = ra_hook_forced = 0;
   }

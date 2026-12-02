@@ -185,12 +185,13 @@
 #define SNESCMD_IDREG                (0x2bc0)
 #define IDREG_SIZE                   (8)
 #define IDREG_MAGIC                  (0x53)   /* +0 'S'; +1 its complement.  Neither is $2B nor $00, the open bus of $2Bxx */
-#define IDREG_VERSION                (2)      /* +2.  Version 1 (3.0b33-b35) had its complement at +3, caps at +4 and the board at +5 */
+#define IDREG_VERSION                (3)      /* +2.  Version 1 (3.0b33-b35) had its complement at +3, caps at +4 and the board at +5; version 2 had +5..+7 reserved */
 #define IDREG_CAP_HOOK               (0x01)   /* +3: the in-game NMI hook is armed for this game (menu, savestates, gestures) */
 #define IDREG_CAP_MSU1               (0x02)   /* +3: MSU-1 is on (FEAT_MSU1) */
 #define IDREG_CAP_LINK               (0x04)   /* +3: an sd2snes+ Link wrote its host area this boot (netblk.h, HOST AREA) */
 #define IDREG_CAP_RO                 (0x08)   /* +3: opened by $2BB2 bit 1 (read-only); 0 = by FEAT_CMD_UNLOCK */
-#define IDREG_BOARD_MK2              (0)      /* +4, low nibble; the high nibble is reserved (0).  +5..+7 reserved, 0 */
+#define IDREG_CAP_SDK                (0x10)   /* +3: the game SDK's mailbox is open (sdk_abi.h); +5 = IDREG_SDK_*, +6 = its bank (v3) */
+#define IDREG_BOARD_MK2              (0)      /* +4, low nibble; the high nibble is reserved (0).  +5 IDREG_SDK_*, +6 the mailbox bank or 0 (v3), +7 reserved, 0 */
 #define IDREG_BOARD_MK3              (1)
 #define IDREG_BOARD_STM32            (2)
 #define IDREG_MARK                   "SD2SNES"  /* 7 bytes, no NUL, in snes_header_t.fixed_00 */
