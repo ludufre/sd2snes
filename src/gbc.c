@@ -6,9 +6,9 @@
 
    gbc.c: route a Game Boy image to the FPGA_GBC core. See gbc.h for the model.
 
-   mk3-only: on the mk2 (LPC1754, tight flash and no Spartan-3 build of the core)
-   everything below compiles to no-op stubs, so a .gb/.gbc keeps booting the SGB
-   there exactly as it did -- same shape as the SMS launch in sms.c.
+   Both boards: the mk2 has its own core (fpga_gbc.bit, AndinhoNFS) and player
+   (gbcmk2_snes.bin, gbc.h) and takes the same routing policy; the two things its
+   core does not have are GBC_SYNC_EXACT_ONLY / GBC_HAS_STRETCH below.
 */
 
 #include <string.h>
@@ -26,7 +26,19 @@
 extern cfg_t CFG;
 extern sgb_romprops_t sgb_romprops;
 
-#ifndef CONFIG_MK2
+/* What the two boards' cores differ in.  The Mk.II core (fpga_gbc.bit, AndinhoNFS) runs
+   the Exact clock only -- it has no genlock -- and has no C6 framebuffer, so GbcSync and
+   GbcStretch mean nothing there: CHIPFEAT always says Exact and the player is always
+   handed the first stage (GBCF +5 = 0, so a stray GbcStretch from config.yml never
+   reaches it).  Everything else -- the routing policy
+   (GbcMode), the boot ROM and its checks, GbRotateButtons -- is the same on both. */
+#ifdef CONFIG_MK2
+#define GBC_SYNC_EXACT_ONLY 1
+#define GBC_HAS_STRETCH     0
+#else
+#define GBC_SYNC_EXACT_ONLY 0
+#define GBC_HAS_STRETCH     1
+#endif
 
 /* Both names are written into the SGB globals, so they have to fit them. */
 _Static_assert(sizeof(GBC_BOOT_FILE_STR) <= sizeof(SGBFW),
@@ -83,7 +95,7 @@ void gbc_id(sgb_romprops_t *props, uint8_t *filename) {
   props->fpga_sgbfeat = (uint16_t)(
       ((uint16_t)CFG.sgb_volume_boost & GBC_FEAT_VOL_MASK)
     | ((cgb & 0x80)  ? GBC_FEAT_CGB_HDR    : 0)
-    | (CFG.gbc_sync  ? GBC_FEAT_SYNC_EXACT : 0));
+    | ((GBC_SYNC_EXACT_ONLY || CFG.gbc_sync) ? GBC_FEAT_SYNC_EXACT : 0));
   /* GBC_FEAT_FORCE_DMG is deliberately never set here: it is a debug switch with
      no CFG (see gbc.h). */
 
@@ -129,31 +141,11 @@ void gbc_stage_config(uint32_t image_addr) {
     printf("GBC:  player has no GBCF block\n");
     return;
   }
-  sram_writebyte(CFG.gbc_stretch ? 1 : 0, blk + GBC_CFG_BLK_STRETCH);
+  sram_writebyte((GBC_HAS_STRETCH && CFG.gbc_stretch) ? 1 : 0, blk + GBC_CFG_BLK_STRETCH);
   /* A version-1 player keeps +6 reserved: it is simply not handed the byte. */
   if (hdr[4] >= GBC_CFG_BLK_V_ROTATE) {
     sram_writebyte(CFG.gb_rotate_buttons ? 1 : 0, blk + GBC_CFG_BLK_ROTATE);
   }
-  printf("GBC:  player config stretch=%d rotate=%d\n", CFG.gbc_stretch ? 1 : 0,
+  printf("GBC:  player config stretch=%d rotate=%d\n", (GBC_HAS_STRETCH && CFG.gbc_stretch) ? 1 : 0,
     CFG.gb_rotate_buttons ? 1 : 0);
 }
-
-#else /* CONFIG_MK2: no-op stubs -- the GBC core is mk3-only (no Spartan-3 build of
-         fpga_gbc, and the LPC1754 flash does not pay for the loader).  A .gb/.gbc
-         is NOT refused here the way .nes/.sms/.a26 are: core_is_gbc stays 0 and
-         the image boots the SGB, which is a complete Game Boy on this board. */
-
-void gbc_id(sgb_romprops_t *props, uint8_t *filename) {
-  (void)props;
-  (void)filename;
-}
-
-uint8_t gbc_bios_state(void) {
-  return SGB_BIOS_MISSING;
-}
-
-void gbc_stage_config(uint32_t image_addr) {
-  (void)image_addr;
-}
-
-#endif /* CONFIG_MK2 */

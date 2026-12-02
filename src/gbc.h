@@ -14,10 +14,10 @@
    SGBFW (boot ROM), SGBSR (SNES-side image), fpga_sgbfeat (CHIPFEAT $EF) and
    sgb_romprops.core_is_gbc -- so every consumer downstream keeps working unchanged.
 
-   mk3-only: there is no Spartan-3 build of the core, so on the mk2 gbc.c compiles
-   to no-op stubs and a .gb/.gbc keeps booting the SGB exactly as before (a .gbc is
-   NEVER refused there -- unlike .nes/.sms, the Game Boy has a working mk2
-   path).  Same shape as sms.c / atari.c.
+   Both boards: the mk2 has its own, smaller core (fpga_gbc.bit, AndinhoNFS:
+   timing-only PPU, no C6 framebuffer, Exact clock only) and player
+   (gbcmk2_snes.bin), under the same routing policy (GbcMode).  A .gbc is NEVER
+   refused: whatever the GBC core does not take boots the SGB.
 
    sgb.h has to be included before this header (it defines sgb_romprops_t), the way
    sgb.h itself relies on smc.h for snes_romprops_t.
@@ -30,11 +30,17 @@
 
 /* SNES-side player, loaded as the booted LoROM image in place of sgbN_snes.bin.
    Built from snes/gbc/gbc_snes.asm; the .bi3 and this file are a COUPLED PAIR
-   (GBC-CORE-CONTRACT.md sec. 13) and are never shipped apart. */
+   (GBC-CORE-CONTRACT.md sec. 13) and are never shipped apart.  The Mk.II core
+   (fpga_gbc.bit) has its own player, built from snes/gbcmk2: a different binary, so
+   a card that serves both boards never mixes them up. */
+#ifdef CONFIG_MK2
+#define GBC_PLAYER_FILE_STR "/sd2snes/gbcmk2_snes.bin"
+#else
 #define GBC_PLAYER_FILE_STR "/sd2snes/gbc_snes.bin"
+#endif
 #define GBC_PLAYER_FILE ((const uint8_t*)GBC_PLAYER_FILE_STR)
 /* CGB boot ROM, 2304 bytes ($0000-$00FF + $0200-$08FF), staged at PSRAM 0x800000
-   (GBC-CORE-CONTRACT.md sec. 1).  Loaded through SGBFW, so it goes through the
+   (core contract sec. 1).  Loaded through SGBFW, so it goes through the
    same load_sram_offload + missing-file pre-check as the SGB boot ROM. */
 #define GBC_BOOT_FILE_STR "/sd2snes/cgb_boot.bin"
 #define GBC_BOOT_FILE   ((const uint8_t*)GBC_BOOT_FILE_STR)
@@ -57,6 +63,7 @@ typedef enum {
 } gbc_mode_t;
 
 /* CFG.gbc_sync (config.yml "GbcSync") -- how the GB clock relates to the SNES.
+   Mk.III only: the Mk.II core has no genlock and always runs Exact (gbc.c).
    Genlock locks the GB frame to the SNES one (60.0988 Hz, +0.62%) so the read
    window never crosses the GB's own vblank; Exact runs the real 4.194304 MHz and
    accepts the periodic skipped snapshot that comes with the drift. */
@@ -98,7 +105,8 @@ void gbc_id(sgb_romprops_t *props, uint8_t *filename);
    version-checked at runtime through the status block, not by CRC. */
 uint8_t gbc_bios_state(void);
 /* Write the player options into the config block of the image load_rom just
-   streamed to `image_addr` (PSRAM).  No-op unless this load boots the GBC core. */
+   streamed to `image_addr` (PSRAM).  No-op unless this load boots the GBC core.
+   GbcStretch is Mk.III only (C6): the Mk.II player is always handed 0 there. */
 void gbc_stage_config(uint32_t image_addr);
 
 #endif

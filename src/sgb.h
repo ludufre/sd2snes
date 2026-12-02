@@ -61,7 +61,7 @@ typedef struct __attribute__ ((__packed__)) _sgb_romprops {
                                  everything downstream keeps reading those, so this flag is
                                  only consulted where the two cores genuinely differ (which
                                  fpga_* to load, the savestate SaveRAM expansion, the ingame
-                                 hooks).  Always 0 on the mk2: the GBC core is mk3-only. */
+                                 hooks).  Both boards (the mk2 core is fpga_gbc.bit). */
   uint32_t srambase;          /* saveram base address */
   uint32_t sramsize_bytes;    /* saveram size in bytes */
   uint16_t fpga_sgbfeat;      /* SGB configuration bits */
@@ -71,14 +71,6 @@ typedef struct __attribute__ ((__packed__)) _sgb_romprops {
 } sgb_romprops_t;
 
 extern sgb_romprops_t sgb_romprops;
-
-/* sgb_romprops.core_is_gbc where the load path reads it: a constant 0 on the mk2, which
-   has no GBC core, so the GBC-only branches fold away there. */
-#ifdef CONFIG_MK2
-#define SGB_CORE_IS_GBC 0
-#else
-#define SGB_CORE_IS_GBC (sgb_romprops.core_is_gbc)
-#endif
 
 enum { SGB_BIOS_CHECK = 0, SGB_BIOS_OK = 1, SGB_BIOS_MISMATCH = 2, SGB_BIOS_MISSING = 3 };
 

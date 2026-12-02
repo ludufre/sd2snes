@@ -144,11 +144,7 @@ int main(void) {
   CHECK(CFG.brightness_limit == 8);
   CHECK(CFG.enable_autosave == CFG_DEFAULT.enable_autosave);           /* -1 = the global */
   CHECK(CFG.reset_to_menu == 1);                                       /* clamp 0x41 */
-#ifdef CONFIG_MK2
-  CHECK(CFG.gbc_mode == CFG_DEFAULT.gbc_mode);                         /* Mk.III only */
-#else
-  CHECK(CFG.gbc_mode == 2);
-#endif
+  CHECK(CFG.gbc_mode == 2);                                            /* both boards */
   CHECK(CFG.enable_ingame_hook == 0);
   CHECK(CFG.enable_ingame_savestate == CFG_DEFAULT.enable_ingame_savestate);  /* not a scalar */
   gameopt_slots(g, &srm, &ss);
@@ -320,16 +316,17 @@ int main(void) {
       int ivol = idx_of(offsetof(cfg_t, sgb_volume_boost));
 #ifdef CONFIG_MK2
       CHECK(b[GAMEOPT_VAL + ibri] == GAMEOPT_V_NA);             /* no limit in the Mk.II SGB core */
-      CHECK(b[GAMEOPT_VAL + isync] == GAMEOPT_V_NA);
-      CHECK(!(b[GAMEOPT_OFF + 2 * ihook + 1] & 0x60));          /* one Game Boy core: no names */
+      CHECK(b[GAMEOPT_VAL + isync] == GAMEOPT_V_NA);            /* the Mk.II GBC core: Exact only */
 #else
       CHECK(b[GAMEOPT_VAL + ibri] == GAMEOPT_V_DEFAULT);
       CHECK(b[GAMEOPT_VAL + isync] == GAMEOPT_V_DEFAULT);
+      CHECK(!(b[GAMEOPT_OFF + 2 * isync + 1] & 0x60));          /* GBC core: its label says so */
+#endif
+      /* two Game Boy cores on both boards: each option says which one uses it */
+      CHECK(b[GAMEOPT_VAL + idx_of(offsetof(cfg_t, gbc_mode))] == GAMEOPT_V_DEFAULT);
       CHECK((b[GAMEOPT_OFF + 2 * ihook + 1] & 0x60) == 0x20);   /* the SGB core's */
       CHECK((b[GAMEOPT_OFF + 2 * i1chip + 1] & 0xe0) == 0xa0);  /* live, the SGB core's */
-      CHECK(!(b[GAMEOPT_OFF + 2 * isync + 1] & 0x60));          /* GBC core: its label says so */
       CHECK(!(b[GAMEOPT_OFF + 2 * ivol + 1] & 0x60));           /* both */
-#endif
     }
     /* the players: no hook under them; SMS/A26 have no save RAM, NES no cheat.v */
     {

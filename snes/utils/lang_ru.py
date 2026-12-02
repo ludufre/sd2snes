@@ -233,7 +233,7 @@ TRANSLATIONS = {
     'mdesc_sgb_volume_boost': 'Усилить звук SGB, если он слишком тихий.',
     'mdesc_sgb_clock': 'Установка тактовой частоты SGB.',
     'mdesc_sgb_bios': 'Выбрать версию прошивки/BIOS для SGB.',
-    'mdesc_gbc_mode': 'Ядро для игр Game Boy: SGB или GBC. Только Mk.III',
+    'mdesc_gbc_mode': 'Ядро для игр Game Boy: SGB или GBC',
     'mdesc_gbc_sync': '"Точность" - точная скорость, возможны пропуски кадров. "Плавность" - плавно. Только Mk.III',
     'mdesc_gbc_stretch': 'Экраны hi-color растягиваются до 256x192. Только Mk.III',
     'mdesc_gb_rotate': 'У Game Boy "B" на SNES становится "A", а "Y" становится "B". Для SGB и GBC.',

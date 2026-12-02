@@ -226,7 +226,7 @@ TRANSLATIONS = {
     'mdesc_sgb_volume_boost': 'SGBの音が小さすぎる場合に音量を上げます',
     'mdesc_sgb_clock': 'SGBのクロック (タイミング) を調整します',
     'mdesc_sgb_bios': 'SGBのファームウェア/BIOSのバージョンを選びます',
-    'mdesc_gbc_mode': 'Game Boyのゲームに使うコア (SGBまたはGBC) を選びます。Mk.IIIのみ',
+    'mdesc_gbc_mode': 'Game Boyのゲームに使うコア (SGBまたはGBC) を選びます。',
     'mdesc_gbc_sync': 'Genlock: なめらか。等速: 実機と同じ速度、コマ落ちする場合あり。Mk.IIIのみ',
     'mdesc_gbc_stretch': 'ハイカラー画面を256x192に広げます。Mk.IIIのみ',
     'mdesc_gb_rotate': 'SNESのBがGame BoyのAに、YがBになります。SGBとGBC',

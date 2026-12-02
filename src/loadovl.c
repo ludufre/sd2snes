@@ -68,12 +68,12 @@ uint32_t load_game_gate(uint8_t flags) {
    stays at the call site, where the difference is visible.
    Returns 1 when everything the game needs is on the card, 0 after a NACK. */
 /* NES, Master System, Atari 2600 and the Game Boy Color core: experimental, and without
-   savestates or the in-game menu.  On the Mk.II a .sms is refused earlier and a .gbc runs on
-   the Super Game Boy, so there it is true for a .a26 (the sd2snes_atari core) and a .nes (the
-   sd2snes_nesmk2_* cores). */
+   savestates or the in-game menu.  On the Mk.II a .sms is refused earlier, so there it is true
+   for a .a26 (the sd2snes_atari core), a .nes (the sd2snes_nesmk2_* cores) and a Game Boy
+   image routed to its GBC core (fpga_gbc.bit). */
 static int load_is_experimental(void) {
   return nes_romprops.has_nes || sms_active || a26_romprops.has_a26
-      || (sgb_romprops.has_sgb && SGB_CORE_IS_GBC)
+      || (sgb_romprops.has_sgb && sgb_romprops.core_is_gbc)
 #ifdef CONFIG_FDS
       || fds_on
 #endif
@@ -140,7 +140,6 @@ uint32_t load_check_prereqs(load_ctx_t *c) {
   if(sgb_romprops.has_sgb && !file_exists(SGBFW)) {
     return load_abort_missing(flags, MENU_ERR_SUPPLFILE, path_leaf(SGBFW));
   }
-#ifndef CONFIG_MK2
   /* The CGB boot ROM is 2304 bytes in every build of it (Nintendo's and SameBoy's): a file
      of another size is another ROM -- the DMG's 256-byte boot ROM under that name, a
      truncated copy -- and the core ran it into a black screen.  Not a CRC: every SameBoy
@@ -152,7 +151,6 @@ uint32_t load_check_prereqs(load_ctx_t *c) {
     if(f_stat((TCHAR*)SGBFW, &fno) != FR_OK || fno.fsize != GBC_BOOT_SIZE)
       return load_abort_missing(flags, MENU_ERR_FS, path_leaf(SGBFW));
   }
-#endif
   /* A non-combo file too small to be a real ROM would still ACK the SNES out of
      game_handshake and then stream nothing, desyncing the handshake. Abort here
      (clean NACK while the SNES is still parked) instead of half-booting. */

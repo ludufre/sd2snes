@@ -231,13 +231,9 @@ void netblk_game(const uint8_t *path) {
   if(ra_hardcore) f |= NB_GF_HARDCORE;
   if(ra_off) f |= NB_GF_RA_OFF;
 #endif
-  /* the MSU-1 build of the Mk.II SGB core has no register path: its 0x80FFxx is plain PSRAM.
-     The Mk.II has no Game Boy Color core (gbc.c): there the SGB one is all there is. */
-#ifdef CONFIG_MK2
-  if(sgb_romprops.has_sgb && romprops.fpga_conf == FPGA_SGB)
-#else
+  /* the SGB and GBC cores of both boards; not the MSU-1 build of the Mk.II SGB core
+     (fpga_sgb_msu, another file), which has no register path: its 0x80FFxx is plain PSRAM */
   if(sgb_romprops.has_sgb && (romprops.fpga_conf == FPGA_SGB || romprops.fpga_conf == FPGA_GBC))
-#endif
     f |= NB_GF_GBCORE;
   sram_writebyte(f, NB(NB_H_GFLAGS));
   /* the game SDK (sdk_abi.h): its mailbox open, or asked for (memory.c idreg_open) */

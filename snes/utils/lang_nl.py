@@ -528,7 +528,7 @@ TRANSLATIONS = {
     'mtext_gbc_sync': 'Game Boy Color sync',
     'mtext_gbc_stretch': 'Game Boy Color uitrekken',
     'mtext_gb_rotate': 'Game Boy-knoppen draaien',
-    'mdesc_gbc_mode': 'Core voor Game Boy-spellen: SGB of GBC. Alleen Mk.III',
+    'mdesc_gbc_mode': 'Core voor Game Boy-spellen: SGB of GBC',
     'mdesc_gbc_sync': 'Genlock: vloeiend. Exact: echte snelheid, kan beelden overslaan. Alleen Mk.III',
     'mdesc_gbc_stretch': 'Hi-colour-schermen vullen 256x192. Alleen Mk.III',
     'mdesc_gb_rotate': 'SNES-B wordt de Game Boy-A en Y wordt de B. SGB en GBC',

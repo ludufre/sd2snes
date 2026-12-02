@@ -19,7 +19,10 @@ XC3S400 of the Mk.II.  What this directory holds:
                      SNES-side player draws the picture from the bridge's
                      views, as on the Mk.III), a distributed wave RAM, the MCU
                      debug window left out (GBC_MCU_DBG) and the register
-                     decode reworked for timing
+                     decode reworked for timing; in its place this
+                     repository adds a read-only host window (GBC_HOST_DBG in
+                     config.vh: I/O, HRAM, VRAM, OAM, the core's id and a
+                     frame counter, for achievements)
   - sm83u_mc.v       the SM83 CPU, microcoded and multicycle (the author's own
                      design); the microcode is ucode.hex, turned into the
                      block RAM init of ucode_init.vh, with the field layout in

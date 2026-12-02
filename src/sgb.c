@@ -58,9 +58,7 @@ void sgb_id(sgb_romprops_t* props, uint8_t *filename) {
   props->fpga_conf = NULL;
   props->has_sgb = 0;
   props->has_rtc = 0;
-#ifndef CONFIG_MK2
-  props->core_is_gbc = 0;   /* nothing reads it on the mk2 (SGB_CORE_IS_GBC) */
-#endif
+  props->core_is_gbc = 0;
   props->srambase = 0;
   props->sramsize_bytes = 0;
   props->error = 0;
@@ -256,13 +254,14 @@ uint8_t sgb_update_romprops(snes_romprops_t *romprops, uint8_t *filename) {
     }
     
     /* Same LoROM slot for both cores; only which bitstream boots it differs.
-       core_is_gbc is set by gbc_id() and is always 0 on the mk2. */
-    romprops->fpga_conf = SGB_CORE_IS_GBC ? FPGA_GBC : FPGA_SGB;
+       core_is_gbc is set by gbc_id(). */
+    romprops->fpga_conf = sgb_romprops.core_is_gbc ? FPGA_GBC : FPGA_SGB;
     romprops->load_address = 0x880000;
 
 #ifdef CONFIG_MK2
     // FIXME: temporary workaround for MSU
-    if (msu1_check(filename)) {
+    // (the GBC core has no MSU-1: it keeps its own bitstream)
+    if (!sgb_romprops.core_is_gbc && msu1_check(filename)) {
       // msu1_check has several side effects.  assume they can be safely ignored for this workaround
       extern FIL msudata;      
       f_close(&msudata);
@@ -303,7 +302,7 @@ void sgb_load_sram(uint8_t *sgb_filename) {
 static const uint16_t sgb_padxlate_off[] = { 0x3cde, 0x3ce1 };
 
 void sgb_stage_config(uint32_t image_addr) {
-  if (!sgb_romprops.has_sgb || SGB_CORE_IS_GBC || !CFG.gb_rotate_buttons) return;
+  if (!sgb_romprops.has_sgb || sgb_romprops.core_is_gbc || !CFG.gb_rotate_buttons) return;
 
   uint8_t code[SGB_PADXLATE_LEN];
   for (uint8_t i = 0; i < sizeof(sgb_padxlate_off) / sizeof(sgb_padxlate_off[0]); i++) {
@@ -326,7 +325,7 @@ void sgb_cheat_program(void) {
        not fit it), no $010F11 snoop, no ingame hook.  Arming the hooks there would
        park the SNES on a vector that never comes back, so gate the whole block --
        cheat_wram_present(0) stays, it is the same statement for both cores. */
-    uint8_t hooks_ok = !SGB_CORE_IS_GBC;
+    uint8_t hooks_ok = !sgb_romprops.core_is_gbc;
 
     /* update cheats based on SGB file and configuration state */
     if (hooks_ok && CFG.sgb_enable_ingame_hook) cheat_nmi_enable(1);

@@ -3903,6 +3903,158 @@ always @(posedge CLK) begin
 
 end
 `else
+`ifdef GBC_HOST_DBG
+// Host window: the part of the MCU debug path a host reads while a game runs (achievements), read only, in
+// place of the full window above (GBC_MCU_DBG), which does not fit.  The MCU addresses it like the SGB's:
+//   0x808000-0x80BFFF   VRAM banks 0/1 (GBC_HOST_DBG_VRAM), through port B when the bridge leaves it free
+//   0x80FE00-0x80FEFF   OAM (GBC_HOST_DBG_OAM), same rule
+//   0x80FF00-0x80FF77   I/O registers, and 0x80FFFF IE, through the REG pipe as a debug-source read
+//   0x80FF78-0x80FF7F   the host block below, answered here without the REG pipe
+//   0x80FF80-0x80FFFE   HRAM, port B (nothing else uses it)
+// Everything else, a window left out, and every write, answers $00 / is dropped: a write completes like a read
+// and changes nothing (the firmware writes $00 to 0x80FF79 when a host goes quiet).  The response rule is the
+// original one: RSP at the END state, and held high under reset.
+//   FF78  $B1    the link port id of the full port ...
+//   FF79  $02    ... with LP_CTRL's reserved "pins" bit set: this core has no link port, and a host that drives
+//                the port takes a set bit 1 as "not a port it knows" and never writes (an LP_CTRL of $00 would
+//                pass as a full port without CAPS, and its enable would fail on the read-back instead)
+//   FF7A  $20    LP_STAT bit 5: a CGB core (the host picks the memory map of the gbc core by $B1 and this bit)
+//   FF7B-7D $FF
+//   FF7E  frame counter, +1 at every entry of the PPU into VBlank (GBC_HOST_FRAMECTR, else $FF)
+//   FF7F  $F1 when the counter is there
+// The GB CPU never sees any of this: its reads go through the MCT side of the REG pipe, which this block does
+// not touch.
+parameter
+  ST_HD_IDLE      = 6'b000001,
+  ST_HD_DEC       = 6'b000010,
+  ST_HD_PORT      = 6'b000100,  // VRAM / OAM: wait for port B
+  ST_HD_REG       = 6'b001000,
+  ST_HD_ONE       = 6'b010000,  // HRAM, the host block, $00: data one clock after DEC
+  ST_HD_END       = 6'b100000;
+
+reg  [5:0]  hd_state_r;
+reg  [15:0] hd_addr_r;
+reg  [7:0]  hd_mdr_r;
+reg         hd_dec_r;           // DEC was the previous state: a REG response seen now is not ours
+
+`ifdef GBC_HOST_FRAMECTR
+// Not reset with the GB: a host counting deltas would read a reset as a burst of frames.  TAP_VBLANK is the
+// one-clock pulse of the PPU entering LY 144 (the bridge's V-Blank tap); with the LCD off the PPU never gets
+// there, and a halted GB (DBG_advance low) neither, so the count stops.
+reg  [7:0]  gb_frames_r = 8'h00;
+always @(posedge CLK) if (TAP_VBLANK) gb_frames_r <= gb_frames_r + 8'd1;
+`endif
+
+wire        hd_vram   = (hd_addr_r[15:14] == 2'b10);                       // 8000-BFFF
+wire        hd_high   = &hd_addr_r[15:9];                                  // FE00-FFFF
+wire        hd_oam    = hd_high & ~hd_addr_r[8];                           // FE00-FEFF
+wire        hd_reg    = hd_high &  hd_addr_r[8] & (~hd_addr_r[7] | &hd_addr_r[6:0]);   // FF00-FF7F, FFFF
+wire        hd_blk    = hd_reg & (hd_addr_r[7:3] == 5'b01111);            // FF78-FF7F
+wire        hd_hram   = hd_high &  hd_addr_r[8] & ~(~hd_addr_r[7] | &hd_addr_r[6:0]);  // FF80-FFFE
+
+reg  [7:0]  hd_blk_data;
+always @* begin
+  case (hd_addr_r[2:0])
+    3'h0:    hd_blk_data = 8'hB1;
+    3'h1:    hd_blk_data = 8'h02;
+    3'h2:    hd_blk_data = 8'h20;
+`ifdef GBC_HOST_FRAMECTR
+    3'h6:    hd_blk_data = gb_frames_r;
+    3'h7:    hd_blk_data = 8'hF1;
+`endif
+    default: hd_blk_data = 8'hFF;
+  endcase
+end
+
+`ifdef GBC_HOST_DBG_VRAM
+wire        hd_port   = hd_vram;
+wire        hd_free   = dbg_vram_free;
+wire [7:0]  hd_port_q = hd_addr_r[13] ? VRAM1_B_DATA : VRAM0_B_DATA;
+`else
+wire        hd_port   = 1'b0;
+wire        hd_free   = 1'b1;
+wire [7:0]  hd_port_q = 8'h00;
+`endif
+`ifdef GBC_HOST_DBG_OAM
+wire        hd_port_o = hd_oam;
+`else
+wire        hd_port_o = 1'b0;
+`endif
+
+assign MCU_RSP          = |(hd_state_r & ST_HD_END) | cpu_ireset_r;
+assign MCU_DATA_OUT     = hd_mdr_r;
+
+assign dbg_vram_wren    = 1'b0;
+`ifdef GBC_HOST_DBG_VRAM
+assign dbg_vram_address = hd_addr_r[12:0];
+assign dbg_vram_bank    = hd_addr_r[13];
+`else
+assign dbg_vram_address = 13'd0;
+assign dbg_vram_bank    = 1'b0;
+`endif
+assign dbg_vram_wrdata  = 8'h00;
+assign dbg_oam_wren     = 1'b0;
+`ifdef GBC_HOST_DBG_OAM
+assign dbg_oam_address  = hd_addr_r[7:0];
+`else
+assign dbg_oam_address  = 8'd0;
+`endif
+assign dbg_oam_wrdata   = 8'h00;
+assign dbg_hram_wren    = 1'b0;
+assign dbg_hram_address = hd_addr_r[6:0];
+assign dbg_hram_wrdata  = 8'h00;
+assign DBG_REG_req_val  = |(hd_state_r & ST_HD_REG);
+assign DBG_REG_wren     = 1'b0;
+assign DBG_REG_address  = hd_addr_r[7:0];
+assign DBG_REG_data     = 8'h00;
+assign DBG_ADDR         = 12'd0;
+assign cram_dbg_addr    = 7'd0;
+
+always @(posedge CLK) begin
+  if (cpu_ireset_r) begin
+    hd_state_r <= ST_HD_IDLE;
+    hd_dec_r   <= 1'b0;
+  end
+  else begin
+    hd_dec_r <= |(hd_state_r & ST_HD_DEC);
+    case (hd_state_r)
+      ST_HD_IDLE: begin
+        if (MCU_RRQ | MCU_WRQ) begin
+          hd_addr_r  <= MCU_ADDR[15:0];
+          hd_state_r <= ST_HD_DEC;
+        end
+      end
+      ST_HD_DEC: begin
+        if      (hd_port | hd_port_o) hd_state_r <= ST_HD_PORT;
+        else if (hd_reg & ~hd_blk)    hd_state_r <= ST_HD_REG;
+        else                          hd_state_r <= ST_HD_ONE;
+      end
+      ST_HD_PORT: begin
+        // the address has been on port B since IDLE; with the port free this clock and the last, the data is ours
+`ifdef GBC_HOST_DBG_OAM
+        if (hd_oam) begin
+          if (dbg_oam_free) begin hd_mdr_r <= dbg_oam_rddata; hd_state_r <= ST_HD_END; end
+        end
+        else
+`endif
+        if (hd_free) begin hd_mdr_r <= hd_port_q; hd_state_r <= ST_HD_END; end
+      end
+      ST_HD_REG: begin
+        hd_mdr_r <= REG_data;
+        if (~hd_dec_r & REG_DBG_rsp_val) hd_state_r <= ST_HD_END;
+      end
+      ST_HD_ONE: begin
+        hd_mdr_r   <= hd_hram ? dbg_hram_rddata : hd_blk ? hd_blk_data : 8'h00;
+        hd_state_r <= ST_HD_END;
+      end
+      ST_HD_END: begin
+        hd_state_r <= ST_HD_IDLE;
+      end
+      default: hd_state_r <= ST_HD_IDLE;
+    endcase
+  end
+end
+`else
 // M5.2b: canal DBG do MCU fora do build (GBC_MCU_DBG nao definido).  Toda porta B de debug parada; o MCU recebe
 // resposta no CLK seguinte ao pedido (leitura = $00) -- a mesma regra RSP | cpu_ireset_r do original.
 reg         dbg_end_r;
@@ -3915,6 +4067,7 @@ assign dbg_hram_wren    = 1'b0;  assign dbg_hram_address = 7'd0;  assign dbg_hra
 assign DBG_REG_req_val  = 1'b0;  assign DBG_REG_wren = 1'b0; assign DBG_REG_address = 8'd0; assign DBG_REG_data = 8'h00;
 assign DBG_ADDR         = 12'd0;
 assign cram_dbg_addr    = 7'd0;
+`endif
 `endif
 
 reg         step_r;

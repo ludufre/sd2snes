@@ -21,4 +21,12 @@
 `define SGB_FEAT_SGB1_TIMING  10:10
 `define C6_CL_HYST 4'd4
 
+// Host window on the MCU debug path (sgb_cpu_m52f.v), read only, for a host that follows the game
+// (achievements): the I/O registers, IE and HRAM, the identification of a GBC core at FF78-FF7A and
+// the frame counter at FF7E/FF7F.  The two RAM windows are separate so they can be left out alone.
+`define GBC_HOST_DBG
+`define GBC_HOST_FRAMECTR
+`define GBC_HOST_DBG_VRAM
+`define GBC_HOST_DBG_OAM
+
 `endif

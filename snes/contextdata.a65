@@ -518,10 +518,11 @@ menu_enttab_sgb:
 
 ; Game Boy Color core (GbcMode / GbcSync / GbcStretch, CFG+$1D1/$1D2/$1D4). They
 ; sit with the SGB rows because GbcMode is exactly the choice between the two cores
-; for a .gb/.gbc. The GBC core is Mk.III-only: the mk2 firmware ignores the three
-; bytes (gbc.c stubs) and every Game Boy image keeps booting the SGB there, so
-; mfunc_isenabled_gbc greys the rows on a Mk.II. Greying is COSMETIC (the row stays
-; editable), which is why every description also says "Mk.III only".
+; for a .gb/.gbc, on both boards (the Mk.II has its own GBC core). That core runs
+; the Exact clock only and has no C6 framebuffer, so the mk2 firmware ignores
+; GbcSync and GbcStretch (gbc.c) and mfunc_isenabled_gbc greys those two rows on a
+; Mk.II. Greying is COSMETIC (the row stays editable), which is why their
+; descriptions also say "Mk.III only".
  .byt  MTYPE_VALUE
  .word !mtext_gbc_mode
  .byt  ^mtext_gbc_mode
@@ -534,8 +535,7 @@ menu_enttab_sgb:
  .byt  ^mdesc_gbc_mode
  .byt  0,0,0
  .byt  0,0,0
- .word !(mfunc_isenabled_gbc-1)
- .byt  ^(mfunc_isenabled_gbc-1)
+ .byt  0,0,0
 
  .byt  MTYPE_VALUE
  .word !mtext_gbc_sync
@@ -569,7 +569,7 @@ menu_enttab_sgb:
 
 ; GbRotateButtons (CFG+$1DA): SNES B plays the Game Boy's A, Y alone its B. Both
 ; Game Boy cores honour it (the SGB through a patch of its BIOS, the GBC core through
-; its player), so unlike the three rows above it is NOT greyed on a Mk.II.
+; its player), so like GbcMode it is NOT greyed on a Mk.II.
  .byt  MTYPE_VALUE
  .word !mtext_gb_rotate
  .byt  ^mtext_gb_rotate

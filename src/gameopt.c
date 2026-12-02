@@ -115,9 +115,9 @@ static const struct { uint16_t off; uint8_t fl, ap; } gameopt_list[] = {
   GO(sgb_spr_increase,        F_SGB, AP_GB),              /* config.yml has it on the Mk.III only */
   GO(sgb_clock_fix,           F_SGB, AP_GB),
   GO(sgb_volume_boost,        0, AP_GB),                  /* the GBC core's chipfeat has it too */
-  GO(gbc_mode,                GAMEOPT_F_MK3, AP_GB),
-  GO(gbc_sync,                GAMEOPT_F_MK3, AP_GB),      /* GBC core: its label says so */
-  GO(gbc_stretch,             GAMEOPT_F_MK3, AP_GB),
+  GO(gbc_mode,                0, AP_GB),                  /* both boards have a GBC core */
+  GO(gbc_sync,                GAMEOPT_F_MK3, AP_GB),      /* GBC core: its label says so; the */
+  GO(gbc_stretch,             GAMEOPT_F_MK3, AP_GB),      /* Mk.II one is Exact only, no C6 */
   GO(gb_rotate_buttons,       0, AP_GB),                  /* SGB BIOS patch / GBC player block, at load */
   GO(vidmode_game,            0, AP_ALL),
   /* the host follows a SNES game on the base / DSP cores (their WRAM mirror) and a Game Boy one
@@ -397,10 +397,8 @@ static void go_stage(const uint8_t *val, uint8_t result) {
   b[GAMEOPT_H_RESULT] = result;
   for(unsigned i = 0; i < GO_N; i++) {
     uint16_t off = GO_OFF(i) | ((GO_FL(i) & GAMEOPT_F_LIVE) ? 0x8000 : 0);
-#ifndef CONFIG_MK2
-    /* which Game Boy core: there is only the SGB one on the Mk.II */
+    /* which Game Boy core (both boards have the two) */
     if(go_cls == AP_GB) off |= (GO_FL(i) & (F_SGB | F_GBC)) << 11;
-#endif
     b[GAMEOPT_VAL + i] = go_na(i) ? GAMEOPT_V_NA : val[i];
     b[GAMEOPT_GLOBAL + i] = go_active ? go_glob[i] : *go_cfg(i);
     b[GAMEOPT_OFF + 2 * i] = off;

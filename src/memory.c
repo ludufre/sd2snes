@@ -869,8 +869,7 @@ static void load_set_features(const load_ctx_t *c) {
     romprops.fpga_features |= FEAT_SATELLABASE;
   }
 
-#ifndef CONFIG_MK2
-  /* GBC core: the in-game button gestures (reset the game / back to the menu) are
+  /* GBC core (both boards): the in-game button gestures (reset the game / back to the menu) are
      matched by the player itself, which then writes the command to MCU_CMD ($2A00).
      No NMI hook runs under the player, so nothing raises snescmd_unlock, and in
      main.v the data-bus buffer for the snescmd window only opens on
@@ -881,7 +880,6 @@ static void load_set_features(const load_ctx_t *c) {
   if(sgb_romprops.has_sgb && sgb_romprops.core_is_gbc) {
     romprops.fpga_features |= FEAT_CMD_UNLOCK;
   }
-#endif
 }
 /* Size the ROM/SaveRAM windows for the FPGA and hand every console-specific stager
    its image.  Also puts c->filename BACK to the file the user picked (the SGB/NES/A26
@@ -945,7 +943,7 @@ static void load_setup_masks(load_ctx_t *c) {
 
   /* GBC: the player image load_stream just staged carries a config block; fill
      in the user's options before the SNES leaves reset.  No-op unless this load
-     boots the GBC core (and on the mk2, where gbc.c is stubs). */
+     boots the GBC core. */
   gbc_stage_config(c->base_addr + romprops.load_address);
   /* SGB: the same staged image is the SNES BIOS there; GbRotateButtons patches it.
      No-op on the GBC core and with the option off. */
@@ -981,7 +979,7 @@ static void load_setup_masks(load_ctx_t *c) {
        (the state is parked above the cart RAM); the GBC core has no savestates in
        v0 and its cart RAM window is exactly ramsize_bytes, so claiming 128 KB there
        would only mask the real SaveRAM mask off. */
-    uint8_t sgb_state_area = !SGB_CORE_IS_GBC
+    uint8_t sgb_state_area = !sgb_romprops.core_is_gbc
                              && CFG.sgb_enable_state
                              && sgb_romprops.ramsize_bytes <= 64 * 1024;
     romprops.ramsize_bytes = sgb_state_area ? (128 * 1024) : sgb_romprops.ramsize_bytes;
@@ -1285,10 +1283,10 @@ static uint32_t load_stage_consoles(load_ctx_t *c) {
   /* GBC routing: a POLICY pass over what sgb_id() just parsed (gbc.h).  It runs
      BEFORE sgb_update_file because it may swap SGBFW/SGBSR for the GBC boot ROM and
      player -- the file that gets opened below, and the ones the pre-checks in
-     load_check_prereqs then f_stat.  No-op on the mk2 (stub) and for a plain DMG
-     image, which keeps booting the SGB. */
+     load_check_prereqs then f_stat.  No-op for an image the policy (GbcMode) leaves
+     on the SGB, which keeps booting it. */
   gbc_id(&sgb_romprops, sgb_filename);
-  /* SGB SNES BIOS (sgbN_snes.bin, or gbc_snes.bin on the GBC core) missing ->
+  /* SGB SNES BIOS (sgbN_snes.bin, or the GBC player on the GBC core) missing ->
      message + NACK (else the menu would hang in game_handshake waiting for an
      ACK/NACK that never came). */
   if (!sgb_update_file(&filename)) {
@@ -1889,8 +1887,9 @@ uint32_t load_rom(uint8_t* filename, uint32_t base_addr, uint8_t flags) {
      chip on the Mk.II.  The check must be SKIPPED, not undone afterwards: msu1_check()
      raises FEAT_MSU1 itself and leaves the .msu open with a link map.
      The FX3 variant of the GSU core (fpga_gsu3.bit) trades the DAC for the FX3
-     logic, so FX3 carts get the same treatment; classic GSU keeps MSU-1. */
-  if(!romprops.has_spc7110 && !romprops.has_fx3)
+     logic, so FX3 carts get the same treatment; classic GSU keeps MSU-1.  Nor has the
+     Mk.II GBC core (fpga_gbc.bit) any MSU-1: a .msu next to a game it runs is left alone. */
+  if(!romprops.has_spc7110 && !romprops.has_fx3 && !(sgb_romprops.has_sgb && sgb_romprops.core_is_gbc))
 #endif
   /* The NES core has no MSU-1 data buffer (MSU_DATA is off in sd2snes_nes/config.vh):
      a .msu next to a .nes must not send the game to msu1_loop with a dead MSU-1. */

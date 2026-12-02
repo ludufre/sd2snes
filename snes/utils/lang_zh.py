@@ -226,7 +226,7 @@ TRANSLATIONS = {
     'mdesc_sgb_volume_boost': 'SGB音量过小时可提高音量',
     'mdesc_sgb_clock': '调整SGB时钟（时序）',
     'mdesc_sgb_bios': '选择SGB固件/BIOS版本',
-    'mdesc_gbc_mode': 'Game Boy游戏使用的核心：SGB或GBC。仅限Mk.III',
+    'mdesc_gbc_mode': 'Game Boy游戏使用的核心：SGB或GBC',
     'mdesc_gbc_sync': 'Genlock：画面流畅。精确：原机速度，可能跳帧。仅限Mk.III',
     'mdesc_gbc_stretch': '高彩画面拉伸至256x192。仅限Mk.III',
     'mdesc_gb_rotate': 'SNES的B键变为Game Boy的A键，Y键变为B键。SGB与GBC',

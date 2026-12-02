@@ -233,7 +233,7 @@ TRANSLATIONS = {
     'mdesc_sgb_volume_boost': 'Aumentar volumen del audio SGB si es muy bajo',
     'mdesc_sgb_clock': 'Ajusta el clock del SGB (timing)',
     'mdesc_sgb_bios': 'Seleccionar una versión de firmware/BIOS del SGB',
-    'mdesc_gbc_mode': 'Núcleo para juegos de Game Boy: SGB o GBC. Solo Mk.III',
+    'mdesc_gbc_mode': 'Núcleo para juegos de Game Boy: SGB o GBC',
     'mdesc_gbc_sync': 'Genlock: fluido. Exacto: velocidad real, puede saltar cuadros. Solo Mk.III',
     'mdesc_gbc_stretch': 'Las pantallas hi-color llenan 256x192. Solo Mk.III',
     'mdesc_gb_rotate': 'El B del SNES es el A de Game Boy y el Y es el B. SGB y GBC',

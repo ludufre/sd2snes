@@ -234,7 +234,7 @@ TRANSLATIONS = {
     'mdesc_sgb_volume_boost': "Aumenta il volume dell'audio SGB se è troppo basso",
     'mdesc_sgb_clock': 'Regola il clock del SGB (timing)',
     'mdesc_sgb_bios': 'Seleziona una versione del firmware/BIOS SGB',
-    'mdesc_gbc_mode': 'Core per i giochi Game Boy: SGB o GBC. Solo Mk.III',
+    'mdesc_gbc_mode': 'Core per i giochi Game Boy: SGB o GBC',
     'mdesc_gbc_sync': 'Genlock: fluido. Esatto: velocità reale, può saltare fotogrammi. Solo Mk.III',
     'mdesc_gbc_stretch': 'Le schermate hi-color riempiono 256x192. Solo Mk.III',
     'mdesc_gb_rotate': 'Il tasto B dello SNES fa da A del Game Boy e Y fa da B. SGB e GBC',
