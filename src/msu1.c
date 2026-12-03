@@ -586,6 +586,7 @@ int msu1_loop() {
     if(usbint_server_reset()) continue;
     /* the RetroAchievements unlock sound (netblk.h RA_SFX): this loop only answers, the game owns
        the DAC -- the one call of the normal loop, so the two cannot drift */
+    hook_gate_poll();   /* the normal loop's: the savestate handler only while the pad holds a gesture */
     netblk_ra_sfx_poll();
     /* Link Play (netblk.h, LPARM): the same call as the normal loop's; its "leave the game"
        is the reset to the menu */

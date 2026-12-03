@@ -127,6 +127,33 @@ def main() -> int:
     elif pad is not None and pad - payload != int(m.group(1)):
         bad.append(f"the pad store is at offset {pad - payload}, HOOK_PADSTORE_OFF is {m.group(1)}")
 
+    # the late-NMI check: where the firmware reads it in the menu image, how much it copies,
+    # where it runs (past the longest WRAM chain, below the command bytes), and the fixed
+    # BRAM addresses it goes back to (branch1) and restores (the pad store)
+    m_off = re.search(r"#define\s+HOOK_LATE_SRC_OFF\s+\(?(0x[0-9a-fA-F]+|\d+)\)?", snes_c)
+    m_len = re.search(r"#define\s+HOOK_LATE_SIZE\s+\(?(\d+)\)?", snes_c)
+    ext = need(hook, "nmi_late_ext", "nmihook.map")
+    ext_end = need(hook, "nmi_late_ext_end", "nmihook.map")
+    if not (m_off and m_len):
+        bad.append("src/snes.c: HOOK_LATE_SRC_OFF / HOOK_LATE_SIZE not found")
+    elif ext is not None and ext_end is not None:
+        if ext - base != int(m_off.group(1), 0):
+            bad.append(f"nmi_late_ext is at offset ${ext - base:02X}, HOOK_LATE_SRC_OFF is {m_off.group(1)}")
+        if ext_end - ext != int(m_len.group(1)):
+            bad.append(f"nmi_late_ext is {ext_end - ext} B, HOOK_LATE_SIZE is {m_len.group(1)}")
+        br1 = bram("nmi_branch1")
+        if br1 is not None and mm.get("NMI_BRANCH1") != br1:
+            bad.append(f"NMI_BRANCH1 is ${mm.get('NMI_BRANCH1', 0):04X}, the stub's branch1 is at ${br1:04X}")
+        m_max = re.search(r"#define\s+CHEAT_WRAM_MAX\s+\(?(\d+)\)?",
+                          (snes / "../src/cheat.h").read_text(errors="replace"))
+        top = mm["NMI_WRAM_CHEATS"] + 6 * (int(m_max.group(1)) if m_max else 99) + 1
+        if mm["NMI_LATE_EXT"] < top or mm["NMI_LATE_EXT"] + (ext_end - ext) > 0x2BA0:
+            bad.append(f"NMI_LATE_EXT ${mm['NMI_LATE_EXT']:04X}+{ext_end - ext} is not inside ${top:04X}-$2B9F")
+        if mm.get("NMI_PAD") != 0x2BF0:
+            bad.append("nmi_late_irq puts back `sta @$002BF0` (lda #$f08f): NMI_PAD moved")
+        if pad is not None and mm["NMI_PADSTORE"] != pad:
+            bad.append(f"NMI_PADSTORE is ${mm['NMI_PADSTORE']:04X}, the stub's pad store is at ${pad:04X}")
+
     # main.a65's copies: lda #count-1 / ldx #!source / ldy #!destination / [phb] / mvn
     src = (snes / "main.a65").read_text(errors="replace")
     copies = re.findall(r"lda #\$([0-9a-fA-F]{4})\s*\n\s*ldx #!(\w+)\s*\n\s*ldy #!(\w+)\s*\n"

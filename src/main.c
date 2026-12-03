@@ -631,6 +631,7 @@ int main(void) {
       WD_SITE(WD_SITE_USBINT);
       usb_cmd |= usbint_handler();
       netblk_gblink_watch();   /* a host gone quiet lets go of the Game Boy link port (netblk.c) */
+      hook_gate_poll();        /* the savestate handler only while the pad holds a gesture (savestate.c) */
       /* a USB BOOT loaded another game under this loop (it left this one first, usbinterface.c):
          its GAME_START, and the loop that game needs */
       if (usb_cmd == SNES_CMD_GAMELOOP) goto game_start;

@@ -171,6 +171,9 @@
 #define BRAM_RESET_HOOK             $002A7D
 #define NMI_WRAM_CHEATS             $002AD8
 #define NMI_PAD                     $002BF0
+#define NMI_LATE_EXT                $2B52   /* fork: the nmihook stub's late-NMI check (snes/nmihook.a65 nmi_late_ext), copied here by the firmware: just past the longest WRAM cheat chain (NMI_WRAM_CHEATS + 20 * 6 + 1 = $2B51), below the command bytes at $2BA0. Lockstep with SNESCMD_NMI_LATE_EXT in src/snes.h */
+#define NMI_BRANCH1                 $2A1E   /* the stub's branch1 (the FPGA serves its operand at $2A1F), where the late-NMI check goes back to */
+#define NMI_PADSTORE                $2A18   /* the stub's `sta @NMI_PAD` in BRAM (BRAM_PAYLOAD + HOOK_PADSTORE_OFF), where the late-NMI check goes back to */
 #define NMI_CMD                     $002BF2
 #define BRAM_UNLOCK                 $002BF4
 #define MIRROR_4200                 $002BFA

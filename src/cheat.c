@@ -176,6 +176,8 @@ uint8_t ra_off;
 uint8_t ra_hook_forced;
 uint8_t ra_follow;
 static const uint8_t ra_snap_code[] = {
+  0xAF, 0x12, 0x42, 0x00,   /* lda @$004212   in vblank?                            */
+  0x10, 0x12,               /* bpl ret        no: a mid-frame IRQ (ra_snap_install) */
   0xAF, 0x40, 0x00, 0xDF,   /* lda @$DF0040   selector (A 8-bit in the hook)        */
   0xF0, 0x0C,               /* beq ret        0: nothing installed                  */
   0xC9, 0x01,               /* cmp #$01                                             */
@@ -246,7 +248,14 @@ void ra_snap_reset(void) {
 
 /* Every cheat_program: only the chain entry. Resetting the selector here (as the
    first version did) unhooked the client's routine whenever the in-game menu
-   closed, since closing it reprograms the cheats. */
+   closed, since closing it reprograms the cheats.
+   The entry costs every interrupt the hook takes, and with the IRQ hook that is every
+   IRQ of the frame: a game that times its picture off a mid-frame IRQ shows it (Dirt
+   Trax FX: lines of garbage above the picture whenever ~10 cycles were added to its
+   IRQs, nothing with 200 cycles added at the vblank entries; measured in hardware on
+   both boards). The client's routine only works in vblank (it returns at once on any
+   other entry), so the dispatcher (ra_snap_code) tests the vblank flag first and a
+   mid-frame IRQ leaves after ~22 cycles instead of ~36. */
 static void ra_snap_install(void) {
   /* entry 0 of the chain: jsl, two nops to keep the 6-byte stride, rts */
   fpga_set_snescmd_addr(SNESCMD_WRAM_CHEATS);
@@ -258,6 +267,14 @@ static void ra_snap_install(void) {
   fpga_write_snescmd(0xEA);
   fpga_write_snescmd(ASM_RTS);
   wram_index = 1;
+}
+
+/* The client follows a game only on the cores that mirror the WRAM at $F50000 (base
+   and DSP; netblk.c says NB_GF_NOWRAM for the others, and the client then loads no
+   set). Anywhere else the capture entry would only cost the game time on every
+   interrupt, so it is not installed there. */
+static uint8_t ra_snap_useful(void) {
+  return !romprops.fpga_conf || romprops.fpga_conf == FPGA_BASE || romprops.fpga_conf == FPGA_DSP;
 }
 #endif
 
@@ -278,9 +295,11 @@ void cheat_program() {
   /* the snapshot needs the WRAM chain to run every frame, so the FPGA cheat
      switch is forced on below; the master switch then only gates the user's
      codes, here.  With RetroAchievements off for this game none of that: no
-     capture entry, and the switch is the user's, as without the client. */
+     capture entry, and the switch is the user's, as without the client. The same
+     on a core the client does not follow (ra_snap_useful): no entry there. */
+  uint8_t ra_cap = !ra_off && ra_snap_useful();
   if(!ra_off) {
-    ra_snap_install();
+    if(ra_cap) ra_snap_install();
     if(!CFG.enable_cheats || ra_hardcore) cheat_count = 0;
     else trainer_program_freezes();
   } else
@@ -304,7 +323,7 @@ void cheat_program() {
   printf("enable mask=%02x\n", enable_mask);
   fpga_write_cheat(6, enable_mask);
 #ifdef CONFIG_RA_SNAP
-  cheat_enable(ra_off ? CFG.enable_cheats : 1);
+  cheat_enable(ra_cap ? 1 : CFG.enable_cheats);
   uint8_t hook = CFG.enable_ingame_hook || ra_hook_forced;
 #else
   cheat_enable(CFG.enable_cheats);

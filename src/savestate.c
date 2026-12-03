@@ -10,6 +10,7 @@
 #include "cfg.h"
 #include "cheat.h"
 #include "fpga.h"
+#include "timer.h"
 
 #include <string.h>
 #include <stdlib.h>
@@ -147,6 +148,7 @@ void savestate_program() {
      savestate_ok below.  Cores still WITHOUT the overlay machinery: SGB.  Key
      the gate on the core, not the chip flags. (Pointer compare against the FPGA_*
      path literals -- same idiom as FPGA_BASE.) */
+  hook_gate_arm(0, 0);
   int core_has_snapshot = (romprops.fpga_conf == NULL)
                        || (romprops.fpga_conf == FPGA_BASE)
                        || (romprops.fpga_conf == FPGA_DSP)
@@ -292,6 +294,7 @@ void savestate_program() {
   if((savestate_ok || overlay_only) && romprops.header.chk == 0x13B8) {
     sram_writebyte(1, SS_OVL_APUFIX_GATE_ADDR);
   }
+  hook_gate_arm(savestate_ok || overlay_only, savestate_ok);
 }
 
 void savestate_set_inputs() {
@@ -492,6 +495,66 @@ void savestate_enable_handler(int enable) {
   printf("savestate_enable_handler->%d\n", enable);
   flags = (enable ? 0x0040 : 0x4000);
   fpga_write_cheat(7, flags);
+}
+
+/* --- The gesture gate -------------------------------------------------------------------
+   The FPGA sends an interrupt to the savestate handler (PSRAM, bank $C0) whenever a button is
+   held and savestate_enable is on, and the handler is ~50-200 cycles a game may not have:
+   a game whose NMI or IRQ has to reprogram the next IRQ within a few dozen cycles (Dirt Trax
+   FX, Stunt Race FX, Star Fox, Winter Gold) breaks its picture on every frame a button is
+   held.  So savestate_enable stays OFF and the hook pays only the stub, whatever the pad holds,
+   until the pad the stub stores at NMI_PAD on every entry can complete an armed gesture (the
+   in-game menu combo, save, load, or the slot input with a d-pad direction: every bit held,
+   extra bits allowed, as the handler's own matcher reads it), seen the same in two passes of
+   this loop.  Then it is ON while the gesture is held, and HG_GRACE after; and while the
+   handler has a save or a load in flight (CS_STATE), which it finishes over the next entries.
+   A pad word whose ID nibble is not clear opens it too: a standard pad never has one, so it
+   is a sample the stub took in the middle of the auto-joypad fill (or a device the handler
+   translates), and the handler is the one that knows how to finish that read.
+   The FPGA's own combos (reset, reset to the menu, cheats on and off) do not go through the
+   handler and keep working with the gate closed; so do the WRAM cheats.  Closing it also
+   neutralises the base and DSP cores' sticky savestate_force_entry, which is only honoured
+   while savestate_enable is on.  Both game loops call hook_gate_poll on every pass. */
+#define HG_GRACE (100)   /* ticks of 10 ms */
+
+static uint8_t hg_armed, hg_open;
+static uint16_t hg_menu, hg_save, hg_load, hg_slot, hg_last;
+static tick_t hg_until;
+
+static void hook_gate_set(uint8_t open) {
+  hg_open = open;
+  fpga_write_cheat(7, open ? 0x0040 : 0x4000);
+}
+
+void hook_gate_arm(int on, int states) {
+  hg_armed = on;
+  if(!on) return;
+  hg_menu = CFG.enable_cheat_overlay ? CFG.ingame_buttons_menu : 0;
+  hg_save = states ? sram_readshort(SS_SAVE_INPUT_ADDR) : 0;
+  hg_load = states ? sram_readshort(SS_LOAD_INPUT_ADDR) : 0;
+  hg_slot = (states && CFG.enable_savestate_slots) ? sram_readshort(SS_SLOTS_INPUT_ADDR) : 0;
+  hg_last = 0;
+  hook_gate_set(0);
+}
+
+static int hg_holds(uint16_t pad, uint16_t g) {
+  return g && (pad & g) == g;
+}
+
+void hook_gate_poll(void) {
+  if(!hg_armed) return;
+  uint16_t pad = snescmd_readshort(SNESCMD_NMI_PAD);
+  int want = (pad & 0x000f)
+          || hg_holds(pad, hg_menu) || hg_holds(pad, hg_save) || hg_holds(pad, hg_load)
+          || (hg_holds(pad, hg_slot) && (pad & 0x0f00));
+  if(hg_open) {
+    if(want || sram_readbyte(SS_STATE_ADDR)) hg_until = getticks() + HG_GRACE;
+    else if((int)(getticks() - hg_until) > 0) hook_gate_set(0);
+  } else if(want && pad == hg_last) {
+    hg_until = getticks() + HG_GRACE;
+    hook_gate_set(1);
+  }
+  hg_last = pad;
 }
 
 void load_backup_state() {

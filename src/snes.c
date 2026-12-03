@@ -1145,11 +1145,40 @@ static void snescmd_patch_pad2(uint8_t *bram) {
   st[3] = far[2];
 }
 
+/* The late-NMI check (snes/nmihook.a65, nmi_late_ext): an NMI the CPU takes outside vblank,
+   because a DMA it was halted on ran past it, goes straight back to the game, and the costly
+   part of the hook waits for the next NMI in vblank.  The block sits in the menu image
+   HOOK_LATE_SRC_OFF bytes after the stub (utils/hookcheck.py checks it) and runs at
+   SNESCMD_NMI_LATE_EXT.  It opens with the stub's own pad store, so the store at
+   HOOK_PADSTORE_OFF becomes `jmp SNESCMD_NMI_LATE_EXT` + $00: the pad is still read where it
+   always was, the block goes back to the stub's branch1, every byte the FPGA serves stays where
+   it is, and the jmp keeps the store's last two bytes, so the block can put the store back
+   with one word when the game turns out to be hooked through the IRQ.  Only a plain store is
+   replaced (EnableIngamePad2's `jsl @hx_pad` keeps the stub as it was), and a menu without the
+   block (its first bytes are that same store and the vblank test) leaves the stub alone. */
+#define HOOK_LATE_SRC_OFF (0xcd)
+#define HOOK_LATE_SIZE    (48)
+
+static void snescmd_install_late(uint8_t *bram, uint16_t bram_src) {
+  static const uint8_t store[4] = { ASM_STA_ABSLONG, SNESCMD_NMI_PAD & 0xff, SNESCMD_NMI_PAD >> 8, 0x00 };
+  uint8_t ext[HOOK_LATE_SIZE];
+  uint8_t *st = bram + HOOK_PADSTORE_OFF;
+  if(memcmp(st, store, sizeof(store))) return;
+  sram_readblock(ext, SRAM_MENU_ADDR + bram_src + HOOK_LATE_SRC_OFF, sizeof(ext));
+  if(memcmp(ext, store, sizeof(store)) || ext[4] != ASM_LDA_ABSLONG) return;
+  snescmd_writeblock(ext, SNESCMD_NMI_LATE_EXT, sizeof(ext));
+  st[0] = ASM_JMP_ABS;
+  st[1] = SNESCMD_NMI_LATE_EXT & 0xff;
+  st[2] = SNESCMD_NMI_LATE_EXT >> 8;
+  st[3] = 0x00;
+}
+
 void snescmd_prepare_nmihook() {
   uint16_t bram_src = sram_readshort(SRAM_MENU_ADDR + MENU_ADDR_BRAM_SRC);
   uint8_t bram[BRAM_SIZE];
   sram_readblock(bram, SRAM_MENU_ADDR + bram_src, BRAM_SIZE);
   snescmd_patch_pad2(bram);
+  snescmd_install_late(bram, bram_src);
   /* Which port the stub published is per-frame state, and this region survives a
      reset: clear it here, with the fresh stub, so a game that starts with the feature
      off can never inherit a 1 from the previous one and send the savestate matcher

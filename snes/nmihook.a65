@@ -160,3 +160,61 @@ resethook_loop:
 nmihook_end:
 
 .byt "bram_end"
+
+; --- The late-NMI check: an NMI taken OUTSIDE vblank goes straight back to the game ---
+;   The NMI is raised at the start of vblank, but the CPU only takes it once a DMA it is
+; halted on has finished.  A game that starts a VRAM DMA longer than what is left of
+; vblank (Dirt Trax FX: 10-13 KB from line ~205, under forced blank) gets its NMI that
+; many lines into the NEXT frame, and that NMI has a deadline a few dozen cycles away: it
+; programs the IRQ that turns the picture back on at line 25.  Measured with that game
+; (~2400 frames per run, both boards): the stub alone fits; ~40 cycles more, spent anywhere
+; (BRAM or PSRAM, with or without the GSU's bus yield), miss the IRQ on 400+ frames and
+; the top of the picture shows garbage, and this check itself only fits because its path
+; for such an NMI stays short (versions 7-15 cycles longer dirtied 300+ frames).  The
+; savestate handler, the overlay probe and the WRAM chain (cheats, RetroAchievements)
+; cost more than that on any frame with a button held, so on a late NMI none of them
+; runs, whatever the pad holds: they run on the next NMI taken in vblank, and a held
+; gesture fires there.
+;   $4212 bit 7 is the vblank flag.  An IRQ entry is mid-frame by design, and a game the
+; FPGA hooks through the IRQ has no NMI at all (cheat.v picks the IRQ only while the NMI
+; goes unused), so the first IRQ entry puts the stub's own pad store back at $2A18 and
+; that game runs the stub as it always was, with nothing added to its IRQ.  The FPGA
+; serves the low byte of the exit vector ($EA after an NMI entry, $EE after an IRQ one)
+; at BRAM_RETURN_VECTOR, and the byte after it is the $FF of the same `jmp ($ffxx)`.
+; The late exit jumps through $FFEA itself, which is what nmi_exit does for an NMI: the
+; FPGA only redirects a vector read that follows the interrupt's pushes.
+;   This block is not part of the stub image the firmware copies to BRAM_PAYLOAD: it goes
+; to NMI_LATE_EXT (just past the longest WRAM cheat chain), and only then does the
+; firmware turn the stub's `sta @NMI_PAD` into `jmp NMI_LATE_EXT` + $00, which leaves the
+; store's own last two bytes ($2B $00) in place, so putting the store back is one word
+; (snescmd_prepare_nmihook, HOOK_LATE_SRC_OFF; not done when EnableIngamePad2 has made the
+; store a `jsl`).  The pad is still read first, where it always was: a later sample lands
+; inside the auto-joypad fill more often.  The block runs at that BRAM address, so its
+; absolute jumps go to fixed BRAM addresses, never to labels.
+;   Cycles: an NMI taken in vblank pays 14 more (the two jumps and the flag test); a late
+; NMI costs ~69 in all, against ~51 for the stub alone; an IRQ entry pays ~35 once, then
+; nothing.
+nmi_late_ext:
+  .al
+  sta @NMI_PAD                 ; the stub's pad store, moved here
+  lda @$004212                 ; (and $4213 in the high byte)
+  bit #$0080
+  beq nmi_late
+  sep #$20 : .as               ; what the stub does after the store
+  jmp NMI_BRANCH1
+nmi_late:
+  .al
+  lda @BRAM_RETURN_VECTOR      ; $FFEA after an NMI entry, $FFEE after an IRQ one
+  cmp #$ffea
+  bne nmi_late_irq
+  pla
+  plp
+  sta @NMI_VECT_DISABLE
+  jmp ($ffea)
+nmi_late_irq:
+  .al
+  lda #$f08f                   ; `sta @NMI_PAD` back over the jmp: the jmp's last two
+  sta @NMI_PADSTORE            ; bytes already are the store's (no NMI can come in
+  sep #$20 : .as               ; between: this game has none)
+  jmp NMI_BRANCH1
+nmi_late_ext_end:

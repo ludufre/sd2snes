@@ -182,6 +182,7 @@
    path is then $2BB2 bit 1 on a core with the Link Play map (IDREG_CAP_RO, hook and cheats intact),
    else FEAT_CMD_UNLOCK (hook and cheats off, the window writable).  A game without the mark sees
    what it always did.  VERSION RULE (as NETBLK): add, never move.  In the unreferenced $2BB4-$2BEF gap. */
+#define SNESCMD_NMI_LATE_EXT         (0x2b52) /* the in-game hook's late-NMI check (snes/nmihook.a65 nmi_late_ext), copied by snescmd_prepare_nmihook: just past the longest WRAM cheat chain (SNESCMD_WRAM_CHEATS + 6 * CHEAT_WRAM_MAX + 1 = 0x2b51), below SNESCMD_NMI_RESET. Lockstep with NMI_LATE_EXT in snes/memmap.i65 */
 #define SNESCMD_IDREG                (0x2bc0)
 #define IDREG_SIZE                   (8)
 #define IDREG_MAGIC                  (0x53)   /* +0 'S'; +1 its complement.  Neither is $2B nor $00, the open bus of $2Bxx */
@@ -210,6 +211,7 @@
 #define ASM_RTS          (0x60)
 #define ASM_RTL          (0x6b)
 #define ASM_JSL          (0x22)
+#define ASM_JMP_ABS      (0x4c)
 
 #define SNES_BUTTON_LRET (0x3030)
 #define SNES_BUTTON_LREX (0x2070)

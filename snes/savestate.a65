@@ -21,19 +21,24 @@ savestate_handler:
 ; * = $FE1000
 
 ; print "Savestate Bank Starting at: ", pc
-	php : rep #$30 : .al : .xl : pha
 	; Fast-exit on mid-frame IRQs (vblank flag clear): with the IRQ hook active
 	; every IRQ lands here, and games like Super Mario RPG fire timing-critical
 	; H-IRQs mid-frame -- running the full handler inside those delays the game
 	; ISR every frame and can lose an interrupt-reconfig race (seen in hardware
 	; as a hard freeze minutes into gameplay with $4200 stuck at $01). The combo
 	; probe only needs the once-per-frame vblank entry (NMI or vblank IRQ).
-	sep #$20 : .as
+	;   The test comes BEFORE anything is pushed: the stub has already saved A and P
+	; and restores both after this returns (nmihook.a65, nmi_exit), and the mid-frame
+	; reject touches nothing else, so it returns with a bare rtl. Every cycle here is
+	; added to the game's IRQ: Dirt Trax FX shows garbage above its picture with ~10
+	; more cycles on its mid-frame IRQs, Stunt Race FX one more line under it.
+	.as                          ; the stub calls with A 8-bit (sep #$20 before branch1)
 	lda @$004212
 	bpl ss_midframe_entry        ; not vblank -> mid-frame IRQ pre-check (below).
 	                             ; The vblank path falls through on purpose: it runs
 	                             ; on EVERY frame a button is held, so every branch
 	                             ; on it is paid ~60 times a second.
+	php : rep #$30 : .al : .xl : pha
 ; --- Vblank entry ------------------------------------------------------------
 ; $4212 bit0 = the auto-joypad shift register is BUSY.  The stub at nmihook.a65:9
 ; sampled $4218 ~25-30 cycles into the interrupt; the hardware starts filling that
@@ -58,7 +63,6 @@ savestate_handler:
 ; the ones the stub already pushed (A and P).  That is why the pad travels through
 ; memory below and not in a register; the bounded wait in ss_input borrows X
 ; through the stack (phx/plx), which leaves the game's value untouched.
-	rep #$20 : .al
 savestate_start:
 	jmp ss_init
 
@@ -75,7 +79,7 @@ ss_midframe_entry:
 	; anti-freeze fast path only matters when CS_STATE == 0.
 	lda @CS_STATE
 	beq ++                       ; not in flight -> normal fast-exit checks
-	rep #$20 : .al
+	php : rep #$30 : .al : .xl : pha   ; the frame the full path expects (ss_exit, ss_irq_inc)
 	jmp savestate_start          ; in flight -> full path (ss_irq_inc handles it)
 ++
 	.as : .xl
@@ -94,6 +98,18 @@ ss_midframe_entry:
 	; before ss_init, so a patched operand would deadlock a remapped combo in an IRQ-only
 	; frame loop.  A zero word (old MCU) must not be used as a mask.
 	rep #$20 : .al
+	; Fast reject first: a pad without any bit that every armed gesture requires
+	; cannot pass the checks below.  The mask is the fast-reject operand of the
+	; vblank path (ss_hot_mask+1, patched by ss_init; $FFFF before it runs, which
+	; only rejects an empty pad, and no gesture is empty).  This is the common case
+	; (nothing held) on every mid-frame IRQ, and it has to cost as little as the
+	; savestates-off path: Star Fox runs its briefing and gameplay on two or three
+	; H/V IRQs per frame with the NMI off, and with savestates on the checks below
+	; on each of them made the IRQ that ends its frame wait come too late -- the
+	; game froze on the briefing screen, with the hook on only.
+	lda @NMI_PAD
+	and @ss_hot_mask+1
+	beq ss_precheck_fail16
 	lda @MENU_COMBO
 	bne ss_pre_combo_have        ; named label: the anonymous +/- chains here must not shift
 	lda #$4230                   ; unpublished -> historical L+R+Y+Left
@@ -125,9 +141,8 @@ ss_pre_combo_have:
 	and #$0F00                   ; up/down/left/right present?
 	bne ss_precheck_pass
 ss_precheck_fail16:
-	sep #$20 : .as
 ss_precheck_fail:
-	jmp ss_exit
+	rtl                          ; nothing pushed on this path (see the handler's entry)
 ss_precheck_pass:
 	; Mid-frame entries need no auto-read arbitration and get none: the ~4200-cycle
 	; window only exists at the top of vblank (this path is only reached with the
@@ -136,7 +151,7 @@ ss_precheck_pass:
 	; auto-joypad is off.  The bounded wait in ss_input is therefore unreachable
 	; from here, which matters: mid-frame the HDMA is fetching tables through the
 	; open IS_PATCH window and the handler must stay short.
-	rep #$20 : .al
+	php : rep #$30 : .al : .xl : pha   ; the frame the full path expects (ss_exit, ss_irq_inc)
 	jmp savestate_start
 
 save_write_table
@@ -465,6 +480,38 @@ ss_init
 	txa                          ; X = the resolved combo
 	sta @ss_ovl_mask_cur+1       ; probe: is every combo bit held THIS frame?
 	sta @ss_ovl_mask_prev+1      ; probe: was it NOT already held last frame? (edge)
+	; The full-gesture prefilter after ss_hot_mask: $FFFF = not armed (never matches),
+	; otherwise the value the matcher tests, raw.  The overlay probe needs CHEAT_OVL_GATE,
+	; save/load/slot need CS_CTRL (overlay-only mode skips them).  X still holds the combo.
+	lda @CHEAT_OVL_GATE
+	and #$00FF
+	beq ss_pf_init_nomenu
+	txa
+	bra ss_pf_init_menu
+ss_pf_init_nomenu:
+	.al : .xl
+	lda #$FFFF
+ss_pf_init_menu:
+	.al : .xl
+	sta @ss_pf_menu+1
+	lda @CS_CTRL
+	and #$00FF
+	bne ss_pf_init_act
+	lda #$FFFF
+	sta @ss_pf_save+1
+	sta @ss_pf_load+1
+	sta @ss_pf_slot+1
+	bra ss_pf_init_done
+ss_pf_init_act:
+	.al : .xl
+	lda @CS_SAVE_INPUT
+	sta @ss_pf_save+1
+	lda @CS_LOAD_INPUT
+	sta @ss_pf_load+1
+	lda @CS_SLOT_INPUT
+	sta @ss_pf_slot+1
+ss_pf_init_done:
+	.al : .xl
 
 	ply
 	plx
@@ -674,12 +721,49 @@ ss_pad_have:
 ; it. Re-arming it means adding its own bit to the mask builder.
 ss_hot_mask:
 	bit #$FFFF                   ; operand patched per game load by ss_init
-	bne ss_hot_full
+	beq ss_hot_reject
+; --- Full-gesture prefilter: the pad must HOLD every bit of some armed gesture --
+; The bit test above only asks for one required bit, and a single button that every
+; gesture shares passes it: L with the default menu combo (Y+Left+L+R) and Start+L
+; load.  Such a pad then walked the whole matcher below (~150 cycles more) on every
+; frame it was held, and that was enough to break a vblank that is already full:
+; Yoshi's Island's title screen rotates the island with L/R on the Super FX, and with
+; L held every other frame came out with a black sky and garbage lines on both boards,
+; while with the reject taking L (a menu combo without L) the rotation was clean.
+;   Every test below is a MASKED match on ~pad, the same "all mask bits held" the
+; matcher uses, so a pad that passes none of them cannot fire anything below.  The four
+; operands are written per game load by ss_init:
+; $FFFF = gesture not armed (never matches: a pad word always has its four low bits
+; clear), otherwise the armed value as the matcher reads it, zero included (a zero
+; save/load/slot input matches every frame below, so it has to pass here too).
+;   A frame that passes none is rejected exactly as the bit test does it: CUR written,
+; PREV left alone (the overlay edge only needs the frame before a matched one).  The
+; operands are patched by ss_init (same object, like ss_hot_mask+1).
+	eor #$FFFF                   ; A = ~pad
+ss_pf_menu:
+	bit #$FFFF                   ; the armed in-game menu combo
+	beq ss_pf_hit
+ss_pf_save:
+	bit #$FFFF                   ; the save state input
+	beq ss_pf_hit
+ss_pf_load:
+	bit #$FFFF                   ; the load state input
+	beq ss_pf_hit
+ss_pf_slot:
+	bit #$FFFF                   ; the slot input (the matcher then wants a d-pad bit too)
+	beq ss_pf_hit
+	eor #$FFFF                   ; A = pad again, for CUR
+ss_hot_reject:
+	.al : .xl
 	sta @CS_INPUT_CUR
 	pla                          ; same tail as ss_exit; A/X/Y are already 16-bit,
 	plp                          ; so its rep #$30 would be dead weight
 	rtl
+ss_pf_hit:
+	.al : .xl
+	eor #$FFFF                   ; A = pad
 ss_hot_full:
+	.al : .xl
 	sta @SS_DIAG_WHOLE           ; breadcrumb: the last COMPLETE pad that carried a
 	                             ; mask bit, i.e. the last value the matcher was
 	                             ; allowed to see.  Reading it after a failed combo
