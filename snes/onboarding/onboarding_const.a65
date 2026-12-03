@@ -282,43 +282,57 @@ onb_feat_table:
   .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
   .word 0, 5, onb_f61_name, onb_f61_text, 0, ONB_FF_SECTION   ; 61 3.0: what's new (Settings > tour: section 4)
   .byt ONB_PAL_AMBER, ONB_OPT_INFO : .word 0
-  .word 0, 5, onb_f62_name, onb_f62_text, 0, 0   ; 62 3.0: Link Play, a SNES game for two over the internet (sd2snes+ Link)
+  .word 0, 5, onb_f62_name, onb_f62_text, 0, 0   ; 62 3.0: the Famicom Disk System (.fds, both boards; the other consoles' picture)
   .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
-  .word 0, 5, onb_f63_name, onb_f63_text, 0, 0   ; 63 3.0: the Game Boy link cable over the network (sd2snes+ Link)
+  .word 0, 5, onb_f63_name, onb_f63_text, 0, ONB_FF_MK2ONLY   ; 63 3.0: NES games on the Mk.II too (Mk.II only; the other consoles' picture)
   .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
-  .word 0, 5, onb_f64_name, onb_f64_text, 0, 0   ; 64 3.0: RetroAchievements (sd2snes+ Link; the RetroAchievements logo)
+  .word 0, 5, onb_f64_name, onb_f64_text, 0, ONB_FF_MK2ONLY   ; 64 3.0: Game Boy Color on the Mk.II too (Mk.II only; the Game Boy Color picture)
   .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
-  .word 0, 5, onb_f65_name, onb_f65_text, 0, 0   ; 65 3.0: saves in the cloud (sd2snes+ Link; text only)
+  .word 0, 5, onb_f65_name, onb_f65_text, 0, 0   ; 65 3.0: the power-on intro (intro.msu / intro.pcm; text only)
+  .byt ONB_PAL_PURPLE, ONB_OPT_INFO : .word 0
+  .word 0, 5, onb_f66_name, onb_f66_text, 0, 0   ; 66 3.0: MSU-1 packs (the MSU-1 folder picture)
   .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
-  .word 0, 5, onb_f66_name, onb_f66_text, 0, 0   ; 66 3.0: internet radio in the menu (sd2snes+ Link)
+  .word 0, 5, onb_f67_name, onb_f67_text, 0, 0   ; 67 3.0: the BS-X BIOS in the menu's language (the BS-X picture)
   .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
-  .word 0, 5, onb_f67_name, onb_f67_text, 0, 0   ; 67 3.0: Satellaview broadcasts over the internet (sd2snes+ Link; the Satellaview+ logo)
+  .word 0, 5, onb_f68_name, onb_f68_text, 0, 0   ; 68 3.0: accented names and one window for the players (the .pcm player picture)
+  .byt ONB_PAL_CYAN, ONB_OPT_INFO : .word 0
+  .word 0, 5, onb_f69_name, onb_f69_text, 0, 0   ; 69 3.0: Link Play, a SNES game for two over the internet (sd2snes+ Link)
   .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
-  .word 0, 5, onb_f68_name, onb_f68_text, 0, 0   ; 68 3.0: firmware updates, the Link's own by itself (text only)
+  .word 0, 5, onb_f70_name, onb_f70_text, 0, 0   ; 70 3.0: the Game Boy link cable over the network (sd2snes+ Link)
   .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
-  .word 0, 5, onb_f69_name, onb_f69_text, 0, 0   ; 69 3.0: cloud patches, a game's translations and romhacks from the cloud (sd2snes+ Link; text only)
+  .word 0, 5, onb_f71_name, onb_f71_text, 0, 0   ; 71 3.0: RetroAchievements (sd2snes+ Link; the RetroAchievements logo)
   .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
-  .word 0, 5, onb_f70_name, onb_f70_text, 0, 0   ; 70 3.0: restoring a save from the cloud on the saves screen (sd2snes+ Link; text only)
+  .word 0, 5, onb_f72_name, onb_f72_text, 0, 0   ; 72 3.0: saves in the cloud (sd2snes+ Link; text only)
   .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
-  .word 0, 5, onb_f71_name, onb_f71_text, 0, 0   ; 71 3.0: Search ROMs, on the card's ROM index the sd2snes+ Link builds; the Link Play list's card marks (text only)
+  .word 0, 5, onb_f73_name, onb_f73_text, 0, 0   ; 73 3.0: internet radio in the menu (sd2snes+ Link)
   .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
-  .word 0, 5, onb_f72_name, onb_f72_text, 0, ONB_FF_URL   ; 72 3.0: the sd2snes+ Link: its page's QR code and address
+  .word 0, 5, onb_f74_name, onb_f74_text, 0, 0   ; 74 3.0: Satellaview broadcasts over the internet (sd2snes+ Link; the Satellaview+ logo)
   .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
-  .word 0, 1, onb_f73_name, onb_f73_text, 0, 0   ; 73 and more: the PPU is cleared before every game
+  .word 0, 5, onb_f75_name, onb_f75_text, 0, 0   ; 75 3.0: firmware updates (the Link's too: it never installs one by itself) (text only)
   .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
-  .word 0, 1, onb_f74_name, onb_f74_text, 0, 0   ; 74 and more: bus timing compat
+  .word 0, 5, onb_f76_name, onb_f76_text, 0, 0   ; 76 3.0: cloud patches, a game's translations and romhacks from the cloud (sd2snes+ Link; text only)
   .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
-  .word 0, 1, onb_f75_name, onb_f75_text, 0, 0   ; 75 and more: hardware model
+  .word 0, 5, onb_f77_name, onb_f77_text, 0, 0   ; 77 3.0: restoring a save from the cloud on the saves screen (sd2snes+ Link; text only)
   .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
-  .word 0, 1, onb_f76_name, onb_f76_text, 0, 0   ; 76 and more: BS-X
+  .word 0, 5, onb_f78_name, onb_f78_text, 0, 0   ; 78 3.0: Search ROMs, on the card's ROM index the sd2snes+ Link builds; the Link Play list's card marks (text only)
   .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
-  .word 0, 1, onb_f77_name, onb_f77_text, 0, 0   ; 77 and more: delete
+  .word 0, 5, onb_f79_name, onb_f79_text, 0, ONB_FF_URL   ; 79 3.0: the sd2snes+ Link: its page's QR code and address
   .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
-  .word 0, 1, onb_f78_name, onb_f78_text, 0, 0   ; 78 and more: missing BIOS
+  .word 0, 1, onb_f80_name, onb_f80_text, 0, 0   ; 80 and more: the PPU is cleared before every game
   .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
-  .word 0, 1, onb_f79_name, onb_f79_text, 0, 0   ; 79 and more: clock and date
+  .word 0, 1, onb_f81_name, onb_f81_text, 0, 0   ; 81 and more: bus timing compat
   .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
-  .word 0, 1, onb_f80_name, onb_f80_text, 0, 0   ; 80 and more: option descriptions
+  .word 0, 1, onb_f82_name, onb_f82_text, 0, 0   ; 82 and more: hardware model
+  .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
+  .word 0, 1, onb_f83_name, onb_f83_text, 0, 0   ; 83 and more: BS-X
+  .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
+  .word 0, 1, onb_f84_name, onb_f84_text, 0, 0   ; 84 and more: delete
+  .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
+  .word 0, 1, onb_f85_name, onb_f85_text, 0, 0   ; 85 and more: missing BIOS
+  .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
+  .word 0, 1, onb_f86_name, onb_f86_text, 0, 0   ; 86 and more: clock and date
+  .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
+  .word 0, 1, onb_f87_name, onb_f87_text, 0, 0   ; 87 and more: option descriptions
   .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
 
 ; the bar colour: the menu's hdma_bar_color_src ("normal", then "highlight"), the

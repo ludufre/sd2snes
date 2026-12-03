@@ -43,9 +43,9 @@
 ;                        the focused one's paragraph under them (onb_more_body)
 ;   right  (OBJ)     : the demo picture of the focused answer (onb_build_oam)
 ;   footer rows 25/27: progress bar + the input hints of the view
-#define ONB_NUM_CARDS      72      ; cards walked: the base tour ("and more" last), then the
+#define ONB_NUM_CARDS      79      ; cards walked: the base tour ("and more" last), then the
                                    ; 2.17, 2.18, 2.19 and 3.0 sections (each its separator card and the release's cards)
-#define ONB_MORE_FIRST     72      ; the "and more" items: descriptors 72..79 of onb_feat_table
+#define ONB_MORE_FIRST     79      ; the "and more" items: descriptors 79..86 of onb_feat_table
 ; header
 #define ONB_HDR_ROW        1       ; feature name (primary language)
 
@@ -314,8 +314,9 @@ onb_next_shown:
 
 ; onb_seen_init: which cards this run shows. onb_seen = the tour version whose cards are
 ;   left out, onb_first = the first card shown. The gate starts the tour when
-;   CFG_ONBOARDING_VERSION < ONB_VERSION: then only the cards added since the version the
-;   user saw are shown (a firmware update does not repeat what they already know). From
+;   CFG_ONBOARDING_VERSION < ONB_VERSION: then only the cards of the current release
+;   (+ONB_FD_SINCE == ONB_VERSION) are shown, whatever version the user saw before, a
+;   first install included. The older cards stay one step away, in Settings. From
 ;   Settings the menu leaves ONB_START = the release section picked: 0 = the whole tour,
 ;   N = from the Nth separator card (ONB_FF_SECTION) on; a section this tour does not
 ;   have reads as the whole tour. .as/.xl in.
@@ -326,11 +327,16 @@ onb_seen_init:
   lda @ONB_START+1
   cmp #ONB_START_MAGIC
   beq onb_sn_settings
-  lda @CFG_ONBOARDING_VERSION
-  cmp #ONB_VERSION
-  bcc +
-  lda #$00
-+ sta @onb_seen
+; The gate used to show every card added since the version the user had seen (all of
+; them on a first install). Kept here in case that comes back:
+;  lda @CFG_ONBOARDING_VERSION
+;  cmp #ONB_VERSION
+;  bcc +
+;  lda #$00
+;+ sta @onb_seen
+;  rts
+  lda #ONB_VERSION-1        ; only the cards of the current release
+  sta @onb_seen
   rts
 onb_sn_settings:
   .as : .xl

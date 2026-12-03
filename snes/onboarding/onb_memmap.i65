@@ -109,7 +109,8 @@
 #define ONB_VERSION                 5       /* this tour's version; lockstep with snes/memmap.i65.
                                                A release that adds cards bumps it and tags the new
                                                cards with it (+ONB_FD_SINCE): the gate shows the tour
-                                               again and only those cards are walked */
+                                               again and only those cards are walked, on a
+                                               first install too (onb_seen_init) */
 
 #define ONB_NLANG                   10      /* languages; == the menu's language clamp */
 
@@ -215,7 +216,7 @@
      +13 byte  option kind             (ONB_OPT_*)
      +14 word  cfg field offset        (low16 of the CFG addr; bank $FF implied)
    =========================================================================== */
-#define ONB_NUM_FEATURES  80    /* 72 cards + the 8 items of the "and more" card */
+#define ONB_NUM_FEATURES  87    /* 79 cards + the 8 items of the "and more" card */
 #define ONB_FEAT_STRIDE   16
 #define ONB_FD_DEP        0
 #define ONB_FD_DEP2       8       /* a second parent CFG byte (0 = none) */

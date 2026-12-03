@@ -5,7 +5,8 @@
 ; browser list and the clock prompt are up). If the tour has already been seen
 ; (CFG_ONBOARDING_VERSION >= ONB_VERSION) it returns at once. A tour seen before (the version is
 ; not 0, a release added cards) starts right away, as the A below, with the language already in
-; the CFG. Never seen (0): it shows a small prompt:
+; the CFG. Either way the tour then walks only the cards of the current release (onb_seen_init).
+; Never seen (0): it shows a small prompt:
 ;   - a language selector (Left/Right cycle cur_lang live, every string follows);
 ;   - "See a tour of the new features?"  A = Yes, B = No.
 ;
