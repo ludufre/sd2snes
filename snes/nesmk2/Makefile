@@ -1,4 +1,4 @@
-# Makefile -- builds nesmk2_snes.bin, the SNES-side player of the Mk.II NES cores
+# Makefile -- builds nes_snes.bin, the SNES-side player of the Mk.II NES cores
 # (verilog/sd2snes_nesmk2_*, the STormNes core by AndinhoNFS, GPL-2.0-only).  One player
 # serves all 13 cores: each frame buffer's header says what the core put there.
 #
@@ -10,19 +10,20 @@
 # committed; fix_snes_checksum.py is for images assembled another way (asar writes the
 # checksum itself).
 #
-# `make fds` builds fdsmk2_snes.bin from the same source with FDS=1: the player of the Famicom Disk
+# `make fds` builds fds_snes.bin from the same source with FDS=1: the player of the Famicom Disk
 # System core (fpga_fds.bit, AndinhoNFS - STorm FDS, GPL-2.0-only) is this one plus the disk side change
 # on L (FdsLado) and its own name and config block; with FDS=0 the NES player is byte for byte the same.
 # `make fds DIAGRIT=1` is the image of the FDS beta 1 (8e4f9e18...).
 #
-# Not part of the menu build -- build.sh calls this explicitly for the Mk.II.
+# Not part of the menu build -- the release build calls this explicitly for the Mk.II.
 # The cores and the player ship together: a /sd2snes/fpga_nesmk2_*.bit without
-# /sd2snes/nesmk2_snes.bin aborts every .nes load on the Mk.II with SUPPLFILE.
+# /sd2snes/nes_snes.bin aborts every .nes load on the Mk.II with SUPPLFILE.  Like the cores, a
+# player carries the board's extension: these are .bin (the Mk.III's renderer, snes/nes, is nes_snes.bi3).
 
 ASAR ?= asar
 DIAGRIT ?= 0
-OUT   = ../../misc/nesmk2_snes.bin
-FDS_OUT = ../../misc/fdsmk2_snes.bin
+OUT   = ../../misc/nes_snes.bin
+FDS_OUT = ../../misc/fds_snes.bin
 SRC   = nes_player_r6.asm
 
 all: $(OUT)
@@ -33,13 +34,13 @@ $(FDS_OUT): $(SRC) cache.asm font.inc pal_emph.inc
 	@mkdir -p $(@D)
 	@rm -f $(FDS_OUT)
 	$(ASAR) -DDIAGRIT=$(DIAGRIT) -DFDS=1 $(SRC) $(FDS_OUT)
-	@test -s $(FDS_OUT) || { echo "*** fdsmk2_snes assembly produced no output"; exit 1; }
+	@test -s $(FDS_OUT) || { echo "*** fds_snes (mk2) assembly produced no output"; exit 1; }
 
 $(OUT): $(SRC) cache.asm font.inc pal_emph.inc
 	@mkdir -p $(@D)
 	@rm -f $(OUT)
 	$(ASAR) -DDIAGRIT=$(DIAGRIT) $(SRC) $(OUT)
-	@test -s $(OUT) || { echo "*** nesmk2_snes assembly produced no output"; exit 1; }
+	@test -s $(OUT) || { echo "*** nes_snes (mk2) assembly produced no output"; exit 1; }
 
 # the generated tables (committed): regenerate after a palette or font change
 tables:

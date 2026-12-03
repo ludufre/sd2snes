@@ -1,6 +1,6 @@
 /* nes_render_cli.c -- runs the CHR-RAM path of the REAL renderer.
  *
- * Loads the bytes of misc/nes_snes.bin into a 65816 interpreter
+ * Loads the bytes of misc/nes_snes.bi3 into a 65816 interpreter
  * (tests/host/m65816.c) and calls the real routines -- nes_boot_init,
  * nes_chr_handle_run ($41), nes_chrq_publish, nes_chrq_service -- against a
  * VRAM/DMA model.  Nothing here reimplements the swizzle, tile range,
@@ -160,7 +160,7 @@ static void do_vblank(void) {
 
 static void usage(void) {
   fprintf(stderr,
-    "uso: nes_render_cli <in.chr> <out.bin> --rom <nes_snes.bin> --map <nes_snes.map>\n"
+    "uso: nes_render_cli <in.chr> <out.bin> --rom <nes_snes.bi3> --map <nes_snes.map>\n"
     "     --bpp 2|4 [--split N] [--split-rand SEED] [--clamp-probe]\n"
     "     [--path stage|fast] [--rebuild-at N] [--rpf N] [--v V | --v-walk]\n"
     "     [--expect-drop] [--selftest] [--verbose]\n");

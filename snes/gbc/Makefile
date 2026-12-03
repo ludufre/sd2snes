@@ -1,21 +1,23 @@
-# Makefile -- builds gbc_snes.bin (the SNES-side player for the experimental
+# Makefile -- builds gbc_snes.bi3 (the SNES-side player for the experimental
 # Game Boy Color FPGA core) from gbc_snes.asm.
 #
 # TOOLCHAIN NOTE: this one is assembled with **asar**, not with the snescom/
 # sneslink pair that snes/ (menu) and snes/nes/ (NES renderer) use, matching
-# snes/sms/ and snes/a26/. prepare.sh provisions asar on the build server
+# snes/sms/ and snes/a26/. asar has to be installed on the build host
 # (built from source; EL9 has no package for it).
 #
 # asar emits the LoROM image directly (`lorom` + `org $008000`), so unlike
 # snes/nes/ there is no gen_lorom.py slicing step here.
 #
-# Not part of the menu build (snes/Makefile) -- build.sh calls this explicitly.
+# Not part of the menu build (snes/Makefile) -- the release build calls this explicitly.
 # The core and the player ship together: /sd2snes/fpga_gbc.bi3 without
-# /sd2snes/gbc_snes.bin aborts every .gb/.gbc load with SUPPLFILE, and a pair
+# /sd2snes/gbc_snes.bi3 aborts every .gb/.gbc load with SUPPLFILE, and a pair
 # whose wire versions disagree leaves the player in forced blank on purpose.
 
+# The output carries the name the player has on the card: the core's name with the board's
+# extension (.bi3, like fpga_gbc.bi3; the Mk.II's player, snes/gbcmk2, is gbc_snes.bin).
 ASAR ?= asar
-OUT   = ../../misc/gbc_snes.bin
+OUT   = ../../misc/gbc_snes.bi3
 SRC   = gbc_snes.asm
 
 # Offline harness image (see the !GBC_HARNESS block at the top of the .asm):
@@ -23,10 +25,10 @@ SRC   = gbc_snes.asm
 # window relocated into WRAM, so tests/host/run_gbc_player.sh can execute the
 # REAL player under the 65816 interpreter.  Separate file on purpose -- the
 # device image must never be the one that got the harness define.
-HOUT  = ../../misc/gbc_snes_harness.bin
-HSYM  = $(HOUT:.bin=.sym)
-MAP   = $(OUT:.bin=.map)
-HMAP  = $(HOUT:.bin=.map)
+HOUT  = ../../misc/gbc_snes_harness.bi3
+HSYM  = $(HOUT:.bi3=.sym)
+MAP   = $(OUT:.bi3=.map)
+HMAP  = $(HOUT:.bi3=.map)
 
 all: $(OUT)
 
@@ -39,7 +41,7 @@ $(OUT): $(SRC)
 	@test -s $(OUT) || { echo "*** gbc_snes assembly produced no output"; exit 1; }
 
 # --- symbol maps (see gen_map_asar.py) -------------------------------------
-# The .map carries the size + CRC32 of the .bin beside it, so a consumer can
+# The .map carries the size + CRC32 of the image beside it, so a consumer can
 # refuse a desynchronised pair instead of executing garbage.  asar writes the
 # symbols during the SAME run that writes the image, which is what makes the
 # two match by construction; the recipe therefore reassembles rather than
@@ -53,8 +55,8 @@ map: $(MAP)
 
 $(MAP): $(SRC)
 	@mkdir -p $(@D)
-	$(ASAR) --symbols=wla --symbols-path=$(OUT:.bin=.sym) $(SRC) $(OUT)
-	python3 gen_map_asar.py $(OUT:.bin=.sym) $(OUT) $(MAP)
+	$(ASAR) --symbols=wla --symbols-path=$(OUT:.bi3=.sym) $(SRC) $(OUT)
+	python3 gen_map_asar.py $(OUT:.bi3=.sym) $(OUT) $(MAP)
 
 harness: $(HMAP)
 
@@ -77,6 +79,6 @@ check: $(OUT)
 	python3 selfcheck.py -v $(OUT)
 
 clean:
-	rm -f $(OUT) $(MAP) $(OUT:.bin=.sym) $(HOUT) $(HMAP) $(HSYM)
+	rm -f $(OUT) $(MAP) $(OUT:.bi3=.sym) $(HOUT) $(HMAP) $(HSYM)
 
 .PHONY: all map harness check clean

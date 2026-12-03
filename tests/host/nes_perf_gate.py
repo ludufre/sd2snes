@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """nes_perf_gate.py -- gate of the NES renderer performance telemetry.
 
-Runs the REAL routines of snes/nes/nes_perf.a65 (bytes of misc/nes_snes.bin) in
+Runs the REAL routines of snes/nes/nes_perf.a65 (bytes of misc/nes_snes.bi3) in
 the 65816 interpreter (nes_perf_cli) and compares every observable with a MODEL
 written from the specification in utils/nes_perf_decode.py, never from the
 assembly:
@@ -19,7 +19,7 @@ assembly:
              the answer (the retry on `ent`)
   cost       cycles of every routine (budget asserts)
 
-Usage: nes_perf_gate.py <nes_perf_cli> <nes_snes.bin> <nes_snes.map>
+Usage: nes_perf_gate.py <nes_perf_cli> <nes_snes.bi3> <nes_snes.map>
 """
 import os
 import random

@@ -23,10 +23,13 @@
 ; this side only re-renders what the bridge publishes and forwards the pad.
 ;
 ; ASSEMBLER: asar (NOT snescom/sneslink like snes/ and snes/nes/) -- see the
-; Makefile next to this file.  Built into misc/gbc_snes.bin by build.sh.
+; Makefile next to this file.  Built into misc/gbc_snes.bi3 by the release build.
 ;
-; COUPLED PAIR: fpga_gbc.bi3 and gbc_snes.bin implement the same wire version
-; (!GBC_VER below, GBC-CORE-CONTRACT sec. 13.1) and are never flashed apart.
+; Section numbers of the core contract, the C6 spec and the table spec refer to
+; design notes that are not part of this repository.
+;
+; COUPLED PAIR: fpga_gbc.bi3 and gbc_snes.bi3 implement the same wire version
+; (!GBC_VER below, core contract sec. 13.1) and are never flashed apart.
 ; The player refuses to release the forced blank when the version it reads back
 ; is not the one it was built against.
 ;

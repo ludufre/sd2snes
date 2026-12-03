@@ -275,7 +275,7 @@ NAMES = [
   # 63 NES games on the sd2snes Mk.II too (3.0; Mk.II only: the Mk.III has had them since the base tour)
   ('NES on the Mk.II', 'NES no Mk.II', 'NES en el Mk.II', 'NES auf dem Mk.II', 'NES sur le Mk.II', 'NES sul Mk.II', 'NES на Mk.II', 'NES op de Mk.II'),
   # 64 Game Boy Color on the sd2snes Mk.II too (3.0; Mk.II only: AndinhoNFS's core of its own, fpga_gbc.bit +
-  # gbcmk2_snes.bin; the Mk.III's card is 35)
+  # gbc_snes.bin; the Mk.III's card is 35)
   ('Game Boy Color on the Mk.II', 'Game Boy Color no Mk.II', 'Game Boy Color en el Mk.II', 'Game Boy Color auf dem Mk.II', 'Game Boy Color sur le Mk.II', 'Game Boy Color sul Mk.II', 'Game Boy Color на Mk.II', 'Game Boy Color op de Mk.II'),
   # 65 the power-on intro (3.0): /sd2snes/intro.msu (+ intro.pcm) plays once at power-on, before the list
   ('Power-on intro', 'Intro ao ligar', 'Intro al encender', 'Intro beim Einschalten', 'Intro au démarrage', "Intro all'avvio", 'Заставка при включении', 'Intro bij aanzetten'),

@@ -807,14 +807,14 @@
 
 
 /* ------------------------------------------------------------------ */
-/* Telemetria de performance (nes_perf.a65, variaveis em nes_perf_vars.a65).
- * DESLIGADA por padrao: a build de release nao monta nenhuma sonda e o
- * canal $2BDF segue no rodizio k0..k3.  `make perf` (Makefile) copia a
- * arvore, troca a linha-marcador abaixo por `#define NES_PERF` e gera
- * misc/nes_snes_perf.bin -- o unico binario com a telemetria. */
+/* Performance telemetry (nes_perf.a65, variables in nes_perf_vars.a65).
+ * OFF by default: the release build assembles no probe and the
+ * $2BDF channel stays in the k0..k3 rotation.  `make perf` (Makefile) copies the
+ * tree, replaces the marker line below with `#define NES_PERF` and builds
+ * misc/nes_snes_perf.bi3 -- the only binary with the telemetry. */
 /* NES_PERF_SWITCH */
-/* Cada byte do relatorio fica NES_PF_HOLD NMIs no $2BDF; um ciclo tem
- * NES_PF_SLOTS slots de 6 bits (36 B de relatorio * 8 / 6 = 48). */
+/* Each report byte stays NES_PF_HOLD NMIs on $2BDF; a cycle has
+ * NES_PF_SLOTS slots of 6 bits (36 B of report * 8 / 6 = 48). */
 #define NES_PF_HOLD        3
 #define NES_PF_SLOTS       48
 /* byte 0 do relatorio: versao (nibble alto) | HOLD (nibble baixo) */

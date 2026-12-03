@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Structural audit of the assembled GBC player (misc/gbc_snes.bin).
+"""Structural audit of the assembled GBC player (misc/gbc_snes.bi3).
 
 Two of the contract's invariants are cheap to state and expensive to notice the
 loss of, because breaking either produces a picture that looks *nearly* right:
@@ -26,7 +26,7 @@ V read spelled some other way would pass unnoticed.  What it does catch is the
 regression that actually happens -- someone adding a second, convenient
 `sta.l $EF0002` next to the code that needs it.
 
-Usage:  selfcheck.py [--ef-base 0xEF0000] [-v] misc/gbc_snes.bin
+Usage:  selfcheck.py [--ef-base 0xEF0000] [-v] misc/gbc_snes.bi3
 """
 
 import argparse

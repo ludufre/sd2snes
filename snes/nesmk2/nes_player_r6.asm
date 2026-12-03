@@ -30,7 +30,7 @@ lorom
 !NOHTM ?= 0
 !NOFBK ?= 1                    ; (pv6b) 1 = sem o blank de seguranca: IRQ atrasado pula a OAM e as paletas do quadro (0 = blank antigo da pv5/pv6)
 !DIAGRIT ?= 0                   ; player de DIAGNOSTICO do ritmo (2026-11-11): HUD ligado na partida com contadores por quadro do SNES (ver DiagIrq/BuildHud)
-!FDS ?= 0                       ; 1 = the Famicom Disk System player (fdsmk2_snes.bin, the FDS of the Mk.II by AndinhoNFS - STorm FDS, GPL-2.0-only): this player + the side change on L (FdsLado)
+!FDS ?= 0                       ; 1 = the Famicom Disk System player (fds_snes.bin, the FDS of the Mk.II by AndinhoNFS - STorm FDS, GPL-2.0-only): this player + the side change on L (FdsLado)
 LCMB    = $0E11             ; (DIAGRIT) combo do quadro anterior (combo diferente rearma o latch)
 RQRST   = $0E12             ; (DIAGRIT) 1 = o laco principal esvazia e recarrega o cache de tiles (L+R+Select)
 NTSCB   = $0E10             ; $40 = SNES NTSC ($213F bit 4 = 0): vai no bit 6 do registrador 7 (o core amarra o ce ao SNES_SYSCLK); 0 = PAL

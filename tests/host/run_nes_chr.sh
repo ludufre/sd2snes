@@ -17,7 +17,7 @@
 #   * block 2 -- nes_chr_stage_cli.c is a C MODEL of the design.  It proves that
 #     shadow -> expand -> swizzle -> DMA meets the contract, and does not see the
 #     renderer: it stays green if the assembly changes.  Oracle, not gate.
-#   * block 3 -- nes_render_cli.c loads misc/nes_snes.bin into a 65816 interpreter
+#   * block 3 -- nes_render_cli.c loads misc/nes_snes.bi3 into a 65816 interpreter
 #     (m65816.c) and EXECUTES the real routines against a VRAM/DMA model.  Any
 #     change to the swizzle, the tile range, the descriptor, the clamp or the DMA
 #     address/length changes the bytes that come out.
@@ -266,7 +266,7 @@ done
 # ============================================================
 # BLOCK 3 -- the REAL renderer, executed
 # ============================================================
-# nes_render_cli.c loads the bytes of misc/nes_snes.bin into a 65816 interpreter
+# nes_render_cli.c loads the bytes of misc/nes_snes.bi3 into a 65816 interpreter
 # (m65816.c, with WRAM $7E/$7F, the LoROM in bank $00, the VRAM registers and
 # general purpose DMA) and CALLS the renderer routines -- nes_boot_init,
 # nes_chr_handle_run ($41), nes_chrq_publish, nes_chrq_service.  What comes out is
@@ -277,10 +277,10 @@ done
 # stamps the .bin's size and CRC32 beside it, so the CLI refuses a desynchronised
 # pair.  No routine or buffer address appears here or in C.
 #
-# SKIP: misc/nes_snes.bin is not versioned (it comes out of the remote build), so
+# SKIP: misc/nes_snes.bi3 is not versioned (it comes out of the remote build), so
 # a clean clone skips this block and the gate exits 0.  NES_BIN_REQUIRED=1 turns
 # every reason for checking nothing into a failure.
-echo "== block 3: REAL renderer (nes_snes.bin under a 65816 interpreter) =="
+echo "== block 3: REAL renderer (nes_snes.bi3 under a 65816 interpreter) =="
 
 # The model self-tests first: everything below is premised on an interpreter that
 # decodes correctly.  It does not need the .bin, so a clean clone still checks it.
@@ -292,8 +292,8 @@ else
   fail=$((fail+1))
 fi
 
-NES_BIN="${NES_SNES_BIN:-$REPO_ROOT/misc/nes_snes.bin}"
-NES_MAP="${NES_SNES_MAP:-${NES_BIN%.bin}.map}"
+NES_BIN="${NES_SNES_BIN:-$REPO_ROOT/misc/nes_snes.bi3}"
+NES_MAP="${NES_SNES_MAP:-${NES_BIN%.*}.map}"
 NES_REQUIRED="${NES_BIN_REQUIRED:-0}"
 
 # How many cases this block WOULD check, so a SKIP is never mute: the summary
@@ -315,7 +315,7 @@ render_skip() { # <motivo>
 }
 
 run_render_block() {
-  [ -f "$NES_BIN" ] || { render_skip "misc/nes_snes.bin missing ($NES_BIN) -- not tracked, comes out of the remote build"; return; }
+  [ -f "$NES_BIN" ] || { render_skip "misc/nes_snes.bi3 missing ($NES_BIN) -- not tracked, comes out of the remote build"; return; }
   [ -f "$NES_MAP" ] || { render_skip "$NES_MAP missing -- produced by 'make -C snes/nes' and fetched with the .bin"; return; }
   echo "  renderer: $NES_BIN ($(wc -c < "$NES_BIN" | tr -d ' ') B) + $(basename "$NES_MAP")"
 

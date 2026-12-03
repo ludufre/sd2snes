@@ -12,7 +12,7 @@
                              v0 core cannot map => error = MENU_ERR_NOIMPL (clean
                              popup in the menu, no reset, never a hang).
      2. a26_update_file() -- swap the booted filename for the SNES-side player
-                             (/sd2snes/a26_snes.bin), which is what load_rom then
+                             (/sd2snes/a26_snes.bi3), which is what load_rom then
                              streams as the LoROM image.
      3. a26_load_rom()    -- stage the cartridge image at PSRAM A26_ROM_PSRAM.
 

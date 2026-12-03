@@ -5,7 +5,7 @@
  * existem sob o core NES" -- and a USB read of the nes_dbg_* block through the
  * WRAM mirror comes back as the clear_wram $55 fill, so there is no readback
  * channel under the NES core.  Here the routine runs in the 65816 interpreter
- * (tests/host/m65816.c) against misc/nes_snes.bin, with addresses taken from
+ * (tests/host/m65816.c) against misc/nes_snes.bi3, with addresses taken from
  * misc/nes_snes.map, so every number below comes out of the shipped assembly.
  *
  * The frame modelled is the Super Mario Bros. 1 status-bar split: strip 0 is
@@ -56,7 +56,7 @@ static uint32_t sym(const char *n) {
 }
 
 int main(int argc, char **argv) {
-  const char *bin = "misc/nes_snes.bin", *map = "misc/nes_snes.map";
+  const char *bin = "misc/nes_snes.bi3", *map = "misc/nes_snes.map";
   int split = 32, arr = NTARR_V, sy0 = 0, sy1 = 0, nt0 = 0, nt1 = 0;
   for (int i = 1; i < argc; i++) {
     if (!strcmp(argv[i], "--bin") && i + 1 < argc) bin = argv[++i];

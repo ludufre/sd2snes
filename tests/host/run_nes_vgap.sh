@@ -2,7 +2,7 @@
 # run_nes_vgap.sh -- the per-strip BG1VOFS of the NES renderer, executed for real.
 #
 # nes_vgap_cli.c runs nhs_vgap_build (the routine that turns the $11 CMD_SPLITS
-# entries into the channel-4 HDMA table) from misc/nes_snes.bin inside the 65816
+# entries into the channel-4 HDMA table) from misc/nes_snes.bi3 inside the 65816
 # interpreter (m65816.c) and prints the table.  This script pins the CONTRACT of
 # the `sy` field: it is the nametable line the PPU is drawing on the entry's
 # scanline (the raster line), so a status-bar split whose strip starts at
@@ -12,16 +12,16 @@
 # sy = 0: the playfield strip then gets a different VOFS (it is re-anchored at
 # logical line 0 = the status-bar rows drawn inside the playfield, the 2.16 bug).
 #
-# Needs misc/nes_snes.bin + misc/nes_snes.map (the build.sh fetch); without them
+# Needs misc/nes_snes.bi3 + misc/nes_snes.map (from the release build); without them
 # the gate SKIPs (exit 0) unless NES_BIN_REQUIRED=1, like run_nes_chr.sh.
 set -u
 cd "$(dirname "$0")" || exit 1
 . ./sanitizers.sh
 CC=${CC:-cc}
-BIN=../../misc/nes_snes.bin; MAP=../../misc/nes_snes.map
+BIN=../../misc/nes_snes.bi3; MAP=../../misc/nes_snes.map
 if [ ! -f "$BIN" ] || [ ! -f "$MAP" ]; then
-  if [ "${NES_BIN_REQUIRED:-0}" = "1" ]; then echo "*** misc/nes_snes.bin/.map ausentes"; exit 1; fi
-  echo "SKIP  run_nes_vgap: misc/nes_snes.bin/.map ausentes"; exit 0
+  if [ "${NES_BIN_REQUIRED:-0}" = "1" ]; then echo "*** misc/nes_snes.bi3/.map ausentes"; exit 1; fi
+  echo "SKIP  run_nes_vgap: misc/nes_snes.bi3/.map ausentes"; exit 0
 fi
 mkdir -p build
 $CC -O1 -g -fsanitize=address,undefined nes_vgap_cli.c m65816.c -o build/nes_vgap_cli || exit 1

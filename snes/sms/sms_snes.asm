@@ -8,7 +8,7 @@
 ; FPGA's double buffer.
 ;
 ; ASSEMBLER: asar (NOT snescom/sneslink like snes/ and snes/nes/) -- see the
-; Makefile next to this file. Built into misc/sms_snes.bin by build.sh.
+; Makefile next to this file. Built into misc/sms_snes.bi3 by the release build.
 ;
 ; IMPORTANT -- this player initialises only what it needs (BGMODE, BG1/OBJ bases,
 ; TM, scroll). Everything else in $21xx it INHERITS from whatever the menu left

@@ -1,6 +1,6 @@
 /* gbc_render_cli.c -- runs the REAL Game Boy Color player under a 65816.
  *
- * Loads the bytes of misc/gbc_snes_harness.bin into the interpreter
+ * Loads the bytes of misc/gbc_snes_harness.bi3 into the interpreter
  * (tests/host/m65816.c) and EXECUTES it: the ROM's own Reset (register
  * bring-up, VRAM/CGRAM/OAM clear, HDMA tables, the wire-version handshake,
  * GO) and then GbcFrameOnce once per frame, against a set of views served
@@ -2199,7 +2199,7 @@ int main(int argc, char **argv) {
     return 0;
   }
   if(!rom_path || !map_path || !views_path)
-    die("uso: gbc_render_cli --rom misc/gbc_snes_harness.bin --map <.map> "
+    die("uso: gbc_render_cli --rom misc/gbc_snes_harness.bi3 --map <.map> "
         "--views <views.bin> [--frames N] [--dirty SPEC[;SPEC..]] [--v N] "
         "[--dump-snes out.bin] [--budget-mode] [--require-*] "
         "[--compile-profile out|-] [--profile-phases L1,L2..] [--poison-log] "

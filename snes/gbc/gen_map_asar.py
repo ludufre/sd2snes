@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""gen_map_asar.py -- mapa de simbolos do player GBC (gbc_snes.bin).
+"""gen_map_asar.py -- mapa de simbolos do player GBC (gbc_snes.bi3).
 
 POR QUE ELE EXISTE.  O player e' assembly 65816 e o binario final e' um dump
 CRU: nenhum endereco sobrevive ao assembly.  Um teste de host que queira
@@ -12,7 +12,7 @@ DE ONDE VEM CADA ENDERECO.  Aqui o assembler e' o asar (nao o par
 snescom/sneslink do snes/nes/), entao nao ha link.log nem .o65.log para
 juntar: o asar despeja tudo de uma vez com
 
-    asar --symbols=wla --symbols-path=<f.sym> gbc_snes.asm <f.bin>
+    asar --symbols=wla --symbols-path=<f.sym> gbc_snes.asm <f.bi3>
 
 O formato WLA e' uma sequencia de secoes '[nome]'; a que interessa e'
 '[labels]', uma linha por simbolo:
@@ -30,7 +30,7 @@ O cabecalho carimba tamanho + CRC32 do .bin ao lado.  E' o que impede o par
 executar um unico opcode; mapa velho + binario novo daria lixo silencioso.
 Mesma disciplina do snes/nes/gen_map.py.
 
-Uso: gen_map_asar.py <entrada.sym> <rom.bin> <saida.map>
+Uso: gen_map_asar.py <entrada.sym> <rom.bi3> <saida.map>
 """
 import re
 import sys

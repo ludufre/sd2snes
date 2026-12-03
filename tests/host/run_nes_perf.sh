@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Gate of the NES renderer performance telemetry (snes/nes/nes_perf.a65).
 #
-# Runs the REAL routines (bytes of misc/nes_snes.bin) under the 65816 interpreter
+# Runs the REAL routines (bytes of misc/nes_snes.bi3) under the 65816 interpreter
 # (m65816.c) and compares every observable with a model written from the spec in
 # utils/nes_perf_decode.py: scanline clock, decode accumulators, NMI entry bins,
 # NMI end, the 48-slot stream (through the host assembler), NMI preemption of a
 # sample and the cycle budget.  See nes_perf_gate.py.
 #
 # The binary under test is the MEASUREMENT build, `make -C snes/nes perf` ->
-# misc/nes_snes_perf.{bin,map}; the release binary (misc/nes_snes.bin) carries no
+# misc/nes_snes_perf.{bi3,map}; the release binary (misc/nes_snes.bi3) carries no
 # telemetry at all (the gate refuses it: no nes_pf_* symbols).
 #
 # Two kinds of check.  The routines are driven one by one against a model written
@@ -27,8 +27,8 @@ cd "$(dirname "$0")"
 CC="${CC:-cc}"
 PY="${PYTHON:-python3}"
 REPO_ROOT="$(cd ../.. && pwd)"
-NES_BIN="${NES_SNES_PERF_BIN:-$REPO_ROOT/misc/nes_snes_perf.bin}"
-NES_MAP="${NES_SNES_PERF_MAP:-${NES_BIN%.bin}.map}"
+NES_BIN="${NES_SNES_PERF_BIN:-$REPO_ROOT/misc/nes_snes_perf.bi3}"
+NES_MAP="${NES_SNES_PERF_MAP:-${NES_BIN%.*}.map}"
 BUILD="${NES_PERF_BUILD:-build}"      # separate dir per run when several gates run at once
 mkdir -p "$BUILD"
 skip() {

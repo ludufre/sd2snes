@@ -24,7 +24,7 @@
 
    The Mk.III (config-mk3, config-mk3-stm32) runs another core with the same disk: the FDS variant of its NES core,
    fpga_nes_fds.bi3 (verilog/sd2snes_nes_fds: the Mk.II's drive and disk registers inside the NES core, the FDS
-   sound channel, the side change on L), under the NES renderer nes_snes.bin.  There an armed .fds is a NES load
+   sound channel, the side change on L), under the NES renderer nes_snes.bi3.  There an armed .fds is a NES load
    (nes_romprops.has_nes + .fds, CHR-RAM, mapper_flags[9:8] = sides - 1) and rides every .nes path of load_rom
    (nes_update_file swaps in the renderer, nes_update_romprops gives FPGA_NES_FDS, nes_load_prg clears the core's
    regions); card overlay 7 then stages the disk.  The drive sees the PSRAM below at the same physical addresses
@@ -33,8 +33,8 @@
 
    Files, loose in /sd2snes/ (the core's name is FPGA_FDS on the Mk.II, FPGA_NES_FDS on the Mk.III, fpga.h):
      fpga_fds.bit     the FDS core of the Mk.II (nes_top with the disk drive)
-     fdsmk2_snes.bin  the FDS player of the Mk.II (the NES player + the side change on L)
-     fpga_nes_fds.bi3 the FDS core of the Mk.III (its player is the NES renderer nes_snes.bin)
+     fds_snes.bin     the FDS player of the Mk.II (the NES player + the side change on L)
+     fpga_nes_fds.bi3 the FDS core of the Mk.III (its player is the NES renderer nes_snes.bi3)
      fdsdisk.bin      the disk save (session module)
      disksys.rom      the BIOS, 8,192 bytes, supplied by the user (never shipped)
    Save: /sd2snes/saves/fds/<BB>/<stem>.srm (path_asset), the whole image (16-byte header + every side), written
@@ -52,7 +52,7 @@
 
 #include <stdint.h>
 
-#define FDSMK2_PLAYER    "/sd2snes/fdsmk2_snes.bin"
+#define FDSMK2_PLAYER    "/sd2snes/fds_snes.bin"
 #define FDSMK2_BIOS      "/sd2snes/disksys.rom"
 #define FDSMK2_MODULE    "/sd2snes/fdsdisk.bin"
 #define FDSMK2_BIOS_SIZE 8192UL

@@ -1,36 +1,38 @@
-# Makefile -- builda nes_snes.bin (renderer NES->SNES real, Fase 1b) via
-# snescom+sneslink + o slicer LoROM (gen_lorom.py -- ver nota extensa la:
-# snescom/sneslink so' produzem bancos lineares de 64KB, nao o janelamento
-# LoROM de 32KB; o slicer fatia $8000-$FFFF de cada 'page' e conserta
-# romsize/checksum). NAO faz parte do build do menu (snes/Makefile) --
-# roda so' quando chamado explicitamente aqui.
+# Makefile -- builds nes_snes.bi3 (the real NES->SNES renderer, phase 1b) with
+# snescom+sneslink + the LoROM slicer (gen_lorom.py -- see the long note there:
+# snescom/sneslink only produce linear 64KB banks, not the 32KB LoROM
+# windowing; the slicer cuts $8000-$FFFF out of each 'page' and fixes
+# romsize/checksum). NOT part of the menu build (snes/Makefile) --
+# it only runs when called explicitly here.
 #
-# snescom aceita #include/#define direto nos .a65 (sem precisar de cpp
-# externo alimentando ele -- mesma observacao do Makefile principal de
-# snes/, onde "cpp ..." so' gera dependencia p/ o make, nunca e' o que o
-# snescom realmente le).
+# snescom accepts #include/#define directly in the .a65 files (no external
+# cpp feeding it -- same remark as the main Makefile of
+# snes/, where "cpp ..." only generates dependencies for make, it is never what
+# snescom actually reads).
 #
-# GOTCHA REAL (pego empiricamente, custou uma sessao inteira): ao linkar
-# MULTIPLOS .o65 pra' mesma pagina, o sneslink NAO respeita o '*=' de cada
-# objeto individual -- ele empacota os segmentos SEQUENCIALMENTE (relink/
-# reposiciona), ignorando o endereco absoluto declarado. Conteudo que
-# PRECISA ficar num endereco EXATO mesmo linkado junto com outros objetos
-# (o header LoROM em $FFB0 e o ponteiro de Direct Page em $0010, usado por
-# '[nes_parse_ptr],y') tem que virar IPS (snescom -I -J, "never relocated"
-# -- mesmo padrao que o Makefile principal de snes/ ja usa pro header.ips
-# do menu). sneslink aceita misturar .o65 (relocavel) e .ips (fixo) no
-# mesmo link, resolvendo referencias cruzadas entre os dois normalmente.
+# REAL GOTCHA (found empirically, it cost a whole session): when linking
+# SEVERAL .o65 into the same page, sneslink does NOT honour the '*=' of each
+# individual object -- it packs the segments SEQUENTIALLY (relinks/
+# repositions them), ignoring the declared absolute address. Content that
+# MUST sit at an EXACT address even when linked together with other objects
+# (the LoROM header at $FFB0 and the Direct Page pointer at $0010, used by
+# '[nes_parse_ptr],y') has to become an IPS (snescom -I -J, "never relocated"
+# -- the same pattern the main Makefile of snes/ already uses for the menu's
+# header.ips). sneslink accepts mixing .o65 (relocatable) and .ips (fixed) in the
+# same link, resolving cross references between the two normally.
 
 O65 = nes_data.o65 nes_render.o65 nes_boot.o65 nes_transport_device.o65 nes_apu.o65 nes_snes.o65
 IPS = nes_data_zp.ips nes_header.ips
 RAW = nes_snes_raw.sfc
-FINAL = ../../misc/nes_snes.bin
+# The binary carries the name it has on the card: the core's name with the board's extension (.bi3,
+# like the fpga_nes*.bi3; the Mk.II player, snes/nesmk2, is nes_snes.bin).
+FINAL = ../../misc/nes_snes.bi3
 
-# BUILD DE MEDICAO (telemetria de desempenho, nes_perf.a65).  `make perf` NAO
-# toca no binario de release: copia a arvore para perf_build/, liga o switch
-# NES_PERF so' na copia (nes_equates.i65) e gera misc/nes_snes_perf.{bin,map}.
-# O `make` normal (NES_PERF=0) nao compila nem linka nada da telemetria, e o
-# nes_snes.bin sai byte a byte igual ao de antes dela existir.
+# MEASUREMENT BUILD (performance telemetry, nes_perf.a65).  `make perf` does NOT
+# touch the release binary: it copies the tree into perf_build/, turns on the switch
+# NES_PERF only in the copy (nes_equates.i65) and builds misc/nes_snes_perf.{bi3,map}.
+# The normal `make` (NES_PERF=0) neither compiles nor links any of the telemetry, and
+# nes_snes.bi3 comes out byte for byte the same as before it existed.
 NES_PERF ?= 0
 ifeq ($(NES_PERF),1)
 O65 := $(subst nes_snes.o65,nes_perf.o65 nes_snes.o65,$(O65))
@@ -38,11 +40,11 @@ IPS += nes_perf_vars.ips
 endif
 PERF_DIR = perf_build
 PERF_SRC = Makefile gen_lorom.py gen_map.py gen_palette.py $(wildcard nes_*.a65 nes_*.i65)
-# Mapa de simbolos do binario final (ver gen_map.py). Sai ao lado do .bin: o gate
-# de host tests/host/run_nes_chr.sh EXECUTA os bytes reais num interpretador 65816
-# e precisa dos dois juntos. O mapa carimba o CRC do .bin, entao um par
-# dessincronizado e' recusado em vez de virar lixo silencioso.
-MAP = $(FINAL:.bin=.map)
+# Symbol map of the final binary (see gen_map.py). It comes out next to the .bi3: the
+# host gate tests/host/run_nes_chr.sh EXECUTES the real bytes in a 65816 interpreter
+# and needs the two together. The map stamps the CRC of the .bi3, so a
+# desynchronised pair is refused instead of turning into silent garbage.
+MAP = $(FINAL:.bi3=.map)
 
 all: $(FINAL) $(MAP)
 
@@ -50,11 +52,11 @@ $(FINAL): $(RAW) gen_lorom.py
 	@mkdir -p $(@D)
 	python3 gen_lorom.py $(RAW) $(FINAL) --pages 1 --romsize 0x05
 
-# O mapa sai DEPOIS do .bin: o CRC carimbado e' o do arquivo final, ja' fatiado e
-# com o checksum corrigido pelo gen_lorom.py. link.log e os *.o65.log/*.ips.log ja'
-# existem aqui: $(FINAL) depende do $(RAW), que e' quem os produz. A ORDEM dos
-# objetos tem que ser a MESMA do sneslink -- e' ela que casa cada objeto com o seu
-# 'object_<N>_code' no link.log.
+# The map comes out AFTER the .bi3: the stamped CRC is the one of the final file, already sliced and
+# with the checksum fixed by gen_lorom.py. link.log and the *.o65.log/*.ips.log already
+# exist here: $(FINAL) depends on $(RAW), which is what produces them. The ORDER of the
+# objects has to be the SAME as sneslink's -- it is what matches each object with its
+# 'object_<N>_code' in link.log.
 $(MAP): $(FINAL) gen_map.py
 	python3 gen_map.py link.log $(FINAL) $@ $(O65) $(IPS)
 
@@ -109,10 +111,10 @@ perf:
 	cp $(PERF_SRC) $(PERF_DIR)/
 	sed 's|^/\* NES_PERF_SWITCH \*/|\#define NES_PERF|' nes_equates.i65 > $(PERF_DIR)/nes_equates.i65
 	@grep -q '^#define NES_PERF$$' $(PERF_DIR)/nes_equates.i65 || { echo "*** NES_PERF_SWITCH ausente em nes_equates.i65"; exit 1; }
-	$(MAKE) -C $(PERF_DIR) NES_PERF=1 FINAL=../../../misc/nes_snes_perf.bin
+	$(MAKE) -C $(PERF_DIR) NES_PERF=1 FINAL=../../../misc/nes_snes_perf.bi3
 
-# O .bin sai JUNTO com o .map: sem o mapa o gate de host pula o bloco do renderer
-# e fica verde sem ter executado nada.
+# The .bi3 ships TOGETHER with the .map: without the map the host gate skips the renderer block
+# and stays green without having executed anything.
 clean:
 	rm -rf $(PERF_DIR)
 	rm -f *.o65 *.o65.log *.ips *.ips.log $(RAW) link.log $(FINAL) $(MAP)

@@ -7,7 +7,7 @@
    gbc.c: route a Game Boy image to the FPGA_GBC core. See gbc.h for the model.
 
    Both boards: the mk2 has its own core (fpga_gbc.bit, AndinhoNFS) and player
-   (gbcmk2_snes.bin, gbc.h) and takes the same routing policy; the two things its
+   (gbc_snes.bin, gbc.h) and takes the same routing policy; the two things its
    core does not have are GBC_SYNC_EXACT_ONLY / GBC_HAS_STRETCH below.
 */
 

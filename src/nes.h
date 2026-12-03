@@ -38,13 +38,14 @@
 /* SNES-side stub program the game_handshake boots while the real NES core
    (fpga_nes) grinds on the *.nes image in PSRAM.  Unlike SGB's sgbN_boot.bin/
    sgbN_snes.bin (proprietary Nintendo binaries the user must supply), this is
-   entirely fork-authored and versionless -- see utils/gen_nes_snes_stub.py. */
+   entirely fork-authored and versionless. */
 #ifdef CONFIG_MK2
-/* Mk.II: the player of the nesmk2 cores (snes/nesmk2); a name of its own, so it never meets
-   the Mk.III stub on a card that serves both boards */
-#define NES_SNES_STUB ((const uint8_t*)"/sd2snes/nesmk2_snes.bin")
-#else
+/* Mk.II: the player of the nesmk2 cores (snes/nesmk2).  Like the cores, a player carries the board's
+   extension (.bin on the Mk.II, .bi3 on the Mk.III), so it never meets the Mk.III renderer on a card
+   that serves both boards */
 #define NES_SNES_STUB ((const uint8_t*)"/sd2snes/nes_snes.bin")
+#else
+#define NES_SNES_STUB ((const uint8_t*)"/sd2snes/nes_snes.bi3")
 #endif
 
 /* PSRAM layout the vendored NES core (nes_wrap.v) expects -- see its header

@@ -16,8 +16,10 @@
 
    Both boards: the mk2 has its own, smaller core (fpga_gbc.bit, AndinhoNFS:
    timing-only PPU, no C6 framebuffer, Exact clock only) and player
-   (gbcmk2_snes.bin), under the same routing policy (GbcMode).  A .gbc is NEVER
+   (gbc_snes.bin), under the same routing policy (GbcMode).  A .gbc is NEVER
    refused: whatever the GBC core does not take boots the SGB.
+   Section numbers of the core contract refer to design notes that are not part of this
+   repository.
 
    sgb.h has to be included before this header (it defines sgb_romprops_t), the way
    sgb.h itself relies on smc.h for snes_romprops_t.
@@ -30,13 +32,14 @@
 
 /* SNES-side player, loaded as the booted LoROM image in place of sgbN_snes.bin.
    Built from snes/gbc/gbc_snes.asm; the .bi3 and this file are a COUPLED PAIR
-   (GBC-CORE-CONTRACT.md sec. 13) and are never shipped apart.  The Mk.II core
-   (fpga_gbc.bit) has its own player, built from snes/gbcmk2: a different binary, so
-   a card that serves both boards never mixes them up. */
+   (core contract sec. 13) and are never shipped apart.  The Mk.II core
+   (fpga_gbc.bit) has its own player, built from snes/gbcmk2: a different binary.  Like the
+   cores, a player carries the name of its core with the board's extension (.bin on the
+   Mk.II, .bi3 on the Mk.III), so a card that serves both boards never mixes them up. */
 #ifdef CONFIG_MK2
-#define GBC_PLAYER_FILE_STR "/sd2snes/gbcmk2_snes.bin"
-#else
 #define GBC_PLAYER_FILE_STR "/sd2snes/gbc_snes.bin"
+#else
+#define GBC_PLAYER_FILE_STR "/sd2snes/gbc_snes.bi3"
 #endif
 #define GBC_PLAYER_FILE ((const uint8_t*)GBC_PLAYER_FILE_STR)
 /* CGB boot ROM, 2304 bytes ($0000-$00FF + $0200-$08FF), staged at PSRAM 0x800000
@@ -82,7 +85,7 @@ typedef enum {
 #define GBC_FEAT_CGB_HDR    0x0010  /* informative: the header has $0143 bit 7 */
 #define GBC_FEAT_SYNC_EXACT 0x0020  /* 1 = Exact, 0 = genlock */
 
-/* Config block the player reserves inside its own image (gbc_snes.bin), at a fixed
+/* Config block the player reserves inside its own image (gbc_snes.bi3 / gbc_snes.bin), at a fixed
    offset of the file: "GBCF", a version byte, then one byte per option.  The player
    ships it with its defaults and the MCU rewrites the option bytes in the copy
    staged in PSRAM, before the SNES leaves reset -- so the user's choices reach the
@@ -101,7 +104,7 @@ typedef enum {
 void gbc_id(sgb_romprops_t *props, uint8_t *filename);
 /* Are the two GBC-only files on the card?  Same SGB_BIOS_* states as
    sgb_bios_state(): OK / MISMATCH (boot ROM is not one of the accepted dumps) /
-   MISSING.  Only cgb_boot.bin is CRC-checked -- gbc_snes.bin is ours and is
+   MISSING.  Only cgb_boot.bin is CRC-checked -- the player is ours and is
    version-checked at runtime through the status block, not by CRC. */
 uint8_t gbc_bios_state(void);
 /* Write the player options into the config block of the image load_rom just

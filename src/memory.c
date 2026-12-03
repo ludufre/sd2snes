@@ -1310,7 +1310,7 @@ static uint32_t load_stage_consoles(load_ctx_t *c) {
     return load_abort_missing(flags, nes_romprops.error,
                               (const char*)nes_romprops.error_param);
   }
-  /* stub SNES-side (nes_snes.bin) ausente -> message + NACK */
+  /* stub SNES-side (nes_snes.bi3 / nes_snes.bin) ausente -> message + NACK */
   if (!nes_update_file(&filename)) {
     return load_abort_missing(flags, MENU_ERR_SUPPLFILE,
                               path_leaf((const char*)NES_SNES_STUB));
@@ -1338,7 +1338,7 @@ static uint32_t load_stage_consoles(load_ctx_t *c) {
     return load_abort_missing(flags, MENU_ERR_NOIMPL,
                               (const char*)a26_romprops.error_param);
   }
-  /* SNES-side player (a26_snes.bin) missing -> message + NACK */
+  /* SNES-side player (a26_snes.bi3 / a26_snes.bin) missing -> message + NACK */
   if (!a26_update_file(&filename)) {
     return load_abort_missing(flags, MENU_ERR_SUPPLFILE,
                               path_leaf((const char*)A26_PLAYER_FILE));

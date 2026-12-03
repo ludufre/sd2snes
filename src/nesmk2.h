@@ -7,7 +7,7 @@
 
    nesmk2.h: .nes launch on the Mk.II (CONFIG_MK2 only), through the nes_id / nes_load_prg /
    nes_update_file / nes_update_romprops hooks the Mk.III NES path already has (nes.h).
-   A .nes boots the SNES-side player (/sd2snes/nesmk2_snes.bin, snes/nesmk2), which shows
+   A .nes boots the SNES-side player (/sd2snes/nes_snes.bin, snes/nesmk2), which shows
    the frame the core packs into PSRAM; PRG and CHR are staged at NESMK2_ROM_BASE and the
    header facts go to the player in a 9-byte block at NESMK2_CFG_ADDR.  Same shape as the
    Atari core of this board: the core and the player ship together.

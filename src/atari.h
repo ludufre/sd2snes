@@ -6,8 +6,8 @@
 
    atari.h: .a26 launch via the FPGA_A26 core.
 
-   An .a26 boots the SNES-side player (/sd2snes/a26_snes.bin) which renders the
-   frame the core packs into PSRAM; the cartridge image itself is staged at PSRAM
+   An .a26 boots the SNES-side player (/sd2snes/a26_snes.bi3; a26_snes.bin on the Mk.II)
+   which renders the frame the core packs into PSRAM; the cartridge image itself is staged at PSRAM
    A26_ROM_PSRAM, where the core copies it into BRAM at reset. Mirrors the SMS
    foreign-system launch (sms.h): detect by extension, swap the booted file to a
    SNES-side player, stage the foreign ROM separately.
@@ -24,12 +24,13 @@
 #include <stdint.h>
 
 /* SNES-side player loaded as the booted LoROM image. Built from snes/a26/
-   a26_snes.asm by build.sh and shipped in the release zip, same as the NES stub
-   and the SMS player (<system>_snes.bin = the SNES-side half of that system). */
+   a26_snes.asm by the release build and shipped in the release zip, same as the NES stub
+   and the SMS player (<system>_snes.<board extension> = the SNES-side half of that system). */
 #ifdef CONFIG_MK2
-/* mk2: the player of the sd2snes_atari core; a new name so it never collides with an
-   a26_snes.bin (mk3 core, different register contract) left on the card. */
-#define A26_PLAYER_FILE ((const uint8_t*)"/sd2snes/atari_snes.bin")
+/* mk2: the player of the sd2snes_atari core.  Like the cores, a player carries the board's
+   extension, so it never collides with the a26_snes.bi3 of the Mk.III (another core, a different
+   register contract) on a card that serves both boards. */
+#define A26_PLAYER_FILE ((const uint8_t*)"/sd2snes/a26_snes.bin")
 /* mk2: the core's register block is cleared on every SNES reset, so the PLAYER writes
    mapper + run (register 3) at each boot.  The firmware tells it the mapper by patching
    two bytes of the player image in PSRAM: $7FF0 = a26_bs_t, $7FF1 = magic.  LoROM
@@ -39,15 +40,15 @@
 #define A26_PLAYER_MAGIC_OFS    0x7FF1L
 #define A26_PLAYER_MAGIC        0xA2
 #else
-#define A26_PLAYER_FILE ((const uint8_t*)"/sd2snes/a26_snes.bin")
+#define A26_PLAYER_FILE ((const uint8_t*)"/sd2snes/a26_snes.bi3")
 #endif
 /* where the core reads the cartridge image from -- lockstep with the ROM fetch
-   base of verilog/sd2snes_a26 (ATARI-CORE-CONTRACT.md sec. 1). <=32768 B; the
+   base of verilog/sd2snes_a26. <=32768 B; the
    core copies it into BRAM at reset and never reads PSRAM again. */
 #define A26_ROM_PSRAM   0x300000L
 
 /* Bankswitch schemes the v0 core implements. The value IS feat16[3:0]
-   (ATARI-CORE-CONTRACT.md sec. 7) -- do not renumber. */
+   -- do not renumber. */
 typedef enum {
   A26_BS_2K = 0,
   A26_BS_4K = 1,

@@ -1,5 +1,5 @@
 /* nes_perf_cli.c -- executes the REAL telemetry routines of the NES renderer
- * (snes/nes/nes_perf.a65, the bytes of misc/nes_snes.bin) in the 65816
+ * (snes/nes/nes_perf.a65, the bytes of misc/nes_snes.bi3) in the 65816
  * interpreter, driven by a script on stdin.  The script is written by
  * run_nes_perf.py, which holds the MODEL (what each routine must compute) and
  * compares.
@@ -397,7 +397,7 @@ static void run_sys(char **tok, int nt) {
 
 int main(int argc, char **argv) {
   FILE *f; char line[512]; long fsz; int live = 0;
-  if (argc < 3) die("usage: nes_perf_cli nes_snes.bin nes_snes.map < script");
+  if (argc < 3) die("usage: nes_perf_cli nes_snes.bi3 nes_snes.map < script");
   f = fopen(argv[1], "rb"); if (!f) die("cannot open %s", argv[1]);
   fseek(f, 0, SEEK_END); fsz = ftell(f); fseek(f, 0, SEEK_SET); romsz = (size_t)fsz;
   rom = malloc(romsz); if (fread(rom, 1, romsz, f) != romsz) die("read"); fclose(f);

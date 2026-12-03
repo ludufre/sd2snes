@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""gen_map.py -- mapa de simbolos do renderer NES (nes_snes.bin).
+"""gen_map.py -- mapa de simbolos do renderer NES (nes_snes.bi3).
 
 POR QUE ELE EXISTE.  O renderer e' assembly 65816 e o binario final
-(misc/nes_snes.bin) e' um dump CRU: nenhum endereco sobrevive ao link.  Um
+(misc/nes_snes.bi3) e' um dump CRU: nenhum endereco sobrevive ao link.  Um
 teste de host que queira EXECUTAR o codigo real (tests/host/run_nes_chr.sh)
 precisa saber onde cada rotina/buffer foi parar -- e o unico jeito honesto de
 saber isso e' derivar do PROPRIO build, nunca copiar numero para dentro do
@@ -26,7 +26,7 @@ O cabecalho carimba tamanho + CRC32 do .bin ao lado.  E' o que impede o par
 (bin, map) de sair de sincronia: quem consome o mapa confere os dois antes de
 executar um unico opcode; mapa velho + binario novo daria lixo silencioso.
 
-Uso: gen_map.py <link.log> <rom.bin> <saida.map> <obj1> <obj2> ...
+Uso: gen_map.py <link.log> <rom.bi3> <saida.map> <obj1> <obj2> ...
      (a ordem dos objetos TEM que ser a mesma passada ao sneslink)
 """
 import re

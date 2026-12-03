@@ -14,7 +14,7 @@
 ; window bigger than a plain vblank -- see "VIDEO BUDGET" below.
 ;
 ; ASSEMBLER: asar (NOT snescom/sneslink like snes/ and snes/nes/) -- see the
-; Makefile next to this file.  Built into misc/a26_snes.bin by build.sh.
+; Makefile next to this file.  Built into misc/a26_snes.bi3 by the release build.
 ;
 ; IMPORTANT -- this player initialises only what it needs and, unlike the SMS
 ; one, it also DISARMS the rest of the $21xx block at boot (windows, colour

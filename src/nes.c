@@ -35,7 +35,7 @@
                                 romprops.error = MENU_ERR_NOIMPL (popup limpo
                                 no menu, nunca trava).
      2. nes_update_file()    -- troca o filename pelo stub SNES-side
-                                (/sd2snes/nes_snes.bin), que vira "a ROM" que o
+                                (/sd2snes/nes_snes.bi3), que vira "a ROM" que o
                                 load_rom stream normalmente pra 0x880000.
      3. nes_update_romprops()-- valida o stub (LoROM <=512KB sem SaveRAM, igual
                                 ao sgb_update_romprops) e aponta

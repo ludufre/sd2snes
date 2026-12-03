@@ -8,7 +8,7 @@
 ; sweep 8 blocks at a time, OAM/OBJ tile coherence, the TM group ($212C per line) and pad
 ; gestures that do not leak to the game (L+R held = neutral pad).  The Mk.II core is the
 ; Exact clock only (no genlock) and has no C6 framebuffer.
-; A different binary from gbc_snes.bin: on the card it is /sd2snes/gbcmk2_snes.bin.
+; A different binary from the Mk.III's gbc_snes.bi3: on the card it is /sd2snes/gbc_snes.bin.
 ; Edit this file directly; it is no longer regenerated from the Mk.III source.
 
 ; sd2snes GBC core -- SNES-side player for the experimental Game Boy Color FPGA
@@ -36,10 +36,13 @@
 ; this side only re-renders what the bridge publishes and forwards the pad.
 ;
 ; ASSEMBLER: asar (NOT snescom/sneslink like snes/ and snes/nes/) -- see the
-; Makefile next to this file.  Built into misc/gbc_snes.bin by build.sh.
+; Makefile next to this file.  Built into misc/gbc_snes.bin by the release build.
 ;
-; COUPLED PAIR: fpga_gbc.bi3 and gbc_snes.bin implement the same wire version
-; (!GBC_VER below, GBC-CORE-CONTRACT sec. 13.1) and are never flashed apart.
+; Section numbers of the core contract, the C6 spec and the table spec refer to
+; design notes that are not part of this repository.
+;
+; COUPLED PAIR: fpga_gbc.bit and gbc_snes.bin implement the same wire version
+; (!GBC_VER below, core contract sec. 13.1) and are never flashed apart.
 ; The player refuses to release the forced blank when the version it reads back
 ; is not the one it was built against.
 ;

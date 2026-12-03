@@ -1,5 +1,5 @@
 /* m65816.h -- 65816 interpreter plus enough of the SNES bus to EXECUTE the
- * real NES renderer (misc/nes_snes.bin) on the host.
+ * real NES renderer (misc/nes_snes.bi3) on the host.
  *
  * Not an emulator: no PPU rendering, no APU, and -- unless the optional CLOCK
  * at the bottom of this file is started -- no cycles and no IRQ/NMI.  What is

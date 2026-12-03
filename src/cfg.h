@@ -259,7 +259,7 @@ typedef struct __attribute__ ((__packed__)) _cfg_block {
      either way, so a game that enters and leaves hi-colour visibly changes size. A still
      hi-colour picture comes out clean; an animated one shows 8-line bands, because the
      stretched frame is too big to refresh whole every frame. Handed to the player through the
-     "GBCF" config block of the staged gbc_snes.bin (gbc_stage_config, src/gbc.c), never to
+     "GBCF" config block of the staged gbc_snes.bi3 (gbc_stage_config, src/gbc.c), never to
      the FPGA. Mk.III only (C6): the Mk.II player is always handed 0. YAML GbcStretch + menu "Game Boy Color
      stretch" (SGB menu). Default 0. */
   uint8_t  onboarding_version;      /* CFG @ $1D5: the version of the first-boot tour

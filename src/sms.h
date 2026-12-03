@@ -6,7 +6,7 @@
 
    sms.h: .sms launch via the FPGA_SMS core.
 
-   A .sms boots the SNES-side player (/sd2snes/sms_snes.bin) which renders the
+   A .sms boots the SNES-side player (/sd2snes/sms_snes.bi3) which renders the
    FPGA-translated SMS frame ($E0-$E3 -> PSRAM 0x380000). The .sms ROM itself is
    staged at PSRAM 0x300000 where the FPGA's Z80 fetches it. Mirrors the SGB
    foreign-system launch (sgb.c): detect by extension, swap the booted file to a
@@ -19,9 +19,9 @@
 #include <stdint.h>
 
 /* SNES-side player loaded as the booted LoROM image. Built from snes/sms/sms_snes.asm
-   by build.sh (asar) and shipped in the release zip -- same deal as nes_snes.bin; the
-   naming follows it (<system>_snes.bin = the SNES-side half of that system). */
-#define SMS_PLAYER_FILE ((const uint8_t*)"/sd2snes/sms_snes.bin")
+   by the release build (asar) and shipped in the release zip -- same deal as nes_snes.bi3; the
+   naming follows it (<system>_snes.<board extension> = the SNES-side half of that system). */
+#define SMS_PLAYER_FILE ((const uint8_t*)"/sd2snes/sms_snes.bi3")
 /* where the FPGA Z80 fetches the .sms ROM (matches sms_inst SMS_ROM base) */
 #define SMS_ROM_PSRAM   0x300000
 
