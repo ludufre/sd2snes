@@ -45,7 +45,7 @@ no new mark: every Italian glyph is the existing GRAVE over its base letter.
 `addrussian` writes the 47 Cyrillic letters that need a tile of their own: 46
 over the dead katakana block (178-223) and У at 177. The table holds the
 literal art, hand-tuned after the native-speaker review, so on an up-to-date
-font.a65 it is a no-op (tests/test_i18n_parity.py checks it). The other 19
+font.a65 it is a no-op (a host test checks it). The other 19
 letters are HOMOGLYPHS -- an existing tile already draws them -- and that
 table is encode-only, never merged into ACCENT_MAP.
 
@@ -110,7 +110,7 @@ from pathlib import Path
 FONT = Path(__file__).resolve().parent.parent / "font.a65"
 
 # Codepoints reserved for accented letters. MUST match build_const.py ACCENTS
-# (enforced by tests/test_i18n_parity.py) and the glyph tiles in font.a65.
+# (enforced by a host test) and the glyph tiles in font.a65.
 ACCENT_MAP = {
     "á": 130, "à": 131, "â": 132, "ã": 133, "é": 134, "ê": 135,
     "í": 136, "ó": 137, "ô": 138, "õ": 139, "ú": 140, "ç": 141,
@@ -422,7 +422,7 @@ def add_italian():
 #
 # Each glyph is its LITERAL tile art in the ART_COLORS legend (. transparent,
 # x body, X outline, # half tone), so `addrussian` writes font.a65 back byte for
-# byte and tests/test_i18n_parity.py fails when the two drift. The first pass
+# byte and a host test fails when the two drift. The first pass
 # was drafted as strokes through `stroke_to_pixels`; the native-speaker review
 # then redrew outlines and half tones by hand, which no stroke rule reproduces.
 # A glyph fixed in font.a65 has to come back into this table. У is the tailed

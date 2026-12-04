@@ -32,7 +32,7 @@ _Static_assert(SRAM_GAMEINFO_ADDR + sizeof(gameinfo_meta_t) <= SRAM_GAMEINFO_CRC
                "gameinfo_meta_t runs into SRAM_GAMEINFO_CRC_ADDR");
 
 /* UTF-8 codepoint -> sd2snes font byte. Every glyph entry MUST match ENCODE (ACCENTS +
- * HOMOGLYPHS) in snes/utils/build_const.py -- guarded by tests/test_i18n_parity.py, which parses
+ * HOMOGLYPHS) in snes/utils/build_const.py -- guarded by a host test, which parses
  * these two tables. Every mapped codepoint lives in Latin-1 (the pt/es/fr/it/de accents) or in
  * the Cyrillic block (ru), so each block is a direct lookup indexed by the codepoint; 0 = no
  * glyph. Cyrillic homoglyphs map to the Latin tile that draws them (А -> 'A'). The Latin-1 table

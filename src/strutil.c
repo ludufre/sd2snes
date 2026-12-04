@@ -1,7 +1,7 @@
 /* sd2snes - small string/path helpers shared across the firmware. See util.h.
  *
  * Deliberately free of firmware dependencies (no config.h, no ff.h) so
- * tests/host/run_strutil.sh can compile it straight from src/. Keep it that way. */
+ * a host test can compile it straight from src/. Keep it that way. */
 
 #include <string.h>
 #include "util.h"

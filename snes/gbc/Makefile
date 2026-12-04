@@ -22,7 +22,7 @@ SRC   = gbc_snes.asm
 
 # Offline harness image (see the !GBC_HARNESS block at the top of the .asm):
 # the same source with the read-only view banks $E0-$E3 and the $EF write
-# window relocated into WRAM, so tests/host/run_gbc_player.sh can execute the
+# window relocated into WRAM, so a host test can execute the
 # REAL player under the 65816 interpreter.  Separate file on purpose -- the
 # device image must never be the one that got the harness define.
 HOUT  = ../../misc/gbc_snes_harness.bi3

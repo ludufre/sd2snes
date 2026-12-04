@@ -13,7 +13,7 @@
  * had already seen but the stable count had not written yet (a reset within ~6 scans of
  * the change).
  *
- * Dependency-free, so tests/host/run_savetrack.sh compiles it as is.
+ * Dependency-free, so a host test compiles it as is.
  */
 
 #ifndef SAVETRACK_H

@@ -4,7 +4,7 @@
 
    sdkgate.h: the game SDK's gate at a load (sdk_abi.h), header-only (memory.c is its one user)
    -- the decision, the mailbox header and the lines of the user's answers (SDK_CONSENT_FILE).
-   No firmware includes: the host test (tests/host/run_sdk.sh) compiles it straight from src/. */
+   No firmware includes: a host test compiles it straight from src/. */
 #ifndef SDKGATE_H
 #define SDKGATE_H
 

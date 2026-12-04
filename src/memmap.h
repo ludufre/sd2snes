@@ -34,7 +34,7 @@
 
    DO NOT include this from patch.c, patch.h, patch_copier.h, patchmeta.h, atari.c,
    atari.h or snes.h: the host test harness compiles those against
-   tests/host/shim/memory.h, which replaces memory.h wholesale.
+   a shim memory.h, which replaces memory.h wholesale.
 
    Macros only -- no storage.  The one include is link_abi.h: the addresses a host on
    the USB port reads and writes, kept in a file of their own under a license a host

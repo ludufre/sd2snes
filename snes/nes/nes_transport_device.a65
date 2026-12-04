@@ -630,7 +630,7 @@ nes_dev_ack_frame:
 ; The SAME 25 cycles and 18 bytes as the 16-bit pair (sta/lda @tmp, and, sta)
 ; this code replaced: the nop + xba only round out the count (the B
 ; hidden behind A is discarded; map_pad2 below reloads A).  The telemetry
-; integration gate (tests/host/run_nes_perf.sh) runs the real NMI cycle by
+; integration gate (a host test) runs the real NMI cycle by
 ; cycle: a longer NMI changes where the re-entrant NMI lands.
 ; ============================================================
 nes_dev_send_pad:

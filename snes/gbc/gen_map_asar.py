@@ -3,7 +3,7 @@
 
 POR QUE ELE EXISTE.  O player e' assembly 65816 e o binario final e' um dump
 CRU: nenhum endereco sobrevive ao assembly.  Um teste de host que queira
-EXECUTAR o codigo real (tests/host/run_gbc_player.sh) precisa saber onde cada
+EXECUTAR o codigo real precisa saber onde cada
 rotina foi parar -- e o unico jeito honesto de saber isso e' derivar do
 PROPRIO build, nunca copiar numero para dentro do teste (numero copiado
 envelhece em silencio no primeiro reassembly).

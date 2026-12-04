@@ -1334,7 +1334,7 @@ static uint32_t nes_stream_window(uint32_t file_off, uint32_t len, uint32_t psra
    NES nativo) pras duas regioes pre-convertidas que o renderer 65816 vai
    consumir (0x500000 2bpp/BG, 0x600000 4bpp/OBJ).  Contrato byte-a-byte:
    nes_chr.h (== utils/nes_chr_convert.py, validado pelo teste host
-   tests/host/run_nes_chr.sh).
+   da conversao de CHR).
 
    Fonte = PSRAM 0x200000 (RE-LEITURA), nao um segundo pass pelo cartao SD:
    o offset da CHR dentro do arquivo .nes (prg_offset + prgsize_bytes) nao e'

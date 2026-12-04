@@ -3,7 +3,7 @@
 
 POR QUE ELE EXISTE.  O renderer e' assembly 65816 e o binario final
 (misc/nes_snes.bi3) e' um dump CRU: nenhum endereco sobrevive ao link.  Um
-teste de host que queira EXECUTAR o codigo real (tests/host/run_nes_chr.sh)
+teste de host que queira EXECUTAR o codigo real
 precisa saber onde cada rotina/buffer foi parar -- e o unico jeito honesto de
 saber isso e' derivar do PROPRIO build, nunca copiar numero para dentro do
 teste (numero copiado envelhece em silencio no primeiro relink).

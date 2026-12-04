@@ -9,13 +9,13 @@
    CONTRATO CANONICO (byte-exato, nao renegociar sem atualizar TODOS os
    lados): utils/nes_chr_convert.py.  Este par .c/.h e' a implementacao C do
    MESMO contrato (nes_tile_to_snes2/nes_tile_to_snes4 do script Python) --
-   o teste host (tests/host/run_nes_chr.sh) compila este arquivo REAL (nao
+   o teste host compila este arquivo REAL (nao
    uma copia) e compara byte-a-byte contra o script.
 
    Deliberadamente SEM dependencia de nenhum header do firmware (so
    <stdint.h>) -- e' o que permite compilar isto isoladamente no host sem
    nenhum shim de hardware (ao contrario de src/patch.c, que precisa de
-   tests/host/shim/).  nes.c (que tem as dependencias de hardware/PSRAM)
+   shims de host).  nes.c (que tem as dependencias de hardware/PSRAM)
    chama estas funcoes por tile durante o load; ver nes_convert_chr() la.
 
    Formatos:

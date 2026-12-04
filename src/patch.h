@@ -196,7 +196,7 @@ int patch_ext_type(const char *name);
  *   Does patch file `fn` belong to the ROM basename `romfile`, whose stem is
  *   `stem_len` characters?  Returns PATCH_TYPE_IPS/PATCH_TYPE_BPS, or -1.
  *   The whole match rule of the directory scan, in one pure function so it can be
- *   host-tested (tests/host/run_patchmatch.sh).
+ *   host-tested.
  *   NOTE the deliberate exclusion: a patch named "<ROM stem>.<ext>" -- nothing between
  *   the stem and the extension -- is REFUSED, because that is exactly what "create
  *   patched ROM" leaves behind next to the file it wrote, and re-applying it would

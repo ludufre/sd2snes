@@ -41,7 +41,7 @@ endif
 PERF_DIR = perf_build
 PERF_SRC = Makefile gen_lorom.py gen_map.py gen_palette.py $(wildcard nes_*.a65 nes_*.i65)
 # Symbol map of the final binary (see gen_map.py). It comes out next to the .bi3: the
-# host gate tests/host/run_nes_chr.sh EXECUTES the real bytes in a 65816 interpreter
+# host test (not part of this repository) EXECUTES the real bytes in a 65816 interpreter
 # and needs the two together. The map stamps the CRC of the .bi3, so a
 # desynchronised pair is refused instead of turning into silent garbage.
 MAP = $(FINAL:.bi3=.map)

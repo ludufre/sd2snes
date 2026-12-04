@@ -202,7 +202,7 @@ const char button_names[] = "BYsSudlrAXLR";
    config.yml is a flat list of "Key: value" lines; per setting only the byte's
    place in cfg_t and the spelling of its scalar vary, so one table drives both
    directions.  cfg_save walks it in order -- the table order IS the file layout,
-   pinned by tests/host/run_cfg.sh -- while cfg_load looks each key up
+   pinned by a host test -- while cfg_load looks each key up
    independently (yaml_get_itemvalue rewinds, so lookup order is free).
    The file carries no prose: the documentation belongs with the menu entry that
    sets the value, not on the card. */

@@ -9,7 +9,7 @@ snes/Makefile runs this on every build):
  - the FPGA's side (verilog/<core>/address.v and cheat.v): it serves fixed bytes in place of
    the stub's three `bra -` and of the low byte of its `jmp ($ff77)`, at fixed BRAM addresses,
    and the branch offsets it serves are fixed distances to the stub's labels.  FPGA_SITES and
-   FPGA_OFFSETS below are that contract; tests/test_hook_contract.py checks them against the
+   FPGA_OFFSETS below are that contract; a host test checks them against the
    RTL of every core in verilog/.
  - the firmware's side: the stub is copied to BRAM_PAYLOAD (BRAM_SIZE bytes, src/snes.c), the
    reset hook is entered at BRAM_RESET_HOOK, EnableIngamePad2 rewrites the pad store at

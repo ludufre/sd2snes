@@ -3,7 +3,7 @@
 
 /* Streaming QOA ("Quite OK Audio", https://qoaformat.org) decoder for the game
  * info screen's clip soundtrack (msu1.c menu_music_*).  Bit-exact with the
- * reference qoa.h (phoboslab/qoa, MIT) decoder; tests/host/run_qoa.sh checks it
+ * reference qoa.h (phoboslab/qoa, MIT) decoder; a host test checks it
  * against files encoded and decoded by the reference.
  *
  * Free of firmware dependencies (no config.h, no ff.h) so the host test compiles

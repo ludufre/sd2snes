@@ -5,7 +5,7 @@
  * fds_disco.h -- lado de disco "esticado" (como o drive entregaria) a partir de um lado .fds, e o caminho de volta.
  * EM FLUXO (marco 4): a fonte e o destino sao lidos e gravados aos pedacos, por funcoes de quem chama, com um buffer de trabalho
  * dado por quem chama (no firmware, 512 bytes).  Sem alocacao dinamica, sem tabelas: o mesmo codigo compila no host
- * (tests/host/run_fds.sh e as provas do projeto STorm FDS) e no firmware (fdsmk2.c, overlay de cartao 7: cartao -> PSRAM
+ * (um teste de host e as provas do projeto STorm FDS) e no firmware (fdsmk2.c, overlay de cartao 7: cartao -> PSRAM
  * na carga; modules/fdsdisk/fdsmod.c, modulo de sessao: PSRAM -> cartao no save).
  * So' biblioteca padrao (stdint/string).
  * FONTE: NESdev "FDS disk format" e "FDS file format" (lidas em 19/11/2026; notas do projeto STorm FDS).

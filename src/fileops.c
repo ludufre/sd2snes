@@ -163,7 +163,7 @@ uint8_t file_getc() {
  * THIS FUNCTION IS THE ONE THE DEVICE RUNS, and the Web Manager is what CREATES these paths --
  * its core/sd-layout.ts bucketOf() must match this exactly, or the device looks in a different
  * directory than the Manager wrote to and the user sees saves/cheats/covers "disappear".
- * tests/host/run_bucket.sh pins this side against the shared case table (and already caught a
+ * A host test pins this side against the shared case table (and already caught a
  * read-past-NUL here); the Manager's spec uses the same table.
  */
 void path_bucket2(const char *path, char *out) {
@@ -173,7 +173,7 @@ void path_bucket2(const char *path, char *out) {
   for(i = 0; i < 2; i++) {
     unsigned char c;
     /* `end` latches at the NUL: without it, a one-character (or empty) leaf reads leaf[1] PAST
-       the terminator. ASan caught exactly that in tests/host/run_bucket.sh. */
+       the terminator. ASan caught exactly that in a host test. */
     if(end) { out[i] = '_'; continue; }
     c = (unsigned char)leaf[i];
     if(!c) { end = 1; out[i] = '_'; continue; } /* leaf shorter than 2 -> pad */

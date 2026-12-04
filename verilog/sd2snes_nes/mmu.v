@@ -2812,7 +2812,7 @@ module MultiMapper(input clk, input ce, input ppu_ce, input reset,
   // fpga_nes_k keeps M69/VRC/M1K.  A removed arm drops its module and the part of
   // the capture protocol only it feeds.  No macro defined = the complete core, bit
   // for bit.  The mapper -> core table of src/nes.c (nes_core_for) mirrors these
-  // arms; tests/test_nes_core_routing.py keeps the two in step.
+  // arms; a host test keeps the two in step.
 `ifdef NES_NO_MMC1
   wire h_mmc1 = 1'b0;
 `else

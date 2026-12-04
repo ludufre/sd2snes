@@ -4,7 +4,7 @@
    without a per-op busy-poll).
 
    The firmware build (patch_copier.c) fires copier ops; the host test build
-   (tests/host/shim.c) replays a forward copy over a fake SDRAM, proving the
+   (not part of this repository) replays a forward copy over a fake SDRAM, proving the
    BPS->copier decomposition is byte-identical to the legacy byte-by-byte apply.
 
    (A descriptor list-mode was tried and REMOVED -- it hangs on real hardware.

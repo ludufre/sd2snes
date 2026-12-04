@@ -15,7 +15,7 @@
  * no glyph cache for arbitrary ideographs, each one is a '?'.
  *
  * Free of firmware headers but ff.h (ff_convert, the code page's table), so the host test
- * (tests/host/run_fontname.sh) builds it with the real FatFs tables. */
+ * builds it with the real FatFs tables. */
 #ifndef FONTNAME_H
 #define FONTNAME_H
 

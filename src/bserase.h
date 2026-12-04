@@ -4,7 +4,7 @@
  * (FPGA_CMD_GETSTATUS, 0..15) can't tell block 15 from a chip erase: both read 0xF.
  * Cores that can tell answer FPGA_CMD_BSERASEINFO with BS_ERASE_SIG and {all, seq};
  * a core without it leaves the FPGA_CMD_TEST echo (0xA5 0xA5).  Dependency-free, so
- * tests/host/run_bserase.sh compiles it as is.
+ * a host test compiles it as is.
  */
 
 #ifndef BSERASE_H

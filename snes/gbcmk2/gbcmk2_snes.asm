@@ -235,7 +235,7 @@
 ; and window-1 tables the previous player left.  That is the rule in contract
 ; sec. 13.1 (additive field in reserved space whose $00 degrades by itself does
 ; not bump; a change of format, address or meaning does), and the (P4-V13) case
-; of tests/host/run_gbc_player.sh is the proof, not the claim.
+; of the host test of the player is the proof, not the claim.
 ;
 ; ⚡ IT DID MOVE TO $02 for LCDC.3/LCDC.4 per line.  The four map views changed
 ; MEANING at the SAME addresses -- they are now the Game Boy's two maps, each as
@@ -251,7 +251,7 @@
 ; $00 in all of them and would leave a $03 player in the FB mode reading a
 ; black picture.  Outside the FB mode nothing of $02 changed (the $03 is
 ; additive), so every table this player publishes with fb_state = 0 is byte
-; for byte the v1.6 one -- tests/host/run_gbc_player.sh proves it against the
+; for byte the v1.6 one -- the host test of the player proves it against the
 ; phase-4/5 goldens.  See THE FRAMEBUFFER MODE below.
 !GBC_VER      = $03
 
@@ -2071,7 +2071,7 @@ GbcHdlDone:
 ; THE LIMIT.  !GBC_REGS_LAST is the last line GbcRegs may START on.  Its
 ; longest path (LCD on, no scroll pair on the HDMA: all eight scroll writes)
 ; measures 4.3 K mc = 3.2 lines from its first store to its last on the host
-; clock (tests/host --clock, regs_dur_max; 6.5 K at 1.5x CPU cost).  The V
+; clock (host test --clock, regs_dur_max; 6.5 K at 1.5x CPU cost).  The V
 ; read below can happen anywhere inside line N, so a START of "line N" is up
 ; to 1 line later; budgeting GbcRegs at TWICE the host figure (6.4 lines --
 ; the bsnes-plus harness measured this code ~13 % slower than the host model)
@@ -2752,7 +2752,7 @@ GbcHpChReg:
     dw $4360, $4310, $4320, $4330
 
 ; GbcHdmaMask as a table, for the compile (!GBC_H_PMASK).  ⚡ Not just speed:
-; the FB mode's freshness gate (run_gbc_player.sh, C6-FRESH "DKC language
+; the FB mode's freshness gate (host test, C6-FRESH "DKC language
 ; selector") sits between two stable schedules, and ~25 cycles more in the
 ; prologue were enough to tip it into the one whose worst row waits 4 frames
 ; instead of 3.  The prologue therefore reads a mask the compile already
@@ -6394,7 +6394,7 @@ GbcDrainCgram:
     ; and ran into V=0 with a colour channel armed (P5-VIRQ p4-cgb-colour, S9)
     ; as soon as the status copy grew by the 58 C6 bytes.  Now the fit's V read
     ; is the last thing before the transfer's own set-up; at a pinned V
-    ; (tests/host, P4-CG) the answer is the same as before.
+    ; (host test, P4-CG) the answer is the same as before.
     jsr GbcDmaGuard
     bcc GbcDrainCgNo
     lda.b $73
@@ -6543,7 +6543,7 @@ GbcDrainClsCur:
     ; the end of this class's bitmap into the next one (the backlogs are
     ; contiguous in the direct page) and fired DMAs for blocks >= nblk, reading
     ; the wrong view and writing outside the class's VRAM region.  Found by
-    ; tests/host/run_gbc_player.sh (map:0-2, map:2-4); runs whose byte count is
+    ; the host test of the player (map:0-2, map:2-4); runs whose byte count is
     ; a multiple of 256 hid it.
     sta.b $61           ; where this walk began
     sta.b $50
@@ -8245,7 +8245,7 @@ GbcFbPolOff:
     ; FB_EN = 1.  Entering from there writes 1 over 1: no 0 -> 1 edge at the
     ; next LY=0, so no restart -- C6_DIRTY is NOT all ones, the rows the old
     ; session had sent are clean, and the cut would show tiles this boot's
-    ; VRAM never received (tests/host, scene key stale=1).  Write the 0 and
+    ; VRAM never received (host test, scene key stale=1).  Write the 0 and
     ; do not enter this frame: an LY=0 has to see it first.
     lda.l !GBC_STAT_LONG+!GBC_ST_C6FLAGS
     and.b #$04                  ; b2: FB_EN in force
@@ -8791,7 +8791,7 @@ GbcFbResOwed:
 ; one live read per row, not per DMA).  A first version kept the ticket
 ; across rows and charged the pass's other work to it: the pending-row tests
 ; were enough to under-charge it, and with the CPU 30 % dearer a 1280-byte
-; row landed on V=40 (tests/host, C6-CPU x1.3).
+; row landed on V=40 (host test, C6-CPU x1.3).
 ; ---------------------------------------------------------------------------
 GbcFbDrain:
     lda.b $17
@@ -10186,7 +10186,7 @@ endwhile
 ; here at assembly time; lines 1..16 carry line 17's value, 209..224 line
 ; 208's.  Armed by GbcFbPublish2 only, i.e. only in a session the GBCF block
 ; put in the second stage (see THE SECOND STAGE); the fixture that fixes its
-; bytes (tests/host, c6-vofs) checks it in every image.
+; bytes (host test, c6-vofs) checks it in every image.
 ; ---------------------------------------------------------------------------
 GbcTblVofs:
     db 18, (1024-17)&$FF, ((1024-17)>>8)&$FF       ; lines 1..18: -17

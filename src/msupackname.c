@@ -1,5 +1,5 @@
 /* sd2snes - the MSU-1 pack list's folder rule (msupack.c), on its own because it is pure:
- * tests/host/run_strutil.sh compiles it straight from src/ with strutil.c, and the firmware
+ * a host test compiles it straight from src/ with strutil.c, and the firmware
  * builds it into card overlay 2 with its only caller.  Declared in util.h. */
 
 #include <stddef.h>

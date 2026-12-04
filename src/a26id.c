@@ -176,7 +176,7 @@ static void a26_hotspot_hit(a26_scan_t *st, uint8_t lo, uint8_t indexed) {
    2-byte patterns have to be matched too because no carry follows.
 
    Kept free of any file/PSRAM access on purpose: this and a26_decide() are the
-   whole detector, and the host gate (tests/host/run_a26_detect.sh) drives them
+   whole detector, and a host test drives them
    through a26_id() over a stdio-backed FatFs. */
 static void a26_scan_block(a26_scan_t *st, const uint8_t *buf, uint32_t len,
                            uint32_t carry, uint32_t base, uint8_t last) {

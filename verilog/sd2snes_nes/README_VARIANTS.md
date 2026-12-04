@@ -30,7 +30,7 @@ directories are variants of `sd2snes_nes` (`VSRC_DIR`, like `sd2snes_bootleg`): 
 the parent's with the paths prefixed by `../sd2snes_nes/`, the macros of the other families and
 their own `SEED`. Simulation testbenches use the same macros through `iverilog -D`.
 
-`tests/test_nes_core_routing.py` keeps the three places that must agree in step: the mapper numbers
+A host test keeps the three places that must agree in step: the mapper numbers
 of each arm in `mmu.v`, the macros of each `main.qsf`, and the tables in `src/nes.c`. It also checks
 that the two variant `main.qsf` have not drifted from the parent.
 
@@ -38,7 +38,7 @@ that the two variant `main.qsf` have not drifted from the parent.
 
 1. Put it in the arm of its family (or a new arm with its own macro, listed in all three `main.qsf`).
 2. Add the number to the matching table in `src/nes.c` (`nes_maps_s`, `nes_maps_b`, `nes_maps_k`).
-3. Run `tests/test_nes_core_routing.py`.
+3. Run the routing check (a host test that is not part of this repository).
 4. Re-synthesize the core that carries the family and run the mapper gates with the macros of that
    core defined (`iverilog -DNES_NO_...`), not on the complete source.
 

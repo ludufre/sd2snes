@@ -15,7 +15,7 @@
 
    linkplay.h: the decisions of the Link Play mode (netblk.h, LPARM) and of the rooms' game
    (netblk.h, LROOM), apart from the memory and the card they are taken about: netblk.c and
-   menucmd.c apply them, tests/host/linkplay_cli.c checks them.  No firmware include but the
+   menucmd.c apply them, a host test checks them.  No firmware include but the
    contract's.
 */
 

@@ -35,7 +35,7 @@ l1c_q:
   plx
   rtl
 
-; U+00A0..U+00FF -> font code.  tests/test_i18n_parity.py rebuilds it from build_const.ENCODE,
+; U+00A0..U+00FF -> font code.  A host test (not part of this repository) rebuilds it from build_const.ENCODE,
 ; src/gameinfo.c gi_font_latin1 and the letters' decompositions, and fails on any difference.
 lat1_tbl:
   .byt  32, 159,  99,  76,  63,  89, 124,  63,  34,  67,  97,  34,  45,  45,  82,  45   ; U+00A0
