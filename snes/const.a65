@@ -1431,6 +1431,18 @@ text_link_rm_r33b       .byt "Nothing was changed. Try again.", 0
 ; $C4 and $C5 have no room left for them
 text_lk3_rm35          .byt "Update the cartridge's firmware", 0
 text_lk3_rm36          .byt "Different video standards (PAL and NTSC)", 0
+text_lk5_players       .byt "Players:", 0
+text_lk5_you           .byt "You", 0
+text_lk5_k_ns          .byt "A: start  B: leave the room", 0
+text_lk5_nwait         .byt "Waiting for players", 0
+text_lk5_nhost         .byt "Waiting for the room's creator to start", 0
+text_lk5_rm42          .byt "The room's creator left. The match is over.", 0
+text_lk5_rm43          .byt "You lost the connection and left the match.", 0
+text_lk5_rm44          .byt "The room needs at least 2 players.", 0
+text_lk5_rm45          .byt "The match started without you.", 0
+text_lk5_rm46          .byt "It took too long. Please try again.", 0
+text_lk5_mk2           .byt "Create a room for 2", 0
+text_lk5_mkn           .byt "Create a room for up to #", 0
 ; Settings > Link > Link Play (lpgames.a65): the row (its text the same in every language) and its
 ; description, and the popup of a list with no game.  The window's title is text_link_rm_title, the
 ; list's rows and descriptions the Link's names (and "CRC32", which no language changes).

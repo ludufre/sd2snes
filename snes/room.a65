@@ -114,7 +114,7 @@
 
 #define RM_CMDMAX   600         /* frames CMD_LINK_GAME may take */
 #define RM_CRCMAX   1800        /* frames the CRC32 may take */
-#define RM_SETMAX   1500        /* frames a room request waits: the Link answers within 20 s */
+#define RM_SETMAX   1500        /* frames a room request waits: the Link answers within 20 s (24 s a Link Play room) */
 #define RM_OFFMAX   480         /* frames the request that leaves a room waits */
 #define RM_GRACE    300         /* frames the lobby goes on without LROOM being this room's */
 #define RM_STARTMAX 1800        /* frames in STARTING before the lobby gives up */
@@ -351,6 +351,21 @@ px4_reason:
   .as : .xl
   jsr rm_reason_pop
   jsl @fmf_env
+  rtl
+; rm4_put / rm4_blank (the lobby of 3 to 5, roomn.a65, bank $C5): RM_LINE / a blank as line A of the
+; room's window (rm_put, cl_blank)
+rm4_put:
+  .as : .xl
+  jsr rm_put
+  rtl
+rm4_blank:
+  .as : .xl
+  jsr cl_blank
+  rtl
+; rm4_game (roomn.a65 rn_prep): rm_game; carry as its
+rm4_game:
+  .as : .xl
+  jsr rm_game
   rtl
 
 ; rm_lr_ok: carry SET = the Link publishes LROOM ('L','R').  .as/.xl, keeps X and Y.
@@ -1089,6 +1104,8 @@ rm_h_nolp:
 ; rm_kind: the engine works for the kind whose descriptor is $C4:X from here on.  .as/.xl.
 rm_kind:
   .as : .xl
+  stz !RN_GOT
+  stz !RN_S
   rep #$20 : .al
   lda #RMK_LEN-1
   ldy #!RM_KD
@@ -1108,6 +1125,8 @@ rm_play_p:
   sta !RM_PBAK, x
   dex
   bpl rm_play_p
+  jsl @rn_prep
+  bcc rm_play_o
 rm_play_m:
   .as : .xl
   jsr rm_menu
@@ -1117,6 +1136,7 @@ rm_play_m:
   bcs rm_play_m             ; nothing came of it: the submenu again
 rm_play_o:
   .as : .xl
+  stz !RN_GOT               ; (the game's CRC32 was of this submenu only)
   ldx #!RM_SAVE
   jsr lk_back
   rts
@@ -1138,6 +1158,7 @@ rm_menu:
   ldx #!RM_TAB
   jsr lk_tab_fix
   jsr rm_kv_fix
+  jsl @rn_rows
   lda window_x
   inc
   inc
@@ -1229,6 +1250,8 @@ rm_start:
   rts
 rm_start_p:
   .as : .xl
+  jsl @rn_gotok
+  bcs rm_start_c
   lda !RM_BYCRC             ; the Link Play list's entry (rm_h_bycrc): its CRC32 is in RM_CRC, no file
   cmp #$01
   beq rm_start_c
@@ -1316,6 +1339,8 @@ rm_game_a:
   lda @LROOM+LR_G_RES
   cmp #LR_G_PENDING
   bne rm_game_new
+  lda !RN_QUIET
+  bne rm_game_qq
   ldx #!text_si_updatefw    ; an older firmware (the menu alone was updated): bank $C1's text
   stx print_src
   lda #^text_si_updatefw
@@ -1339,7 +1364,20 @@ rm_game_cart:
   lda #WQ_RM_R_CART
 rm_game_pop:
   .as : .xl
+  pha
+  lda !RN_QUIET
+  bne rm_game_q
+  pla
   jsr rm_reason_pop
+  clc
+  rts
+rm_game_q:
+  .as : .xl
+  pla
+rm_game_qq:
+  .as : .xl
+  lda #$02
+  sta !RN_QUIET
   clc
   rts
 rm_game_ok:
@@ -1530,6 +1568,8 @@ rm_req:
   ldy #RM_OFFMAX
   lda !RM_MODE
   beq rm_req_go             ; leaving: the mode and the kind are all of it
+  cmp #WQ_GBL_MODE_RSTART
+  bcs rm_req_game
   lda @LROOM+LR_GEN         ; the lobby takes LROOM for this room once it moved on from here
   sta !RM_GEN0
   stz !RM_LIVE
@@ -1580,6 +1620,7 @@ rm_req_pf:
   lda #WQ_RM_RF_PATH
 rm_req_f:
   .as : .xl
+  jsl @rn_rflags
   sta @WIFI_BLK+WQ_REQ_RM_FLAGS
 rm_req_go:
   .as : .xl
@@ -1607,6 +1648,9 @@ rm_try:
   jsr rm_req
   cmp #WFR_CANCEL
   bne rm_try_nc
+  lda !RM_MODE
+  cmp #WQ_GBL_MODE_RSTART
+  bcs rm_try_said
   jsr rm_leave
   bra rm_try_said
 rm_try_nc:
@@ -1728,8 +1772,10 @@ rm_reason_pop_o:
   rts
 
 ; rm_reason_c3: carry set = reason A is WQ_RM_R_CARTFW or WQ_RM_R_VIDEO, its text (text_lk3_rm35 /
-; _rm36, bank $C3's pool: $C4 and $C5 have no room for them) in print_src / print_bank; carry
-; clear = any other (X clobbered, A kept).  rm_reason_lbl's table stops at WQ_RM_R_NOROM.
+; _rm36, bank $C3's pool: $C4 and $C5 have no room for them) in print_src / print_bank, or one of
+; the lobby's, WQ_RM_R_MASTERLEFT..WQ_RM_R_LATE, or WQ_RM_R_TIMEOUT (text_lk5_rm42..46, bank $C5's pool,
+; roomn.a65 rn_rstr);
+; carry clear = any other (X clobbered, A kept).  rm_reason_lbl's table stops at WQ_RM_R_NOROM.
 rm_reason_c3:
   .as : .xl
   ldx #!text_lk3_rm35
@@ -1737,8 +1783,9 @@ rm_reason_c3:
   beq rm_rc3_f
   ldx #!text_lk3_rm36
   cmp #WQ_RM_R_VIDEO
-  clc
-  bne rm_rc3_o
+  beq rm_rc3_f
+  jsl @rn_rstr
+  rts
 rm_rc3_f:
   .as : .xl
   jsl @fmf_str
@@ -1913,9 +1960,11 @@ rm_lobby_in:
   stz !RM_START
   sep #$20 : .as
   stz !RM_DARK
+  stz !RN_GO
   lda #60
   sta !RM_SEC
-  lda #RM_LOBH
+  jsl @rn_lines
+  sta !RN_LH
   ldx !RM_KD+RMK_TITLE
   jsr rm_win_open
   jsr rm_draw
@@ -1974,6 +2023,8 @@ rm_lobby_mine:
   beq rm_lobby_st
   sta !RM_GEN
   jsr rm_facts
+  jsl @rn_commit
+  jsr rm_relines
   stz !RM_DRAWN
   lda #60
   sta !RM_SEC
@@ -2055,6 +2106,27 @@ rm_lobby_dr:
   jsr rm_draw
 rm_lobby_k:
   .as : .xl
+  lda pad_a
+  beq rm_lobby_kb
+  jsl @rn_cana
+  bcc rm_lobby_kb
+  lda #WQ_GBL_MODE_RSTART
+  jsr rm_try
+  bcc rm_lobby_kf
+  lda #$01
+  sta !RN_GO
+  bra rm_lobby_ka
+rm_lobby_kf:
+  .as : .xl
+  jsl @rn_startfail
+rm_lobby_ka:
+  .as : .xl
+  lda !RN_LH
+  jsr rm_geom
+  stz !RM_DRAWN
+  jmp rm_lobby_l
+rm_lobby_kb:
+  .as : .xl
   lda pad_b
   beq rm_lobby_ky
   lda !RM_ST
@@ -2098,7 +2170,7 @@ rm_lobby_shut:
 ; rm_lob_close: the lobby's window shut, and the screen lit again if the lobby put it out
 rm_lob_close:
   .as : .xl
-  lda #RM_LOBH
+  lda !RN_LH
   jsr rm_win_close
   ; fall through
 
@@ -2175,6 +2247,10 @@ rm_take:
   ldx #!LROOM
   ldy #!RM_COPY
   mvn $7e, $ff
+  lda #LR_NN_MAX*LR_NN_ENT-1
+  ldx #!LROOM+LR_NNAMES
+  ldy #!RN_NAMESN
+  mvn $fc, $ff
   plb
   lda !RM_COPY+LR_MAGIC
   cmp #$524c                ; 'L','R'
@@ -2268,6 +2344,23 @@ rm_facts_exp:
   lda !RM_COPY+LR_EXPIRES
   sta !RM_EXP
   sep #$20 : .as
+  jsl @rn_facts
+  rts
+
+rm_relines:
+  .as : .xl
+  jsl @rn_lines
+  cmp !RN_LH
+  beq rm_relines_o
+  pha
+  lda !RN_LH
+  jsr rm_win_close
+  pla
+  sta !RN_LH
+  ldx !RM_KD+RMK_TITLE
+  jsr rm_win_open
+rm_relines_o:
+  .as : .xl
   rts
 
 ; ======================================================================
@@ -2286,6 +2379,11 @@ rm_draw:
   .as : .xl
   lda #$01
   sta !RM_DRAWN
+  jsl @rn_draw
+  bcc rm_draw_2
+  rts
+rm_draw_2:
+  .as : .xl
   lda !RM_COPY+LR_CODE
   bne rm_draw_code
   lda #$00

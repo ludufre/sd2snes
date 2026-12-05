@@ -1,0 +1,990 @@
+; ======================================================================
+;  The lobby of 3 to 5 players.
+.link page $c5
+#include "memmap.i65"
+; memmap.i65 re-asserts '.link page $c0' on include; re-declare $c5 AFTER it.
+.link page $c5
+
+/* lockstep with room.a65, link.a65 and wifi.a65 */
+#define LK_PAL      C4_SCR+103  /* the palette of the next line cl_put prints */
+#define CLW_TW      48          /* a window line's columns */
+#define RMK_KIND    0
+#define RM_PICK     RM_VARS+1
+#define RM_MODE     RM_VARS+2
+#define RM_ST       RM_VARS+6
+#define WF_ANS      $7E9A00     /* wifi.a65: the answer's copy */
+#define WF_RES      $7E9C86     /* ... and its result */
+#define WFR_OK      0
+#define WFR_CANCEL  3
+#define RM_WHERE    RM_VARS+0
+#define RM_PBAK     RM_VARS+39
+#define RN_ROW1     4                   /* the submenu's rows in RM_TAB (rn_rows) */
+#define RN_ROW2     4+MENU_ENTRY_SIZE
+#define RN_ROWJ     4+2*MENU_ENTRY_SIZE
+#define RN_KV3      4+3*MENU_ENTRY_SIZE+1    /* the Connection row's values in the table of 3 rows (room.a65 RM_T_KV) */
+#define RN_KV4      4+4*MENU_ENTRY_SIZE+1    /* ... of 4 */
+#define RN_RTEXT    1                   /* a row's text (3 B), its handler (3 B, the address - 1), its description */
+#define RN_RFUNC    4
+#define RN_RVALS    4                   /* a value row's: its value table (3 B) */
+#define RM_PEERON   RM_VARS+7
+#define RM_EXP      RM_VARS+16
+#define RM_LOBH     7           /* room.a65's own lobby */
+#define RN_LOBH     10          /* this one */
+#define RN_SMAX     5           /* the most seats a lobby has (LR_NN_MAX + this console) */
+#define RN_NAMECAP  14          /* a name's characters in LR_NNAMES */
+#define RN_LOOKMAX  1080
+#define RN_COLS     20          /* a seat's line is padded to this, so the centred lines start together */
+
+rn_isn:
+  .as : .xl
+  pha
+  lda !RM_KD+RMK_KIND
+  cmp #WQ_RM_KIND_LINKPLAY
+  bne rnin_no
+  lda !RM_COPY+LR_KIND
+  cmp #WQ_RM_KIND_LINKPLAY
+  bne rnin_no
+  lda !RM_COPY+LR_HCAPS2
+  and #LR_HC2_SEATS
+  beq rnin_no
+  lda !RM_COPY+LR_NSEATS
+  cmp #$03
+  bcc rnin_no
+  cmp #RN_SMAX+1
+  bcs rnin_no
+  pla
+  sec
+  rts
+rnin_no:
+  .as : .xl
+  pla
+  clc
+  rts
+
+; rn_bit: A = 1 << A (0 for 8 or more).  X kept.
+rn_bit:
+  .as : .xl
+  cmp #$08
+  bcs rnb_0
+  phx
+  rep #$20 : .al
+  and #$00ff
+  tax
+  sep #$20 : .as
+  lda @rn_bits, x
+  plx
+  rts
+rnb_0:
+  .as : .xl
+  lda #$00
+  rts
+rn_bits:
+  .byt $01, $02, $04, $08, $10, $20, $40, $80
+
+; ----------------------------------------------------------------------
+rn_lines:
+  .as : .xl
+  jsr rn_isn
+  lda #RM_LOBH
+  bcc rnl_o
+  lda #RN_LOBH
+rnl_o:
+  .as : .xl
+  rtl
+
+rn_facts:
+  .as : .xl
+  jsr rn_isn
+  bcc rnf_o
+  lda !RM_ST
+  cmp #WQ_RM_ST_STARTING
+  beq rnf_o
+  stz !RM_PEERON
+  lda !RM_COPY+LR_SEAT
+  jsr rn_bit
+  eor #$ff
+  and !RM_COPY+LR_NSEATED
+  beq rnf_o
+  lda #$01
+  sta !RM_PEERON
+rnf_o:
+  .as : .xl
+  rtl
+
+rn_cana:
+  .as : .xl
+  jsr rn_isn
+  bcc rnca_no
+  lda !RM_ST
+  cmp #WQ_GBL_ST_WAIT
+  bne rnca_no
+  lda !RN_GO
+  cmp #$01
+  beq rnca_no
+  lda !RM_COPY+LR_NFLAGS
+  and #LR_NF_MASTER+LR_NF_CANSTART+LR_NF_STARTED
+  cmp #LR_NF_MASTER+LR_NF_CANSTART
+  bne rnca_no
+  sec
+  rtl
+rnca_no:
+  .as : .xl
+  clc
+  rtl
+
+rn_rstr:
+  .as : .xl
+  cmp #WQ_RM_R_MASTERLEFT
+  bcc rnr_no
+  cmp #WQ_RM_R_TIMEOUT+1
+  bcs rnr_no
+  pha
+  sec
+  sbc #WQ_RM_R_MASTERLEFT
+  rep #$20 : .al
+  and #$00ff
+  asl
+  tax
+  lda @rn_t_reasons, x
+  tax
+  sep #$20 : .as
+  jsr px_str
+  pla
+  sec
+  rtl
+rnr_no:
+  .as : .xl
+  clc
+  rtl
+rn_t_reasons:
+  .word !text_lk5_rm42
+  .word !text_lk5_rm43
+  .word !text_lk5_rm44
+  .word !text_lk5_rm45
+  .word !text_lk5_rm46      ; WQ_RM_R_TIMEOUT: any Link Play room, not only a lobby (the pool had the room)
+
+; ----------------------------------------------------------------------
+rn_draw:
+  .as : .xl
+  jsr rn_isn
+  bcs rnd_go
+  rtl
+rnd_go:
+  .as : .xl
+  jsr rn_new
+  lda !RM_COPY+LR_CODE
+  bne rnd_code
+  lda #$00
+  jsl @rm4_blank
+  bra rnd_st
+rnd_code:
+  .as : .xl
+  ldx #!text_link_rm_code
+  jsr rn_l4
+  lda #$20
+  jsr rn_ch
+  ldy #$0000
+rnd_cl:
+  .as : .xl
+  lda !RM_COPY+LR_CODE, y
+  beq rnd_ce
+  lda #$20
+  jsr rn_ch
+  lda !RM_COPY+LR_CODE, y
+  jsr rn_chp
+  iny
+  cpy #WQ_GBL_CODE_LEN-1
+  bcc rnd_cl
+rnd_ce:
+  .as : .xl
+  lda #$02                  ; green
+  sta !LK_PAL
+  lda #$00
+  jsr rn_put
+rnd_st:
+  .as : .xl
+  jsr rn_new
+  jsr rn_state
+  lda #$01
+  jsr rn_put
+  jsr rn_new
+  ldx #!text_lk5_players
+  jsr rn_l5
+  lda #$20
+  jsr rn_ch
+  jsr rn_taken
+  ldx #$0000
+rnd_cnt:
+  .as : .xl
+  lsr
+  bcc rnd_cn0
+  inx
+rnd_cn0:
+  .as : .xl
+  cmp #$00
+  bne rnd_cnt
+  txa
+  clc
+  adc #$30
+  jsr rn_ch
+  lda #$2f                  ; '/'
+  jsr rn_ch
+  lda !RM_COPY+LR_NSEATS
+  clc
+  adc #$30
+  jsr rn_ch
+  lda #$02
+  jsr rn_put
+  jsr rn_taken
+  sta !RN_TK
+  stz !RN_K
+rnd_seat:
+  .as : .xl
+  jsr rn_seat
+  inc !RN_K
+  lda !RN_K
+  cmp #RN_SMAX
+  bcc rnd_seat
+  jsr rn_path
+  lda !RM_ST
+  cmp #WQ_RM_ST_STARTING
+  bne rnd_keys
+  lda #RN_LOBH-1
+  jsl @rm4_blank
+  bra rnd_out
+rnd_keys:
+  .as : .xl
+  jsr rn_new
+  jsl @rn_cana
+  bcc rnd_kb
+  ldx #!text_lk5_k_ns
+  jsr rn_l5
+  bra rnd_kp
+rnd_kb:
+  .as : .xl
+  ldx #!text_link_rm_k_lp
+  jsr rn_l4
+rnd_kp:
+  .as : .xl
+  lda #RN_LOBH-1
+  jsr rn_put
+rnd_out:
+  .as : .xl
+  sec
+  rtl
+
+rn_state:
+  .as : .xl
+  ldx #!text_link_rm_go
+  lda !RM_ST
+  cmp #WQ_RM_ST_STARTING
+  beq rns_4
+  lda !RM_COPY+LR_NFLAGS
+  and #LR_NF_STARTED
+  beq rns_lobby
+  lda !RM_COPY+LR_PHASE
+  cmp #10
+  beq rns_4
+  ldx #!text_link_rm_conn
+  cmp #7
+  bcc rns_4
+  cmp #10
+  bcs rns_4
+  ldx #!text_link_rm_meas
+rns_4:
+  .as : .xl
+  jmp rn_l4
+rns_lobby:
+  .as : .xl
+  ldx #!text_lk5_nwait
+  lda !RM_COPY+LR_NFLAGS
+  and #LR_NF_MASTER
+  bne rns_5
+  ldx #!text_lk5_nhost
+rns_5:
+  .as : .xl
+  jmp rn_l5
+
+; rn_seat: the line of seat RN_K (line 3 + RN_K): "N  You" (green), "N  name", "N  -" for a free
+; seat, blank past the game's seats.
+rn_seat:
+  .as : .xl
+  lda !RN_K
+  cmp !RM_COPY+LR_NSEATS
+  bcc rnse_on
+  clc
+  adc #$03
+  jsl @rm4_blank
+  rts
+rnse_on:
+  .as : .xl
+  jsr rn_new
+  lda !RN_K
+  clc
+  adc #$31
+  jsr rn_ch
+  lda #$20
+  jsr rn_ch
+  lda #$20
+  jsr rn_ch
+  lda !RN_K
+  jsr rn_bit
+  and !RN_TK
+  bne rnse_in
+  lda #$2d
+  jsr rn_ch
+  bra rnse_pad
+rnse_in:
+  .as : .xl
+  lda !RN_K
+  cmp !RM_COPY+LR_SEAT
+  bne rnse_other
+  ldx #!text_lk5_you
+  jsr rn_l5
+  lda #$02
+  sta !RN_T
+  bra rnse_pad
+rnse_other:
+  .as : .xl
+  jsr rn_name
+rnse_pad:
+  .as : .xl
+  lda !RN_LEN
+  cmp #RN_COLS
+  bcs rnse_put
+  lda #$20
+  jsr rn_ch
+  bra rnse_pad
+rnse_put:
+  .as : .xl
+  lda !RN_T
+  sta !LK_PAL
+  lda !RN_K
+  clc
+  adc #$03
+  jmp rn_put
+
+rn_taken:
+  .as : .xl
+  lda !RM_COPY+LR_NPRES
+  beq rnt_l
+  and !RM_COPY+LR_NSEATED
+  rts
+rnt_l:
+  .as : .xl
+  lda !RM_COPY+LR_NSEATED
+  rts
+
+rn_name:
+  .as : .xl
+  ldx #$0000
+rnn_find:
+  .as : .xl
+  lda @RN_NAMES+LR_NN_PLACE, x
+  cmp !RN_K
+  beq rnn_hit
+  rep #$20 : .al
+  txa
+  clc
+  adc #LR_NN_ENT
+  tax
+  sep #$20 : .as
+  cpx #LR_NN_MAX*LR_NN_ENT
+  bcc rnn_find
+  rts
+rnn_hit:
+  .as : .xl
+  ldy #RN_NAMECAP
+rnn_l:
+  .as : .xl
+  lda @RN_NAMES+LR_NN_NAME, x
+  beq rnn_o
+  jsr rn_chp
+  inx
+  dey
+  bne rnn_l
+rnn_o:
+  .as : .xl
+  rts
+
+; rn_path: line 8.  The path and the round trip once the Link has a path (room.a65 rm_draw's line
+; 4, through the server in yellow)
+rn_path:
+  .as : .xl
+  jsr rn_new
+  lda !RM_COPY+LR_PATHK
+  beq rnp_exp
+  cmp #WQ_RM_PATH_RELAY+1
+  bcs rnp_blank
+  ldx #!text_link_rm_path
+  jsr rn_l4
+  lda #$20
+  jsr rn_ch
+  ldx #!text_link_rm_pl
+  lda !RM_COPY+LR_PATHK
+  cmp #WQ_RM_PATH_LAN
+  beq rnp_k
+  ldx #!text_link_rm_pd
+  cmp #WQ_RM_PATH_WAN
+  beq rnp_k
+  ldx #!text_link_rm_pr
+  lda #$01
+  sta !RN_T
+rnp_k:
+  .as : .xl
+  jsr rn_l4
+  rep #$20 : .al
+  lda !RM_COPY+LR_RTT
+  sta !RN_NUM
+  sep #$20 : .as
+  beq rnp_put
+  lda #$20
+  jsr rn_ch
+  lda #$20
+  jsr rn_ch
+  lda !RM_COPY+LR_PATHK
+  cmp #WQ_RM_PATH_RELAY
+  beq rnp_ms
+  ldx #!text_link_rm_rtt
+  jsr rn_l4
+  lda #$20
+  jsr rn_ch
+rnp_ms:
+  .as : .xl
+  jsr rn_dec
+  ldx #!text_link_rm_ms
+  jsr rn_l4
+rnp_put:
+  .as : .xl
+  lda !RN_T
+  sta !LK_PAL
+  lda #$08
+  jmp rn_put
+rnp_exp:
+  .as : .xl
+  lda !RM_ST
+  cmp #WQ_GBL_ST_WAIT
+  bne rnp_blank
+  lda !RM_COPY+LR_NFLAGS
+  and #LR_NF_STARTED
+  bne rnp_blank
+  rep #$20 : .al
+  lda !RM_EXP
+  sta !RN_NUM
+  sep #$20 : .as
+  beq rnp_blank
+  ldx #!text_link_rm_exp
+  jsr rn_l4
+  lda #$20
+  jsr rn_ch
+  jsr rn_mmss
+  lda #$08
+  jmp rn_put
+rnp_blank:
+  .as : .xl
+  lda #$08
+  jsl @rm4_blank
+  rts
+
+rn_new:
+  .as : .xl
+  stz !RN_LEN
+  stz !RN_T
+  lda #$00
+  sta !RM_LINE
+  rts
+rn_l4:
+  .as : .xl
+  jsl @px4_str
+  bra rn_cat
+rn_l5:
+  .as : .xl
+  jsr px_str
+rn_cat:
+  .as : .xl
+  rep #$20 : .al
+  lda print_src
+  sta print_ptr
+  sep #$20 : .as
+  lda print_bank
+  sta print_ptr+2
+  ldy #$0000
+rnc_l:
+  .as : .xl
+  lda [print_ptr], y
+  cmp #$02                  ; 0 and 1 end a string
+  bcc rnc_o
+  jsr rn_ch
+  iny
+  cpy #CLW_TW
+  bcc rnc_l
+rnc_o:
+  .as : .xl
+  rts
+rn_chp:
+  .as : .xl
+  cmp #$20
+  bcc rnch_q
+  cmp #$f1
+  bcc rn_ch
+rnch_q:
+  .as : .xl
+  lda #$3f
+rn_ch:
+  .as : .xl
+  phx
+  pha
+  lda !RN_LEN
+  cmp #CLW_TW
+  bcs rnch_full
+  rep #$20 : .al
+  and #$00ff
+  tax
+  sep #$20 : .as
+  pla
+  sta !RM_LINE, x
+  lda #$00
+  sta !RM_LINE+1, x
+  inc !RN_LEN
+  plx
+  rts
+rnch_full:
+  .as : .xl
+  pla
+  plx
+  rts
+rn_put:
+  .as : .xl
+  jsl @rm4_put
+  rts
+
+; rn_dec: RN_NUM (16 bits) appended in decimal, no leading zeros.  RN_NUM is used up.
+rn_dec:
+  .as : .xl
+  stz !RN_T2
+  rep #$20 : .al
+  lda #10000
+  jsr rn_dig
+  .al
+  lda #1000
+  jsr rn_dig
+  .al
+  lda #100
+  jsr rn_dig
+  .al
+  lda #10
+  jsr rn_dig
+  .al
+  sep #$20 : .as
+  lda !RN_NUM
+  clc
+  adc #$30
+  jmp rn_ch
+; rn_dig: the digit of the power of ten A (16 bits).  .al in and out.
+rn_dig:
+  .al : .xl
+  sta !RN_DV
+  ldy #$0030
+rnd_s:
+  .al : .xl
+  lda !RN_NUM
+  cmp !RN_DV
+  bcc rnd_e
+  sbc !RN_DV
+  sta !RN_NUM
+  iny
+  bra rnd_s
+rnd_e:
+  .al : .xl
+  sep #$20 : .as
+  tya
+  cmp #$30
+  bne rnd_p
+  bit !RN_T2                ; a zero before any digit: not shown
+  bpl rnd_z
+rnd_p:
+  .as : .xl
+  jsr rn_ch
+  lda #$80
+  sta !RN_T2
+rnd_z:
+  .as : .xl
+  rep #$20 : .al
+  rts
+
+; rn_mmss: RN_NUM seconds appended as M:SS
+rn_mmss:
+  .as : .xl
+  rep #$20 : .al
+  lda !RN_NUM
+  ldy #$0000
+rnm_m:
+  .al : .xl
+  cmp #60
+  bcc rnm_s
+  sbc #60
+  iny
+  bra rnm_m
+rnm_s:
+  .al : .xl
+  pha
+  sty !RN_NUM
+  sep #$20 : .as
+  jsr rn_dec
+  lda #$3a                  ; ':'
+  jsr rn_ch
+  rep #$20 : .al
+  pla
+  sep #$20 : .as
+  ldy #$0000
+rnm_t:
+  .as : .xl
+  cmp #10
+  bcc rnm_u
+  sbc #10
+  iny
+  bra rnm_t
+rnm_u:
+  .as : .xl
+  pha
+  tya
+  clc
+  adc #$30
+  jsr rn_ch
+  pla
+  clc
+  adc #$30
+  jmp rn_ch
+
+rn_prep:
+  .as : .xl
+  stz !RN_S
+  stz !RN_GOT
+  stz !RN_QUIET
+  lda !RM_KD+RMK_KIND
+  cmp #WQ_RM_KIND_LINKPLAY
+  bne rnp_go
+  lda @LROOM+LR_HCAPS2
+  and #LR_HC2_SEATS
+  beq rnp_go
+  lda @LROOM+LR_FLAGS
+  and #LR_F_PAIRED
+  beq rnp_go
+  lda !RM_BYCRC
+  cmp #$01
+  beq rnp_crc
+  lda #$01
+  sta !RN_QUIET
+  jsl @rm4_game
+  bcs rnp_crc
+  lda !RN_QUIET
+  stz !RN_QUIET
+  cmp #$02
+  beq rnp_go
+  clc                       ; B
+  rtl
+rnp_crc:
+  .as : .xl
+  stz !RN_QUIET
+  lda #$01
+  sta !RN_GOT
+  lda !RM_BYCRC
+  sta !RN_GOTID
+  lda !RM_WHERE
+  sta !RN_GOTID+1
+  ldx #$0007
+rnp_id:
+  .as : .xl
+  lda !RM_PBAK, x
+  sta !RN_GOTID+2, x
+  dex
+  bpl rnp_id
+  jsr rn_look               ; A = WFR_*: only B stops
+  cmp #WFR_CANCEL
+  beq rnp_b
+  cmp #WFR_OK
+  bne rnp_go
+  lda !WF_RES
+  bne rnp_go
+  lda !WF_ANS+WQ_A_GBL_MAGIC
+  cmp #$4c                  ; 'L'
+  bne rnp_go
+  lda !WF_ANS+WQ_A_RM_KIND
+  cmp #WQ_RM_KIND_LINKPLAY
+  bne rnp_go
+  lda !WF_ANS+WQ_A_RM_GSEATS
+  cmp #$03
+  bcc rnp_go
+  cmp #RN_SMAX+1
+  bcs rnp_go
+  sta !RN_S
+rnp_go:
+  .as : .xl
+  sec
+  rtl
+rnp_b:
+  .as : .xl
+  stz !RN_GOT
+  clc
+  rtl
+
+rn_gotok:
+  .as : .xl
+  lda !RN_GOT
+  cmp #$01
+  bne rngo_no
+  lda !RM_KD+RMK_KIND
+  cmp #WQ_RM_KIND_LINKPLAY
+  bne rngo_no
+  lda !RN_GOTID
+  cmp !RM_BYCRC
+  bne rngo_no
+  lda !RN_GOTID+1
+  cmp !RM_WHERE
+  bne rngo_no
+  ldx #$0007
+rngo_l:
+  .as : .xl
+  lda !RN_GOTID+2, x
+  cmp !RM_PBAK, x
+  bne rngo_no
+  dex
+  bpl rngo_l
+  sec
+  rtl
+rngo_no:
+  .as : .xl
+  clc
+  rtl
+
+rn_rows:
+  .as : .xl
+  lda !RN_S
+  bne rnr_4
+  rtl
+rnr_4:
+  .as : .xl
+  rep #$20 : .al
+  ldx #RN_KV3+16
+rnr_kv:
+  .al : .xl
+  sep #$20 : .as
+  lda !RM_TAB, x
+  sta !RM_TAB+RN_KV4-RN_KV3, x
+  rep #$20 : .al
+  dex
+  cpx #RN_KV3
+  bcs rnr_kv
+  ldx #RN_KV3-1
+rnr_mv:
+  .al : .xl
+  sep #$20 : .as
+  lda !RM_TAB, x
+  sta !RM_TAB+MENU_ENTRY_SIZE, x
+  rep #$20 : .al
+  dex
+  cpx #RN_ROW2
+  bcs rnr_mv
+  ldx #MENU_ENTRY_SIZE-1
+rnr_cp:
+  .al : .xl
+  sep #$20 : .as
+  lda !RM_TAB+RN_ROW1, x
+  sta !RM_TAB+RN_ROW2, x
+  rep #$20 : .al
+  dex
+  bpl rnr_cp
+  lda #!rn_pk_lobby-1
+  sta !RM_TAB+RN_ROW2+RN_RFUNC
+  lda #!RN_TXTS
+  sta !RM_TAB+RN_ROW2+RN_RTEXT
+  lda #!RM_TAB+RN_KV4
+  sta !RM_TAB+RN_ROWJ+MENU_ENTRY_SIZE+RN_RVALS
+  sep #$20 : .as
+  lda #^rn_pk_lobby
+  sta !RM_TAB+RN_ROW2+RN_RFUNC+2
+  lda #^RN_TXTS
+  sta !RM_TAB+RN_ROW2+RN_RTEXT+2
+  ldx #!text_lk5_mk2
+  jsr px_str
+  rep #$20 : .al
+  lda print_src
+  sta !RM_TAB+RN_ROW1+RN_RTEXT
+  sep #$20 : .as
+  lda print_bank
+  sta !RM_TAB+RN_ROW1+RN_RTEXT+2
+  ldx #!text_lk5_mkn
+  jsr px_str
+  rep #$20 : .al
+  lda print_src
+  sta print_ptr
+  sep #$20 : .as
+  lda print_bank
+  sta print_ptr+2
+  ldy #$0000
+rnr_t:
+  .as : .xl
+  lda [print_ptr], y
+  cmp #$fa
+  bcc rnr_t1
+  tyx
+  sta @RN_TXTS, x
+  iny
+  lda [print_ptr], y
+  bra rnr_tc
+rnr_t1:
+  .as : .xl
+  cmp #$23                  ; '#'
+  bne rnr_tc
+  lda !RN_S
+  clc
+  adc #$30
+rnr_tc:
+  .as : .xl
+  tyx
+  sta @RN_TXTS, x
+  cmp #$00
+  beq rnr_o
+  iny
+  cpy #47
+  bcc rnr_t
+  lda #$00
+  tyx
+  sta @RN_TXTS, x
+rnr_o:
+  .as : .xl
+  rtl
+
+; rn_pk_lobby: the row "Create a room for up to S" (MTYPE_FUNC_CLOSE, as room.a65 rm_pk_create): RM_PICK 3
+rn_pk_lobby:
+  php
+  sep #$20 : .as
+  lda #$03
+  sta @RM_PICK
+  plp
+  rtl
+
+rn_rflags:
+  .as : .xl
+  sta !RN_T
+  lda !RM_KD+RMK_KIND
+  cmp #WQ_RM_KIND_LINKPLAY
+  bne rnf2_o
+  lda #WQ_RM_RF_NMENU
+  ora !RN_T
+  sta !RN_T
+  lda !RM_MODE
+  cmp #WQ_GBL_MODE_RHOST
+  bne rnf2_o
+  lda !RM_PICK
+  cmp #$03
+  bne rnf2_o
+  lda #WQ_RM_RF_LOBBY
+  ora !RN_T
+  sta !RN_T
+rnf2_o:
+  .as : .xl
+  lda !RN_T
+  rtl
+
+rn_startfail:
+  .as : .xl
+  cmp #$00
+  beq rnsf_o
+  pha
+  lda !WF_ANS+WQ_A_GBL_MAGIC
+  cmp #$4c                  ; 'L'
+  bne rnsf_pop
+  lda !WF_ANS+WQ_A_RM_KIND
+  cmp #WQ_RM_KIND_LINKPLAY
+  bne rnsf_pop
+  lda !WF_ANS+WQ_A_GBL_STATE
+  cmp #WQ_GBL_ST_ERROR
+  beq rnsf_quiet
+  cmp #WQ_RM_ST_ENDED
+  beq rnsf_quiet
+rnsf_pop:
+  .as : .xl
+  pla
+  jsl @px4_reason
+  rtl
+rnsf_quiet:
+  .as : .xl
+  pla
+rnsf_o:
+  .as : .xl
+  rtl
+
+; rn_commit (room.a65 rm_lobby_mine, a publication with a new LR_GEN taken): the names rm_take copied with it become the
+; ones the lobby draws.
+rn_commit:
+  .as : .xl
+  phb
+  rep #$30 : .al : .xl
+  lda #LR_NN_MAX*LR_NN_ENT-1
+  ldx #!RN_NAMESN
+  ldy #!RN_NAMES
+  mvn $fc, $fc
+  sep #$20 : .as
+  plb
+  rtl
+
+rn_look:
+  .as : .xl
+  lda #WQ_GBL_MODE_RGAME
+  sta !RM_MODE
+  jsr rn_wipe
+  lda #WQ_GBL_MODE_RGAME
+  sta @WIFI_BLK+WQ_REQ_GBL_MODE
+  lda !RM_KD+RMK_KIND
+  sta @WIFI_BLK+WQ_REQ_RM_KIND
+  lda @LROOM+LR_POLICY
+  sta @WIFI_BLK+WQ_REQ_RM_POLICY
+  ldx #$0008
+rnl2_crc:
+  .as : .xl
+  lda !RM_CRC, x
+  sta @WIFI_BLK+WQ_REQ_RM_CRC, x
+  dex
+  bpl rnl2_crc
+  lda !RM_BYCRC
+  cmp #$01
+  bne rnl2_p
+  lda #WQ_RM_RF_BYCRC
+  bra rnl2_f
+rnl2_p:
+  .as : .xl
+  lda #WQ_RM_RF_PATH
+rnl2_f:
+  .as : .xl
+  jsl @rn_rflags
+  sta @WIFI_BLK+WQ_REQ_RM_FLAGS
+  ldx #!text_ra_asking
+  jsl @px4_str
+  rep #$20 : .al
+  lda print_src
+  sta !FMX_PRE
+  sep #$20 : .as
+  lda print_bank
+  sta !FMX_PRE+2
+  ldy #RN_LOOKMAX
+  lda #WIFI_OP_ROOM_SET
+  jsl @wf_ask_far
+  pha
+  jsl @fmf_env
+  .as : .xl
+  jsr rn_wipe
+  pla
+  rts
+
+; rn_wipe: the request's payload zeroed (link.a65 ra_wipe)
+rn_wipe:
+  .as : .xl
+  ldx #WQ_REQ_LEN-1
+  lda #$00
+rnw_l:
+  .as : .xl
+  sta @WIFI_BLK+WQ_REQ, x
+  dex
+  bpl rnw_l
+  rts

@@ -229,7 +229,7 @@
 #define C4X_STRT                    $7ED3EC    /* word: c4_str's own scratch (link.a65) */
 #define C4_SCR                      $7ED3F0    /* scratch of bank $C4's code, up to $7ED6FF (link.a65 uses +0..+507 and +640..+783, LK_NATD; +512..+639 are RM_COPY, RM_KD, RM_CODE and RM_CRC, below) */
 #define LINK_TAB                    $7ED700    /* 512 B: the Link submenu (4 + 11 x 23 + 1 = 258 B: Wi-Fi, RetroAchievements, the LED (or the LED submenu, with the legend), the cloud account, Radio, Satellaview, Link Play, the clock, the firmware updates, Restart the Link: 10 today; fwdl.a65 fwr_end stops at 11 rows) */
-#define RM_TAB                      $7ED900    /* 96 B: the online room's submenu (room.a65: 4 + 3 x 23 + 1 = 74 B: Create, Join, Connection) and, at +74, the Connection row's value table (3 x 5 + 2 = 17 B); $7ED960-$7ED97E is free */
+#define RM_TAB                      $7ED900    /* 114 B: the online room's submenu (room.a65: 4 + 3 x 23 + 1 = 74 B: Create, Join, Connection) and, at +74, the Connection row's value table (3 x 5 + 2 = 17 B); a game with seats' (roomn.a65 rn_rows: 4 + 4 x 23 + 1 = 97 B: Create for 2, Create for up to S, Join, Connection) with that value table at +97; $7ED972-$7ED97E is free */
 #define NET_ICON                    $7ED97F    /* 1 = the internet icon is on the statusbar (wifi.a65 net_icon); it sat at $7ED800 until LINK_TAB took 11 rows */
 /* Settings > Link > Satellaview (link.a65): its table, the source list, the rows' texts and the schedule */
 #define SV_TAB                      $7ED980    /* 160 B: the submenu (4 + 6 x 23 + 1 = 143 B) */
@@ -245,7 +245,27 @@
    written within a screen, so apart from WF_* (FMX_TAB2's room, which the file manager fills) */
 #define WF_BOX                      $7EDAD8    /* 1 = the wait box is up */
 #define WF_HOLD                     $7EDAD9    /* 1 = it stays up from one request to the next (a list asked a page at a time) */
-/* $7EDADA-$7EDAFF: free */
+/* $7EDADA-$7EDAE9: the lobby of 3 to 5 players (roomn.a65, bank $C5; room.a65's RM_VARS is full) */
+#define RN_VARS                     $7EDADA    /* 16 B: the state (roomn.a65 RN_*) */
+#define RN_LH                       $7EDADA    /* RN_VARS+0: the lines the room's window was opened with (room.a65 RM_LOBH, roomn.a65 RN_LOBH) */
+#define RN_GO                       $7EDADB    /* RN_VARS+1: 1 = this lobby's start was taken (A starts nothing more) */
+#define RN_LEN                      $7EDADC    /* RN_VARS+2: the length of the line being composed in RM_LINE */
+#define RN_T                        $7EDADD    /* RN_VARS+3: scratch: the line's palette */
+#define RN_T2                       $7EDADE    /* RN_VARS+4: scratch: rn_dec's "a digit was shown" */
+#define RN_K                        $7EDADF    /* RN_VARS+5: the seat being drawn */
+#define RN_NUM                      $7EDAE0    /* RN_VARS+6: word, rn_dec's number */
+#define RN_DV                       $7EDAE2    /* RN_VARS+8: word, rn_dig's power of ten */
+#define RN_S                        $7EDAE4    /* RN_VARS+10: the seats of the game the room submenu is for (WQ_GBL_MODE_RGAME); 0 = a game of two, or not asked */
+#define RN_GOT                      $7EDAE5    /* RN_VARS+11: 1 = the game's CRC32 is in RM_CRC already (rn_prep): Create / Join do not ask it again */
+#define RN_TK                       $7EDAE7    /* RN_VARS+13: the places drawn as taken (roomn.a65 rn_taken) */
+#define RN_QUIET                    $7EDAE8    /* RN_VARS+14: 1 = room.a65 rm_game says nothing of a failure (rn_prep), and writes 2 when it failed */
+#define RN_GOTID                    $7EDAEA    /* 10 B: the game RN_GOT is for: RM_BYCRC, RM_WHERE and RM_PBAK as rn_prep took them (roomn.a65 rn_gotok) */
+/* $7EDAF4-$7EDAFF: free */
+/* bank $FC (the trainer's snapshot of WRAM $7F, idle in the menu: within SRAM_PXMENU_ADDR's reservation in src/memmap.h,
+   beside PXM_* and below RDK_BUF; none of those screens is open with an online room's): the lobby of 3 to 5 */
+#define RN_NAMES                    $FC0400    /* 64 B: the names of the publication the lobby drew (roomn.a65 rn_commit, when LR_GEN moved) */
+#define RN_NAMESN                   $FC0440    /* 64 B: LROOM's LR_NNAMES as room.a65 rm_take copied them last, with the host's part, by one LR_GEN */
+#define RN_TXTS                     $FC0480    /* 48 B: the submenu's row "Create a room for up to S", S put in */
 #define SV_PNAME                    $7EDB00    /* 9 x 24 B: the list's names, "* " in front of the chosen one */
 #define SV_SRCKV                    $7EDBE0    /* 52 B: the Source row's values: one a transmission, the card's, maybe "?" (10 x 5 + 2) */
 #define SV_STKV                     $7EDC14    /* 12 B: the Status row's values, Offline / Online */
@@ -1328,6 +1348,8 @@
 #define WQ_GBL_MODE_LCONN           2
 #define WQ_GBL_MODE_RHOST           3
 #define WQ_GBL_MODE_RJOIN           4
+#define WQ_GBL_MODE_RSTART          5    /* Link Play kind only: the master starts the lobby in force (a Link with LR_HC2_SEATS) */
+#define WQ_GBL_MODE_RGAME           6    /* Link Play kind only: the seats of the game of WQ_REQ_RM_CRC (WQ_A_RM_GSEATS; a Link with LR_HC2_SEATS) */
 #define WQ_GBL_ST_OFF               0
 #define WQ_GBL_ST_IDLE              1
 #define WQ_GBL_ST_WAIT              2
@@ -1576,8 +1598,24 @@
 #define LR_LEDLVL                   87   /* with LR_HC2_LEDBRIGHT: the LED brightness level, 1..WQ_LEDB_LEVELS; 0 = no LED driver */
 #define LR_HC2_FRIENDS              $01  /* LR_HCAPS2: reserved for the friends list (not yet) */
 #define LR_HC2_LEDBRIGHT            $02  /* LR_HCAPS2: the Link answers WIFI_OP_LED_BRIGHT and keeps LR_LEDLVL */
+#define LR_HC2_SEATS                $04  /* LR_HCAPS2: the Link keeps lobbies of 3 to 5 players (LR_N*, WQ_GBL_MODE_RSTART) */
+#define LR_NSEATS                   88   /* the lobby's seats (3..5); 0 = a room of two, or none (src/netblk.h "Rooms of 3 to 5 players") */
+#define LR_NSEATED                  89   /* the places taken, bit k = place k */
+#define LR_NPRES                    90   /* the session's players as the master fixed them; 0 before the start */
+#define LR_NFLAGS                   91   /* LR_NF_* */
+#define LR_NCUT                     92   /* the players cut from the session, at its end */
+#define LR_NF_MASTER                $01  /* LR_NFLAGS: this console created the room (place 0) */
+#define LR_NF_STARTED               $02  /* ... the cloud took the start */
+#define LR_NF_CANSTART              $04  /* ... the master may start: two or more in */
+#define LR_NF_FULL                  $08  /* ... all the seats are taken */
+#define LR_NNAMES                   384  /* the Link's: LR_NN_MAX entries of LR_NN_ENT B, the other places in the list's order; read only with LR_NSEATS nonzero */
+#define LR_NN_ENT                   16
+#define LR_NN_MAX                   4
+#define LR_NN_PLACE                 0    /* the entry's place, 0..4; LR_NN_EMPTY = no entry */
+#define LR_NN_NAME                  1    /* char[15] NUL, as LR_PEER */
+#define LR_NN_EMPTY                 $ff
 #define LR_RIXSEEN                  98   /* MENU: the LR_GEN of the last LR_RIX_WANT the browser opened the indexing screen for (fmres.a65 rx_idle_gate) */
-#define RM_BYCRC                    $7ED960 /* room.a65: 1 = the room is for the Link Play list's entry in RM_CRC (WQ_RM_RF_BYCRC, rm_h_bycrc); any other value = a file of the browser */
+#define RM_BYCRC                    $7EDAE6 /* RN_VARS+12, room.a65: 1 = the room is for the Link Play list's entry in RM_CRC (WQ_RM_RF_BYCRC, rm_h_bycrc); any other value = a file of the browser (it sat at $7ED960 until RM_TAB took 4 rows) */
 #define LR_HOST_LEN                 96   /* +0..+95: the Link's */
 #define LR_SEEN                     96   /* MENU: the LR_RES_GEN already shown */
 #define LR_POLICY                   97   /* MENU: WQ_RM_POL_*, the connection row's byte */
@@ -1898,6 +1936,10 @@
 #define WQ_REQ_RM_FLAGS             21   /* WQ_RM_RF_* */
 #define WQ_RM_RF_PATH               $01  /* LR_PATH names the file to start (Link Play; the link cable: a Game Boy file, LR_HC_GBBOOT) */
 #define WQ_RM_RF_BYCRC              $02  /* Link Play: the Link starts the file its ROM index has for WQ_REQ_RM_CRC (WQ_LPGF_CARD) */
+#define WQ_RM_RF_INVITE             $04  /* reserved: the friends' invitations (not yet) */
+#define WQ_RM_RF_NMENU              $08  /* Link Play: this menu shows the lobby of 3 to 5 players (set in every request) */
+#define WQ_RM_RF_LOBBY              $10  /* ... with WQ_RM_RF_NMENU, a create of a game with seats is a lobby (without it: a room of two) */
+#define WQ_A_RM_GSEATS              76   /* WQ_GBL_MODE_RGAME's answer: the game's seats (3..5), 0 = a game of two */
 #define WQ_RM_KIND_GBLINK           0
 #define WQ_RM_KIND_LINKPLAY         1
 #define WQ_RM_KIND_NONE             $ff
@@ -1947,7 +1989,13 @@
 #define WQ_RM_R_CARTFW              35   /* the cartridge's firmware (or a core file on its card) is too old for this game */
 #define WQ_RM_R_VIDEO               36   /* the two consoles have different video standards (PAL and NTSC) */
 #define WQ_RM_R_POLICY              37   /* the Link's policy turned the feature off, or wants an update (LPOLICY's text says which) */
-#define WQ_RM_R_LAST                37
+#define WQ_RM_R_FR_RSV38            38   /* 38..41 reserved: the friends' invitations (not yet) */
+#define WQ_RM_R_MASTERLEFT          42   /* a lobby: the player who created the room left, the session ended */
+#define WQ_RM_R_DROPPED             43   /* ... this console lost the connection and was cut from the session */
+#define WQ_RM_R_FEW                 44   /* ... a start with fewer than two players */
+#define WQ_RM_R_LATE                45   /* ... the session started without this console */
+#define WQ_RM_R_TIMEOUT             46   /* Link Play: the room did not open (or was not entered) in time, nothing failed */
+#define WQ_RM_R_LAST                46
 #define WQ_RM_R_UNKNOWN             255  /* = WQ_GBL_R_UNKNOWN: a reason the Link has no code for */
 /* $FF43F8..$FF43FF: RA_SFX (src/netblk.h), the RetroAchievements unlock sound's mailbox between the Link and
    the firmware; the menu never touches it.  Lockstep with SRAM_RA_SFX_ADDR in src/memmap.h (a reservation). */

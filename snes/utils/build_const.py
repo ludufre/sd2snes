@@ -474,7 +474,10 @@ def main():
     # text_px_* / mtext_px_* / mdesc_px_*: the cloud patches screens (patches.a65, bank $C5), with their
     # tables AND their pool in $C5 (const_lang_px.a65, after the bank's code): $C4 has no room for the
     # tables either.  Read through px_str (patches.a65), never from another bank.
-    PX_PREFIXES = ("text_px_", "mtext_px_", "mdesc_px_")
+    # text_lk5_*: strings of bank $C4's online room kept in this pool, the lobby of 3 to 5 players (roomn.a65,
+    # linked in $C5 after the cloud patches) and its reasons 42..45 (room.a65 rm_reason_c3 through rn_rstr):
+    # $C4 has no room for their tables.  Read through px_str, from roomn.a65 only.
+    PX_PREFIXES = ("text_px_", "mtext_px_", "mdesc_px_", "text_lk5_")
     # text_cvd_*: the saves screen's deletes from the cloud (savescv.a65, bank $C5: a copy of the restore's
     # list, all of a game's files), with their tables AND their pool in $C1 (const_lang_cv.a65): $C4 and $C5
     # have no room for them.  Read through cv_str (cvstr.a65, $C1, a far entry), never resolve_str.
@@ -590,6 +593,7 @@ def main():
                     # the reasons 35 and 36 (room.a65 rm_reason_c3), bank $C3's pool: the same
                     # 48-column popup / lobby line as text_link_rm_ (fileman.a65 fm_center)
                     ("text_lk3_rm3", 48),
+                    ("text_lk5_", 48),
                     ("text_ce_kbd_keys_", 42), ("text_ce_", 6))
     WIDTH_DEFAULT = 56
 

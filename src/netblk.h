@@ -766,7 +766,9 @@
                          Every other payload byte is 0.  BUSY at once, then, with the same seq, OK
                          (the mode is in force and stored; the answer says the state, and a
                          room-host's answer brings the room's code) or FAIL with WQ_A_GBL_REASON
-                         saying why.  The host answers within 20 s.
+                         saying why.  The host answers within 20 s; a Link Play room
+                         (WQ_RM_KIND_LINKPLAY, RHOST or RJOIN) within 24 s, the menu's
+                         wait being 1500 frames (25 s NTSC).
                          A SET of a mode other than off also turns the host's link cable module on,
                          so WQ_GBL_R_MODOFF is never the answer to a SET (it is a state's reason).
                          A room mode needs the host paired with a cloud account (WQ_GBLF_PAIRED):
@@ -966,12 +968,19 @@
      +72    2  WQ_A_RM_EXPIRES    seconds until a room nobody entered closes; 0 = no limit running
      +74    1  WQ_A_RM_POLICY     WQ_RM_POL_*: the policy in force
      +75    1  WQ_A_RM_KINDS      WQ_RM_KINDS_*: the kinds this host has
-     +76   12  0
+     +76    1  WQ_A_RM_GSEATS    WQ_GBL_MODE_RGAME's answer: the game's seats (3..5), 0 = a game of
+                                  two; 0 in every other answer
+     +77   11  0
      +184  20  WQ_A_RM_PEERHW     what the other side plays on ("sd2snes Mk.III"), ASCII,
                                   NUL-terminated; empty = not known
      +204  58  0
    WQ_RM_R_BUSY: the host has one transport for both kinds, and the room of the OTHER kind holds
    it; the user leaves that room first.
+   WQ_RM_R_TIMEOUT: a Link Play room (RHOST or RJOIN) that neither opened nor failed in the
+   host's time, with nothing of the network failing on the way (a slow card, a slow DNS, ...);
+   the host left it, and the same request again may well work.  WQ_GBL_R_NOINET stays the
+   answer when the cloud could not be reached.  A menu from before this reason says "not
+   available" for it.
    A link cable room asked for from a Game Boy game's context menu (a host with LR_HC_GBBOOT,
    below) is the link cable's ROOM_SET (kind 0, RHOST or RJOIN) with two fields more: +12 the
    Game Boy ROM's CRC32 (GI_CRC's 8 digits; the host may send it, in small letters, as the room's
@@ -1042,6 +1051,62 @@
    menu leaves alone: SNES_CMD_LINK_GAME is not sent).  With both flags BYCRC wins.  No file for
    that crc, or one the card does not have any more: FAIL with WQ_RM_R_NOROM at once, no room; the
    host walks the card again.  Everything else of the room is as with WQ_RM_RF_PATH.
+   Rooms of 3 to 5 players (seats).  A Link Play game whose image has S seats (S = 3..5) is played
+   in a room of up to S players, a LOBBY: whoever enters takes the first free place of its list,
+   and the player who created it (place 0, the master) starts the game once two or more are in.
+   A host that keeps lobbies says so with LR_HC2_SEATS in LROOM's LR_HCAPS2; a menu that shows the
+   lobby says so with WQ_RM_RF_NMENU in every room request it sends (create, enter, start, the
+   game's look): the bit is of the request, so it never goes stale.  A game with seats is played in
+   a lobby or in a room of two over the same image ("classic"), the creator's choice: the menu
+   first asks the host what the game is (WQ_GBL_MODE_RGAME, below: its seats, from the game's
+   image), then offers "a room for 2" and "a room for up to S", and creates the one picked:
+   WQ_RM_RF_LOBBY with WQ_RM_RF_NMENU = the lobby, without it the room of two.  One who enters by
+   code takes the room's kind (a lobby says LR_NSEATS = S).  Without WQ_RM_RF_NMENU (a menu from
+   before the lobby) the host never shows a lobby: it plays a game with seats in a room of two,
+   and it leaves a lobby entered by code with WQ_RM_R_CARTFW.  Without LR_HC2_SEATS (a host from
+   before the lobby) a menu shows the room of two it always did.
+   The game's look: ROOM_SET of the Link Play kind with WQ_GBL_MODE_RGAME and the CRC32 at
+   WQ_REQ_RM_CRC (no code).  It opens nothing and leaves nothing: BUSY at once, then OK with
+   WQ_A_RM_GSEATS = the seats of the image the cloud has for that ROM (3..5; 0 = a game of two),
+   or FAIL with the reason within 16 s (WQ_RM_R_UNSUPPORTED: no image; the network's).  A host
+   from before the lobby answers WQ_GBL_R_BADARG, and a menu asks only with LR_HC2_SEATS.
+   Starting: ROOM_SET of the Link Play kind with WQ_GBL_MODE_RSTART (no code; the flags as in the
+   room's other requests).  It acts on the room in force and opens no other: BUSY at once, then OK
+   once the cloud took the start, or FAIL with the reason within 16 s (WQ_RM_R_FEW: fewer than two
+   in; WQ_RM_R_RELAYFAIL, WQ_RM_R_RELAYFULL); the room stays open after a refusal.  No room, a
+   room of the other kind or of two, or a console that is not the master: WQ_GBL_R_BADARG.  A host
+   from before the lobby answers WQ_GBL_R_BADARG to every RSTART, and a menu offers it only with
+   LR_HC2_SEATS.  RSTART and RGAME are modes of the Link Play kind only: the link cable's modes
+   still end at WQ_GBL_MODE_LAST.
+   LROOM's lobby fields, in the host's part (all zero in a room of two and with no room), and its
+   names, after LR_PATH:
+     +88   1  LR_NSEATS    S, the game's seats; 0 = a room of two, or none
+     +89   1  LR_NSEATED   the places taken in the lobby's list, bit k = place k
+     +90   1  LR_NPRES     the players of the session as the master fixed them (bit k = place k);
+                           0 before the start
+     +91   1  LR_NFLAGS    LR_NF_MASTER this console created the room; LR_NF_STARTED the cloud took
+                           the start; LR_NF_CANSTART the master may start (two or more in);
+                           LR_NF_FULL S are in
+     +92   1  LR_NCUT      the players cut from the session (bit k = place k), at its end
+     +93   3  0
+     +384 64  LR_NNAMES    LR_NN_MAX entries of LR_NN_ENT (16) B for the OTHER places, in the
+                           list's order: +0 the place (0..4; LR_NN_EMPTY = no entry), +1 the name,
+                           14 characters at most and a NUL, coded as LR_PEER
+   LR_SEAT and the places are positions in the lobby's list, place 0 the master.  The start keeps
+   their order, so place k is player k+1 in the game: the number a menu shows in the lobby is the
+   player's, and only someone leaving the list before the start moves the ones after.  A menu reads
+   LR_NNAMES only with LR_NSEATS nonzero; the firmware zeroes +88 with the host's part when the
+   host goes quiet, so it never zeroes +384 then.  The host writes LR_NNAMES in the VPUT of the
+   host's part, before it: +384..+447, +5..+95, and +0..+4 last (LR_GEN).
+   A lobby's states: WQ_GBL_ST_WAIT in the lobby (LR_NFLAGS says who may start); WAIT with
+   LR_NF_STARTED while the players agree through the relay (LR_PHASE the phase "connecting");
+   WQ_RM_ST_STARTING once they did (the menu puts its screen out, and the host's BOOT comes 1.5 s
+   later at least, as in a room of two); nothing during the session; WQ_RM_ST_ENDED at its end
+   (LR_RES_*, LR_NCUT).  A lobby full when one enters by code: WQ_GBL_R_FULL, as a room of two.
+   Its own reasons: WQ_RM_R_MASTERLEFT (the master left: the session ended for all),
+   WQ_RM_R_DROPPED (this console was cut from the session), WQ_RM_R_FEW (a start with fewer than
+   two), WQ_RM_R_LATE (the session started without this console).  WQ_RM_RF_INVITE and the reasons
+   38..41 are kept for the friends' invitations, which come later.
      WIFI_OP_ROMIDX      the host's ROM index of the card (/sd2snes/romindex.rix, romidx_fmt.h: the
                          file the menu reads for its search by name, and what the Link Play list's
                          card bits come from).  Request: +2 (WQ_REQ_RIX_CMD) WQ_RIX_CMD_STATUS (0)
@@ -1360,7 +1425,9 @@
      +86   1  LR_HCAPS2        host: LR_HC2_*, a second byte of what the host does (0 = an older host)
      +87   1  LR_LEDLVL        host (with LR_HC2_LEDBRIGHT): the LED's brightness level, 1..WQ_LEDB_LEVELS;
                                0 = no LED driver
-     +88   8  0
+     +88   5  LR_N*            host (with LR_HC2_SEATS): a lobby of 3 to 5 players ("Rooms of 3 to 5
+                               players", above); 0 in a room of two
+     +93   3  0
      +96   1  LR_SEEN          menu: the LR_RES_GEN it has shown the user
      +97   1  LR_POLICY        menu: the policy the user chose (the row's own byte)
      +98   1  LR_RIXSEEN       menu: the LR_GEN of the last LR_RIX_WANT its browser opened the
@@ -1375,8 +1442,9 @@
      +126  2  0
      +128 256 LR_PATH          firmware: the selected file's whole path on the card,
                                NUL-terminated: what the host starts with its USB BOOT
-     +384 64  0
-   The host owns +0..+95 (LR_HOST_LEN) and writes it in one VPUT whose last range is LR_GEN: a
+     +384 64  LR_NNAMES        host (with LR_HC2_SEATS): the names of a lobby's other places (above);
+                               read only with LR_NSEATS nonzero
+   The host owns +0..+95 (LR_HOST_LEN) and LR_NNAMES, and writes them in one VPUT whose last range is LR_GEN: a
    reader copies the range and takes the copy only when LR_GEN is the same before and after.  It
    publishes at every change of state; once a second only while a room waits with no game running
    (the time left moves); and while a Game Boy game's cable is linked only when the link begins
@@ -2218,6 +2286,13 @@ _Static_assert(WQ_A_BSX_ORIG + WQ_A_BSX_VAL_LEN < WQ_A_BSX_LIST, "the speed row'
 #define WQ_REQ_RM_FLAGS     21        /* WQ_RM_RF_* */
 #define WQ_RM_RF_PATH       0x01      /* LROOM's LR_PATH names the file to start (Link Play; the link cable: a Game Boy file) */
 #define WQ_RM_RF_BYCRC      0x02      /* Link Play: the host starts the file its ROM index has for WQ_REQ_RM_CRC (WQ_LPGF_CARD) */
+#define WQ_RM_RF_INVITE     0x04      /* reserved: the friends' invitations (not yet) */
+#define WQ_RM_RF_NMENU      0x08      /* Link Play: this menu shows the lobby of 3 to 5 players (every request it sends) */
+#define WQ_RM_RF_LOBBY      0x10      /* ... with WQ_RM_RF_NMENU, a create of a game with seats is a lobby (without it: a room of two) */
+#define WQ_GBL_MODE_RSTART  5         /* WQ_REQ_GBL_MODE, Link Play kind only: the master starts the lobby in force */
+#define WQ_GBL_MODE_RGAME   6         /* WQ_REQ_GBL_MODE, Link Play kind only: the game of WQ_REQ_RM_CRC's seats (WQ_A_RM_GSEATS) */
+#define WQ_RM_MODE_LAST     6         /* the last mode of a Link Play room (the link cable's: WQ_GBL_MODE_LAST) */
+#define WQ_A_RM_GSEATS      76        /* WQ_GBL_MODE_RGAME's answer: the game's seats (3..5), 0 = a game of two */
 #define WQ_RM_KIND_GBLINK   0         /* WQ_REQ_RM_KIND, WQ_A_RM_KIND, LR_KIND, LR_RES_KIND */
 #define WQ_RM_KIND_LINKPLAY 1
 #define WQ_RM_KIND_NONE     0xFF      /* LR_KIND: no room */
@@ -2278,7 +2353,16 @@ _Static_assert(WQ_A_BSX_ORIG + WQ_A_BSX_VAL_LEN < WQ_A_BSX_LIST, "the speed row'
 #define WQ_RM_R_POLICY      37        /* Link Play and the link cable: the host refused the room because its operator's
                                          policy turned the feature off, or wants the host or the cartridge updated
                                          (LPOLICY: its text says which) */
-#define WQ_RM_R_LAST        37
+#define WQ_RM_R_FR_RSV38    38        /* reserved: the friends' invitations (not yet) */
+#define WQ_RM_R_FR_RSV39    39        /* ... */
+#define WQ_RM_R_FR_RSV40    40        /* ... */
+#define WQ_RM_R_FR_RSV41    41        /* ... */
+#define WQ_RM_R_MASTERLEFT  42        /* Link Play, a lobby: the player who created the room left, the session ended */
+#define WQ_RM_R_DROPPED     43        /* ... this console lost the connection and was cut from the session */
+#define WQ_RM_R_FEW         44        /* ... a start with fewer than two players in the room */
+#define WQ_RM_R_LATE        45        /* ... the session started without this console */
+#define WQ_RM_R_TIMEOUT     46        /* Link Play: the room did not open (or was not entered) in time, nothing failed */
+#define WQ_RM_R_LAST        46
 #define WQ_RM_R_UNKNOWN     WQ_GBL_R_UNKNOWN   /* 255: a reason the host has no code for */
 _Static_assert(WQ_REQ_GBL_CODE + WQ_GBL_CODE_LEN <= WQ_REQ_RM_KIND && WQ_REQ_RM_POLICY < WQ_REQ_RM_CRC
                && WQ_REQ_RM_CRC + WQ_RM_CRC_LEN <= WQ_REQ_RM_FLAGS && WQ_REQ_RM_FLAGS < WQ_REQ_PASS,
@@ -2288,6 +2372,13 @@ _Static_assert(WQ_A_GBL_CODE + WQ_GBL_CODE_LEN <= WQ_A_RM_KIND && WQ_A_RM_KINDS 
                "a room answer's fields fill the link cable answer's zeroes");
 _Static_assert(WQ_RM_R_BUSY == WQ_GBL_R_LAST + 1 && WQ_RM_ST_STARTING == WQ_GBL_ST_ERROR + 1,
                "the room's reasons and states go on where the link cable's end");
+_Static_assert(WQ_GBL_MODE_RSTART == WQ_GBL_MODE_LAST + 1 && WQ_GBL_MODE_RGAME == WQ_GBL_MODE_RSTART + 1
+               && WQ_RM_MODE_LAST == WQ_GBL_MODE_RGAME && WQ_A_RM_GSEATS > WQ_A_RM_KINDS && WQ_A_RM_GSEATS < WQ_A_GBL_HOST
+               && !(WQ_RM_RF_LOBBY & (WQ_RM_RF_PATH | WQ_RM_RF_BYCRC | WQ_RM_RF_INVITE | WQ_RM_RF_NMENU))
+               && !(WQ_RM_RF_NMENU & (WQ_RM_RF_PATH | WQ_RM_RF_BYCRC | WQ_RM_RF_INVITE))
+               && WQ_RM_R_FR_RSV38 == WQ_RM_R_POLICY + 1 && WQ_RM_R_MASTERLEFT == WQ_RM_R_FR_RSV41 + 1
+               && WQ_RM_R_TIMEOUT == WQ_RM_R_LATE + 1 && WQ_RM_R_TIMEOUT == WQ_RM_R_LAST,
+               "the lobby's mode, flag and reasons follow the room's");
 /* WIFI_OP_LP_GAMES: the request's fields are offsets in the block (the BSX_SCHED's), the answer's in its payload */
 #define WQ_REQ_LPG_PAGE     2         /* the page asked */
 #define WQ_REQ_LPG_FETCH    3         /* 1 = fetch the list from the GameDB first */
@@ -2635,6 +2726,23 @@ _Static_assert(CVL_RECS + (long)CV_MAX * CVR_SIZEOF <= CLOUDVER_SIZE, "CLOUDVER 
 #define LR_LEDLVL           87        /* host, with LR_HC2_LEDBRIGHT: the LED's brightness level, 1..WQ_LEDB_LEVELS; 0 = no LED driver */
 #define LR_HC2_FRIENDS      0x01      /* LR_HCAPS2: reserved for the friends list (not yet) */
 #define LR_HC2_LEDBRIGHT    0x02      /* ... it answers WIFI_OP_LED_BRIGHT and keeps LR_LEDLVL */
+#define LR_HC2_SEATS        0x04      /* ... it keeps lobbies of 3 to 5 players (LR_N*, WQ_GBL_MODE_RSTART) */
+#define LR_NSEATS           88        /* host: the lobby's seats (3..5); 0 = a room of two, or none */
+#define LR_NSEATED          89        /* host: the places taken, bit k = place k */
+#define LR_NPRES            90        /* host: the session's players as the master fixed them; 0 before the start */
+#define LR_NFLAGS           91        /* host: LR_NF_* */
+#define LR_NCUT             92        /* host: the players cut from the session, at its end */
+#define LR_NF_MASTER        0x01      /* LR_NFLAGS: this console created the room (place 0) */
+#define LR_NF_STARTED       0x02      /* ... the cloud took the start */
+#define LR_NF_CANSTART      0x04      /* ... the master may start: two or more in */
+#define LR_NF_FULL          0x08      /* ... all the seats are taken */
+#define LR_NNAMES           384       /* host: LR_NN_MAX entries of LR_NN_ENT B, the other places in the list's order */
+#define LR_NN_ENT           16
+#define LR_NN_MAX           4
+#define LR_NN_PLACE         0         /* the entry's place, 0..4; LR_NN_EMPTY = no entry */
+#define LR_NN_NAME          1         /* char[LR_NN_NAME_LEN], as LR_PEER */
+#define LR_NN_NAME_LEN      15        /* 14 characters and the NUL */
+#define LR_NN_EMPTY         0xFF
 #define LR_RIX_WANT         1         /* a walk asked for by the web page / the API waits for the menu's screen */
 #define LR_RIX_RUN          2         /* the walk (or its CRC32 reads) runs, the screen up */
 #define LR_G_OK             1
@@ -2650,6 +2758,11 @@ _Static_assert(LR_CODE + WQ_GBL_CODE_LEN == LR_PEER && LR_PEER + WQ_A_GBL_PEER_L
                && LR_SEEN == LR_HOST_LEN
                && LR_POLICY < LR_RIXSEEN && LR_RIXSEEN < LR_G_RES && LR_G_RES + LR_G_LEN == LR_PATH && LR_PATH + LR_PATH_LEN <= LROOM_SIZE,
                "LROOM's fields overlap");
+_Static_assert(LR_LEDLVL + 1 == LR_NSEATS && LR_NSEATS + 1 == LR_NSEATED && LR_NSEATED + 1 == LR_NPRES
+               && LR_NPRES + 1 == LR_NFLAGS && LR_NFLAGS + 1 == LR_NCUT && LR_NCUT < LR_HOST_LEN
+               && LR_NNAMES == LR_PATH + LR_PATH_LEN && LR_NNAMES + LR_NN_MAX * LR_NN_ENT == LROOM_SIZE
+               && LR_NN_NAME + LR_NN_NAME_LEN == LR_NN_ENT && !(LR_HC2_SEATS & (LR_HC2_FRIENDS | LR_HC2_LEDBRIGHT)),
+               "LROOM's lobby fields fill the host part's zeroes and the block's tail");
 _Static_assert(LR_F_PAIRED == WQ_GBLF_PAIRED && LR_F_NOGAME == WQ_GBLF_NOGAME && LR_F_ALTERN == WQ_GBLF_ALTERN,
                "LROOM's flags are the answer's");
 _Static_assert(LR_G_FLAGS < LR_FP_RES && LR_FP_RES + 1 == LR_FP_CLASS && LR_FP_CLASS + 1 == LR_FP_HDRS

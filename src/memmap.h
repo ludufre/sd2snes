@@ -344,7 +344,8 @@
 /* RESERVATION ONLY -- the firmware never reads or writes it.  Menu time the trainer's snapshot of WRAM $7F is
    idle as well, so the MENU keeps the state of its "Cloud patches" screens there (snes/patches.a65: the rows of
    the filter shown, the lines it composes, and the copy of WRAM $7E9000-$7EBFFF and $7ED200-$7EE7FF the picture
-   screen puts back after its setup_gfx).  Lockstep with PXM_* in snes/memmap.i65. */
+   screen puts back after its setup_gfx).  $FC0400-$FC04AF is the online room's lobby of 3 to 5 (snes/roomn.a65:
+   RN_NAMES, RN_NAMESN, RN_TXTS), never open with those screens.  Lockstep with PXM_* in snes/memmap.i65. */
 #define SRAM_PXMENU_ADDR             (0xFC0000L)
 #define PXMENU_BYTES                 (0x8000L)
 
