@@ -188,6 +188,9 @@
    draining the rest).  0 = to the end, as before.  Without the bit the size is not read and the
    whole rest comes; the answer's size says which, so a host may send it either way.  A constant,
    with +24.
+   NB_CAP3_LGPATH: SNES_CMD_LINK_GAME takes LR_WHERE_PATH (the game LR_PATH names, a host's) and answers
+   LR_G_MISSING to LR_G_ASK ("Rooms" below).  Without it (an older firmware) +8 = 3 would name the browser's file,
+   so a menu sends it only with the bit.  A constant, with +24.
 
    CAPS (+24, v2).  NB_CAP_RA_CFG: the menu image this firmware loaded last advertises
    MENU_CAP_FEAT_RA ($C0FF05, memmap.h), so the user picks the RetroAchievements mode on the
@@ -1070,6 +1073,14 @@
    WQ_A_RM_GSEATS = the seats of the image the cloud has for that ROM (3..5; 0 = a game of two),
    or FAIL with the reason within 16 s (WQ_RM_R_UNSUPPORTED: no image; the network's).  A host
    from before the lobby answers WQ_GBL_R_BADARG, and a menu asks only with LR_HC2_SEATS.
+   The look of a list entry (WQ_RM_RF_BYCRC): before its OK a host also writes the card's file for
+   that CRC32 -- the one a room would start -- to LROOM's LR_PATH (all 256 bytes, the NUL and zeroes
+   after it; the menu leaves LR_PATH alone on that way in) and says so with WQ_GBLF_RIXPATH in
+   WQ_A_GBL_FLAGS, so that the menu can have the firmware look at what that file's load needs
+   (SNES_CMD_LINK_GAME with LR_WHERE_PATH, NB_CAP3_LGPATH) before any room, as it does for a file it
+   picked.  No such file (the index has none, the cart could not read the candidates): no flag, the
+   OK as ever (the room's request then fails as it always did).  The flag is of the look's answer
+   alone (LR_FLAGS never has it); an older host never sets it and the menu goes on as before.
    Starting: ROOM_SET of the Link Play kind with WQ_GBL_MODE_RSTART (no code; the flags as in the
    room's other requests).  It acts on the room in force and opens no other: BUSY at once, then OK
    once the cloud took the start, or FAIL with the reason within 16 s (WQ_RM_R_FEW: fewer than two
@@ -1434,7 +1445,8 @@
                                indexing screen for (zeroed with the block at boot)
      +99   5  0
      +104  1  LR_G_RES         SNES_CMD_LINK_GAME: the menu writes LR_G_PENDING, the firmware
-                               LR_G_OK or LR_G_FAIL (an older firmware leaves it as it was)
+                               LR_G_OK, LR_G_FAIL or LR_G_MISSING (an older firmware leaves it as
+                               it was)
      +105  1  LR_G_CLASS       firmware: LR_CLASS_* of the file, by its name
      +106  1  LR_G_FLAGS       firmware: LR_GF_PATCH = the list entry the user picked carries a
                                patch (the path and the CRC are the ROM's own all the same)
@@ -1454,12 +1466,27 @@
    load -- a link cable room lasts across it, and the result of a Link Play session has to be
    there when the menu is back.
    SNES_CMD_LINK_GAME (snes.h): MCU_PARAM as the other commands of a selected game take it, +8 =
-   where the game is (0 browser, 1 recents, 2 favorites).  The firmware writes LR_G_CLASS,
+   where the game is (0 browser, 1 recents, 2 favorites; LR_WHERE_PATH = the file LR_PATH names
+   already, which a host wrote with WQ_GBLF_RIXPATH: a firmware with NB_CAP3_LGPATH).  The firmware writes LR_G_CLASS,
    LR_G_FLAGS and LR_PATH, starts the game info screen's CRC32 job on that file (GI_CRC: pending,
    or ready at once from its cache; the job runs between the menu's commands and ANY command ends
    it, so the menu sends none until GI_CRC says ready or failed) and then writes LR_G_RES with
    the other two.  LR_G_FAIL = no file by that selection (or a path that does not fit): nothing
    else was written and no job runs.  A file that cannot be read shows as GI_CRC's "failed".
+   LR_G_MISSING, only when the menu asks for it with MCU_PARAM+9 = LR_G_ASK (a room's Create or
+   Join; never the cloud patches' screen, which sends the same command for the game's path and
+   CRC32, nor an older menu): the file is there, and a load of it would be refused for another file
+   the card lacks (a chip's core or firmware, a BIOS: what a game load checks before its ACK, with
+   the same inputs -- the game's own options of its <stem>.yml first, as the load applies them; a
+   Super NES file as the host's BOOT loads it in the Link Play mode, a Game Boy one by the core it
+   routes to).  LR_G_CLASS, LR_G_FLAGS and LR_PATH are written and the job runs, as with LR_G_OK,
+   and the menu's error region (MCU_ERR_CODE $FF1000, the file's name at $FF1001) names it as a
+   refused load's popup does.  A menu opens no room for such a game.  Without LR_G_ASK the answer
+   is the one of before, whatever the card lacks.  An older firmware never answers it (the BOOT is
+   refused later, at the start).  +9 is the sender's to write at every SNES_CMD_LINK_GAME (a
+   room LR_G_ASK, the cloud patches' screen 0).  Not looked at (the load still refuses): a card without its
+   overlay 5 (the menu names it at its boot), a protected bootleg (the load's CRC scan of 1-3 MB is
+   not run here).
    SNES_CMD_LINK_FP (snes.h): the fingerprint of the game a context menu opens on, for the menu to
    compare with LPFP (below) before it shows "Play online...".  MCU_PARAM as SNES_CMD_LINK_GAME takes
    it (+8 = where the game is), +9 = the header classes to read, bit n-1 for LF_HDR n.  The firmware
@@ -1777,6 +1804,7 @@
 #define NB_CAP3_SDK         0x04      /* CAPS3: this firmware opens the game SDK's mailbox (sdk_abi.h) and writes NB_H_GFLAGS2 */
 #define NB_CAP3_FILEOFF     0x08      /* CAPS3: the FILE space's GET and PUT take NB_USB_F_FILEOFF (a file in pieces) */
 #define NB_CAP3_FILELEN     0x10      /* CAPS3: with NB_USB_F_FILEOFF a FILE GET's non-zero size (bytes 252..255) is a maximum */
+#define NB_CAP3_LGPATH      0x20      /* CAPS3: SNES_CMD_LINK_GAME takes LR_WHERE_PATH and answers LR_G_MISSING ("Rooms") */
 #define NB_USB_F_FILEOFF    0x20      /* the USB command's flag (byte 6): an offset at NB_USB_FILEOFF_AT (NB_CAP3_FILEOFF) */
 #define NB_USB_FILEOFF_AT   248       /* ... big-endian, bytes 248..251 of the command */
 
@@ -2319,6 +2347,7 @@ _Static_assert(WQ_A_BSX_ORIG + WQ_A_BSX_VAL_LEN < WQ_A_BSX_LIST, "the speed row'
 #define WQ_RM_PATH_RELAY    3         /* through the relay */
 #define WQ_GBLF_NOGAME      0x02      /* WQ_A_GBL_FLAGS: no Game Boy game runs (the link cable's room goes by its own state) */
 #define WQ_GBLF_ALTERN      0x04      /* WQ_A_GBL_FLAGS: the game played in the room takes turns as the master of the link */
+#define WQ_GBLF_RIXPATH     0x08      /* WQ_A_GBL_FLAGS, a BYCRC look's answer (WQ_GBL_MODE_RGAME): LR_PATH names the card's file for its CRC32 */
 #define WQ_RM_ST_STARTING   5         /* WQ_A_GBL_STATE, LR_STATE: agreed, the game is about to start (Link Play, and a link
                                          cable room asked with WQ_RM_RF_PATH) */
 #define WQ_RM_ST_ENDED      6         /* ... the session is over (the reason says how; Link Play only) */
@@ -2747,6 +2776,9 @@ _Static_assert(CVL_RECS + (long)CV_MAX * CVR_SIZEOF <= CLOUDVER_SIZE, "CLOUDVER 
 #define LR_RIX_RUN          2         /* the walk (or its CRC32 reads) runs, the screen up */
 #define LR_G_OK             1
 #define LR_G_FAIL           2
+#define LR_G_MISSING        3         /* LR_G_RES: a file the game's load needs is missing (MCU_ERR_CODE / its name) */
+#define LR_WHERE_PATH       3         /* SNES_CMD_LINK_GAME's MCU_PARAM+8: the game is the file LR_PATH names (NB_CAP3_LGPATH) */
+#define LR_G_ASK            0xA5      /* SNES_CMD_LINK_GAME's MCU_PARAM+9: look at the load's files too (LR_G_MISSING) */
 #define LR_G_PENDING        0xFF      /* what the menu writes before the command */
 #define LR_CLASS_SNES       0         /* a Super NES ROM image */
 #define LR_CLASS_GB         1         /* a Game Boy one (.gb, .gbc) */
@@ -2830,7 +2862,8 @@ void netblk_host_watch(void);                                 /* menu loop: clea
 void netblk_gblink_watch(void);                               /* game loop: a host gone quiet lets go of the Game Boy link port */
 void netblk_cfg(void);                                        /* SNES_CMD_SAVE_CFG: the caps again, NB_EV_CFG_CHANGED */
 void netblk_pal_refresh(void);                                /* menu: NB_CAP2_PAL again when it moved (every menu command) */
-void netblk_room_game(const uint8_t *path);                   /* SNES_CMD_LINK_GAME: the region of LR_PATH's ROM, the CIC */
+void netblk_room_game(const uint8_t *path, uint8_t ask);      /* SNES_CMD_LINK_GAME: the region of LR_PATH's ROM, the CIC;
+                                                                 ask = MCU_PARAM+9 is LR_G_ASK (the load's files looked at) */
 void netblk_ra_sfx_game(void);                                /* RA_SFX: a game starts, older requests done */
 void netblk_ra_sfx_poll(void);                                /* RA_SFX: both game loops, every turn (~100 ms gate) */
 void netblk_ra_sfx_reset(void);                               /* RA_SFX: the console's reset line moved */

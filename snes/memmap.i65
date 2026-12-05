@@ -259,6 +259,7 @@
 #define RN_GOT                      $7EDAE5    /* RN_VARS+11: 1 = the game's CRC32 is in RM_CRC already (rn_prep): Create / Join do not ask it again */
 #define RN_TK                       $7EDAE7    /* RN_VARS+13: the places drawn as taken (roomn.a65 rn_taken) */
 #define RN_QUIET                    $7EDAE8    /* RN_VARS+14: 1 = room.a65 rm_game says nothing of a failure (rn_prep), and writes 2 when it failed */
+#define RN_RIXP                     $7EDAE9    /* RN_VARS+15: 1 = the look of a list entry said LR_PATH is its file (WQ_GBLF_RIXPATH): Create / Join have the firmware look at that file's load first (roomn.a65 rn_rixchk) */
 #define RN_GOTID                    $7EDAEA    /* 10 B: the game RN_GOT is for: RM_BYCRC, RM_WHERE and RM_PBAK as rn_prep took them (roomn.a65 rn_gotok) */
 /* $7EDAF4-$7EDAFF: free */
 /* bank $FC (the trainer's snapshot of WRAM $7F, idle in the menu: within SRAM_PXMENU_ADDR's reservation in src/memmap.h,
@@ -1527,6 +1528,8 @@
 #define NB_HS_F_RADIO               $80  /* host flag: the Link plays internet radio */
 #define NB_CAP_ROOM                 $40  /* this firmware keeps LROOM and serves CMD_LINK_GAME */
 #define NB_CAP_RA_CFG               $01  /* the RetroAchievements mode comes from CFG_RA_* (this menu has MENU_CAP_FEAT_RA) */
+#define NB_H_CAPS3                  28   /* NB_CAP3_*: 0 from a firmware before it */
+#define NB_CAP3_LGPATH              $20  /* this firmware's CMD_LINK_GAME takes LR_WHERE_PATH and answers LR_G_MISSING (src/netblk.h "Rooms") */
 #define NB_GF_RA_OFF                $10  /* game flag (+6): RetroAchievements off for this game */
 #define NB_HS_F_RA                  $10  /* host flag: the Link's RetroAchievements module is on, its account connected */
 #define NB_HS_F_PAIRED              $02  /* host flag: paired with a cloud account */
@@ -1619,7 +1622,7 @@
 #define LR_HOST_LEN                 96   /* +0..+95: the Link's */
 #define LR_SEEN                     96   /* MENU: the LR_RES_GEN already shown */
 #define LR_POLICY                   97   /* MENU: WQ_RM_POL_*, the connection row's byte */
-#define LR_G_RES                    104  /* CMD_LINK_GAME: LR_G_PENDING before it; the firmware writes LR_G_OK or LR_G_FAIL */
+#define LR_G_RES                    104  /* CMD_LINK_GAME: LR_G_PENDING before it; the firmware writes LR_G_OK, LR_G_FAIL or LR_G_MISSING */
 #define LR_G_CLASS                  105  /* LR_CLASS_* of the selected file */
 #define LR_G_FLAGS                  106  /* LR_GF_* */
 #define LR_G_LEN                    24   /* +104..+127 */
@@ -1639,6 +1642,9 @@
 #define LR_HC_GBBOOT                $02  /* ... it starts LR_PATH for a link cable room asked with WQ_RM_RF_PATH (a Game Boy game's context row) */
 #define LR_G_OK                     1
 #define LR_G_FAIL                   2
+#define LR_G_MISSING                3    /* LR_G_RES: a file the game's load needs is missing; MCU_ERR_CODE / MCU_ERR_MSG name it (show_error_msg) */
+#define LR_WHERE_PATH               3    /* CMD_LINK_GAME's MCU_PARAM+8: the file LR_PATH names (a Link's, WQ_GBLF_RIXPATH), with NB_CAP3_LGPATH */
+#define LR_G_ASK                    $a5  /* CMD_LINK_GAME's MCU_PARAM+9: the room's look at the load's files (LR_G_MISSING only then); anything else, the answer of before */
 #define LR_G_PENDING                $ff
 #define LR_CLASS_SNES               0
 #define LR_CLASS_GB                 1
@@ -1964,6 +1970,7 @@
 #define WQ_RM_PATH_RELAY            3
 #define WQ_GBLF_NOGAME              $02  /* WQ_A_GBL_FLAGS: no Game Boy game runs */
 #define WQ_GBLF_ALTERN              $04  /* WQ_A_GBL_FLAGS: = LR_F_ALTERN */
+#define WQ_GBLF_RIXPATH             $08  /* WQ_A_GBL_FLAGS, a BYCRC look's answer: LR_PATH names the card's file for its CRC32 (CMD_LINK_GAME with LR_WHERE_PATH) */
 #define WQ_RM_ST_STARTING           5    /* agreed, the game is about to start (Link Play, and a link cable room asked with WQ_RM_RF_PATH) */
 #define WQ_RM_ST_ENDED              6    /* the Link Play kind only: the session is over */
 #define WQ_RM_R_BUSY                15   /* the transport is taken by the other kind's room */

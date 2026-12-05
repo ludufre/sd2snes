@@ -38,7 +38,8 @@
 #include "crc32.h"
 #include "cic.h"
 #include "fileops.h"
-#include "loadctx.h"   /* file_exists */
+#include "loadctx.h"
+#include "gameopt.h"
 #include "linkplay.h"
 #include "sdkgate.h"
 #include "xc.h"        /* xc_lp_ready, xc_crc_get: Xeno Crisis on map 3 */
@@ -283,21 +284,36 @@ void netblk_pal_refresh(void) {
 /* SNES_CMD_LINK_GAME, after link_game_from (card overlay 2) wrote LR_PATH = `path`: the region of
    that ROM, as the load that the host's USB BOOT makes of it will find it (smc_id on the file, the
    way gameopt_classify asks it in the menu; card overlay 5), and the CIC's state.  A file that is not
-   a SNES ROM, or a failed command: no region.  NB_CAP2_PAL then says what that game will run at. */
-void netblk_room_game(const uint8_t *path) {
+   a SNES ROM, or a failed command: no region.  NB_CAP2_PAL then says what that game will run at.
+   With `ask` (a room's Create or Join, LR_G_ASK; never the cloud patches' screen), the files that
+   load would be refused for (link_game_check, card overlay 5), decided on the inputs the load has:
+   the game's own options (its <stem>.yml, gameopt_apply as load_rom does it before identifying the
+   game: GbcMode routes a Game Boy file) over the globals for the identification and the check, and
+   the globals back after it.  One missing makes the answer LR_G_MISSING, with the file named where
+   a refused load's popup reads it. */
+void netblk_room_game(const uint8_t *path, uint8_t ask) {
   uint8_t g[LR_G_CLASS - LR_G_RES + 1];
+  snes_romprops_t p;
+  const snes_romprops_t *pp = NULL;
   lp_room_region = LP_REGION_NONE;
   sram_readblock(g, SRAM_LROOM_ADDR + LR_G_RES, sizeof(g));
+  ask = ask && g[0] == LR_G_OK;
+  if(ask) gameopt_apply(game_sidecar_src((uint8_t *)path));   /* before the ROM is open: it reads through file_handle */
   if(g[0] == LR_G_OK && g[LR_G_CLASS - LR_G_RES] == LR_CLASS_SNES) {
-    snes_romprops_t p;
     file_open((uint8_t *)path, FA_READ);
     if(!file_res) {
       smc_set_file_span(0);
       smc_id(&p, 0);
       lp_room_region = p.region;
+      pp = &p;
     }
     file_close();
     file_res = 0;
+  }
+  if(ask) {
+    if(link_game_check((uint8_t *)path, pp, g[LR_G_CLASS - LR_G_RES]))
+      sram_writebyte(LR_G_MISSING, SRAM_LROOM_ADDR + LR_G_RES);
+    gameopt_restore();
   }
   lp_pair_look();
   netblk_pal_refresh();
@@ -323,7 +339,7 @@ static void nb_caps(void) {
                   | (menu_cap_feat() & MENU_CAP_FEAT_FONTTXT ? NB_CAP2_FONTTXT << 8 : 0)
                   | nb_cap2_pal() << 8
                   , NB(NB_H_CAPS));
-  sram_writebyte(NB_CAP3_LPMAP3 | NB_CAP3_FILEKEY | NB_CAP3_SDK | NB_CAP3_FILEOFF | NB_CAP3_FILELEN,
+  sram_writebyte(NB_CAP3_LPMAP3 | NB_CAP3_FILEKEY | NB_CAP3_SDK | NB_CAP3_FILEOFF | NB_CAP3_FILELEN | NB_CAP3_LGPATH,
                  NB(NB_H_CAPS3));
 }
 

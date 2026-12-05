@@ -63,3 +63,5 @@ NI void a26_id_scan(a26_romprops_t *p)
   p->error = MENU_ERR_NOIMPL;
   p->error_param = (const uint8_t *)"";
 }
+NI uint8_t link_game_check(uint8_t *path, const snes_romprops_t *p, uint8_t c)
+{ uint8_t r; R(M5, 7, uint8_t (*)(uint8_t *, const snes_romprops_t *, uint8_t), 0, path, p, c); }

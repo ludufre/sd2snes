@@ -188,10 +188,15 @@ static NO_INLINE void gameopt_from(void) {
 }
 
 /* SNES_CMD_LINK_GAME / SNES_CMD_LINK_FP (linkmenu.c, card overlay 4): the game a room or a context
-   menu is for, in file_lfn -- a list entry raw for LINK_GAME, its ROM part for LINK_FP. */
+   menu is for, in file_lfn -- a list entry raw for LINK_GAME, its ROM part for LINK_FP; or the file
+   LR_PATH names already (LR_WHERE_PATH: the card's file a host found for a list entry, netblk.h). */
 static NO_INLINE void link_sel(int raw) {
   uint8_t where = snescmd_readbyte(SNESCMD_MCU_PARAM + 8);
   file_lfn[0] = 0;
+  if(where == LR_WHERE_PATH) {
+    sram_readstrn(file_lfn, SRAM_LROOM_ADDR + LR_PATH, LR_PATH_LEN);
+    return;
+  }
   sel_name(where == 2 ? SEL_FAV : where == 1 ? SEL_RECENT : SEL_BROWSER, raw);
 }
 
@@ -713,7 +718,8 @@ uint8_t menucmd_dispatch(uint8_t cmd, uint8_t *menu_reload) {
     case SNES_CMD_LINK_GAME:
       link_sel(1);
       link_game_from();
-      netblk_room_game(file_lfn);   /* the ROM's region for NB_CAP2_PAL (file_lfn = LR_PATH now) */
+      /* the ROM's region for NB_CAP2_PAL (file_lfn = LR_PATH now); the load's files only for a room's ask */
+      netblk_room_game(file_lfn, snescmd_readbyte(SNESCMD_MCU_PARAM + 9) == LR_G_ASK);
       return 0;
     case SNES_CMD_LINK_FP:
       link_sel(0);

@@ -4,6 +4,7 @@
    the card overlay loadovl.c */
 #include <stdint.h>
 #include "ff.h"
+#include "smc.h"
 
 /* Per-load state shared by the phases below; a value only one phase touches stays a
    local there.  The three console filenames are NOT interchangeable: sgb/nes/a26 each
@@ -28,10 +29,11 @@ typedef struct {
   uint32_t  rammask;
 } load_ctx_t;
 
-/* resident helpers of memory.c the cold phases use */
+/* resident helpers of memory.c the cold phases use; the two cores are of the image p (the
+   load's romprops, or a room's look at its game), lp = it loads in the Link Play mode */
 int file_exists(const char *path);
-const uint8_t *load_base_core(const load_ctx_t *c);
-const uint8_t *load_chip_core(void);
+const uint8_t *load_base_core(const snes_romprops_t *p, uint8_t flags, uint8_t *filename);
+const uint8_t *load_chip_core(const snes_romprops_t *p, uint8_t lp);
 uint8_t bs_pack_exists(uint8_t *filename);
 int append_save_basename(char *buf, size_t buflen, uint8_t *filename, const char *ext);
 
@@ -40,6 +42,7 @@ uint32_t load_game_gate(uint8_t flags);        /* 0 = no overlay 5, NACKed */
 uint32_t load_check_prereqs(load_ctx_t *c);   /* 0 = NACKed, 2 = ask about the experimental core */
 void load_stage_bios(uint8_t *filename);
 void load_bs_pack_slot(const load_ctx_t *c);
+uint8_t link_game_check(uint8_t *path, const snes_romprops_t *p, uint8_t cls);
 /* what load_stage_bios has to do for this image: anything else needs no call */
 #define LOAD_NEEDS_BIOS() (romprops.mapper_id == 3 || romprops.has_sufami || romprops.has_dspx \
                            || romprops.has_st0018 || romprops.has_xc)

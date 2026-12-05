@@ -41,6 +41,7 @@
 #include "savetrack.h"
 #include "loadctx.h"
 #include "fdsmk2.h"
+#include "netblk.h"
 #include <string.h>
 #include "util.h"
 
@@ -80,76 +81,89 @@ static int load_is_experimental(void) {
       ;
 }
 
-uint32_t load_check_prereqs(load_ctx_t *c) {
-  uint8_t  *filename = c->filename;
-  DWORD     filesize = c->filesize;
-  uint8_t   flags    = c->flags;
+static const char *prereq_snes(const snes_romprops_t *p, uint8_t flags, uint8_t *filename, uint8_t lp, int *err) {
+  const uint8_t *f;
+  *err = MENU_ERR_SUPPLFILE;
   /* unimplemented chip: smc_id already flagged it */
-  if(romprops.error == MENU_ERR_NOIMPL) {
-    return load_abort_missing(flags, MENU_ERR_NOIMPL, (char*)romprops.error_param);
+  if(p->error == MENU_ERR_NOIMPL) {
+    *err = MENU_ERR_NOIMPL;
+    return (const char*)p->error_param;
   }
   /* FPGA core (.bit) for the enhancement chip: SA-1/GSU/CX4/OBC1/S-DD1/DSP/SGB.
      fpga_conf is NULL for plain LoROM/HiROM (those fall back to fpga_base, not
      gated here); when set it is always a real /sd2snes/fpga_*.bit path. Without
      it, fpga_pgm() fails silently and the game boots with no/wrong core. */
-  if(romprops.fpga_conf && !file_exists((const char*)load_chip_core())) {
-    return load_abort_missing(flags, MENU_ERR_SUPPLFILE,
-                              path_leaf((const char*)load_chip_core()));
+  if(p->fpga_conf && !file_exists((const char*)(f = load_chip_core(p, lp)))) {
+    return path_leaf((const char*)f);
   }
   /* Xeno Crisis: the RP2040 flash dump (the user's) and xc_soc.bin (ours), checked for
      size/build too -- a wrong file found after the ACK could only boot a dead game. */
-  if(romprops.has_xc) {
+  if(p->has_xc) {
     const char *bad = xc_check_files();
-    if(bad) return load_abort_missing(flags, MENU_ERR_SUPPLFILE, bad);
+    if(bad) return bad;
   }
 #ifdef CONFIG_MK2
   /* the base-core variant with the decoder extensions (see load_base_core) */
-  {
-    const uint8_t *base_core = load_base_core(c);
-    if(base_core != FPGA_BASE && !file_exists((const char*)base_core)) {
-      return load_abort_missing(flags, MENU_ERR_SUPPLFILE, path_leaf((const char*)base_core));
-    }
+  f = load_base_core(p, flags, filename);
+  if(f != FPGA_BASE && !file_exists((const char*)f)) {
+    return path_leaf((const char*)f);
   }
+#else
+  (void)flags; (void)filename;
 #endif
   /* DSPx / ST0010 firmware. DSP1 may fall back to dsp1b.bin (see load_stage_bios). */
-  if(romprops.has_dspx && romprops.dsp_fw) {
-    if(!file_exists((const char*)romprops.dsp_fw)
-       && !(romprops.dsp_fw == DSPFW_DSP1 && file_exists((const char*)DSPFW_DSP1B))) {
-      return load_abort_missing(flags, MENU_ERR_SUPPLFILE,
-                                path_leaf((const char*)romprops.dsp_fw));
+  if(p->has_dspx && p->dsp_fw) {
+    if(!file_exists((const char*)p->dsp_fw)
+       && !(p->dsp_fw == DSPFW_DSP1 && file_exists((const char*)DSPFW_DSP1B))) {
+      return path_leaf((const char*)p->dsp_fw);
     }
   }
   /* ST018 firmware: 160 KB, streamed into the Bus 2 SRAM by load_st018(). */
-  if(romprops.has_st0018 && !file_exists((const char*)DSPFW_ST0018)) {
-    return load_abort_missing(flags, MENU_ERR_SUPPLFILE, path_leaf((const char*)DSPFW_ST0018));
+  if(p->has_st0018 && !file_exists((const char*)DSPFW_ST0018)) {
+    return path_leaf((const char*)DSPFW_ST0018);
   }
   /* The .st has no reset vector of its own: the BIOS boots and jumps into the slot. */
-  if(romprops.has_sufami && !file_exists((const char*)STBIOS_FW)) {
-    return load_abort_missing(flags, MENU_ERR_SUPPLFILE, "stbios.bin");
+  if(p->has_sufami && !file_exists((const char*)STBIOS_FW)) {
+    return "stbios.bin";
   }
   /* BS-X BIOS (mapper_id 3 = BS-X Flash cart), loaded by the BS-X path in
      load_stage_bios.  A base unit needs none (the loaded .sfc IS the BIOS), and the data
      page bsxpage.bin is optional: absent, the broadcast page is left for a live feed. */
-  if(romprops.mapper_id == 3 && !romprops.bsx_baseunit) {
-    if(!file_exists("/sd2snes/bsxbios.bin")) {
-      return load_abort_missing(flags, MENU_ERR_SUPPLFILE, "bsxbios.bin");
-    }
+  if(p->mapper_id == 3 && !p->bsx_baseunit && !file_exists("/sd2snes/bsxbios.bin")) {
+    return "bsxbios.bin";
   }
-  /* SGB boot ROM (sgbN_boot.bin); the SNES BIOS sgbN_snes.bin was already
-     checked by sgb_update_file above. */
-  if(sgb_romprops.has_sgb && !file_exists(SGBFW)) {
-    return load_abort_missing(flags, MENU_ERR_SUPPLFILE, path_leaf(SGBFW));
+  return NULL;
+}
+
+/* The Game Boy side's boot ROM: the SGB's or, on the GBC core, the CGB's.  The CGB boot ROM is
+   2304 bytes in every build of it (Nintendo's and SameBoy's): a file of another size is another
+   ROM -- the DMG's 256-byte boot ROM under that name, a truncated copy -- and the core ran it into
+   a black screen.  Not a CRC: every SameBoy release rebuilds its boot ROM, and all of them boot
+   (gbc_bios_state's CRC table is for the System Information, not a gate).  SGBFW as sgb_id /
+   gbc_id left it; NULL = there, else its basename and *err. */
+static const char *prereq_gb_boot(uint8_t is_gbc, int *err) {
+  FILINFO fno;
+  fno.lfname = NULL;
+  *err = MENU_ERR_SUPPLFILE;
+  if(f_stat((TCHAR*)SGBFW, &fno) != FR_OK) return path_leaf(SGBFW);
+  if(is_gbc && fno.fsize != GBC_BOOT_SIZE) {
+    *err = MENU_ERR_FS;
+    return path_leaf(SGBFW);
   }
-  /* The CGB boot ROM is 2304 bytes in every build of it (Nintendo's and SameBoy's): a file
-     of another size is another ROM -- the DMG's 256-byte boot ROM under that name, a
-     truncated copy -- and the core ran it into a black screen.  Not a CRC: every SameBoy
-     release rebuilds its boot ROM, and all of them boot (gbc_bios_state's CRC table is for
-     the System Information, not a gate). */
-  if(sgb_romprops.core_is_gbc) {
-    FILINFO fno;
-    fno.lfname = NULL;
-    if(f_stat((TCHAR*)SGBFW, &fno) != FR_OK || fno.fsize != GBC_BOOT_SIZE)
-      return load_abort_missing(flags, MENU_ERR_FS, path_leaf(SGBFW));
+  return NULL;
+}
+
+uint32_t load_check_prereqs(load_ctx_t *c) {
+  uint8_t  *filename = c->filename;
+  DWORD     filesize = c->filesize;
+  uint8_t   flags    = c->flags;
+  int err;
+  const char *miss = prereq_snes(&romprops, flags, filename, linkplay_on, &err);
+  if(miss) return load_abort_missing(flags, err, miss);
+  /* SGB boot ROM (sgbN_boot.bin, or the CGB's on the GBC core); the SNES BIOS
+     sgbN_snes.bin was already checked by sgb_update_file above. */
+  if(sgb_romprops.has_sgb && (miss = prereq_gb_boot(sgb_romprops.core_is_gbc, &err))) {
+    return load_abort_missing(flags, err, miss);
   }
   /* A non-combo file too small to be a real ROM would still ACK the SNES out of
      game_handshake and then stream nothing, desyncing the handshake. Abort here
@@ -168,6 +182,34 @@ uint32_t load_check_prereqs(load_ctx_t *c) {
   }
   /* Prerequisites OK -> committed to the load.  The menu SFX teardown itself is
      deferred further, to just before the FPGA reconfig below -- see there. */
+  return 1;
+}
+
+uint8_t link_game_check(uint8_t *path, const snes_romprops_t *p, uint8_t cls) {
+  int err = MENU_ERR_SUPPLFILE;
+  const char *miss = NULL;
+  if(cls == LR_CLASS_SNES) {
+    if(p) miss = prereq_snes(p, LOADROM_WITH_SRAM, path, 1, &err);
+  } else if(cls == LR_CLASS_GB) {
+    sgb_romprops_t g;
+    file_open(path, FA_READ);
+    if(file_res) {
+      file_res = FR_OK;
+      return 0;
+    }
+    sgb_id(&g, path);
+    gbc_id(&g, path);
+    file_close();
+    file_res = FR_OK;
+    if(!g.has_sgb) return 0;
+    if(!file_exists(SGBSR)) miss = path_leaf(SGBSR);
+    else if(!file_exists((const char*)(g.core_is_gbc ? FPGA_GBC : FPGA_SGB)))
+      miss = path_leaf((const char*)(g.core_is_gbc ? FPGA_GBC : FPGA_SGB));
+    else miss = prereq_gb_boot(g.core_is_gbc, &err);
+  }
+  if(!miss) return 0;
+  printf("room: the game needs %s\n", miss);
+  snes_menu_errmsg(err, (void*)miss);
   return 1;
 }
 

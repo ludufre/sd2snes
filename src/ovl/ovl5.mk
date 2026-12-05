@@ -8,7 +8,7 @@
 # loadovl.c 1.2 KB bigger there.)  Veneers: ovl/stub5.c.  The variables: ovl/ovl1.mk.
 OVL5_SRC = smcid.c bootleg.c loadovl.c a26id.c
 OVL5_RENAME = smc_id smc_id_sdram_window load_game_gate load_check_prereqs load_stage_bios \
-              load_bs_pack_slot a26_id_scan
+              load_bs_pack_slot a26_id_scan link_game_check
 OVL5_BSS = 8
 # romprops.dsp_fw (smc.h): the chip firmware a DSP/ST01x cart needs, read only by loadovl.c
 # -- the prerequisite check and the BIOS stage of the same load, this overlay in the block

@@ -1466,19 +1466,19 @@ static uint32_t load_identify(load_ctx_t *c) {
    neither of the other two; it is built on the lean one, since mapper 3 needs none of the
    basex extensions (the pack slot is never armed for it).  Everywhere else there is one
    base core. */
-const uint8_t *load_base_core(const load_ctx_t *c) {
+const uint8_t *load_base_core(const snes_romprops_t *p, uint8_t flags, uint8_t *filename) {
 #ifdef CONFIG_MK2
-  if(!romprops.fpga_conf) {
-    if(romprops.mapper_id == 3) return FPGA_BSX;
-    if(romprops.has_sufami || romprops.mapper_id == 4
-       || (romprops.fpga_features & FEAT_BSLOROM)) return FPGA_BASEX;
-    if((c->flags & LOADROM_WITH_SRAM)
-       && (romprops.mapper_id == 1
-           || (romprops.mapper_id == 0 && romprops.romsize_bytes <= 0x200000))
-       && bs_pack_exists(c->filename)) return FPGA_BASEX;
+  if(!p->fpga_conf) {
+    if(p->mapper_id == 3) return FPGA_BSX;
+    if(p->has_sufami || p->mapper_id == 4
+       || (p->fpga_features & FEAT_BSLOROM)) return FPGA_BASEX;
+    if((flags & LOADROM_WITH_SRAM)
+       && (p->mapper_id == 1
+           || (p->mapper_id == 0 && p->romsize_bytes <= 0x200000))
+       && bs_pack_exists(filename)) return FPGA_BASEX;
   }
 #else
-  (void)c;
+  (void)p; (void)flags; (void)filename;
 #endif
   return FPGA_BASE;
 }
@@ -1488,16 +1488,18 @@ const uint8_t *load_base_core(const load_ctx_t *c) {
    round timer live in fpga_dspx so that the plain dsp core meets timing (see
    sd2snes_dsp/address.v), and for a GSU game in the Link Play mode, fpga_gsulp when the card
    has it (the Link Play map of a Spartan-3 that has no room for it in fpga_gsu). */
-const uint8_t *load_chip_core(void) {
+const uint8_t *load_chip_core(const snes_romprops_t *p, uint8_t lp) {
 #ifdef CONFIG_MK2
-  if(romprops.fpga_conf == FPGA_DSP
-     && (romprops.fpga_features & (FEAT_CC92 | FEAT_PF94))) return FPGA_DSPX;
+  if(p->fpga_conf == FPGA_DSP
+     && (p->fpga_features & (FEAT_CC92 | FEAT_PF94))) return FPGA_DSPX;
   /* the GSU core with the Link Play map, in the mode, when the card has it (fpga.h); the card is
      asked only in the mode */
-  if(romprops.fpga_conf == FPGA_GSU && linkplay_on && file_exists((const char*)FPGA_GSULP))
+  if(p->fpga_conf == FPGA_GSU && lp && file_exists((const char*)FPGA_GSULP))
     return FPGA_GSULP;
+#else
+  (void)lp;
 #endif
-  return romprops.fpga_conf;
+  return p->fpga_conf;
 }
 
 /* Set when the user answered "don't warn again": CFG.warn_experimental is already 0 and
@@ -1536,7 +1538,7 @@ static void load_reconfigure_fpga(const load_ctx_t *c) {
        menu's own reload does not come through here. */
     menu_sfx_shutdown();
   }
-  const uint8_t *base_core = load_base_core(c);
+  const uint8_t *base_core = load_base_core(&romprops, c->flags, c->filename);
 #ifdef CONFIG_MK2
   /* the FPGA holds the other flavour of the base core: it has to be swapped */
   uint8_t base_swap = fpga_config != base_core
@@ -1546,7 +1548,7 @@ static void load_reconfigure_fpga(const load_ctx_t *c) {
   const uint8_t base_swap = 0;
 #endif
   if(romprops.fpga_conf || (flags & LOADROM_WITH_FPGA) || base_swap) {
-    const uint8_t *fpga_conf = romprops.fpga_conf ? load_chip_core() : base_core;
+    const uint8_t *fpga_conf = romprops.fpga_conf ? load_chip_core(&romprops, linkplay_on) : base_core;
     printf("reconfigure FPGA with %s...\n", fpga_conf);
     nes_dbg_log("PRE_PGM");            /* nesdbg: no-op fora de um load .nes */
     fpga_pgm((uint8_t*)fpga_conf);

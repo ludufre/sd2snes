@@ -1251,10 +1251,8 @@ rm_start:
 rm_start_p:
   .as : .xl
   jsl @rn_gotok
+  bvs rm_start_no
   bcs rm_start_c
-  lda !RM_BYCRC             ; the Link Play list's entry (rm_h_bycrc): its CRC32 is in RM_CRC, no file
-  cmp #$01
-  beq rm_start_c
   jsr rm_game
   bcc rm_start_no
 rm_start_c:
@@ -1295,48 +1293,8 @@ rm_game_p:
   sta @MCU_PARAM, x
   dex
   bpl rm_game_p
-  ldx #LR_G_LEN-1
-  lda #$00
-rm_game_z:
-  .as : .xl
-  sta @LROOM+LR_G_RES, x
-  dex
-  bpl rm_game_z
-  lda #LR_G_PENDING         ; a firmware without the command leaves this as it is
-  sta @LROOM+LR_G_RES
-  phb                       ; a cover request in flight answers $55 too (cover_show's DMA
-  lda #$00                  ;   writes $43xx absolute: DB 0)
-  pha
-  plb
-  jsl @ui_call_coversync
-  plb
-  jsl @fmf_env
-  .as : .xl
   lda !RM_WHERE
-  sta @MCU_PARAM+8
-  lda #$00
-  sta @SNES_CMD
-  lda #CMD_LINK_GAME
-  sta @MCU_CMD
-  ldy #RM_CMDMAX
-rm_game_w:
-  .as : .xl
-  lda @SNES_CMD             ; ready again = the handler is done (the echo comes first)
-  cmp #CMD_MCU_RDY
-  beq rm_game_a
-  cmp #$aa
-  beq rm_game_a
-  phy
-  jsr lk_frame
-  .as : .xl
-  ply
-  dey
-  bne rm_game_w
-rm_game_a:
-  .as : .xl
-  lda #$00                  ; #$00, never #$55: the firmware would run a $55 as a command
-  sta @MCU_CMD
-  lda @LROOM+LR_G_RES
+  jsr rm_lgcmd
   cmp #LR_G_PENDING
   bne rm_game_new
   lda !RN_QUIET
@@ -1359,6 +1317,11 @@ rm_game_new:
   .as : .xl
   cmp #LR_G_OK
   beq rm_game_ok
+  cmp #LR_G_MISSING
+  bne rm_game_cart
+  jsl @rn_missq
+  clc
+  rts
 rm_game_cart:
   .as : .xl
   lda #WQ_RM_R_CART
@@ -1451,6 +1414,60 @@ rm_game_d:
 rm_game_done:
   .as : .xl
   sec
+  rts
+
+rm4_lgpath:
+  .as : .xl
+  lda #LR_WHERE_PATH
+  jsr rm_lgcmd
+  rtl
+rm_lgcmd:
+  .as : .xl
+  pha
+  ldx #LR_G_LEN-1
+  lda #$00
+rm_lgc_z:
+  .as : .xl
+  sta @LROOM+LR_G_RES, x
+  dex
+  bpl rm_lgc_z
+  lda #LR_G_PENDING         ; a firmware without the command leaves this as it is
+  sta @LROOM+LR_G_RES
+  phb                       ; a cover request in flight answers $55 too (cover_show's DMA
+  lda #$00                  ;   writes $43xx absolute: DB 0)
+  pha
+  plb
+  jsl @ui_call_coversync
+  plb
+  jsl @fmf_env
+  .as : .xl
+  pla
+  sta @MCU_PARAM+8
+  lda #LR_G_ASK
+  sta @MCU_PARAM+9
+  lda #$00
+  sta @SNES_CMD
+  lda #CMD_LINK_GAME
+  sta @MCU_CMD
+  ldy #RM_CMDMAX
+rm_lgc_w:
+  .as : .xl
+  lda @SNES_CMD             ; ready again = the handler is done (the echo comes first)
+  cmp #CMD_MCU_RDY
+  beq rm_lgc_a
+  cmp #$aa
+  beq rm_lgc_a
+  phy
+  jsr lk_frame
+  .as : .xl
+  ply
+  dey
+  bne rm_lgc_w
+rm_lgc_a:
+  .as : .xl
+  lda #$00                  ; #$00, never #$55: the firmware would run a $55 as a command
+  sta @MCU_CMD
+  lda @LROOM+LR_G_RES
   rts
 
 ; ======================================================================

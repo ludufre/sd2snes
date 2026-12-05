@@ -661,6 +661,7 @@ rn_prep:
   stz !RN_S
   stz !RN_GOT
   stz !RN_QUIET
+  stz !RN_RIXP
   lda !RM_KD+RMK_KIND
   cmp #WQ_RM_KIND_LINKPLAY
   bne rnp_go
@@ -712,6 +713,13 @@ rnp_id:
   lda !WF_ANS+WQ_A_RM_KIND
   cmp #WQ_RM_KIND_LINKPLAY
   bne rnp_go
+  lda !WF_ANS+WQ_A_GBL_FLAGS
+  and #WQ_GBLF_RIXPATH
+  beq rnp_seats
+  lda #$01
+  sta !RN_RIXP
+rnp_seats:
+  .as : .xl
   lda !WF_ANS+WQ_A_RM_GSEATS
   cmp #$03
   bcc rnp_go
@@ -728,7 +736,50 @@ rnp_b:
   clc
   rtl
 
+; rn_missq (room.a65 rm_game, LR_G_MISSING): rn_misspop, or nothing said with RN_QUIET (rn_prep's look), which
+; becomes 2 (it failed: Create / Join say it).
+rn_missq:
+  .as : .xl
+  lda !RN_QUIET
+  beq rn_misspop
+  lda #$02
+  sta !RN_QUIET
+  rtl
+rn_misspop:
+  .as : .xl
+  lda #$04
+  sta @SFX_MAILBOX
+  jsl @ui_call_errmsg
+  jsl @fmf_env
+  .as : .xl
+  rtl
+
 rn_gotok:
+  .as : .xl
+  stz !RN_QUIET
+  clv
+  lda !RM_BYCRC
+  cmp #$01
+  bne rngo_f
+  lda !RN_RIXP
+  cmp #$01
+  bne rngo_y
+  lda @NETBLK+NB_H_CAPS3
+  and #NB_CAP3_LGPATH
+  beq rngo_y
+  jsl @rm4_lgpath
+  cmp #LR_G_MISSING
+  bne rngo_y
+  jsl @rn_misspop
+  sep #$40
+  sec
+  rtl
+rngo_y:
+  .as : .xl
+  clv
+  sec
+  rtl
+rngo_f:
   .as : .xl
   lda !RN_GOT
   cmp #$01

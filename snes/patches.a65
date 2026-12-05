@@ -1428,6 +1428,7 @@ pgm_z:
   lda #SVW_BROWSER
   sta @MCU_PARAM+8
   lda #$00
+  sta @MCU_PARAM+9          ; never LR_G_ASK (a room's, which can be there still): a patch needs no chip file
   sta @SNES_CMD
   lda #CMD_LINK_GAME
   sta @MCU_CMD
