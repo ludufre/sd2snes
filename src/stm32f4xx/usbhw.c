@@ -233,10 +233,10 @@ void USB_Init (void) {
 
 void USB_Connect (uint32_t con) {
   if(con) {
-    USB_OTG_FS_GLOBAL->GCCFG |= USB_OTG_GCCFG_VBUSBSEN;
+    USB_OTG_FS_GLOBAL->GCCFG = (USB_OTG_FS_GLOBAL->GCCFG & ~USB_OTG_GCCFG_VBUSBSEN)
+                             | USB_OTG_GCCFG_NOVBUSSENS;
     USB_OTG_FS_DEVICE->DCTL &= ~USB_OTG_DCTL_SDIS;
   } else {
-    USB_OTG_FS_GLOBAL->GCCFG &= ~(USB_OTG_GCCFG_VBUSBSEN);
     USB_OTG_FS_DEVICE->DCTL |= USB_OTG_DCTL_SDIS;
   }
 }
