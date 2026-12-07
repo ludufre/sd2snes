@@ -6,4 +6,5 @@ OVL6_RENAME = menuaux_cmd
 # config.yml -> CFG, once per power-on before the first menu load (cfgload.c)
 OVL6_SRC += cfgload.c
 OVL6_RENAME += cfg_load
+OVL6_RENAME += bgspc_aux
 OVL6_BSS = 0

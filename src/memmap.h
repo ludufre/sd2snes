@@ -608,6 +608,15 @@
    and request in, the module's state out.  Lockstep with RIXS_BLK in snes/memmap.i65. */
 #define SRAM_RIXS_ADDR               (0xFFAC00L)
 #define RIXS_BYTES                   (0x100L)
+/* Background audio of the menu (bgaudio.h): a .spc of a folder that goes on playing behind the menu
+   after its player closed.  +0 'B','G' (written at every menu load: a byte the menu trusts only
+   with it, since this region survives resets), +2 BGP_F_* flags for the menu, +16 the track's
+   full path (BGPLAY_PATH_LEN B, firmware only).  The firmware is the sole writer.  Lockstep with
+   BGPLAY_BLK in snes/memmap.i65. */
+#define SRAM_BGPLAY_ADDR             (0xFFAD00L)
+#define SRAM_BGPLAY_PATH_ADDR        (SRAM_BGPLAY_ADDR + 16)
+#define BGPLAY_PATH_LEN              256
+#define BGPLAY_BYTES                 (16L + BGPLAY_PATH_LEN)
 /* ... and its results (a show_menu table, a record a result), MENU mode only: in a game these banks are save RAM
    (the Sufami Turbo's Slot B, a big SA-1 BW-RAM), as CLOUDIDX's above them; between the file manager's PSRAM and
    CLOUDIDX.  The menu trusts them only by its search's seq.  Lockstep with RIXS_TAB / RIXS_REC in snes/memmap.i65. */
@@ -809,6 +818,8 @@ _Static_assert(SRAM_MANUAL_GUIDES_ADDR + 260 <= SRAM_FM_MARKS_ADDR
                "the file manager's BSRAM blocks must stay in order between MANUAL_GUIDES and the scratchpad");
 _Static_assert(SRAM_RIXS_ADDR >= SRAM_FM_CLIPINFO_ADDR + 8 && SRAM_RIXS_ADDR + RIXS_BYTES <= SRAM_SCRATCHPAD,
                "the ROM search's block sits after the file manager's, below the scratchpad");
+_Static_assert(SRAM_BGPLAY_ADDR >= SRAM_RIXS_ADDR + RIXS_BYTES && SRAM_BGPLAY_ADDR + BGPLAY_BYTES <= SRAM_SCRATCHPAD,
+               "the background audio's block sits after the ROM search's, below the scratchpad");
 _Static_assert(SRAM_RIXS_TAB_ADDR >= SRAM_FM_WORK_END && SRAM_RIXS_TAB_ADDR + 4 + 23L * 120 + 1 <= SRAM_RIXS_REC_ADDR
                && SRAM_RIXS_REC_ADDR + 512L * 120 <= SRAM_RIXS_END && SRAM_RIXS_END <= SRAM_CLOUDIDX_ADDR,
                "the ROM search's results (RIXS_MAX rows and records) sit between the file manager's PSRAM and CLOUDIDX");

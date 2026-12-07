@@ -13,6 +13,7 @@
 #include "netblk.h"
 #include "linkmenu.h"  /* the game of an online room (card overlay 4) */
 #include "radio.h"
+#include "bgaudio.h"
 #include "snes.h"
 #include "cover.h"
 #include "gameinfo.h"
@@ -398,6 +399,7 @@ void menucmd_fmv_gate(uint8_t cmd) {
      CMD_PLAY_PCM that STARTS it: at that point the player is not active yet, so a real
      FMV still gets stopped, which is exactly what should happen. */
   int keep = cmd_keeps_fmv(cmd);
+  bgaudio_gate(cmd);
   /* the ROM CRC job of the info screen: before the lock test, since the PCM player that holds
      the lock is a card module, and its state takes the FRAME the job's file lives in */
   if(!keep)
@@ -570,6 +572,9 @@ uint8_t menucmd_dispatch(uint8_t cmd, uint8_t *menu_reload) {
         return cmd;
       }
       return 0;
+    case SNES_CMD_BGAUDIO:
+      bgaudio_cmd();
+      return 0;
     case SNES_CMD_QUERY_IPS_PATCHES:
       query_ips_patches();
       return 0;
@@ -678,6 +683,7 @@ uint8_t menucmd_dispatch(uint8_t cmd, uint8_t *menu_reload) {
          missing/empty/unset, which leaves the two lines above untouched.
          The chosen theme's own music wins over all of it, without touching those options:
          the next theme, or none, finds them as the user left them. */
+      if(bgaudio_stage()) return 0;
       if(theme_music_load()) return 0;
       if(CFG.menu_music_random && menu_spc_pick_random(file_lfn, sizeof(file_lfn))) {
         spc = file_lfn;

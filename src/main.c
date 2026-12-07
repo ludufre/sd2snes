@@ -49,6 +49,7 @@
 #include "ovl.h"
 #include "netblk.h"
 #include "memtest.h"
+#include "bgaudio.h"
 _Static_assert(OVL_ERR_MISSING == MENU_ERR_SUPPLFILE && OVL_ERR_REFUSED == MENU_ERR_OVL,
                "ovl_err is published as the menu's popup code");
 _Static_assert(sizeof("/sd2snes/ovl1.im3") - 9 == SRAM_OVL_NAME_LEN, "the overlay's file name fills OVL_NAME");
@@ -390,6 +391,7 @@ int main(void) {
     /* The menu publishes port 1's controller ID here every frame; an older menu never
        writes it, so it must not outlive the menu that wrote it. */
     sram_writebyte(0, SRAM_PAD1_ID_ADDR);
+    bgaudio_publish();
     if(!menu_handoff) snes_reset(1);
     fpga_reset_srtc_state();
     if(!firstboot) {

@@ -38,6 +38,7 @@
 #include "sort.h"
 #include "cfg.h"
 #include "msu1.h"   /* menu_sfx_pump: keep a playing effect fed during dir scans */
+#include "bgaudio.h"
 
 #include "timer.h"
 
@@ -282,6 +283,7 @@ printf("start\n");
       uint8_t hidext = 0;
       int shown;
       menu_sfx_pump();  /* keep a playing menu effect fed while scanning a big dir */
+      radio_menu_pump();
       res = f_readdir(&dir, &fno);
       if(res != FR_OK || fno.fname[0] == 0 || numentries >= 16000)break;
       fn = *fno.lfname ? fno.lfname : fno.fname;

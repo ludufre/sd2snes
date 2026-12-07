@@ -17,6 +17,8 @@
 #include "fileman.h"
 #include "menucmd.h"
 #include "menuaux.h"
+#include "scratch.h"
+#include "bgaudio.h"
 
 extern volatile cfg_t CFG;
 
@@ -147,6 +149,86 @@ static void menu_spc_set(uint8_t clear) {
   CFG.menu_music_random = 0;
   cfg_save();
   browser_pos_save((char*)file_lfn); /* come back to this .spc */
+}
+
+static void bg_hidext(char *name, char from, char to) {
+  char *dot = strrchr(name, from);
+  if(CFG.hide_extensions && dot) *dot = to;
+}
+
+typedef struct {
+  char lfn[256];       /* FatFs's long name of the entry being read */
+  char best[256];      /* the closest name after the current one so far */
+} bgspc_leaf_t;
+SCRATCH_FITS(bgspc_leaf_t, SCRATCH_LEAF_BYTES);
+
+static NO_INLINE uint32_t bgspc_next(char *path) {
+  bgspc_leaf_t *w;
+  DIR dir;
+  FILINFO fno;
+  char *cur = strrchr(path, '/'), *fn;
+  uint32_t found = 0;
+  uint8_t seen = 0;
+  size_t n;
+
+  if(!cur || !scratch_leaf_take(SCR_BGSPC)) return 0;
+  w = SCRATCH_LEAF(bgspc_leaf_t);
+  *cur++ = 0;
+  bg_hidext(cur, '.', 1);
+  fno.lfsize = sizeof(w->lfn) - 1;
+  fno.lfname = (TCHAR*)w->lfn;
+  if(f_opendir(&dir, (const TCHAR*)(path[0] ? path : "/")) == FR_OK) {
+    while(f_readdir(&dir, &fno) == FR_OK && fno.fname[0]) {
+      if(fno.fattrib & (AM_DIR | AM_HID | AM_SYS)) continue;
+      fn = *fno.lfname ? fno.lfname : fno.fname;
+      if(fn[0] == '.' || determine_filetype(fno) != TYPE_SPC) continue;
+      bg_hidext(fn, '.', 1);
+      if(!CFG.sort_directories) {              /* the card's order: the first one after it */
+        if(seen) { found = 1; memcpy(w->best, fn, strlen(fn) + 1); break; }
+        seen = !strcmp(fn, cur);
+      } else if(strcasecmp(fn, cur) > 0 && (!found || strcasecmp(fn, w->best) < 0)) {
+        found = 1;
+        memcpy(w->best, fn, strlen(fn) + 1);
+      }
+    }
+    f_closedir(&dir);
+  }
+  bg_hidext(cur, 1, '.');
+  cur[-1] = '/';
+  if(found) {
+    bg_hidext(w->best, 1, '.');
+    n = strlen(w->best);
+    if((size_t)(cur - path) + n < BGPLAY_PATH_LEN) memcpy(cur, w->best, n + 1);
+    else found = 0;
+  }
+  scratch_leaf_drop();
+  return found;
+}
+
+static NO_INLINE uint32_t bgspc_len(void) {
+  uint8_t m[11], t[9];                         /* t: $A9 time (3), $AC fade (5 / 4), $B0 artist */
+  unsigned i, n, secs = 0, fade = 0;
+  sram_readblock(m, SRAM_SPC_HEADER_ADDR, sizeof(m));
+  if(memcmp(m, "SNES-SPC700", sizeof(m))) return BGSPC_BAD;
+  if(sram_readbyte(SRAM_SPC_HEADER_ADDR + 0x23) != 0x1a) return 0;
+  sram_readblock(t, SRAM_SPC_HEADER_ADDR + 0xa9, sizeof(t));
+  for(n = 0; n < 3 && t[n] - '0' < 10u; n++) secs = secs * 10 + t[n] - '0';
+  if(n == 1 && (t[7] || !t[8])) secs = 0;
+  if(secs && secs < 0x1fff) {
+    for(n = 0; n < 5 && t[3 + n] - '0' < 10u; n++);
+    for(i = 0; i + 3 < n; i++) fade = fade * 10 + t[3 + i] - '0';
+    for(; i < n; i++) if(t[3 + i] != '0') { fade++; break; }
+  } else {
+    uint32_t ms = t[3] | t[4] << 8 | (uint32_t)t[5] << 16 | (uint32_t)t[6] << 24;
+    secs = t[0] | t[1] << 8;
+    if(secs >= 0x1fff) return 0;
+    if(ms <= 99999) fade = (ms + 999) / 1000;
+  }
+  return secs ? secs + fade : 0;
+}
+
+uint32_t bgspc_aux(uint8_t *path, uint8_t op) {
+  return op == BGSPC_NEXT ? bgspc_next((char*)path) : bgspc_len();
 }
 
 void menuaux_cmd(uint8_t cmd) {

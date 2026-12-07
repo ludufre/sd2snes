@@ -967,6 +967,7 @@ TRANSLATIONS = {
     'text_px_msg_thm_bad': 'Неверный файл темы',
     'text_px_msg_thm_skin': 'Официальный .skin: конвертируйте в Theme Creator',
     'text_px_msg_cht_save': 'Не удалось записать файл чит-кодов',
+    'text_px_bg_ask': 'Продолжить воспроизведение в меню?',
     'text_px_sdk_title': 'Доступ в интернет',
     'text_px_sdk_l1': 'хочет выходить в интернет через',
     'text_px_sdk_l2': 'sd2snes+ Link и скачивать данные',

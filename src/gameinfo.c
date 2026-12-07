@@ -10,6 +10,7 @@
 #include "yaml.h"
 #include "cover.h"
 #include "msu1.h"     /* menu_music_* : looping FMV audio via the MSU-1 DAC */
+#include "radio.h"
 #include "timer.h"    /* getticks()/MS_TO_TICKS/time_after for the FMV idle watchdog */
 #include "gameinfo.h"
 #include "psram_io.h"
@@ -293,7 +294,7 @@ void gameinfo_fmv_next(void) {
   if(!gi_fmv_open && !gi_fmv_reopen()) return;   /* self-heal a transient close, else hold */
   gi_fmv_last_tick = getticks();         /* the panel is alive; refresh the idle watchdog */
   uint32_t target;
-  if(menu_music_active() && gi_fmv_fps) {
+  if(menu_music_active() && !radio_active() && gi_fmv_fps) {
     /* frame = audio_seconds * fps = samples * fps / 44100 (MSU-1 rate), wrapped to the loop */
     uint32_t s = menu_music_samples();
     target = ((s / 44100u) * gi_fmv_fps + (s % 44100u) * gi_fmv_fps / 44100u) % gi_fmv_frames;  /* == s*fps/44100 without 64-bit division */
@@ -325,7 +326,7 @@ void gameinfo_fmv_next(void) {
 /* Stop the FMV: close the file + stop the looping audio. Called when the info screen closes. */
 void gameinfo_fmv_stop(void) {
   gi_fmv_close();
-  menu_music_stop();
+  if(!radio_active()) menu_music_stop();   /* a radio session is never the clip's sound */
 }
 
 /* Idle watchdog: the menu pumps CMD_FMV_NEXT continuously while the info screen is up. If it

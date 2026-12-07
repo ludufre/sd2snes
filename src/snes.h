@@ -113,6 +113,9 @@
 #define SNES_CMD_INTRO_END           (0x58)
 #define SNES_CMD_LINK_GAME           (0x59) /* the game an online room is for (netblk.h, "Rooms"): MCU_PARAM+8 = where the game is (0 browser, 1 recents, 2 favorites; +0..7 as for that family's other commands). The firmware writes the file's path, its class and LR_G_RES in LROOM and starts the game info screen's CRC32 job on it (GI_CRC). Non-booting. An older firmware ACKs it as unknown: the menu finds LR_G_RES as it left it. Lockstep with CMD_LINK_GAME in snes/memmap.i65 */
 #define SNES_CMD_LINK_FP             (0x5a) /* the fingerprint of the game a context menu opens on (netblk.h, "Rooms": SNES_CMD_LINK_FP and LPFP): MCU_PARAM+8 = where the game is (0 browser, 1 recents, 2 favorites; +0..7 as for that family's other commands), +9 = the header classes to read (bit n-1 = LF_HDR n). The firmware writes LR_FP_* in LROOM, LR_FP_RES last: one f_open and a few bytes read, no CRC32 job. Non-booting. An older firmware ACKs it as unknown: the menu finds LR_FP_RES as it left it. Lockstep with CMD_LINK_FP in snes/memmap.i65 */
+#define SNES_CMD_BGAUDIO             (0x5b) /* background audio of the menu (bgaudio.h): MCU_PARAM+8 = BGA_OP_*.  BGA_OP_SPC: the .spc the SPC player plays goes on behind the menu (+0..7 as for SNES_CMD_LOADSPC, +9..10 = the seconds it has played); BGA_OP_RADIO: the radio session goes on behind the menu.  Non-booting; the menu waits for the $55.  Old firmware ACKs it as unknown (the SPC plays on as the menu's music would, without moving on).  Lockstep with CMD_BGAUDIO in snes/memmap.i65 */
+#define BGA_OP_SPC                   1
+#define BGA_OP_RADIO                 2
 #define SNES_CMD_FM                  (0x50) /* the browser's file manager: MCU_PARAM+8 = FM_OP_* (fileman.h); +0..7 the cwd pointer / selected entry as for a launch. Ops that run in the card module fileops.bin answer in FM_STAT, the rest in FM_CLIPINFO. */
 #define SNES_CMD_SAVES               (0x4f) /* the saves screen: MCU_PARAM+8 = where the game is (0 browser, 1 recents, 2 favorites; +0..7 as for the other commands of that family), +9 = SAVES_OP_*, +10 = kind << 4 | slot, +11 = the destination slot of a copy. Answers in SAVES_BLK (memory.h). */
 #define SNES_CMD_MOD_CTL             (0x4e) /* the open module's own control: MCU_PARAM+0..1 handed to it as is (the NSF player: NSFPLAY_CTL_*, MCU_PARAM+1 = the 1-based song). Lockstep with CMD_MOD_CTL in snes/memmap.i65. */
@@ -172,6 +175,7 @@
 #define SNESCMD_NMI_DISABLE_CHEATS   (0x2ba6)
 #define SNESCMD_NMI_KILL_NMIHOOK     (0x2ba8)
 #define SNESCMD_NMI_TMP_KILL_NMIHOOK (0x2baa)
+#define SNESCMD_BGM_STATE            (0x2af7) /* the menu's music state (BGM_STATE in snes/memmap.i65: 1 = an SPC runs on the S-SMP); the firmware only reads it (bgaudio.c: when a background track starts and stops) */
 #define SNESCMD_APU_RETRY            (0x2be4) /* the menu's own byte, reserved here: APU_RETRY_MAGIC = its coldboot already reset the console once because the S-SMP did not answer at the IPL (snes/apugate.a65 apu_cold_check). The firmware never writes it. Lockstep with APU_RETRY in snes/memmap.i65 */
 #define SNESCMD_COMBO_VERSION        (0x2bb0)
 #define SNESCMD_MAP                  (0x2bb2)

@@ -164,7 +164,10 @@
                                               0=not loaded (reload), 1=playing, 2=tried-no-spc,
                                               3=music off + DSP-unmute stub running (keeps the
                                               cart MSU-1 DAC audible for the menu sound effects),
-                                              4=tried-no-spc + DSP-unmute stub running. */
+                                              4=tried-no-spc + DSP-unmute stub running,
+                                              5=the internet radio plays behind the menu on the
+                                              cart DAC (DSP-unmute stub running, like 3): bgm_update
+                                              leaves it until the session ends, then 3. */
 
 #define BRAM_PAYLOAD                $002A10
 #define BRAM_RETURN_VECTOR          $002A6C
@@ -1121,6 +1124,9 @@
 #define CMD_SET_THEME               $2c /* selected .thm in a visible folder (MCU_PARAM set like LOADROM): store full path, reload menu */
 #define CMD_CLR_THEME               $2d /* clear menu theme to baked default, reload menu */
 #define CMD_THEME_INFO              $53 /* before the box for a .thm: what does it bring? (src/theme.c theme_info) */
+#define CMD_BGAUDIO                 $5b /* background audio (src/bgaudio.h): MCU_PARAM+8 = BGA_OP_*; BGA_OP_SPC: +0..7 as for CMD_LOADSPC, +9..10 = the seconds played.  Wait for the $55.  Lockstep with SNES_CMD_BGAUDIO in src/snes.h */
+#define BGA_OP_SPC                  1
+#define BGA_OP_RADIO                2
 #define CMD_RADIO                   $54 /* internet radio (src/radio.h): MCU_PARAM+0 = RADIO_OP_START / RADIO_OP_STOP; the menu has put WIFI_OP_RADIO_* in WIFI_BLK first. Lockstep with SNES_CMD_RADIO in src/snes.h */
 #define CMD_CLR_FONT                $52 /* clear CFG.font_name (the .sfn) back to the menu's own font, reload menu. Lockstep with SNES_CMD_CLR_FONT */
 #define CMD_SET_MENU_SPC            $2e /* selected .spc (MCU_PARAM set like LOADROM): store full path in CFG.bgm_name, enable music */
@@ -2342,6 +2348,10 @@
 #define FM_CLIPINFO                 $FFAA00 /* 'F','C',version,mode,count(u16),err. Lockstep with SRAM_FM_CLIPINFO_ADDR */
 /* The search by name on the card's ROM index (src/romsrch.h, the card module romidx.bin). Lockstep with
    SRAM_RIXS_ADDR / SRAM_RIXS_TAB_ADDR / SRAM_RIXS_REC_ADDR in src/memmap.h and with the RIXS_* of src/romsrch.h. */
+#define BGPLAY_BLK                  $FFAD00 /* background audio (src/bgaudio.h, SRAM_BGPLAY_ADDR): +0 'B','G' (the firmware writes it at every menu load), +2 BGP_F_* -- the rest is the firmware's.  Read only by the menu (filesel.a65 bgp_flags). */
+#define BGP_FLAGS                   BGPLAY_BLK+2
+#define BGP_F_ON                    $01  /* a .spc of a folder plays behind the menu (it plays with the menu music off too) */
+#define BGP_F_DUE                   $02  /* ... and its time is up: bgm_update resets the S-SMP and the next CMD_LOAD_MENU_SPC brings the next track */
 #define RIXS_BLK                    $FFAC00 /* 256 B: the menu's query and request, the module's state */
 #define RIXS_TAB                    $E80000 /* the results' show_menu table (menu mode only) */
 #define RIXS_REC                    $E81000 /* ... a record of RIXS_RECSZ a result */

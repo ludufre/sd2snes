@@ -17,7 +17,8 @@
  *          gi_cov_to_gcv, gi_value_scan, the manual stagers, igmenu_stage, a26_id,
  *          scan_dir (the path of the MSU-1 folder probe), dirindex_prepare, and the
  *          rewrite of a game's options file (gameopt.c: the lines it keeps, between
- *          reading the file and writing it back).
+ *          reading the file and writing it back), the walk for the next .spc that plays
+ *          behind the menu (menuaux.c bgspc_next).
  *          A LEAF user may run inside a FRAME owner (gameinfo_load calls three of them).
  *          Every LEAF user takes the region with scratch_leaf_take() and drops it on the
  *          way out.  A second taker is REFUSED and fails the way its own error path
@@ -57,7 +58,8 @@ enum {
   SCR_GI_CJK,
   SCR_DIRINDEX,
   SCR_GAMEOPT,
-  SCR_FDS           /* the FDS save's paths (fdsmk2.c, card overlay 7) */
+  SCR_FDS,          /* the FDS save's paths (fdsmk2.c, card overlay 7) */
+  SCR_BGSPC
 };
 
 /* 1 = taken; 0 = someone else holds it (logged), caller takes its failure path */

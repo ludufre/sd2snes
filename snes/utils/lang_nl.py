@@ -978,6 +978,7 @@ TRANSLATIONS = {
     'text_px_msg_thm_bad': 'Ongeldig themabestand',
     'text_px_msg_thm_skin': 'Officiële .skin: omzetten in Theme Creator',
     'text_px_msg_cht_save': 'Kan het cheatbestand niet opslaan',
+    'text_px_bg_ask': 'Verder afspelen in het menu?',
     'text_px_sdk_title': 'Internettoegang',
     'text_px_sdk_l1': 'wil het internet gebruiken via de',
     'text_px_sdk_l2': 'sd2snes+ Link. Het kan inhoud voor',

@@ -54,6 +54,7 @@ memory.c: RAM operations
                            only the size and CRC of the card file /sd2snes/bootscr.img */
 #include "msu1.h"
 #include "radio.h"
+#include "bgaudio.h"
 #include "sufami.h"
 #include "cli.h"
 #include "cheat.h"
@@ -1755,7 +1756,8 @@ uint32_t load_rom(uint8_t* filename, uint32_t base_addr, uint8_t flags) {
   module_drop();
   /* An internet radio session also belongs to what ran before: a load that is not the menu's own
      (a BOOT or a MENU_RESET by USB) must not leave the host writing PCM into the ROM area. */
-  if(radio_active()) { menu_sfx_stop(); radio_shutdown(); }
+  if(radio_active()) { menu_sfx_stop(); radio_shutdown(); radio_drain(); }
+  if(!c.is_menu) bgaudio_clear();
   nesave_detach();                    /* the previous game's battery must not follow this load */
 
   /* NB: menu SFX teardown (menu_sfx_shutdown) is deferred all the way down to just

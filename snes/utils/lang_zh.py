@@ -960,6 +960,7 @@ TRANSLATIONS = {
     'text_px_msg_thm_bad': '主题文件无效',
     'text_px_msg_thm_skin': '原版.skin主题:请用Theme Creator转换',
     'text_px_msg_cht_save': '无法保存金手指文件',
+    'text_px_bg_ask': '在菜单中继续播放吗？',
     'text_px_sdk_title': '网络访问',
     'text_px_sdk_l1': '此游戏要通过sd2snes+ Link',
     'text_px_sdk_l2': '使用网络，',

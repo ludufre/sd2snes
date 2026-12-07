@@ -13,6 +13,7 @@
 #include "yaml.h"
 #include "cover.h"
 #include "msu1.h"
+#include "radio.h"
 #include "gameinfo.h"
 #include "psram_io.h"
 #include "util.h"
@@ -342,7 +343,8 @@ void gameinfo_load(uint8_t *rom_path) {
    * between two games that both have a preview soundtrack. */
   gi_fmv_close();                            /* drop any prior open .fmv (reentry) */
   gi_fmv_path[0] = 0;                         /* invalidate the saved reopen path */
-  menu_music_stop();                         /* and any prior FMV audio clip */
+  if(!radio_active()) menu_music_stop();     /* and any prior FMV audio clip (the radio has the
+                                              * DAC over every screen: never its session) */
   int fmv_eligible = 1;                 /* only probe <rom>.fmv if the .yml declares "fmv:" (or
                                          * there is no .yml). Skips a full scan of the (huge)
                                          * info dir for the 99% of games that have no video. */
@@ -460,7 +462,9 @@ void gameinfo_load(uint8_t *rom_path) {
         gi_join(f->path, sizeof(f->path), f->base, ".fmv");
         if(gi_fmv_begin(f->path, &f->meta)) {  /* sets GAMEINFO_FLAG_FMV; N frames -> animated */
           shown = 1;
-          if(CFG.game_info_music) {          /* clip soundtrack gated by the "Play video music" toggle */
+          /* clip soundtrack gated by the "Play video music" toggle; a radio session behind the menu
+             keeps the DAC (and the ROM area its ring is in): the clip runs mute, on its own clock */
+          if(CFG.game_info_music && !radio_active()) {
             gi_join(f->path, sizeof(f->path), f->base, ".qoa");   /* compressed soundtrack first */
             if(menu_music_play(f->path) != 0xA0) {
               gi_join(f->path, sizeof(f->path), f->base, ".pcm");

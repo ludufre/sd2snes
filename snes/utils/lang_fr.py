@@ -978,6 +978,7 @@ TRANSLATIONS = {
     'text_px_msg_thm_bad': 'Fichier de thème invalide',
     'text_px_msg_thm_skin': 'Skin officiel : convertir dans Theme Creator',
     'text_px_msg_cht_save': "Impossible d'enregistrer le fichier de cheats",
+    'text_px_bg_ask': 'Continuer la lecture dans le menu ?',
     'text_px_sdk_title': 'Accès à Internet',
     'text_px_sdk_l1': 'veut utiliser Internet via le',
     'text_px_sdk_l2': 'sd2snes+ Link. Il peut télécharger',

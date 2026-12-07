@@ -1053,7 +1053,17 @@ bgm_update:
   php
   sep #$20 : .as
   rep #$10 : .xl
-  lda @CFG_ENABLE_MENU_MUSIC
+  lda @BGM_STATE
+  cmp #$05
+  beq bgm_upd_radio
+  cmp #$01
+  bne bgm_upd_on
+  jsr bgp_flags
+  and #BGP_F_DUE
+  bne bgm_upd_stop
+bgm_upd_on:
+  .as
+  jsr bgp_music_on
   beq bgm_upd_disabled
   ; --- music enabled ---  BGM_STATE: 0=not attempted, 1=playing, 2=tried-no-
   ; spc, 3=music off + DSP stub, 4=tried-no-spc + DSP stub (see sfx_dsp_unmute)
@@ -1122,9 +1132,81 @@ bgm_upd_stop:
   sep #$20 : .as
   lda #$01
   sta filesel_dirty        ; warm boot cleared VRAM -> force a browser repaint
+bgm_upd_radio:
+  .as
+  jsl @bga_radio_live
+  bcs bgm_upd_done
+  lda #$03
+  sta @BGM_STATE
 bgm_upd_done:
   plp
   rts
+
+bgp_flags:
+  .as
+  lda @BGPLAY_BLK
+  cmp #$42                 ; 'B'
+  bne bgpf_no
+  lda @BGPLAY_BLK+1
+  cmp #$47                 ; 'G'
+  bne bgpf_no
+  lda @BGP_FLAGS
+  rts
+bgpf_no:
+  .as
+  lda #$00
+  rts
+bgp_music_on:
+  .as
+  jsr bgp_flags
+  and #BGP_F_ON
+  ora @CFG_ENABLE_MENU_MUSIC
+  rts
+; ... for the info screen's way back (gimusic.a65)
+bgp_music_on_far:
+  .as
+  jsr bgp_music_on
+  rtl
+
+; bga_radio_live: carry set = BGM_STATE 5 and the radio session still runs (RADIO_BLK: the
+; firmware's magic, a state from STARTING to STALLED).
+bga_radio_live:
+  php
+  sep #$20 : .as
+  lda @BGM_STATE
+  cmp #$05
+  bne brl_no
+  lda @RADIO_BLK+RD_MAGIC0
+  cmp #$52                 ; 'R'
+  bne brl_no
+  lda @RADIO_BLK+RD_MAGIC0+1
+  cmp #$44                 ; 'D'
+  bne brl_no
+  lda @RADIO_BLK+RD_STATE
+  beq brl_no
+  cmp #RADIO_ST_ERROR
+  bcs brl_no
+  plp
+  sec
+  rtl
+brl_no:
+  .as
+  plp
+  clc
+  rtl
+
+; bga_spc_gate: the SPC player's B on a track that plays (spcview.a65): the question, in bank
+; $C5 (bgaudio.a65 bga_spc_keep) once the borrowed banks are there.
+bga_spc_gate:
+  .as : .xl
+  jsl @fm_bank_ok
+  bcc bsg_out
+  jsl @c4_bank_okf
+  bcc bsg_out
+  jsl @bga_spc_keep
+bsg_out:
+  .as : .xl
+  rtl
 
 ;---------------------------------------
 ; bgm_silence_reset (fork): warm-reset the SNES to return the S-SMP to IPL -- the

@@ -1,0 +1,167 @@
+; ======================================================================
+;  Background audio.
+.link page $c5
+#include "memmap.i65"
+; memmap.i65 re-asserts '.link page $c0' on include; re-declare $c5 AFTER it.
+.link page $c5
+
+#define BGA_WAIT    $0010       /* x 65536 polls: the longest the command waits for the firmware */
+
+bga_spc_keep:
+  php
+  phb
+  phd
+  jsr bga_ask
+  bcc bsk_no
+  ldy spc_cur
+  iny
+  iny
+  rep #$20 : .al
+  lda [dirstart_addr], y
+  and #$00ff
+  sta @MCU_PARAM+6
+  dey
+  dey
+  lda [dirstart_addr], y
+  sta @MCU_PARAM+4
+  lda #!FILESEL_CWD
+  sta @MCU_PARAM
+  lda spc_sec
+  sta @MCU_PARAM+9
+  sep #$20 : .as
+  lda #^FILESEL_CWD
+  sta @MCU_PARAM+2
+  lda #$00
+  sta @MCU_PARAM+3
+  lda #BGA_OP_SPC
+  jsr bga_cmd
+  pld
+  plb
+  plp
+  sep #$20 : .as
+  rep #$10 : .xl
+  sec
+  rtl
+bsk_no:
+  .as : .xl
+  pld
+  plb
+  plp
+  sep #$20 : .as
+  rep #$10 : .xl
+  clc
+  rtl
+
+; ----------------------------------------------------------------------
+;  bga_radio_keep -- jsl from the radio's screen (link.a65 rds_close), banks checked: the
+;  question, and on "Yes" the session goes on (BGA_OP_RADIO).
+; ----------------------------------------------------------------------
+bga_radio_keep:
+  php
+  phb
+  phd
+  jsr bga_ask
+  bcc bsk_no
+  lda #BGA_OP_RADIO
+  jsr bga_cmd
+  pld
+  plb
+  plp
+  sep #$20 : .as
+  rep #$10 : .xl
+  sec
+  rtl
+
+; bga_ask: the yes/no box (filesel.a65 confirm_delete, "No" first) with text_px_bg_ask, no second
+; line.
+bga_ask:
+  jsl @fmf_env
+  .as : .xl
+  jsl @ui_call_coversync
+  sep #$20 : .as
+  rep #$10 : .xl
+  ldx #!text_px_bg_ask
+  jsr px_str
+  lda print_bank
+  sta confirm_prompt_bank
+  ldx print_src
+  stx confirm_prompt_addr
+  stz confirm_name_bank
+  jsl @ui_call_confirm
+  sep #$20 : .as
+  rep #$10 : .xl
+  rts
+
+; bga_cmd: CMD_BGAUDIO with A = BGA_OP_* (MCU_PARAM+0..7 / +9..10 as the op wants them), and the
+; firmware's $55 after it, bounded (link.a65 rd_cmd's wait).
+bga_cmd:
+  .as : .xl
+  sta @MCU_PARAM+8
+  lda #$00
+  sta @SNES_CMD
+  lda #CMD_BGAUDIO
+  sta @MCU_CMD
+  ldx #BGA_WAIT
+bgc_o:
+  .as : .xl
+  ldy #$0000
+bgc_i:
+  .as : .xl
+  lda @SNES_CMD
+  cmp #CMD_MCU_RDY
+  beq bgc_ok
+  dey
+  bne bgc_i
+  dex
+  bne bgc_o
+bgc_ok:
+  .as : .xl
+  lda #$00
+  sta @MCU_CMD
+  rts
+
+; ----------------------------------------------------------------------
+; rd_wkeep (jsl, from radio_audio in bank $C1, which the radio screen called): carry clear = the
+; WRAM the warm reset's setup_gfx zeroes and the menus under the radio window live in, out to
+; RDK_BUF (memmap.i65); carry set = back.  MVN, X and Y running on from one run to the next.  Any
+; widths in, kept; DB kept.
+; ----------------------------------------------------------------------
+rd_wkeep:
+  php
+  phb
+  rep #$30 : .al : .xl
+  bcs rwk_back
+  ldy #!RDK_BUF
+  ldx #!FM_TAB_CFG
+  lda #RDK_TABN-1
+  mvn ^RDK_BUF, ^FM_TAB_CFG
+  ldx #!BG2_TILE_BUF+RDK_HDR
+  lda #RDK_TILN-1
+  mvn ^RDK_BUF, ^BG2_TILE_BUF
+  ldx #!BG1_TILE_BUF+RDK_HDR
+  lda #RDK_TILN-1
+  mvn ^RDK_BUF, ^BG1_TILE_BUF
+  ldx #!RDK_C4
+  lda #RDK_C4N-1
+  mvn ^RDK_BUF, ^RDK_C4
+  bra rwk_out
+rwk_back:
+  .al : .xl
+  ldx #!RDK_BUF
+  ldy #!FM_TAB_CFG
+  lda #RDK_TABN-1
+  mvn ^FM_TAB_CFG, ^RDK_BUF
+  ldy #!BG2_TILE_BUF+RDK_HDR
+  lda #RDK_TILN-1
+  mvn ^BG2_TILE_BUF, ^RDK_BUF
+  ldy #!BG1_TILE_BUF+RDK_HDR
+  lda #RDK_TILN-1
+  mvn ^BG1_TILE_BUF, ^RDK_BUF
+  ldy #!RDK_C4
+  lda #RDK_C4N-1
+  mvn ^RDK_C4, ^RDK_BUF
+rwk_out:
+  .al : .xl
+  plb
+  plp
+  rtl

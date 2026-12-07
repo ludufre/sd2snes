@@ -28,6 +28,8 @@
 #include "timer.h"
 #include "fpga_spi.h"
 #include "smc.h"
+#include "bgaudio.h"
+#include "usbinterface.h"
 
 extern snes_romprops_t romprops;
 
@@ -65,6 +67,9 @@ static tick_t   rd_snap_t;      /* ... and of its snapshot of the game's CPU reg
 static tick_t   rd_probe_t;     /* the last RH_PROBE restart */
 static uint8_t  rd_snap[4 + 32];
 static uint8_t  rd_snap_seq;
+static uint8_t  rd_bg;          /* the menu left the session playing behind it (BGA_OP_RADIO) */
+
+#define RADIO_BG_SILENT_MS  30000
 
 /* UTF-8 -> the menu's font codes (the Ficha's table, gameinfo_font_cp), at most cap-1 bytes
    and NUL-terminated.  Controls become spaces; the font has no ';' glyph. */
@@ -252,6 +257,8 @@ void radio_idle(void) {
   } else {
     rd_wr_t = getticks();
   }
+  if(rd_bg && getticks() - (rd_seen ? rd_wr_t : rd_t0) > MS_TO_TICKS(RADIO_BG_SILENT_MS))
+    rd_end = 1;
   if(rd_end) {                         /* the host ended it: as a B on the menu */
     rd_publish(RADIO_ST_IDLE);
     rd_teardown();
@@ -278,7 +285,7 @@ static void rd_open(uint32_t base, int town) {
   if(!++rd_gen) rd_gen = 1;
   sram_memset(RB(0), RADIO_BLK_SIZE, 0);
   memset(rd_h, 0, sizeof(rd_h));
-  rd_lost = rd_end = rd_seen = rd_bad = rd_stalls = rd_was_held = rd_tseq_have = rd_tseq_done = 0;
+  rd_lost = rd_end = rd_seen = rd_bad = rd_stalls = rd_was_held = rd_tseq_have = rd_tseq_done = rd_bg = 0;
   rd_wr = rd_wr_prev = 0;
   rd_t0 = getticks();
   rd_feed_t = rd_t0 - 1;
@@ -348,4 +355,29 @@ void radio_game_reset(void) {
 void radio_stop(void) {
   rd_teardown();
   netblk_wifi_req();
+}
+
+void radio_menu_pump(void) {
+  if(rd_on && !rd_town && usbint_handler_mem()) radio_feed();
+}
+
+#define RADIO_QUIET_MS      100
+void radio_drain(void) {
+  tick_t t0 = getticks(), last = t0;
+  while(getticks() - last < MS_TO_TICKS(RADIO_QUIET_MS) && getticks() - t0 < MS_TO_TICKS(1000))
+    if(usbint_handler_mem()) last = getticks();
+    else sleep_ms(1);
+}
+
+void radio_background(void) {
+  if(rd_on && !rd_town) rd_bg = 1;
+}
+
+/* A player of the browser takes the DAC from a menu session (bgaudio_gate): the stop the menu's B
+   sends, request for the host included. */
+void radio_stop_host(void) {
+  if(!rd_on || rd_town) return;
+  sram_writebyte(WIFI_OP_RADIO_STOP, SRAM_WIFI_ADDR + WQ_OP);
+  radio_stop();
+  radio_drain();
 }

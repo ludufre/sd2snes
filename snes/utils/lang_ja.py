@@ -960,6 +960,7 @@ TRANSLATIONS = {
     'text_px_msg_thm_bad': 'テーマファイルが無効です',
     'text_px_msg_thm_skin': 'オリジナルの.skin: Theme Creatorで変換を',
     'text_px_msg_cht_save': 'チートファイルを保存できませんでした',
+    'text_px_bg_ask': 'メニューで再生を続けますか？',
     'text_px_sdk_title': 'インターネット接続',
     'text_px_sdk_l1': 'がsd2snes+ Link経由で',
     'text_px_sdk_l2': 'インターネットを使います。',

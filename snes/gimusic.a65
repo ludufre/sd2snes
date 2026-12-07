@@ -145,7 +145,7 @@ gims_leave:
   lda @gims_state
   cmp #GIMS_PAUSED
   bne gl_out
-  lda @CFG_ENABLE_MENU_MUSIC
+  jsl @bgp_music_on_far
   beq gl_out
   lda @BGM_STATE
   cmp #$03
@@ -185,7 +185,7 @@ gl_out:
 gims_list_close:
   php
   sep #$20 : .as
-  lda @CFG_ENABLE_MENU_MUSIC
+  jsl @bgp_music_on_far
   beq glc_out
   lda @BGM_STATE
   cmp #$03

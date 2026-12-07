@@ -184,6 +184,8 @@ spc_out:
   lda @BGM_STATE
   cmp #$01
   bne spc_out_close           ; "End": already silenced, nothing to hide
+  jsl @bga_spc_gate           ; "Keep playing in the menu?" (bgaudio.a65): yes = the folder goes on
+  bcs spc_out_kept
   jsr mt_fade_out             ; to black first: the reset below is not pretty to watch
   jsr spc_out_pop
   lda #$00
@@ -208,6 +210,8 @@ spc_out_quiet:
   .as : .xl
   lda #$00                    ; S-SMP at IPL: bgm_update brings the menu music (or the
   sta @BGM_STATE              ; DSP stub) back on its own
+spc_out_list:
+  .as : .xl
   lda #$01
   sta filesel_dirty           ; the warm boot cleared the tile buffers
   rep #$20 : .al
@@ -235,6 +239,11 @@ spc_scr_restore:
   .as : .xl
   rts
 
+
+spc_out_kept:
+  .as : .xl
+  jsr spc_out_pop
+  bra spc_out_list
 
 ; spc_out_pop: the player's window, then the grey under it.
 spc_out_pop:

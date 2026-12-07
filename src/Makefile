@@ -88,7 +88,7 @@ SRC += dirindex.c themereg.c fontname.c
 # Per-game options (the .opt sidecar): today the 1CHIP transient fix per game.
 SRC += gameopt.c
 SRC += netblk.c
-SRC += radio.c
+SRC += radio.c bgaudio.c
 # BS-X over-the-air program download: the bridge between the host's mailbox and the
 # receiver in the base core (bsx.v).  Every config: the Mk.II runs it on fpga_basex.
 SRC += bsx_dl.c

@@ -19,6 +19,7 @@
 #include "manual.h"
 #include "fileman.h"
 #include "msupack.h"
+#include "bgaudio.h"
 
 int memtest_core(void) {
   FILINFO fno;
@@ -92,6 +93,7 @@ void memtest_state(uint8_t state) {
      - the clipboard (fileman.c): its names in $E1.. are gone, a paste would act on garbage;
      - the MSU-1 pack picked for a ROM (msu1.c, msupack.c): its path at SRAM_MSU_PACK_ADDR
        is gone, the next start of that ROM would open the pattern as a path.
+     - the .spc playing behind the menu (bgaudio.c): its path in SRAM_BGPLAY_ADDR is gone.
    Only RAM here: the FPGA is still on fpga_test, so nothing that talks to the core (the
    radio's and the music's teardown) can run yet.  NETBLK and the Link's area get what the
    power-on gives them (netblk_init) on the way back, once the menu load has torn down what
@@ -104,5 +106,6 @@ void memtest_forget(void) {
   fileman_forget();
   msu_pack_key = 0;
   msupack_count = 0;
+  bgaudio_forget();
   memtest_reinit = 1;
 }

@@ -2836,50 +2836,6 @@ link_h_radio:
   plp
   rtl
 
-; rd_wkeep (jsl, from radio_audio in bank $C1, which the radio screen called): carry clear = the
-; WRAM the warm reset's setup_gfx zeroes and the menus under the radio window live in, out to
-; RDK_BUF (memmap.i65); carry set = back.  MVN, X and Y running on from one run to the next.  Any
-; widths in, kept; DB kept.
-rd_wkeep:
-  php
-  phb
-  rep #$30 : .al : .xl
-  bcs rwk_back
-  ldy #!RDK_BUF
-  ldx #!FM_TAB_CFG
-  lda #RDK_TABN-1
-  mvn ^RDK_BUF, ^FM_TAB_CFG
-  ldx #!BG2_TILE_BUF+RDK_HDR
-  lda #RDK_TILN-1
-  mvn ^RDK_BUF, ^BG2_TILE_BUF
-  ldx #!BG1_TILE_BUF+RDK_HDR
-  lda #RDK_TILN-1
-  mvn ^RDK_BUF, ^BG1_TILE_BUF
-  ldx #!RDK_C4
-  lda #RDK_C4N-1
-  mvn ^RDK_BUF, ^RDK_C4
-  bra rwk_out
-rwk_back:
-  .al : .xl
-  ldx #!RDK_BUF
-  ldy #!FM_TAB_CFG
-  lda #RDK_TABN-1
-  mvn ^FM_TAB_CFG, ^RDK_BUF
-  ldy #!BG2_TILE_BUF+RDK_HDR
-  lda #RDK_TILN-1
-  mvn ^BG2_TILE_BUF, ^RDK_BUF
-  ldy #!BG1_TILE_BUF+RDK_HDR
-  lda #RDK_TILN-1
-  mvn ^BG1_TILE_BUF, ^RDK_BUF
-  ldy #!RDK_C4
-  lda #RDK_C4N-1
-  mvn ^RDK_C4, ^RDK_BUF
-rwk_out:
-  .al : .xl
-  plb
-  plp
-  rtl
-
 ; rd_geom: window_* = the radio window's; LK_WY = its first line's row
 rd_geom:
   .as : .xl
@@ -2908,8 +2864,12 @@ rd_screen:
   jmp ra_pop
 rds_dev:
   .as : .xl
+  jsl @bga_radio_live
+  php
+  bcs rds_live
   lda #$00                  ; the APU: the menu music stopped, the DSP running (bank $C1)
   jsl @radio_audio
+rds_live:
   jsl @fmf_env
   .as : .xl
   stz !LK_PAL
@@ -2925,6 +2885,8 @@ rds_dev:
   jsl @fmf_env
   .as : .xl
   jsr rd_force
+  plp
+  bcs rds_loop
   lda #WIFI_OP_RADIO_START
   sta @WIFI_BLK+WQ_OP
   lda #$ff                  ; the station the Link used last
@@ -2963,6 +2925,8 @@ rds_loop2:
   jmp rds_loop
 rds_close:
   .as : .xl
+  jsl @bga_radio_keep       ; "Keep playing in the menu?" (bgaudio.a65): yes = the session goes on
+  bcs rds_bg
   lda #WIFI_OP_RADIO_STOP
   sta @WIFI_BLK+WQ_OP
   lda #RADIO_OP_STOP
@@ -2970,6 +2934,12 @@ rds_close:
   jsr rds_fin
   lda #$03                  ; back blip
   sta @SFX_MAILBOX
+  rts
+rds_bg:
+  .as : .xl
+  jsr rds_fin
+  lda #$05
+  sta @BGM_STATE
   rts
 rds_fin:
   .as : .xl

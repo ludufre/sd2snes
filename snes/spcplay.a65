@@ -18,7 +18,7 @@ menu_bgm_load:
   php
   sep #$20 : .as
   rep #$10 : .xl
-  lda @CFG_ENABLE_MENU_MUSIC
+  jsr bgp_music_on
   beq menu_bgm_none        ; music disabled in config -> nothing playing
   lda #CMD_LOAD_MENU_SPC   ; ask the MCU to stage /sd2snes/menu.spc into SDRAM
   sta @MCU_CMD
