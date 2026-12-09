@@ -6,6 +6,7 @@
 ;  editor, cheatedit.a65, linked here too).
 ;
 ;  lat1_c5     a byte of an .spc's ID666 tag or an .nsf's header as the menu font shows it.
+;  px_mt_slow  the memory test screen's U511 note (its text is in this bank's pool).
 ; ======================================================================
 .link page $c5
 #include "memmap.i65"
@@ -33,6 +34,29 @@ l1c_q:
   .as : .xl
   lda #$3f                  ; '?'
   plx
+  rtl
+
+px_mt_slow:
+  .as : .xl
+  jsl @mtf_magic_ok
+  bcs pms_out
+  lda @MEMTEST_BLK+MT_STATE
+  cmp #MT_ST_DONE
+  beq pms_have
+  cmp #MT_ST_SEEN
+  bne pms_out
+pms_have:
+  .as : .xl
+  lda @MEMTEST_BLK+MT_FLAGS
+  and #MT_F_R1SLOW
+  beq pms_out
+  ldx #!text_px_mtl_r1slow
+  jsr px_str
+  lda print_bank
+  ldx print_src
+  jsl @mtf_put_str
+pms_out:
+  .as : .xl
   rtl
 
 ; U+00A0..U+00FF -> font code.  A host test (not part of this repository) rebuilds it from build_const.ENCODE,

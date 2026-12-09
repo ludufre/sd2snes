@@ -723,6 +723,7 @@ text_mt_short     .byt "possible short A", 0
 text_mt_bytesel   .byt "check LB# / UB#", 0
 text_mt_ctrl      .byt "check CE# / OE# / WE#", 0
 text_mt_fpgactrl  .byt "check FPGA CE# / OE# / WE#", 0
+text_px_mtl_r1slow .byt "U511: slow chip, wiring OK", 0
 
 ; --- PCM player screen (snes/pcmplay.a65) ------------------------------------
 ; Whole lines, 40 columns (build_const.py WIDTH_LIMITS "text_pcm_").  The window

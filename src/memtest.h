@@ -55,6 +55,7 @@
 
 #define MEMTEST_FLAG_FAIL            (0x01)  /* at least one fault was found */
 #define MEMTEST_FLAG_TRUNCATED       (0x02)  /* more faults exist than findings[] can hold */
+#define MEMTEST_FLAG_RAM1_SLOW       (0x04)
 
 /* cell_info -- the cell sweep's own verdict, kept apart from flags because "the wiring is
    fine but a cell is bad" and "the wiring is bad" are different answers with different

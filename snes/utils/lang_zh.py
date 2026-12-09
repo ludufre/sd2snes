@@ -425,6 +425,7 @@ TRANSLATIONS = {
     'text_mt_bytesel': '检查 LB# / UB#',
     'text_mt_ctrl': '检查 CE# / OE# / WE#',
     'text_mt_fpgactrl': '检查 FPGA CE# / OE# / WE#',
+    'text_px_mtl_r1slow': 'U511: 芯片较慢，线路正常',
     'text_pcm_title': 'PCM播放器',
     'text_pcm_prompt': 'A:播放/暂停  B:关闭',
     'text_pcm_prompt2': '<>:-5秒/+5秒  L/R:上/下一首',

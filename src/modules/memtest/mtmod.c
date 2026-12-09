@@ -96,6 +96,10 @@ typedef struct {
   uint8_t  bytesel_seen[MEMTEST_NUM_CHIPS];
   uint8_t  ctrl_seen[MEMTEST_NUM_CHIPS];
   uint8_t  fpgactrl_seen;
+  /* U511 timing (mt_r1_read): walk reads whose fast byte differed from the settled one, and
+     whether any U511 fault was found at all. */
+  uint32_t r1_fast_bad;
+  uint8_t  r1_fault;
 } mt_ctx_t;
 
 typedef struct {
@@ -112,6 +116,7 @@ static void mt_zero(void *p, unsigned n) {
    short pair needs 24x24 bits per chip, and the list is capped at 12 entries anyway. */
 static void mt_add(mt_ctx_t *ctx, uint8_t chip, uint8_t kind, uint8_t l1, uint8_t l2) {
   uint8_t i;
+  if(chip == MEMTEST_CHIP_RAM1) ctx->r1_fault = 1;
   for(i = 0; i < ctx->nfind; i++) {
     if(ctx->find[i].chip == chip && ctx->find[i].kind == kind
        && ctx->find[i].line1 == l1 && ctx->find[i].line2 == l2) return;
@@ -256,6 +261,20 @@ static void mt_ram0(const module_api_t *api, mt_ctx_t *ctx) {
 }
 
 /* ---- RAM1: the 4 Mbit SRAM (U511).  8 bits wide, so no byte enables. -------------- */
+
+/* One read of the RAM1 walk. */
+static uint8_t mt_r1_read(const module_api_t *api, mt_ctx_t *ctx, uint32_t a) {
+  uint8_t fast = api->sram_readbyte(a), settled;
+#ifdef MT_U511_INJECT
+  /* bench only (off in every build): a slow chip on some reads, fast wrong, settled right */
+  if(a & 0x21042ul) fast ^= 0x20;
+#endif
+  api->sram_readbyte((a - 1) & (MT_RAM1_SIZE - 1));
+  settled = api->sram_readbyte(a);
+  if(fast != settled) ctx->r1_fast_bad++;
+  return settled;
+}
+
 static void mt_ram1(const module_api_t *api, mt_ctx_t *ctx) {
   int iter;
 
@@ -272,9 +291,9 @@ static void mt_ram1(const module_api_t *api, mt_ctx_t *ctx) {
     for(data = 1; data; data <<= 1) {
       localerror = 0;
       api->sram_writebyte(data, 0);
-      if(!(api->sram_readbyte(0) & data)) localerror = 1;
+      if(!(mt_r1_read(api, ctx, 0) & data)) localerror = 1;
       api->sram_writebyte(~data, 0);
-      if(api->sram_readbyte(0) & data) localerror = 1;
+      if(mt_r1_read(api, ctx, 0) & data) localerror = 1;
       if(localerror) mt_data_fault(ctx, MEMTEST_CHIP_RAM1, line);
       line++;
     }
@@ -285,14 +304,14 @@ static void mt_ram1(const module_api_t *api, mt_ctx_t *ctx) {
         api->sram_writebyte(0, shortoffset);
       api->sram_writebyte(0x00, 0);
       api->sram_writebyte(0xff, offset);
-      if(!api->sram_readbyte(offset) || api->sram_readbyte(0))
+      if(!mt_r1_read(api, ctx, offset) || mt_r1_read(api, ctx, 0))
         mt_addr_fault(ctx, MEMTEST_CHIP_RAM1, line);
 
       shortline = 0;
       for(shortoffset = 1; shortoffset <= MT_RAM1_TOP; shortoffset <<= 1) {
         /* Unlike RAM0 there is no base offset here, so the line under test reads back
            its OWN 0xff -- skip it or every line would report a short with itself. */
-        if(line != shortline && api->sram_readbyte(shortoffset))
+        if(line != shortline && mt_r1_read(api, ctx, shortoffset))
           mt_add(ctx, MEMTEST_CHIP_RAM1, MEMTEST_KIND_SHORT, line, shortline);
         shortline++;
       }
@@ -325,6 +344,7 @@ static void mt_cell_ram1(const module_api_t *api, memtest_cell_t *cc) {
     if(!(i & MT_LED_MASK)) mt_cell_led(api, cc);
     api->sram_writebyte(MT_PATTERN(i), i);
   }
+  api->sram_readbyte(MT_RAM1_SIZE - 1);
   for(i = 0; i < MT_RAM1_SIZE; i++) {
     if(!(i & MT_LED_MASK)) mt_cell_led(api, cc);
     data = api->sram_readbyte(i);
@@ -433,6 +453,7 @@ int mtmod_start(void *st, const module_api_t *api, const char *path) {
   blk.nfind = ctx.nfind;
   if(ctx.nfind || cc.bad) blk.flags |= MEMTEST_FLAG_FAIL;
   if(ctx.truncated) blk.flags |= MEMTEST_FLAG_TRUNCATED;
+  if(ctx.r1_fast_bad && !ctx.r1_fault) blk.flags |= MEMTEST_FLAG_RAM1_SLOW;
   for(i = 0; i < ctx.nfind; i++) blk.findings[i] = ctx.find[i];
   blk.cell_bad[0]  = cc.bad & 0xff;
   blk.cell_bad[1]  = (cc.bad >> 8) & 0xff;

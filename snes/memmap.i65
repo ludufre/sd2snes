@@ -658,6 +658,7 @@
 #define MT_FLAGS                    4   /* u8, bits below */
 #define MT_F_FAIL                   $01 /* bit0: at least one fault was found */
 #define MT_F_TRUNC                  $02 /* bit1: more faults exist than MT_FINDINGS can hold */
+#define MT_F_R1SLOW                 $04 /* bit2, NOT a fault: U511 answered late on the walk's fast reads, every settled read was right and no U511 fault was found. The screen adds its note under an empty list (memtestscr.a65 mt_draw). Lockstep with MEMTEST_FLAG_RAM1_SLOW in src/memtest.h */
 #define MT_CHIPS                    5   /* u8: PSRAM devices tested (1 on Mk.II, 2 on Mk.III) */
 #define MT_NFIND                    6   /* u8: valid entries in MT_FINDINGS (0..MT_MAX_FIND) */
 #define MT_FINDINGS                 8   /* MT_MAX_FIND records of MT_FIND_SIZE: +0 chip (MT_CHIP_*), +1 kind (MT_KIND_*), +2 line, +3 second line of a shorted pair (0 otherwise) */

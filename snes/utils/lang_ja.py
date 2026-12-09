@@ -425,6 +425,7 @@ TRANSLATIONS = {
     'text_mt_bytesel': '要確認: LB# / UB#',
     'text_mt_ctrl': '要確認: CE# / OE# / WE#',
     'text_mt_fpgactrl': '要確認: FPGAのCE# / OE# / WE#',
+    'text_px_mtl_r1slow': 'U511: チップが低速 (配線は正常)',
     'text_pcm_title': 'PCMプレーヤー',
     'text_pcm_prompt': 'A: 再生/一時停止   B: 閉じる',
     'text_pcm_prompt2': '<>: -5秒/+5秒   L/R: 前/次の曲',

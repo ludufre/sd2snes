@@ -477,6 +477,8 @@ def main():
     # text_lk5_*: strings of bank $C4's online room kept in this pool, the lobby of 3 to 5 players (roomn.a65,
     # linked in $C5 after the cloud patches) and its reasons 42..45 (room.a65 rm_reason_c3 through rn_rstr):
     # $C4 has no room for their tables.  Read through px_str, from roomn.a65 only.
+    # text_px_mtl_*: a line of the memory test screen ($C3, memtestscr.a65) that did not fit in $C1/$C2,
+    # composed by px_mt_slow (c5code.a65, px_str) after the screen's c4_bank_ok.
     PX_PREFIXES = ("text_px_", "mtext_px_", "mdesc_px_", "text_lk5_")
     # text_cvd_*: the saves screen's deletes from the cloud (savescv.a65, bank $C5: a copy of the restore's
     # list, all of a game's files), with their tables AND their pool in $C1 (const_lang_cv.a65): $C4 and $C5
@@ -570,6 +572,7 @@ def main():
                     ("text_statusbar_keys", 41), ("text_si_", 40), ("text_cheat_noname", 42), ("text_cheat_flag_", 4),
                     ("text_no_", 22), ("cheat_tab_head", 48), ("text_gi_footer", 60),
                     ("text_mtl_", 40), ("text_mt_", 32), ("text_pcm_", 40), ("text_nsf_", 40),
+                    ("text_px_mtl_", 40),
                     ("mtext_", 40),
                     ("mdesc_", 160), ("text_err_", 26),
                     ("text_ovl_sysinfo", 40),   # a System Information row (sysinfo_render.a65)

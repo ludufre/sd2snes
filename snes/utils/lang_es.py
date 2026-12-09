@@ -443,6 +443,7 @@ TRANSLATIONS = {
     'text_mt_bytesel': 'ver LB# / UB#',
     'text_mt_ctrl': 'ver CE# / OE# / WE#',
     'text_mt_fpgactrl': 'ver CE# / OE# / WE# de la FPGA',
+    'text_px_mtl_r1slow': 'U511: chip lento, cableado OK',
 
     # --- PCM player screen (snes/pcmplay.a65) ---
     'text_pcm_title': 'Reproductor PCM',

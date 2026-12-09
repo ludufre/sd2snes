@@ -434,6 +434,7 @@ TRANSLATIONS = {
     'text_mt_bytesel': 'проверьте LB# / UB#',
     'text_mt_ctrl': 'проверьте CE# / OE# / WE#',
     'text_mt_fpgactrl': 'FPGA: проверьте CE# / OE# / WE#',
+    'text_px_mtl_r1slow': 'U511: медленный чип, линии в порядке',
     'text_pcm_title': 'Плеер PCM',
     'text_pcm_prompt': 'A: Пуск/Пауза   B: Закрыть',
     'text_pcm_prompt2': '<>: -5с/+5с   L/R: Пред./след. трек',

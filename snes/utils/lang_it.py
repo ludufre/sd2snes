@@ -444,6 +444,7 @@ TRANSLATIONS = {
     'text_mt_bytesel': 'controlla LB# / UB#',
     'text_mt_ctrl': 'controlla CE# / OE# / WE#',
     'text_mt_fpgactrl': 'controlla CE#/OE#/WE# FPGA',
+    'text_px_mtl_r1slow': 'U511: chip lento, cablaggio OK',
 
     # --- PCM player screen (snes/pcmplay.a65) ---
     'text_pcm_title': 'Lettore PCM',

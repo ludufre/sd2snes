@@ -372,7 +372,17 @@ mt_dr_floop:
   bra mt_dr_fflush
 mt_dr_fblank:
   jsl @mtf_blank
+  lda mt_row
+  cmp #MT_ROW_FIRST
+  bne mt_dr_fflush
+  lda @MEMTEST_BLK+MT_FLAGS
+  and #MT_F_R1SLOW
+  beq mt_dr_fflush
+  jsr c4_bank_ok
+  bcc mt_dr_fflush
+  jsl @px_mt_slow
 mt_dr_fflush:
+  .as : .xl
   jsl @mtf_flush
   bra mt_dr_floop
 mt_dr_fdone:
