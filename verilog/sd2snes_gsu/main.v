@@ -1760,7 +1760,9 @@ assign SNES_DATABUS_OE = msu_enable ? 1'b0 :
 // (Star Fox streams its GSU-RAM framebuffer to VRAM by DMA every frame!) and the
 // GSU MMIO via gsu_data_enable (CX4 audit lesson: missing a served-source term
 // makes those DMAs read float -> garbled graphics in normal gameplay).
-assign SNES_DATABUS_DIR = ((~SNES_READ & (~rs_snoop_pawr_oe | ROM_HIT | gsu_data_enable)) | (~SNES_PARD & (r213f_enable)))
+// msu_enable: an MSU-1 video frame is a DMA from A-bus $2001 straight to $2118, so the cart has to
+// drive the data bus on a READ while PAWR is low, the very cycle the PPU write snoop turns it inward.
+assign SNES_DATABUS_DIR = ((~SNES_READ & (~rs_snoop_pawr_oe | ROM_HIT | gsu_data_enable | msu_enable)) | (~SNES_PARD & (r213f_enable)))
                            ? (1'b1 ^ (r213f_forceread & r213f_enable & ~SNES_PARD)
                                    ^ (r2100_enable & ~SNES_PAWR & ~r2100_forcewrite & ~IS_ROM & ~IS_WRITABLE))
                            : ((~SNES_PAWR & r2100_enable) ? r2100_forcewrite
