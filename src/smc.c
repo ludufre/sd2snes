@@ -41,7 +41,8 @@ extern cfg_t CFG;
 snes_romprops_t romprops;
 
 /* fpga_dsp chip-feature word (CMD 0xEF): [3:0] uPD77C25 wait states, [12:8] CC'92
-   round timer, [15] DSP-1 also decoded at bank $4F (Hind Strike board). */
+   round timer minutes, [14:13],[7:4] where its seconds counter starts (smcid.c
+   cc_dspfeat), [15] DSP-1 also decoded at bank $4F (Hind Strike board). */
 #define DSPFEAT_BANK4F (1 << 15)
 
 const uint32_t hdr_addr[6] = {0xffb0, 0x101b0, 0x7fb0, 0x81b0, 0x40ffb0, 0x4101b0};

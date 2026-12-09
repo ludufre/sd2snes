@@ -102,6 +102,7 @@
 #define CFG_RA_SOUND                     ("RetroAchievementsSound")
 #define CFG_BSX_AUTO_TRANSLATE           ("BsxAutoTranslate")
 #define CFG_LAUNCH_IRIS                  ("LaunchIris")
+#define CFG_CC_TIME_SECONDS              ("CompCartTimeSeconds")
 
 #define CFG_MENU_COMBO_MIN_BUTTONS       (3)
 
@@ -188,7 +189,8 @@ typedef struct __attribute__ ((__packed__)) _cfg_block {
      round timer, 0..15 = 3..18 minutes -- the value of the 4-bit DIP bank on the physical event
      boards. Read at load time by smc_id and shipped to the dsp core in dsp_feat[12:8]. Menu entry
      "Competition Cart timer (min)" under Chip options (kv_cc_time_limit shows the minute count);
-     YAML key CompCartTimeLimit. Default 3 = 6 minutes, the setting used at the actual events. */
+     YAML key CompCartTimeLimit. Default 3 = 6 minutes, the setting used at the actual events.
+     cc_time_seconds (CFG @ $26A) adds seconds to it. */
   uint8_t  menu_music_random;       /* CFG @ $14B: pick a random .spc from menu_music_folder on every
      menu load (boot and every return from a game) instead of playing one fixed track. The draw happens
      in the SNES_CMD_LOAD_MENU_SPC handler, which the menu already fires once per BGM load, so nothing
@@ -341,6 +343,13 @@ typedef struct __attribute__ ((__packed__)) _cfg_block {
   uint8_t  launch_iris;             /* CFG @ $269: the iris that closes over the menu when a game starts
      (snes/iris.a65, from the menu's game handshake): 0 = the game starts without it.  Only the menu
      reads it.  Default 1.  YAML LaunchIris, no menu entry. */
+  uint8_t  cc_time_seconds;         /* CFG @ $26A: seconds added to the Competition Cart round of
+     cc_time_limit, 0..59 (anything else loads as 0), for a round that is not whole minutes (a
+     reproduction cart's round runs about 6:20, for one).  smc_id ships a round of
+     M min S s to the dsp core as M+1 minutes in dsp_feat[12:8] and 60-S in dsp_feat[14:13],[7:4]
+     (where the core's seconds counter starts); 0 sends exactly what whole minutes always sent.
+     Menu entry "Competition Cart timer (sec)" under Chip options, right below the minutes;
+     per game too.  YAML CompCartTimeSeconds.  Default 0. */
 } cfg_t;
 
 int cfg_save(void);

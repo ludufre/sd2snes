@@ -75,6 +75,15 @@ static int smc_needs_bslorom(const uint8_t *name) {
 }
 
 
+static uint16_t cc_dspfeat(uint8_t limit, uint8_t secs) {
+  uint16_t mins = 3 + (limit & 15);
+  uint8_t start;
+  if(secs > 59) secs = 59;
+  if(!secs) return 4 | (mins << 8);
+  start = 60 - secs;                            /* 1..59 */
+  return 4 | ((mins + 1) << 8) | ((uint16_t)(start >> 4) << 13) | ((uint16_t)(start & 15) << 4);
+}
+
 int smc_is_sufami_minicart(const uint8_t *hdr) {
   return !memcmp(hdr, "BANDAI SFC-ADX", 14)
       &&  memcmp(hdr + 0x10, "SFC-ADX BACKUP", 14);
@@ -203,10 +212,7 @@ void smc_id(snes_romprops_t* props, uint32_t file_offset) {
       props->dsp_fw         = DSPFW_DSP1B;
       props->fpga_conf      = FPGA_DSP;
       props->fpga_features  = FEAT_DSPX | (is_cc92 ? FEAT_CC92 : FEAT_PF94);
-      /* dsp_feat[3:0] = uPD77C25 waitstates (as for any DSP1 game);
-         dsp_feat[12:8] = round timer in minutes.  The physical carts set the
-         time with a 4-bit DIP bank, 3 + 0..15 minutes; the event setting was 6. */
-      props->fpga_dspfeat   = 4 | ((uint16_t)(3 + (CFG.cc_time_limit & 15)) << 8);
+      props->fpga_dspfeat   = cc_dspfeat(CFG.cc_time_limit, CFG.cc_time_seconds);
       /* image = 256 KB menu + 3 game chips staged linearly; round the PSRAM
          claim up to a power of two for ROM_MASK */
       props->romsize_bytes  = is_cc92 ? 0x200000 : 0x400000;

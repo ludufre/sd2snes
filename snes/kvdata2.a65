@@ -1,0 +1,70 @@
+; kv_* value tables that do not fit in bank $C1 with the others (kvdata.a65), here in $C2.
+.link page $c2
+#include "memmap.i65"
+; memmap.i65 re-asserts '.link page $c0' on include
+.link page $c2
+
+; Competition Cart round, the seconds added to the minutes (CompCartTimeSeconds, CFG+$26A),
+; 0..59.
+kv_cc_time_seconds:
+.word $0000, !text_0 : .byt ^text_0
+.word $0001, !text_1 : .byt ^text_1
+.word $0002, !text_2 : .byt ^text_2
+.word $0003, !text_3 : .byt ^text_3
+.word $0004, !text_4 : .byt ^text_4
+.word $0005, !text_5 : .byt ^text_5
+.word $0006, !text_6 : .byt ^text_6
+.word $0007, !text_7 : .byt ^text_7
+.word $0008, !text_8 : .byt ^text_8
+.word $0009, !text_9 : .byt ^text_9
+.word $000a, !text_10 : .byt ^text_10
+.word $000b, !text_11 : .byt ^text_11
+.word $000c, !text_12 : .byt ^text_12
+.word $000d, !text_13 : .byt ^text_13
+.word $000e, !text_14 : .byt ^text_14
+.word $000f, !text_ccmin_15 : .byt ^text_ccmin_15
+.word $0010, !text_ccmin_16 : .byt ^text_ccmin_16
+.word $0011, !text_ccmin_17 : .byt ^text_ccmin_17
+.word $0012, !text_ccmin_18 : .byt ^text_ccmin_18
+.word $0013, !text_19 : .byt ^text_19
+.word $0014, !text_20 : .byt ^text_20
+.word $0015, !text_21 : .byt ^text_21
+.word $0016, !text_22 : .byt ^text_22
+.word $0017, !text_23 : .byt ^text_23
+.word $0018, !text_24 : .byt ^text_24
+.word $0019, !text_25 : .byt ^text_25
+.word $001a, !text_26 : .byt ^text_26
+.word $001b, !text_27 : .byt ^text_27
+.word $001c, !text_28 : .byt ^text_28
+.word $001d, !text_29 : .byt ^text_29
+.word $001e, !text_30 : .byt ^text_30
+.word $001f, !text_31 : .byt ^text_31
+.word $0020, !text_32 : .byt ^text_32
+.word $0021, !text_33 : .byt ^text_33
+.word $0022, !text_34 : .byt ^text_34
+.word $0023, !text_35 : .byt ^text_35
+.word $0024, !text_36 : .byt ^text_36
+.word $0025, !text_37 : .byt ^text_37
+.word $0026, !text_38 : .byt ^text_38
+.word $0027, !text_39 : .byt ^text_39
+.word $0028, !text_40 : .byt ^text_40
+.word $0029, !text_41 : .byt ^text_41
+.word $002a, !text_42 : .byt ^text_42
+.word $002b, !text_43 : .byt ^text_43
+.word $002c, !text_44 : .byt ^text_44
+.word $002d, !text_45 : .byt ^text_45
+.word $002e, !text_46 : .byt ^text_46
+.word $002f, !text_47 : .byt ^text_47
+.word $0030, !text_48 : .byt ^text_48
+.word $0031, !text_49 : .byt ^text_49
+.word $0032, !text_50 : .byt ^text_50
+.word $0033, !text_51 : .byt ^text_51
+.word $0034, !text_52 : .byt ^text_52
+.word $0035, !text_53 : .byt ^text_53
+.word $0036, !text_54 : .byt ^text_54
+.word $0037, !text_55 : .byt ^text_55
+.word $0038, !text_56 : .byt ^text_56
+.word $0039, !text_57 : .byt ^text_57
+.word $003a, !text_58 : .byt ^text_58
+.word $003b, !text_59 : .byt ^text_59
+.word $ffff

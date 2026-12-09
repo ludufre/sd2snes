@@ -10,6 +10,7 @@ typedef enum {
   CK_BOOL = 0,   /* uint8_t 0/1        <-> true / false */
   CK_NUM,        /* uint8_t            <-> decimal, optional clamp (see below) */
   CK_NIB,        /* uint8_t            <-> decimal, masked to 4 bits on load */
+  CK_MAX,
   CK_STR,        /* uint8_t[CFG_STR_LEN] <-> bare scalar */
   CK_BUTTONS,    /* uint16_t pad mask  <-> "BYsSudlrAXLR" letters */
   CK_BSXTIME,    /* uint8_t[12] S-RTC  <-> 14 BCD hex digits */

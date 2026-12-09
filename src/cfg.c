@@ -114,6 +114,7 @@ _Static_assert(offsetof(cfg_t, link_clock) == 0x266, "cfg_t.link_clock must stay
 _Static_assert(offsetof(cfg_t, ra_sound) == 0x267, "cfg_t.ra_sound must stay at CFG_ADDR+$267");
 _Static_assert(offsetof(cfg_t, bsx_auto_translate) == 0x268, "cfg_t.bsx_auto_translate must stay at CFG_ADDR+$268");
 _Static_assert(offsetof(cfg_t, launch_iris) == 0x269, "cfg_t.launch_iris must stay at CFG_ADDR+$269");
+_Static_assert(offsetof(cfg_t, cc_time_seconds) == 0x26a, "cfg_t.cc_time_seconds must stay at CFG_ADDR+$26A");
 /* The whole struct is blitted to the BSRAM: its end must stay below the next region. */
 _Static_assert(SRAM_MENU_CFG_ADDR + sizeof(cfg_t) <= SRAM_CHEAT_FLAGS_ADDR,
                "cfg_t runs into SRAM_CHEAT_FLAGS_ADDR (memmap.h)");
@@ -129,7 +130,8 @@ _Static_assert(SRAM_MENU_CFG_ADDR + sizeof(cfg_t) <= SRAM_CHEAT_FLAGS_ADDR,
    onboarding_version (never seen: the first boot after an update shows the tour prompt),
    player_repeat (the music players move on to the next track), gb_rotate_buttons (Game Boy
    buttons as wired), stop_music_game_info (the menu music keeps playing behind the game
-   info), lock_code (no parental lock), font_name (the menu's own font). */
+   info), lock_code (no parental lock), font_name (the menu's own font), cc_time_seconds (the
+   Competition Cart round is whole minutes). */
 void cfg_defaults(cfg_t *c) {
   static const uint8_t bsx_time[] = {0x0, 0x3, 0x5, 0x0, 0x8, 0x1, 0x1, 0x0, 0x3, 0x7, 0x9, 0x9};
   memset(c, 0, sizeof(*c));
@@ -306,7 +308,8 @@ const cfg_item_t cfg_items[] = {
   CFGI(CFG_LINK_CLOCK,                  link_clock,                 CK_BOOL,    0),
   CFGI(CFG_RA_SOUND,                    ra_sound,                   CK_NUM,     0x41),
   CFGI(CFG_BSX_AUTO_TRANSLATE,          bsx_auto_translate,         CK_BOOL,    0),
-  CFGI(CFG_LAUNCH_IRIS,                 launch_iris,                CK_BOOL,    0)
+  CFGI(CFG_LAUNCH_IRIS,                 launch_iris,                CK_BOOL,    0),
+  CFGI(CFG_CC_TIME_SECONDS,             cc_time_seconds,            CK_MAX,     59)
 };
 #undef CFGI
 
@@ -317,7 +320,7 @@ const unsigned cfg_nitems = CFG_NITEMS;
    (gameopt.c) takes their keys, values and clamps from here, never a copy. */
 static const cfg_item_t *cfg_byte_item(uint16_t off) {
   for(unsigned i = 0; i < CFG_NITEMS; i++)
-    if(cfg_items[i].off == off && cfg_items[i].kind <= CK_NIB) return &cfg_items[i];
+    if(cfg_items[i].off == off && cfg_items[i].kind <= CK_MAX) return &cfg_items[i];
   return NULL;
 }
 
@@ -332,6 +335,7 @@ const char *cfg_key_at(uint16_t off, uint8_t *isbool) {
 uint8_t cfg_scalar(const cfg_item_t *it, long v) {
   if(it->kind == CK_BOOL) return v != 0;
   if(it->kind == CK_NIB)  return v & 0xf;
+  if(it->kind == CK_MAX)  return (v < 0 || v > it->clamp) ? 0 : (uint8_t)v;
   if(it->clamp && (v < 0 || v > (long)(it->clamp >> 4))) return it->clamp & 0xf;
   return (uint8_t)v;
 }
@@ -366,6 +370,7 @@ int cfg_save() {
     switch(it->kind) {
       case CK_NUM:
       case CK_NIB:
+      case CK_MAX:
         f_printf(&file_handle, "%s: %d\n", it->key, *p);
         continue;
       case CK_BSXTIME: {

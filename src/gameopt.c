@@ -109,6 +109,7 @@ static const struct { uint16_t off; uint8_t fl, ap; } gameopt_list[] = {
   GO(gsu_speed,               0, AP_SNES | AP_GSU),
   GO(a26_video_width,         GAMEOPT_F_MK3, AP_A26),
   GO(cc_time_limit,           0, AP_SNES | AP_CC),
+  GO(cc_time_seconds,         0, AP_SNES | AP_CC),
   GO(sgb_enable_ingame_hook,  F_SGB, AP_GB),
   GO(sgb_enable_state,        F_SGB, AP_GB),
   GO(sgb_enh_override,        F_SGB, AP_GB),

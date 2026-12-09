@@ -75,3 +75,19 @@
  .byt  0,0,0
  .byt  0,0,0
  .byt  0,0,0
+
+// the seconds added to the minutes above (a round that is not whole minutes): kv_cc_time_seconds
+// lives in $C2 (kvdata2.a65), $C1 has no room for its 60 values
+ .byt  MTYPE_VALUE
+ .word !mtext_chip_cc_time_seconds
+ .byt  ^mtext_chip_cc_time_seconds
+ .word !kv_cc_time_seconds
+ .byt  ^kv_cc_time_seconds
+ .byt  OPTTYPE_KVBYTE
+ .word !CFG_CC_TIME_SECONDS
+ .byt  ^CFG_CC_TIME_SECONDS
+ .word !mdesc_chip_cc_time_seconds
+ .byt  ^mdesc_chip_cc_time_seconds
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0

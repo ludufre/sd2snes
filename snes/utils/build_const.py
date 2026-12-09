@@ -479,7 +479,10 @@ def main():
     # $C4 has no room for their tables.  Read through px_str, from roomn.a65 only.
     # text_px_mtl_*: a line of the memory test screen ($C3, memtestscr.a65) that did not fit in $C1/$C2,
     # composed by px_mt_slow (c5code.a65, px_str) after the screen's c4_bank_ok.
-    PX_PREFIXES = ("text_px_", "mtext_px_", "mdesc_px_", "text_lk5_")
+    # text_ce_ed_keys / text_ce_kbd_keys_*: the cheat editor's key hints (cheatedit.a65, this bank's code,
+    # also the on-screen keyboard other screens borrow), read through px_str: they left $C1/$C2 to make
+    # room for the Competition Cart seconds row.
+    PX_PREFIXES = ("text_px_", "mtext_px_", "mdesc_px_", "text_lk5_", "text_ce_ed_keys", "text_ce_kbd_keys_")
     # text_cvd_*: the saves screen's deletes from the cloud (savescv.a65, bank $C5: a copy of the restore's
     # list, all of a game's files), with their tables AND their pool in $C1 (const_lang_cv.a65): $C4 and $C5
     # have no room for them.  Read through cv_str (cvstr.a65, $C1, a far entry), never resolve_str.

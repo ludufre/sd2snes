@@ -923,17 +923,17 @@ ce_mul10:
   sep #$20 : .as
   rts
 
-; hint on the editor's bottom border
+; hint on the editor's bottom border.  The two hints' texts are in this bank's pool (build_const.py
+; PX_PREFIXES), so px_str (patches.a65) resolves them; ce_print_centered's resolve_str then lets
+; the string through untouched.
 ce_draw_ed_hint:
   lda window_y
   clc
   adc window_h
   dec
   sta print_y
-  lda #^text_ce_ed_keys
-  sta print_bank
   ldx #!text_ce_ed_keys
-  stx print_src
+  jsr px_str
   jsr ce_print_centered
   jsl @hint_keys              ; keys in green (manhost.a65)
   rts
@@ -1793,13 +1793,11 @@ ce_kbd_draw_hint:
   adc #CEK_H
   dec
   sta print_y
-  lda #^text_ce_kbd_keys_hex
-  sta print_bank
   ldx #!text_ce_kbd_keys_hex
   lda ce_kmode
   beq +
   ldx #!text_ce_kbd_keys_aln
-+ stx print_src
++ jsr px_str
   jsr ce_print_centered
   php
   sep #$20 : .as

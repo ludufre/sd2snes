@@ -661,11 +661,13 @@ mcu_cmd snes_mcu_cmd(
 // CC'92, $206000 on PF'94; cc_sel decode in address.v) and picks which of the
 // staged chips answers the game area; /RESET clears it so the console always
 // reboots into the menu chip.  Writing $09 (round start) arms the countdown
-// with dsp_feat[12:8] minutes and clears the status; on expiry CC_SR[1]
-// latches ("time over" -- every game build polls it from its NMI handler and
-// jumps to the score screen).  CC_SR and the timer deliberately survive a
-// console reset: the menu's boot path tests bit 1 to land on the score screen
-// after a mid-round reset.
+// with dsp_feat[12:8] minutes, starts the seconds counter at
+// {dsp_feat[14:13], dsp_feat[7:4]} (0 for whole minutes; the firmware sends
+// M+1 minutes and 60-S there for a round of M min S s) and clears the status;
+// on expiry CC_SR[1] latches ("time over" -- every game build polls it from
+// its NMI handler and jumps to the score screen).  CC_SR and the timer
+// deliberately survive a console reset: the menu's boot path tests bit 1 to
+// land on the score screen after a mid-round reset.
 // On the mk2 the event carts run on the sd2snes_dspx variant (see address.v): the plain
 // dsp core has neither the latch nor the timer.
 `ifdef MK2
@@ -836,7 +838,7 @@ always @(posedge CLK2) begin
   if(SNES_WR_end & cc_wr_hit & (SNES_DATA == 8'h09)) begin
     cc_tm_on  <= (dsp_feat[12:8] != 5'd0);
     cc_tm_min <= dsp_feat[12:8];
-    cc_tm_sec <= 6'd0;
+    cc_tm_sec <= {dsp_feat[14:13], dsp_feat[7:4]};
     cc_tm_div <= 27'd0;
     CC_SR     <= 8'h00;
   end else if(cc_tm_on) begin
