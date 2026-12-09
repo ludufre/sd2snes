@@ -8,6 +8,10 @@
 
 Everything below is a quick overview. **The site has the step-by-step guides, screenshots and the web tools** — head there for anything beyond the basics.
 
+## 💬 Community: **[Discord](https://discord.gg/5X6pMDCpjE)**
+
+Questions, help, patch sharing and finding people to play with online: join the sd2snes+ Discord, with channels in English and Portuguese. Bug reports still go to [Issues](https://github.com/ludufre/sd2snes/issues).
+
 ## Get it running
 
 1. Download the **full** `.zip` from [**Releases**](https://github.com/ludufre/sd2snes/releases).
