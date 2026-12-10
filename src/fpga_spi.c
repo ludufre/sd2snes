@@ -712,6 +712,19 @@ void fpga_write_cheat(uint8_t index, uint32_t code) {
   FPGA_DESELECT();
 }
 
+/* Poll the copier status (CMD 0xd5) until the copier is idle */
+static uint8_t fpga_copier_poll(uint32_t timeout) {
+  uint8_t st, idle = 0;
+  FPGA_SELECT();
+  FPGA_TX_BYTE(FPGA_CMD_DMA_BUSY);
+  do {
+    st = FPGA_RX_BYTE();
+    idle = (st & 0x01) ? 0 : idle + 1;
+  } while(idle < 2 && --timeout);
+  FPGA_DESELECT();
+  return st;
+}
+
 /* MCU-driven FPGA copier op: copy len bytes src->dst inside the 24-bit PSRAM space,
    with the SNES held in reset (the arbiter grants the copier full bandwidth, any
    core that carries the copier).  Programs dma_r[0..9] via CMD 0xd4 (last byte =
@@ -733,13 +746,7 @@ static int fpga_copier_op_to(uint32_t src, uint32_t dst, uint32_t len, uint32_t 
   FPGA_TX_BYTE(0x01);                /* dma_r[9] opcode COPY(0), loop 0, dir 0, trig 1 */
   FPGA_DESELECT();
 
-  FPGA_SELECT();
-  FPGA_TX_BYTE(FPGA_CMD_DMA_BUSY);
-  while(FPGA_RX_BYTE() & 0x01) {
-    if(!--timeout) { FPGA_DESELECT(); return 1; }
-  }
-  FPGA_DESELECT();
-  return 0;
+  return fpga_copier_poll(timeout) & 0x01;
 }
 
 int fpga_copier_op(uint32_t src, uint32_t dst, uint32_t len) {
@@ -777,19 +784,11 @@ void fpga_copier_op_nopoll(uint32_t src, uint32_t dst, uint32_t len) {
   FPGA_DESELECT();
 }
 
-/* Poll the copier status (CMD 0xd5) until idle (bit0=0); returns the last status
-   byte -- bit1 = overrun (a queued op was dropped, i.e. the MCU fired faster than
+/* Wait until the copier is idle, queue included (see fpga_copier_poll); returns the last
+   status byte -- bit1 = overrun (a queued op was dropped, i.e. the MCU fired faster than
    the 1-deep queue could absorb).  Bounded timeout. */
 uint8_t fpga_copier_wait(void) {
-  uint32_t timeout = 60000000u;
-  uint8_t st = 0;
-  FPGA_SELECT();
-  FPGA_TX_BYTE(FPGA_CMD_DMA_BUSY);
-  while(((st = FPGA_RX_BYTE()) & 0x01)) {
-    if(!--timeout) break;
-  }
-  FPGA_DESELECT();
-  return st;
+  return fpga_copier_poll(60000000u);
 }
 
 void fpga_set_chipfeat(uint16_t feat) {

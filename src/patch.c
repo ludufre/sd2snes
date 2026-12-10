@@ -815,8 +815,43 @@ static int bps_run_actions(struct bps_actions *c, uint32_t action_end) {
     return (err || patch_io_err) ? 1 : 0;
 }
 
+static uint32_t patch_le32(const uint8_t *p) {
+    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+static uint32_t psram_crc32(uint32_t addr, uint32_t size) {
+    uint32_t crc = crc32_init();
+    psram_set_addr(addr);
+    if (patch_io_err) return 0;
+    FPGA_SELECT();
+    FPGA_TX_BYTE(0x88);
+#ifdef SPI_STREAM_RX
+    while (BITBAND(SPI_REGS->SPI_SR, SPI_BSY));
+    while (BITBAND(SPI_REGS->SPI_SR, SPI_RNE)) (void)SPI_REGS->DR;
+#endif
+    while (size--) {
+        FPGA_WAIT_RDY_TO_INLINE(patch_io_err);
+        if (patch_io_err) break;
+#ifdef SPI_STREAM_RX
+        SPI_REGS->DR = 0xff;
+        while (!BITBAND(SPI_REGS->SPI_SR, SPI_RNE));
+        crc = crc32_update_inline(crc, (uint8_t)SPI_REGS->DR);
+#else
+        crc = crc32_update_inline(crc, FPGA_RX_BYTE());
+#endif
+    }
+    FPGA_DESELECT();
+    return crc32_finalize(crc);
+}
+
+#ifndef PATCH_OVL
+uint8_t  bps_status;
+uint32_t bps_target_crc;
+#endif
+
 uint32_t bps_apply(uint32_t sram_addr, uint8_t index, uint32_t rom_base_addr,
                    uint32_t original_rom_size, uint8_t use_copier) {
+    bps_status = BPS_ST_FAILED;
     if (index < 1 || index > IPS_MAX_PATCHES) return 0;
 
     patch_io_err = 0; /* PR#292 fix #1: clear stall latch for this apply */
@@ -851,12 +886,24 @@ uint32_t bps_apply(uint32_t sram_addr, uint8_t index, uint32_t rom_base_addr,
         return 0;  /* also guards the action_end = fsize - 12 underflow */
     }
 
+    /* The footer: CRC-32 of the patch's source, of its target and of the patch itself,
+       little-endian. */
+    uint8_t foot[8];
+    f_lseek(&file_handle, file_handle.fsize - 12);
+    f_read(&file_handle, foot, sizeof(foot), &br);
+    f_lseek(&file_handle, 4);
+    if (br != sizeof(foot)) {
+        printf("bps_apply: footer unreadable\n");
+        file_close();
+        return 0;
+    }
+
     /* Activate buffered stream */
     bps_sb_pos = 0;
     bps_sb_len = 0;
     bps_eof    = 0;
 
-    bps_decode_vli();                        /* source_size — unused */
+    uint32_t source_size   = bps_decode_vli();
     uint32_t target_size   = bps_decode_vli();
     uint32_t metadata_size = bps_decode_vli();
     if (bps_eof) {
@@ -867,10 +914,18 @@ uint32_t bps_apply(uint32_t sram_addr, uint8_t index, uint32_t rom_base_addr,
 
     /* target_size is an unbounded file VLI.  Reject anything larger than the
        biggest real SNES ROM (8 MB) so a hostile/corrupt header can never push
-       the source backup (rom_base + target_size, below) into the SaveRAM/menu/
-       cover/cheat staging banks above the ROM region. */
+       the source backup (below) into the SaveRAM/menu/cover/cheat staging banks
+       above the ROM region. */
     if (target_size > 0x800000) {
         printf("bps_apply: bad target_size 0x%lx\n", (unsigned long)target_size);
+        file_close();
+        return 0;
+    }
+
+    if (source_size > original_rom_size) {
+        printf("bps_apply: the patch's source is 0x%lx bytes, the image 0x%lx\n",
+               (unsigned long)source_size, (unsigned long)original_rom_size);
+        bps_status = BPS_ST_BADSRC;
         file_close();
         return 0;
     }
@@ -898,46 +953,56 @@ uint32_t bps_apply(uint32_t sram_addr, uint8_t index, uint32_t rom_base_addr,
         /* No memset needed — expansion area is written before read by BPS actions */
     }
 
-    /* In-place BPS patching overwrites SRAM as target bytes are written.
-     * SourceCopy reads from the original source ROM, but those SRAM bytes
-     * may have already been overwritten by a previous TargetRead or TargetCopy.
-     * Fix: copy the source ROM to a scratch area above the target region
-     * (rom_base_addr + target_size, safely below SRAM_PATCH_TOP) and use
-     * that read-only backup for all SourceCopy reads. */
-    uint32_t source_base_addr = rom_base_addr + target_size;
+    uint32_t source_base_addr = rom_base_addr
+        + ((target_size > original_rom_size) ? target_size : original_rom_size);
     /* Safety bound (mirrors bps_probe_header): never let the backup window
        reach the staging banks -- cheat records, the patch list, SaveRAM. */
-    if (source_base_addr + original_rom_size > SRAM_PATCH_TOP) {
+    if (source_base_addr + source_size > SRAM_PATCH_TOP) {
         printf("bps_apply: backup window exceeds ROM region\n");
         file_close();
         return 0;
     }
-    /* Copier mode (Approach B): reset the op counters before the source backup. */
+
+    uint32_t want_src = patch_le32(foot), got_src;
     patch_targetread_bytes = 0;
-    if (use_copier) patch_copier_reset();
-    if (use_copier && source_base_addr >= rom_base_addr + original_rom_size) {
-        /* No overlap (target >= orig: the common chip-converting case, e.g.
-           SMW->4MB SA-1) -> the source backup is ONE forward copier op.  It runs
-           IMMEDIATELY (not deferred into the list) because it must read the
-           pristine source before run_actions overwrites the output. */
-        if (patch_copier_op_now(rom_base_addr, source_base_addr, original_rom_size)) {
-            file_close();
-            return 0;   /* copier failed -> caller falls back */
-        }
+    if (use_copier) {
+        patch_copier_reset();
+        got_src = psram_crc32(rom_base_addr, source_size);
     } else {
-        /* Byte-by-byte: copier OFF, or target < orig so [rom_base,+orig) ->
-           [rom_base+target,...) OVERLAPS with dst>src (a forward copier op would
-           corrupt it; a backward/DIR op is a future optimization). */
+        /* Byte by byte through the window: the CRC rides on the reads the backup
+           makes anyway. */
+        uint32_t crc = crc32_init();
         uint32_t bak_off = 0;
-        while (bak_off < original_rom_size) {
-            if (patch_io_err) break; /* PR#292 fix #1: SDRAM stalled during backup */
-            uint16_t chunk = (original_rom_size - bak_off > (uint32_t)sizeof(file_buf))
+        while (bak_off < source_size && !patch_io_err) {
+            uint16_t chunk = (source_size - bak_off > (uint32_t)sizeof(file_buf))
                              ? (uint16_t)sizeof(file_buf)
-                             : (uint16_t)(original_rom_size - bak_off);
+                             : (uint16_t)(source_size - bak_off);
             psram_readblock(file_buf, rom_base_addr + bak_off, chunk);
+            for (uint16_t i = 0; i < chunk; i++) crc = crc32_update_inline(crc, file_buf[i]);
             psram_writeblock(file_buf, source_base_addr + bak_off, chunk);
             bak_off += chunk;
         }
+        got_src = crc32_finalize(crc);
+    }
+    if (patch_io_err) {   /* PR#292 fix #1: SDRAM stalled before the apply started */
+        printf("bps_apply: FPGA MCU_RDY timeout reading the source\n");
+        file_close();
+        return 0;
+    }
+    if (got_src != want_src) {
+        printf("bps_apply: the image (CRC-32 %08lx) is not the patch's source (%08lx)\n",
+               (unsigned long)got_src, (unsigned long)want_src);
+        bps_status = BPS_ST_BADSRC;
+        file_close();
+        return 0;
+    }
+    /* Copier mode: the backup is ONE forward copier op.  It runs IMMEDIATELY (not
+       deferred into the list) because it must read the pristine source before
+       run_actions overwrites the output. */
+    if (use_copier && source_size
+            && patch_copier_op_now(rom_base_addr, source_base_addr, source_size)) {
+        file_close();
+        return 0;
     }
 
     /* Action data ends 12 bytes before EOF (3 x CRC32) */
@@ -952,7 +1017,7 @@ uint32_t bps_apply(uint32_t sram_addr, uint8_t index, uint32_t rom_base_addr,
     struct bps_actions act = {
         .out_base     = rom_base_addr,
         .src_base     = source_base_addr,
-        .source_size  = original_rom_size,
+        .source_size  = source_size,
         .out_limit    = target_size,
         .in_place     = 1,
         .strict_limit = 1,
@@ -987,9 +1052,13 @@ uint32_t bps_apply(uint32_t sram_addr, uint8_t index, uint32_t rom_base_addr,
            (unsigned)t_total_elapsed,
            (unsigned)t_total_elapsed * 10u);
     if (err) {
+        /* the actions ran over the image: whatever is there now is half patched */
+        bps_status = patch_io_err ? BPS_ST_STALLED : BPS_ST_DIRTY;
         printf("bps_apply: error during patching%s\n",
                patch_io_err ? " (FPGA MCU_RDY timeout - enhancement chip?)" : "");
     } else {
+        bps_status = BPS_ST_OK;
+        bps_target_crc = patch_le32(foot + 4);
         printf("bps_apply: done, target_size=0x%lx\n", (unsigned long)target_size);
     }
     return err ? 0 : target_size;
@@ -1166,10 +1235,6 @@ static uint8_t bps_open_sized(const uint8_t *path, uint32_t size) {
     return 0;
 }
 
-static uint32_t patch_le32(const uint8_t *p) {
-    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
-}
-
 /* The patch file is whole (its own CRC-32, the last of the three in the footer)
    and made for `size` bytes: gives the CRC-32s of its source and its target. */
 static uint8_t bps_check(const uint8_t *path, uint32_t size, uint32_t crc32s[2]) {
@@ -1198,21 +1263,6 @@ static uint8_t bps_check(const uint8_t *path, uint32_t size, uint32_t crc32s[2])
     }
     file_close();
     return ok;
-}
-
-/* CRC-32 of the image staged at addr; a stalled window latches patch_io_err. */
-static uint32_t psram_crc32(uint32_t addr, uint32_t size) {
-    uint32_t crc = crc32_init();
-    while (size && !patch_io_err) {
-        uint16_t n = (size > (uint32_t)sizeof(file_buf)) ? (uint16_t)sizeof(file_buf)
-                                                         : (uint16_t)size;
-        psram_readblock(file_buf, addr, n);
-        if (patch_io_err) break;
-        for (uint16_t i = 0; i < n; i++) crc = crc32_update(crc, file_buf[i]);
-        addr += n;
-        size -= n;
-    }
-    return crc32_finalize(crc);
 }
 
 /* One whole apply of a checked patch: output at out, Source* reads at src. 1 = failed. */
@@ -1287,6 +1337,7 @@ static uint32_t patch_apply_impl(uint32_t sram_addr, uint8_t index,
                                  uint32_t rom_base_addr, uint32_t original_rom_size,
                                  uint32_t rom_header_size, uint32_t header_addr,
                                  uint8_t use_copier) {
+    bps_status = BPS_ST_NONE;
     if (index < 1 || index > IPS_MAX_PATCHES) return 0;
 
     /* Read the stored SD path to determine the patch format from its extension */

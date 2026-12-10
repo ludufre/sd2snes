@@ -392,7 +392,7 @@ uint32_t load_abort_missing(uint8_t flags, int err, const char *name) {
    stub stream and the MCU write pointer are needed on every pass. */
 uint8_t load_stream_res;   /* memory.h */
 
-static void load_stream(const load_ctx_t *c) {
+void load_stream(const load_ctx_t *c) {
   uint8_t  *filename  = c->filename;
   uint32_t  base_addr = c->base_addr;
   uint8_t   flags     = c->flags;
@@ -2431,7 +2431,7 @@ static inline __attribute__((always_inline)) uint8_t psram_rd_byte(void) {
 #define MPK_BLOCK 0x10000UL
 #define MPK_ALL   ((uint16_t)((1UL << (BS_PACK_SIZE / MPK_BLOCK)) - 1))
 _Static_assert(BS_PACK_SIZE / MPK_BLOCK == 16, "a pack is 16 flash blocks");
-static int sram_to_file(uint32_t base_addr, uint32_t sram_size);
+static int sram_to_file(uint32_t base_addr, uint32_t sram_size, uint32_t *crc);
 static uint16_t mpk_dirty(uint32_t addr) {
   uint16_t dirty = 0;
   UINT br;
@@ -2482,7 +2482,7 @@ __attribute__((noinline)) int save_mpk(uint8_t* filename, uint32_t addr) {
     for(uint8_t b = 0; ok && b < BS_PACK_SIZE / MPK_BLOCK; b++) {
       if(!(dirty & (1 << b))) continue;
       file_seek(b * MPK_BLOCK);
-      ok = !file_res && sram_to_file(addr + b * MPK_BLOCK, MPK_BLOCK);
+      ok = !file_res && sram_to_file(addr + b * MPK_BLOCK, MPK_BLOCK, NULL);
     }
     if(ok && f_size(&file_handle) > BS_PACK_SIZE) {
       file_seek(BS_PACK_SIZE);
@@ -2506,9 +2506,11 @@ __attribute__((noinline)) int save_mpk(uint8_t* filename, uint32_t addr) {
    a power cut before the close left a 0-byte .srm.  Opened as it is, a file of the SRAM's
    size is overwritten in its own clusters (no FAT write; the entry only gets its time at
    the close) and a cut leaves old and new sectors side by side; a missing or shorter file
-   grows from offset 0, a longer one is cut to the SRAM after the write (file_close_size). */
+   grows from offset 0, a longer one is cut to the SRAM after the write (file_close_size).
+   crc, when not NULL, takes the CRC-32 of the bytes written (save_sram_crc, the patched-ROM
+   export's check of its own file): *crc is the running value, crc32_init() to start one. */
 _Static_assert(SAVE_NEW == FA_CREATE_ALWAYS && SAVE_INPLACE == FA_OPEN_ALWAYS, "memory.h save modes");
-int save_sram_mode(uint8_t* filename, uint32_t sram_size, uint32_t base_addr, uint8_t mode) {
+int save_sram_mode(uint8_t* filename, uint32_t sram_size, uint32_t base_addr, uint8_t mode, uint32_t *crc) {
   int ok;
   FPGA_DESELECT();
   file_open(filename, mode | FA_WRITE);
@@ -2516,13 +2518,14 @@ int save_sram_mode(uint8_t* filename, uint32_t sram_size, uint32_t base_addr, ui
     uart_putc(0x30+file_res);
     return 0;
   }
-  ok = sram_to_file(base_addr, sram_size);
+  ok = sram_to_file(base_addr, sram_size, crc);
   file_close_size(sram_size);
   return ok && file_res == FR_OK;
 }
 
-/* PSRAM -> the open file at its position, 512 B at a time.  1 = all written. */
-static int sram_to_file(uint32_t base_addr, uint32_t sram_size) {
+/* PSRAM -> the open file at its position, 512 B at a time.  1 = all written.  crc: see
+   save_sram_mode. */
+static int sram_to_file(uint32_t base_addr, uint32_t sram_size, uint32_t *crc) {
   uint32_t remain = sram_size;
   size_t copy;
   set_mcu_addr(base_addr);
@@ -2533,6 +2536,11 @@ static int sram_to_file(uint32_t base_addr, uint32_t sram_size) {
     for(int j=0; j < copy; j++) {
       FPGA_WAIT_RDY_INLINE();
       file_buf[j] = FPGA_RX_BYTE();
+    }
+    if(crc) {
+      uint32_t c = *crc;
+      for(int j=0; j < copy; j++) c = crc32_update_inline(c, file_buf[j]);
+      *crc = c;
     }
     file_write(copy);
     if(file_res) {

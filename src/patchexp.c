@@ -12,6 +12,7 @@
 #include "cheat.h"
 #include "savestate.h"
 #include "patchmeta.h"   /* PATCH_BASEDIR */
+#include "crc32.h"
 
 #include <stddef.h>
 #include <string.h>
@@ -77,9 +78,10 @@ int patch_export_exists(const uint8_t *patch_path) {
 /* noinline: under LTO this is inlined into its single caller and its path buffer
    would sit in that caller's frame for the whole menu loop, under every call chain. */
 int __attribute__((noinline)) patch_export_write(const uint8_t *patch_path,
-                       uint32_t rom_base_addr, uint32_t size) {
+                       uint32_t rom_base_addr, uint32_t size, const uint32_t *want_crc) {
     char out[IPS_PATH_LEN];
     FILINFO fno;
+    uint32_t crc = crc32_init();
 
     if (!size || !patch_path[0]) return 0;
 
@@ -97,7 +99,16 @@ int __attribute__((noinline)) patch_export_write(const uint8_t *patch_path,
     /* Always headerless: that is the form staged in PSRAM (load_rom seeks past
        any copier header), and it is what every modern tool expects. */
     printf("patch_export: writing %s (%lu bytes)\n", out, (unsigned long)size);
-    if (!save_sram((uint8_t *)out, size, rom_base_addr)) return 0;
+    if (!save_sram_crc((uint8_t *)out, size, rom_base_addr, &crc)) {
+        f_unlink((TCHAR *)out);
+        return 0;
+    }
+    if (want_crc && crc32_finalize(crc) != *want_crc) {
+        printf("patch_export: CRC-32 %08lx, the patch's target is %08lx\n",
+               (unsigned long)crc32_finalize(crc), (unsigned long)*want_crc);
+        f_unlink((TCHAR *)out);
+        return -1;
+    }
     /* Publish where it landed so the reloaded browser can walk to it and put the
        cursor on it -- finding a freshly created file by hand in a folder of
        hundreds is exactly the chore this feature should not create. */

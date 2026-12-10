@@ -13,8 +13,7 @@
 extern uint8_t ips_recore_active;   /* memory.c: this is the recore reload of a patched load */
 
 /* Apply the patch this load requested to the image already staged in PSRAM, with the
-   SNES held in reset.  Returns patch_ok: load_rom still boots a failed patch, but the
-   export must not write a file claiming to be patched when it is not.
+   SNES held in reset.
 
    The two bases below differ on purpose: the patcher writes at SRAM_ROM_ADDR +
    load_address, the recore fingerprint reads base_addr + load_address.  They agree for
@@ -104,6 +103,13 @@ uint8_t load_apply_patch(const load_ctx_t *c) {
     sram_writebyte(0xB3, 0xFF0724L);
   }
   ips_pending_index = 0;
+  if(bps_status == BPS_ST_DIRTY && !rom_export_active) {
+    load_ctx_t again = *c;
+    again.flags &= ~LOADROM_WAIT_SNES;
+    load_stream(&again);
+    if(!load_stream_res) bps_status = BPS_ST_RESTAGED;
+  }
+  sram_writebyte(bps_status, 0xFF0725L);
   /* IPS header-convention breadcrumb (set by ips_apply; D0 for BPS):
      D0 literal, D1 auto-detected +512, D2 user forced headered,
      D3 user forced headerless. */

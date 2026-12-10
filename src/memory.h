@@ -197,9 +197,11 @@ extern uint8_t patch_last_ok;
    battery save in place, so a power cut can never leave it at 0 bytes (memory.c). */
 #define SAVE_NEW      0x08   /* FA_CREATE_ALWAYS */
 #define SAVE_INPLACE  0x10   /* FA_OPEN_ALWAYS */
-int  save_sram_mode(uint8_t* filename, uint32_t sram_size, uint32_t base_addr, uint8_t mode);
-#define save_sram(f, s, b)     save_sram_mode((f), (s), (b), SAVE_NEW)
-#define save_battery(f, s, b)  save_sram_mode((f), (s), (b), SAVE_INPLACE)
+int  save_sram_mode(uint8_t* filename, uint32_t sram_size, uint32_t base_addr, uint8_t mode, uint32_t *crc);
+#define save_sram(f, s, b)     save_sram_mode((f), (s), (b), SAVE_NEW, NULL)
+#define save_battery(f, s, b)  save_sram_mode((f), (s), (b), SAVE_INPLACE, NULL)
+/* save_sram that also takes the CRC-32 of what it writes into *c (running value) */
+#define save_sram_crc(f, s, b, c) save_sram_mode((f), (s), (b), SAVE_NEW, (c))
 uint32_t calc_sram_crc(uint32_t base_addr, uint32_t size, uint32_t crc);
 uint16_t calc_sram_sum(uint32_t base_addr, uint32_t size);
 uint8_t sram_reliable(void);

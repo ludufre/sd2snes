@@ -267,6 +267,20 @@ extern uint8_t ips_header_adj_used;
 uint32_t bps_apply(uint32_t sram_addr, uint8_t index, uint32_t rom_base_addr,
                    uint32_t original_rom_size, uint8_t use_copier);
 
+/* What the last patch_apply/patch_apply_copier did with a BPS (issue 72). */
+#define BPS_ST_NONE      0x00  /* no BPS in this apply (an IPS, or nothing ran) */
+#define BPS_ST_OK        0xC0  /* applied over the right source; bps_target_crc is valid */
+#define BPS_ST_BADSRC    0xC1  /* refused: the image is not the patch's source; untouched */
+#define BPS_ST_FAILED    0xC2  /* failed before the image was written (file, header,
+                                  window or copier): untouched */
+#define BPS_ST_DIRTY     0xC3  /* failed while the actions ran: the image is half patched */
+#define BPS_ST_RESTAGED  0xC4  /* (memory.c) DIRTY, and the ROM was streamed in again */
+#define BPS_ST_STALLED   0xC5  /* DIRTY with the PSRAM window stalled (patch_io_err): there
+                                  is no putting the image back through it */
+extern uint8_t  bps_status;
+/* the CRC-32 the footer gives the target, valid while bps_status == BPS_ST_OK */
+extern uint32_t bps_target_crc;
+
 /*
  * bps_probe_header  (load-time optimization)
  *   Cheaply materialize ONLY the first out_limit bytes of a BPS target image
@@ -353,6 +367,9 @@ uint8_t bps_apply_staged(const uint8_t *patch_path, uint8_t *image_path,
 #define PATCH_EXPORT_EXISTS   4   /* refused: the .sfc this export would write already exists
                                      (checked before anything ran -- re-running an export is
                                      almost always an accident; delete the old file first) */
+#define PATCH_EXPORT_BADSRC   5   /* refused: the ROM is not the one the BPS was made for (its
+                                     CRC-32 is not the patch's source CRC) */
+#define PATCH_EXPORT_BADCRC   6
 
 /*
  * patch_export_write  (CMD_EXPORT_PATCHED_ROM)
@@ -367,10 +384,15 @@ uint8_t bps_apply_staged(const uint8_t *patch_path, uint8_t *image_path,
  *   is never listed in the first place (patch_belongs_to_rom), so the name cannot
  *   silently derive the ROM's own.  Always writes the headerless form -- that is
  *   what is in PSRAM.  A taken name is REFUSED, never renamed around
- *   (see patch_export_exists).  Returns 1 on success.
+ *   (see patch_export_exists).
+ *   want_crc, when not NULL, is the CRC-32 the file has to have (a BPS's target):
+ *   it is taken on the bytes as they are written, and a file that does not have it
+ *   is deleted.  A file that did not write whole is deleted too: neither may stay on
+ *   the card looking like a finished ROM.
+ *   Returns 1 written, 0 failed (no file), -1 written but not want_crc (deleted).
  */
 int patch_export_write(const uint8_t *patch_path,
-                       uint32_t rom_base_addr, uint32_t size);
+                       uint32_t rom_base_addr, uint32_t size, const uint32_t *want_crc);
 
 /*
  * patch_export_exists

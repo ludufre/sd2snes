@@ -121,8 +121,8 @@ int patch_display_name(char *out, int outlen, const char *patch_basename,
    "create patched ROM" writes <patch stem>.sfc, so the .ips that made it ends up
    sitting next to it under exactly that stem, and it would be offered again on every
    launch.  Re-applying an IPS over an already-patched image corrupts it -- IPS carries
-   no checksum, source size or target size to defend itself (BPS has CRCs, but the
-   firmware never checks them).
+   no checksum, source size or target size to defend itself (a BPS is refused over an
+   image that is not its source, bps_apply's CRC check, but an IPS has nothing of the kind).
    The legitimate "Foo.sfc + Foo.ips" convention loses out here; the Web Manager renames
    those to "Foo - Patch 1.ips" during its 2.15 card migration so nothing is lost.
 

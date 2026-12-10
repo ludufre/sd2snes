@@ -35,6 +35,9 @@ int file_exists(const char *path);
 const uint8_t *load_base_core(const snes_romprops_t *p, uint8_t flags, uint8_t *filename);
 const uint8_t *load_chip_core(const snes_romprops_t *p, uint8_t lp);
 uint8_t bs_pack_exists(uint8_t *filename);
+/* the image from the card into PSRAM (load_stream_res: 0 = ok); patchload.c streams a BPS's
+   source in again after an apply that stopped half way */
+void load_stream(const load_ctx_t *c);
 int append_save_basename(char *buf, size_t buflen, uint8_t *filename, const char *ext);
 
 /* the cold phases (loadovl.c, card overlay 5; veneers in ovl/stub5.c) */

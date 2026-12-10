@@ -301,6 +301,7 @@ static uint8_t patch_export_command(uint8_t xidx) {
       current_ips_flags = sram_readbyte(SRAM_IPS_LIST_ADDR + IPS_FLAGS_BASE + xidx - 1);
       patch_export_size = 0;
       patch_last_ok = 0;
+      bps_status = BPS_ST_NONE;   /* a load that stops before the patch must not read an old one */
       rom_export_active = 1;   /* keep the SNES in reset across the dump */
       rom_bytes = load_rom(file_lfn, SRAM_ROM_ADDR, LOADROM_WITH_RESET);
       rom_export_active = 0;
@@ -311,12 +312,19 @@ static uint8_t patch_export_command(uint8_t xidx) {
       /* load_rom boots on through a failed patch by design; the export must not.
          Writing the .sfc from an unpatched (or half-patched) image hands the user a
          file that lies about what it contains -- and for a failed BPS
-         patch_export_size is 0, so it would be the pristine ROM verbatim. */
-      if(rom_bytes && patch_last_ok
-         && patch_export_write(current_ips_srm_source,
-                               SRAM_ROM_ADDR + romprops.load_address,
-                               patch_export_size ? patch_export_size
-                                                 : romprops.romsize_bytes)) {
+         patch_export_size is 0, so it would be the pristine ROM verbatim.
+         A BPS also says what the ROM has to be before (refused by bps_apply when it is
+         not: BADSRC) and after (the file is checked as it is written: BADCRC). */
+      int wr = 0;
+      if(rom_bytes && patch_last_ok)
+        wr = patch_export_write(current_ips_srm_source,
+                                SRAM_ROM_ADDR + romprops.load_address,
+                                patch_export_size ? patch_export_size
+                                                  : romprops.romsize_bytes,
+                                bps_status == BPS_ST_OK ? &bps_target_crc : NULL);
+      if(bps_status == BPS_ST_BADSRC) result = PATCH_EXPORT_BADSRC;
+      if(wr < 0) result = PATCH_EXPORT_BADCRC;
+      if(wr > 0) {
         /* Bring the cover, info screen, guides, cheats and saves along, so the new
            entry is not a bare ROM the user has to re-decorate by hand.  MUST run
            before current_ips_srm_source is cleared below: the saves and states of a

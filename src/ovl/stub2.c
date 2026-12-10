@@ -41,8 +41,8 @@ void patchmeta_save(const uint8_t *p, uint32_t a, uint8_t n)
 /* no overlay: the export reports a failure, a deleted ROM leaves its sidecars behind */
 int patch_export_exists(const uint8_t *p)
 { int r; R(M2, 3, int (*)(const uint8_t *), 0, p); }
-int patch_export_write(const uint8_t *p, uint32_t a, uint32_t n)
-{ int r; R(M2, 4, int (*)(const uint8_t *, uint32_t, uint32_t), 0, p, a, n); }
+int patch_export_write(const uint8_t *p, uint32_t a, uint32_t n, const uint32_t *c)
+{ int r; R(M2, 4, int (*)(const uint8_t *, uint32_t, uint32_t, const uint32_t *), 0, p, a, n, c); }
 int patch_export_copy_assets(const uint8_t *s, const uint8_t *k)
 { int r; R(M2, 5, int (*)(const uint8_t *, const uint8_t *), 0, s, k); }
 int patch_unlink_rom_assets(const uint8_t *p)
