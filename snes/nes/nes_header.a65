@@ -45,6 +45,11 @@ RTI_STUB:
 IRQ_HANDLER:
         rti                     ; nao usado (timers/H-V IRQ desligados)
 
+*= $00FF80
+nes_ntc_flag  .byt 0
+nes_ntc_text  .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+              .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+
 *= $00FFB0
 .byt "LF"           ; maker (fork)
 .byt "NESR"         ; gamecode -- "NES Renderer" (Fase 0 usava "NESB" no stub)

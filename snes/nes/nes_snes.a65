@@ -245,6 +245,8 @@ nes_snes_start:
         ;     deste boot), A em 8 bits e X/Y em 16 bits. ---
         jsr nes_apu_unmute
 
+        jsr nes_notice
+
         jsr nes_boot_init
 #ifdef NES_PERF
         jsr nes_pf_init          ; telemetria: zera o bloco (WRAM nasce $55) e semeia os deltas
@@ -303,4 +305,143 @@ nes_snes_start:
 nes_main_loop:
         jsr nes_dev_poll_frame
         bra nes_main_loop
+
+#define NES_NTC_FRAMES 120          /* ~2 s at 60 Hz */
+#define NES_NTC_ROW    13           /* tilemap row of the text (of 28 shown) */
+#define NES_NTC_MAXLEN 31
+#define NES_NTC_GLYPHS 95           /* ASCII $20-$7E, 8 bytes each (nes_notice_font.i65) */
+nes_notice:
+        sep #$20 : .as
+        rep #$10 : .xl
+        lda @nes_ntc_flag
+        bne ntc_show
+        rts
+        .as : .xl
+ntc_show:
+        stz $4200
+        stz $420c
+        lda #$8f
+        sta $2100
+        stz $2105
+        stz $2106
+        stz $2107
+        lda #$01
+        sta $210b
+        stz $210d
+        stz $210d
+        stz $210e
+        stz $210e
+        lda #$01
+        sta $212c                ; main screen: BG1 only (no sprites of the menu)
+        stz $212d
+        stz $212e
+        stz $212f
+        stz $2130
+        stz $2131
+        stz $2133
+        lda #$80
+        sta $2115                ; VRAM address +1 after the high byte
+
+        ldx #$0000
+        stx $2116
+        lda #$09
+        sta $4300
+        lda #$18
+        sta $4301
+        ldx #!ntc_zero
+        stx $4302
+        lda #^ntc_zero
+        sta $4304
+        ldx #$0800
+        stx $4305
+        lda #$01
+        sta $420b
+
+        ldx #$1000
+        stx $2116
+        ldx #$0000
+        .as : .xl
+ntc_font:
+        lda @nes_ntc_font,x
+        sta $2118
+        stz $2119
+        inx
+        cpx #NES_NTC_GLYPHS*8
+        bcc ntc_font
+
+        stz $2121
+        stz $2122
+        stz $2122
+        lda #$ff
+        sta $2122
+        lda #$7f
+        sta $2122
+
+        ldx #$0000
+        .as : .xl
+ntc_len:
+        lda @nes_ntc_text,x
+        beq ntc_len_done
+        inx
+        cpx #NES_NTC_MAXLEN
+        bcc ntc_len
+        .as : .xl
+ntc_len_done:
+        rep #$20 : .al
+        txa
+        eor #$ffff
+        inc
+        clc
+        adc #32
+        lsr
+        clc
+        adc #NES_NTC_ROW*32
+        sta $2116
+        sep #$20 : .as
+        txy
+        ldx #$0000
+        cpy #$0000
+        beq ntc_shown
+        .as : .xl
+ntc_put:
+        lda @nes_ntc_text,x
+        cmp #$7f
+        bcs ntc_bad
+        sec
+        sbc #$20
+        bcs ntc_ok
+        .as : .xl
+ntc_bad:
+        lda #$3f-$20             ; '?'
+        .as : .xl
+ntc_ok:
+        sta $2118
+        stz $2119
+        inx
+        dey
+        bne ntc_put
+
+        .as : .xl
+ntc_shown:
+        lda #$0f
+        sta $2100                ; screen on, full brightness
+        ldy #NES_NTC_FRAMES
+        .as : .xl
+ntc_wait:
+        lda $4212
+        bmi ntc_wait
+        .as : .xl
+ntc_wait2:
+        lda $4212
+        bpl ntc_wait2
+        dey
+        bne ntc_wait
+        lda #$8f
+        sta $2100
+        rts
+
+ntc_zero .byt 0
+
+#include "nes_notice_font.i65"
+
 

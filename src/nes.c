@@ -1439,6 +1439,17 @@ typedef struct __attribute__ ((__packed__)) _nes_breadcrumb {
                                PAL/Dendy rodam com o pacer NTSC.  So acrescenta, sem bump de versao */
 } nes_breadcrumb_t;
 
+/* PAL or Dendy header: the core has the NTSC pace only and the renderer says so at boot */
+extern cfg_t CFG;
+#define NES_NTC_ADDR     (0x880000L + 0x7F80L)
+#define NES_NTC_TEXT_LEN 32
+static const char nes_pal_text[8][NES_NTC_TEXT_LEN] = {
+  "PAL game: plays at 60 Hz speed", "Jogo PAL: velocidade de 60 Hz",
+  "Juego PAL: velocidad de 60 Hz",  "PAL-Spiel: Tempo von 60 Hz",
+  "Jeu PAL: vitesse de 60 Hz",      "Gioco PAL: velocita di 60 Hz",
+  "PAL game: plays at 60 Hz speed", "PAL-spel: snelheid van 60 Hz"
+};
+
 uint32_t nes_load_prg(uint8_t *nes_filename) {
   if (!nes_romprops.has_nes) return 0;
 
@@ -1552,9 +1563,15 @@ uint32_t nes_load_prg(uint8_t *nes_filename) {
                        && (chr_conv_done == nes_romprops.chrsize_bytes);
   bc.region          = nes_romprops.region;
   if(nes_romprops.region) {
+    uint8_t ntc[1 + NES_NTC_TEXT_LEN], i = 0;
+    const char *t = nes_pal_text[CFG.language < 8 ? CFG.language : 0];
     nes_dbg_log(nes_romprops.region == NES_REGION_PAL
                 ? "REGION PAL (runs with NTSC timing, approximate)"
                 : "REGION Dendy (runs with NTSC timing, approximate)");
+    ntc[0] = 1;
+    while(i < NES_NTC_TEXT_LEN - 1 && t[i]) { ntc[1 + i] = (uint8_t)t[i]; i++; }
+    while(i < NES_NTC_TEXT_LEN) ntc[1 + i++] = 0;
+    nes_sram_writeblock_to(ntc, NES_NTC_ADDR, sizeof(ntc));
   }
   /* bounded: com o FPGA morto (latch setado) vira no-op -- o registro que
      sobrevive nesse caso e' o nesdbg.log no SD, nao a PSRAM */
