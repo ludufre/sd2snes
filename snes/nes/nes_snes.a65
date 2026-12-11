@@ -222,6 +222,10 @@ nes_snes_start:
         ; nes_boot.a65 e o motivo do bloco de zeragem logo acima existir.
         lda #$00
         sta @nes_nmi_busy
+        sta @nes_tb_mask
+        lda #$ff
+        sta @nes_tb_ctr
+        lda #$00
         ; (v1.5.1: o estado do frame buffer ping-pong -- fb_pending/active/
         ;  target -- e' zerado no nes_boot_init, COMPARTILHADO com o harness)
 
@@ -299,5 +303,4 @@ nes_snes_start:
 nes_main_loop:
         jsr nes_dev_poll_frame
         bra nes_main_loop
-
 

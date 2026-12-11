@@ -632,11 +632,19 @@ nes_dev_ack_frame:
 ; hidden behind A is discarded; map_pad2 below reloads A).  The telemetry
 ; integration gate (a host test) runs the real NMI cycle by
 ; cycle: a longer NMI changes where the re-entrant NMI lands.
+; TURBO: X = turbo of the NES A, Y = turbo of the NES B, on both pads
+; (nes_dev_turbo below).  It only ADDS to the low byte, in the pressed half
+; of the cadence; the high byte (the FDS side swap) is the same bytes as
+; before, and the FDS already counts X/Y as "another button" through bit 6.
+; Cost with no X/Y held: ~60 cycles per NMI (nes_dev_turbo + one load and
+; branch per pad).
 ; ============================================================
 nes_dev_send_pad:
         sep #$20 : .as            ; declaracao explicita -- NAO confiar no
         rep #$10 : .xl             ; estado herdado da ordem textual do
                                     ; arquivo (gotcha real, ver nes_snes.a65)
+        jsr nes_dev_turbo
+        sta @nes_tb_mask          ; != 0 = pressed half of the turbo cadence
         jsr nes_dev_map_pad1
         sta NES_CTRL_P1           ; o pad do NES
         nop
@@ -717,13 +725,48 @@ nes_igr_held:
         rts
 
 ; ------------------------------------------------------------
+; nes_dev_turbo -- the turbo cadence of this frame, once per NMI, before the
+; two pads are mapped.
+; ------------------------------------------------------------
+nes_dev_turbo:
+        sep #$20 : .as            ; declaracao explicita (gotcha .as/.al)
+        lda $4218
+        ora $421a
+        ora $4219
+        ora $421b
+        and #$40
+        beq ntb_idle
+        lda $4218
+        and #$30
+        cmp #$30
+        beq ntb_idle
+        lda @nes_tb_ctr
+        inc
+        sta @nes_tb_ctr
+        and #$02
+        eor #$02
+        rts
+        .as
+ntb_idle:
+        lda #$ff
+        sta @nes_tb_ctr
+        lda #$00
+        rts
+
+; ------------------------------------------------------------
 ; nes_dev_map_pad1 -- devolve em A(8b) o byte NES mapeado do P1 SNES.
+; In the pressed half of the turbo (nes_tb_mask != 0) X counts as the A of
+; the NES and Y as the B; otherwise X/Y are dropped, as they always were.
 ; ------------------------------------------------------------
 nes_dev_map_pad1:
         sep #$20 : .as            ; declaracao explicita (gotcha .as/.al)
+        lda @nes_tb_mask
+        bne np1_turbo
         lda $4218               ; low: bit7=A bit6=X bit5=L bit4=R
         and #$80          ; so nos interessa o A
         sta @nes_dev_pad_tmp
+        .as
+np1_main:
         lda $4219               ; high: bit7=B bit6=Y bit5=Sel bit4=St bit3-0=UDLR
         lsr                    ; bit7(B)->bit6
         and #$40
@@ -734,15 +777,32 @@ nes_dev_map_pad1:
                                   ; posicoes certas (bits5-0)
         ora @nes_dev_pad_tmp
         rts
+        .as
+np1_turbo:
+        lda $4218
+        and #$40
+        asl
+        ora $4218
+        and #$80
+        sta @nes_dev_pad_tmp
+        lda $4219
+        and #$40
+        ora @nes_dev_pad_tmp
+        sta @nes_dev_pad_tmp
+        bra np1_main
 
 ; ------------------------------------------------------------
-; nes_dev_map_pad2 -- idem, P2 ($421A/421B).
+; nes_dev_map_pad2 -- idem, P2 ($421A/421B), turbo included.
 ; ------------------------------------------------------------
 nes_dev_map_pad2:
         sep #$20 : .as            ; declaracao explicita (gotcha .as/.al)
+        lda @nes_tb_mask
+        bne np2_turbo
         lda $421a
         and #$80
         sta @nes_dev_pad_tmp
+        .as
+np2_main:
         lda $421b
         lsr
         and #$40
@@ -752,3 +812,16 @@ nes_dev_map_pad2:
         and #$3f
         ora @nes_dev_pad_tmp
         rts
+        .as
+np2_turbo:
+        lda $421a
+        and #$40
+        asl
+        ora $421a
+        and #$80
+        sta @nes_dev_pad_tmp
+        lda $421b
+        and #$40
+        ora @nes_dev_pad_tmp
+        sta @nes_dev_pad_tmp
+        bra np2_main
