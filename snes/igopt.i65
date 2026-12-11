@@ -913,6 +913,26 @@ iwf_v:
 	.al : .xl
 	rts
 
+igo_cells:
+	.al : .xl
+	bit #$0001
+	beq igc_o
+	pha
+	tya
+	clc
+	adc $1, s
+	cmp #63
+	pla
+	bcc igc_inc
+	dey
+	dey
+igc_inc:
+	.al : .xl
+	inc
+igc_o:
+	.al : .xl
+	rts
+
 // ---- the groups' window at IGO_X0: its title, the group names (+ the ellipsis, 2 cells). ----
 igo_geom0:
 	php
@@ -944,9 +964,10 @@ igg0_d:
 	.al : .xl
 	lda !igo_len
 	jsr igo_wfit
+	ldy #IGO_X0
+	jsr igo_cells
 	sta !igo_pw
-	lda #IGO_X0
-	sta !igo_px
+	sty !igo_px
 	plp
 	rts
 
@@ -1043,9 +1064,10 @@ igg1_d:
 	lda !igo_len
 	clc : adc !igo_vmax
 	jsr igo_wfit
+	ldy #IGO_X1
+	jsr igo_cells
 	sta !igo_ww
-	lda #IGO_X1
-	sta !igo_wx
+	sty !igo_wx
 	plp
 	rts
 

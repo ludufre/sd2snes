@@ -606,6 +606,46 @@ push_window:
   lda #$80
   pha
   plb
+  lda window_w
+  pha
+  lda window_x
+  clc
+  adc window_w
+  lsr
+  bcc pushw_even_r
+  rol
+  cmp #63
+  bcc pushw_up
+  dec
+  dec
+pushw_up:
+  .as
+  inc
+  bra pushw_r
+pushw_even_r:
+  .as
+  rol
+pushw_r:
+  .as
+  pha
+  lda window_x
+  and #$fe
+  sta window_x
+  pla
+  sec
+  sbc window_x
+  sta window_w
+  cmp $1, s
+  bcs pushw_wide
+  lda window_x
+  beq pushw_wide
+  dec window_x
+  dec window_x
+  inc window_w
+  inc window_w
+pushw_wide:
+  .as
+  pla
   rep #$30 : .al : .xl
 ; write pointer to current head
   lda window_stack_head
