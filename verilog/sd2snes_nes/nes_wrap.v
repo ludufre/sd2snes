@@ -58,41 +58,12 @@
 //   (~21.477272 MHz NTSC, the SNES master clock pin already wired into main.v)
 //   is synchronized into the CLK2 domain by a 3-FF shifter + rising-edge
 //   detector (same pattern as sgb_icd2.v's clk_sys_r / dac.v's sysclk_sreg),
-//   and a saturating credit counter grants AT MOST one `ce` per 4 detected
-//   SYSCLK rising edges: 21.477272/4 = 5.369318 MHz = the exact NTSC NES dot
-//   clock. The PSRAM access OVERLAPS the pacing window: S_IDLE fires the
-//   request immediately, the memory usually resolves in ~9-12 CLK2 (< the
-//   ~15.65-cycle pacing period), and S_PACE then absorbs the remainder -- so
-//   PSRAM latency is hidden and the average ce rate equals the dot clock
-//   whenever memory resolves inside the window (a stall longer than the window
-//   stretches that one ce, which is safe (single-`ce` gating); lost credit is NOT
-//   accumulated -- see below -- so there is never a catch-up burst).
-//
-//   Credit counter: pace_ctr saturates at 4 (increment on detected SYSCLK edge
-//   while < 4) and RESETS TO 0 on the edge that issues `ce` (an edge landing on
-//   that same cycle is deliberately dropped). Saturation + reset-to-0 is what
-//   guarantees a MINIMUM SPACING between consecutive ce pulses -- an
-//   accumulate-and-subtract scheme would burst back-to-back ce's after a long
-//   PSRAM stall, destroying the spacing guarantee the SDC multicycle
-//   constraints (main.sdc) are built on.
-//
-//   GUARANTEED MINIMUM ce-to-ce SPACING (worst case, derived):
-//     - SYSCLK period = 46.56ns = 3.911 CLK2 cycles (84/21.477272).
-//     - Detected-edge positions are quantized to the CLK2 grid, so the gap
-//       between consecutive detected edges is 3 or 4 CLK2 cycles (avg 3.911),
-//       and the cumulative gap over 3 consecutive intervals is >= floor(3 x
-//       3.911) = 11 cycles.
-//     - Worst case: ce high during cycle C (pace_ctr reset at the edge into C);
-//       first counted edge during C itself (increments at C->C+1); 4th edge as
-//       early as cycle C+11 -> pace_ctr==4 registered at (C+11)->(C+12);
-//       S_PACE sees it during C+12; ce_pulse_r set at (C+12)->(C+13) -> next ce
-//       during cycle C+13.
-//     => MINIMUM 13 CLK2 CYCLES between consecutive ce pulses (typical 15-16;
-//        average exactly 15.646 when memory never out-stalls the window). The
-//        multicycle values in main.sdc (setup 4) leave a 3x+ margin under this
-//        floor -- if this pacer is ever changed, re-derive BOTH numbers, and the
-//        >= 4 CLK2 ce spacing the OAM M9K of SpriteRAM (ppu.v) relies on.
-//
+//   and a credit counter grants one `ce` per 4 detected SYSCLK rising edges:
+//   21.477272/4 = 5.369318 MHz = the exact NTSC NES dot clock. The PSRAM access
+//   OVERLAPS the pacing window: S_IDLE fires the request immediately, the memory
+//   usually resolves in ~12 CLK2 (< the ~15.65-cycle pacing period), and S_PACE
+//   then absorbs the remainder -- so PSRAM latency is hidden and the average ce
+//   rate equals the dot clock whenever memory resolves inside the window.
 // Address map -- identical to the vendored
 // GameLoader's convention, so no offset needs to be re-derived by the loader:
 //   PRG      0x000000-0x0FFFFF (<=1MB)
@@ -470,10 +441,11 @@ module nes_wrap(
   always @(posedge CLK) sysclk_sr <= {sysclk_sr[1:0], SNES_SYSCLK};
   wire sysclk_edge = (sysclk_sr[2:1] == 2'b01);
 
-  // -- pacing credit: saturate at 4, reset to 0 on ce (never accumulates
-  //    past one full grant => guaranteed minimum ce spacing, see header) --
-  reg [2:0] pace_ctr;
-  wire pace_ok = (pace_ctr == 3'd4);
+  localparam [11:0] PACE_CAP = 12'd4095;
+  localparam [3:0]  PACE_GAP = 4'd12;      // => ce spacing >= 13 CLK2
+  reg [11:0] pace_ctr;
+  reg [3:0]  pace_gap;
+  wire pace_ok = (|pace_ctr[11:2]) && (pace_gap == PACE_GAP);
 
 `ifdef NES_FDS
   assign ROM_BUS_ADDR   = aux_cur ? {4'b0000, aux_a} : {2'b00, mem_addr};
@@ -485,10 +457,12 @@ module nes_wrap(
   assign ROM_BUS_WORD   = 1'b0;      // NES core only ever does 8-bit accesses
   // Free slot for the MCU (main.v arbiter): every cycle we are provably not
   // about to raise RRQ/WRQ -- S_PACE (waiting for credit, memory already done)
-  // and S_SETTLE (dead cycle) qualify.  An MCU access admitted here can delay
-  // OUR next request by up to one arbiter transaction (~9 CLK2); that fits
-  // inside the ~15.65-cycle pacing window in the typical case and merely
-  // stretches the one ce otherwise (safe).
+  // and S_SETTLE (dead cycle) qualify.  An MCU or SNES-CHR access admitted
+  // here delays OUR next request by up to one arbiter transaction (~10 CLK2):
+  // that lap then usually ends after its 4th SYSCLK edge (measured: ~0.4 edge
+  // per MCU write, ~0.5 per SNES-CHR byte, ~0.75 per MCU read), which stretches
+  // that one ce (safe) and leaves the late edges as pacer debt, paid back by the
+  // next laps (see PACER).
   //
   // THE "S_IDLE WITH NO REQUEST" TERM WAS REMOVED, and it is a timing fix with
   // a behavioural argument, not an optimisation.  It read
@@ -523,7 +497,8 @@ module nes_wrap(
       state       <= S_IDLE;
       ROM_BUS_RRQ <= 1'b0;
       ROM_BUS_WRQ <= 1'b0;
-      pace_ctr    <= 3'd0;
+      pace_ctr    <= 12'd0;
+      pace_gap    <= 4'd0;
 `ifdef NES_FDS
       aux_cur     <= 1'b0;
       fdk_got     <= 1'b0;
@@ -531,7 +506,9 @@ module nes_wrap(
       fdw_hi      <= 1'b0;
 `endif
     end else begin
-      if (sysclk_edge && !pace_ok) pace_ctr <= pace_ctr + 3'd1;
+      if (pace_gap != PACE_GAP) pace_gap <= pace_gap + 4'd1;
+      if (core_hold_r)                              pace_ctr <= 12'd4;
+      else if (sysclk_edge && pace_ctr != PACE_CAP) pace_ctr <= pace_ctr + 12'd1;
 `ifdef NES_FDS
       // a held core (boot handshake, reset; the FSM parks in S_PACE): the MCU may
       // rewrite the disk, so the fetched byte and a waiting write are dropped
@@ -612,19 +589,10 @@ module nes_wrap(
           // the stretch the single-`ce` gating makes safe.
         end
         S_PACE: begin
-          // Memory (if any) already resolved; wait for the pacing credit.
-          // NOTE: pace_ctr <= 0 here intentionally OVERRIDES the increment
-          // above (same always block, last assignment wins) -- an edge landing
-          // on the ce-issue cycle is dropped, which is what makes the minimum-
-          // spacing derivation in the header hold.
-          // core_hold_r (boot handshake) parks the FSM here with ce gated:
-          // no core ticks, no taps, no requests while the renderer uploads
-          // CHR.  On release the saturated credit fires one ce and normal
-          // pacing resumes (min-spacing guarantee unaffected -- the credit
-          // reset-on-ce rule is unchanged).
           if (pace_ok && !core_hold_r) begin
             ce_pulse_r <= 1'b1;
-            pace_ctr   <= 3'd0;
+            pace_ctr   <= pace_ctr - 12'd4 + {11'd0, sysclk_edge};
+            pace_gap   <= 4'd0;
             state      <= S_SETTLE;
           end
         end
@@ -667,21 +635,15 @@ module nes_wrap(
   // envelope-quiet (~570 pp measured) and legitimately sits ~-29dBFS after
   // x4; do NOT calibrate the knob to it (device spectrum 2026-07: -47dBFS
   // peak was the QUIET engine through the old /4 chain, not a broken path).
-  localparam APU_GAIN_SHIFT = 2;
+  // 16-bit path (no gain here): dac.v carries the 16-bit DC-blocked sample
+  // through its CIC and puts it on the I2S word 1:1, which is the level the old
+  // x4 + 10-bit slice + <<4 gave, without its clip at +-8191 (-12 dBFS).
   reg  signed [15:0] apu_x_r;       // raw sample capture (shortest cone)
   reg  signed [31:0] apu_avg_r;     // DC estimate, 16.16 fixed point
   reg  signed [15:0] apu_ac_r;      // DC-blocked sample
-  reg  signed [9:0]  apu_out_r;     // gained + saturated 10-bit output
   wire signed [15:0] apu_avg_hi  = apu_avg_r[31:16];
   wire signed [16:0] apu_ac_w    = apu_x_r - apu_avg_hi;
   wire signed [16:0] apu_err_w   = apu_ac_w;                 // same difference
-  // x4 with saturation to 14 bits pre-slice (14+2 = 16): saturate when the
-  // AC sample exceeds +/-8191 (rare fortissimo peaks)
-  wire        apu_clip_hi = (apu_ac_r[15] == 1'b0) && (|apu_ac_r[14:14-APU_GAIN_SHIFT+1]);
-  wire        apu_clip_lo = (apu_ac_r[15] == 1'b1) && (~&apu_ac_r[14:14-APU_GAIN_SHIFT+1]);
-  wire signed [15:0] apu_gained_w = apu_clip_hi ? 16'sh7FFF :
-                                    apu_clip_lo ? -16'sh8000 :
-                                    (apu_ac_r <<< APU_GAIN_SHIFT);
   // warm-up: the fpganes LUT capture regs (tmp_a/b) have no reset and read X
   // until the first ce -- one X into the leaky accumulator sticks forever in
   // simulation.  Hold the filter off for the first 16 ce (harmless in
@@ -693,19 +655,22 @@ module nes_wrap(
       apu_x_r   <= 16'sd0;
       apu_avg_r <= 32'sd0;
       apu_ac_r  <= 16'sd0;
-      apu_out_r <= 10'sd0;
     end else if (ce_pulse_r) begin
-      if (!apu_warm_r[4]) apu_warm_r <= apu_warm_r + 5'd1;
-      else begin
+      if (!apu_warm_r[4]) begin
+        apu_warm_r <= apu_warm_r + 5'd1;
+        if (apu_warm_r == 5'd15) begin
+          apu_x_r   <= sample_signed;
+          apu_avg_r <= {sample_signed, 16'd0};
+        end
+      end else begin
         apu_x_r   <= sample_signed;                     // stage 1: raw capture
         apu_avg_r <= apu_avg_r + {{15{apu_err_w[16]}}, apu_err_w};  // += err>>16 (16.16)
         apu_ac_r  <= (apu_ac_w[16] == apu_ac_w[15]) ? apu_ac_w[15:0]
                    : apu_ac_w[16] ? -16'sh8000 : 16'sh7FFF;  // clamp 17->16
-        apu_out_r <= apu_gained_w[15:6];                // stage 3: slice to 10b
       end
     end
   end
-  assign APU_DAT = {apu_out_r, apu_out_r};
+  assign APU_DAT = {4'b0000, apu_ac_r};
 
   // ---------------------------------------------------------------------------
   // Audio liveness breadcrumbs (group 0x04 idx 14/15; firmware publishes them
@@ -868,6 +833,31 @@ module nes_wrap(
       lrck_cnt_r <= lrck_cnt_r + 16'd1;
   end
 
+  reg [18:0] pm_edges_r, pm_frame_edges_r;
+  reg [11:0] pm_peak_r, pm_frame_peak_r;
+  reg [15:0] pm_drop_r;
+  wire pm_edge  = sysclk_edge & ~core_hold_r;
+  wire pm_issue = (state == S_PACE) & pace_ok & ~core_hold_r;
+  wire pm_drop  = pm_edge & (pace_ctr == PACE_CAP) & ~pm_issue;
+  always @(posedge CLK) begin
+    if (RST) begin
+      pm_edges_r <= 19'd0; pm_frame_edges_r <= 19'd0;
+      pm_peak_r  <= 12'd0; pm_frame_peak_r  <= 12'd0;
+      pm_drop_r  <= 16'd0;
+    end else begin
+      if (frame_tick_r) begin
+        pm_frame_edges_r <= pm_edges_r + {18'd0, pm_edge};
+        pm_edges_r       <= 19'd0;
+        pm_frame_peak_r  <= (pace_ctr > pm_peak_r) ? pace_ctr : pm_peak_r;
+        pm_peak_r        <= 12'd0;
+      end else begin
+        if (pm_edge && pm_edges_r != 19'h7FFFF) pm_edges_r <= pm_edges_r + 19'd1;
+        if (!core_hold_r && pace_ctr > pm_peak_r) pm_peak_r <= pace_ctr;
+      end
+      if (pm_drop) pm_drop_r <= pm_drop_r + 16'd1;
+    end
+  end
+
   // -------- mid-display scroll snapshot (protocol v1.2) --------------------
   // Root cause of the "frozen playfield" bug: split games (Excitebike)
   // rewrite $2005/$2000 mid-frame; snapping loopy_t at the frame CLOSE always
@@ -895,6 +885,16 @@ module nes_wrap(
       end
     end
   end
+
+  reg obj_disp_r;
+  always @(posedge CLK) begin
+    if (RST) obj_disp_r <= 1'b0;
+    else if (tick_accept_w) obj_disp_r <= 1'b0;
+    else if (ce_pulse_r && scanline_dbg < 9'd240 && ppu_tap_ppumask[4]) obj_disp_r <= 1'b1;
+  end
+  wire [7:0] snap_ppumask_w = {ppu_tap_ppumask[7:5],
+                               ppu_tap_ppumask[4] | (obj_disp_r & ppu_tap_ppumask[3]),
+                               ppu_tap_ppumask[3:0]};
 
   // -------- mid-display OAM freeze (protocol v1.4b OAM-tear fix) -----------
   // Snapshot the bridge's live OAM at scanline 120 (MID-DISPLAY) instead of at
@@ -1079,7 +1079,7 @@ module nes_wrap(
     .frame_tick(frame_tick_r),
     .snap_frame(nes_frame_ctr),
     .snap_loopy_t(loopy_mid_r), .snap_fine_x(finex_mid_r),   // v1.2 mid-display
-    .snap_ppuctrl(ppu_tap_ppuctrl), .snap_ppumask(ppu_tap_ppumask),
+    .snap_ppuctrl(ppu_tap_ppuctrl), .snap_ppumask(snap_ppumask_w),
     .snap_fb_hint(1'b0),
     // NT arrangement (v2.0a): DYNAMIC mirror mode from the REAL mmu tap
     // (nt_snap_arr, registered in MultiMapper -- same molde/timing as
@@ -1176,7 +1176,14 @@ module nes_wrap(
       // any of the three.
       (reg_read_in == 8'd25) ? dbg_rend_r            :  // renderer debug byte (NDBG +31)
       (reg_read_in == 8'd26) ? dbg_ack_r             :  // consumer ACK lo (NDBG +32)
-      (reg_read_in == 8'd27) ? dbg_seq_r             :  // producer SEQ lo (NDBG +33)
+      (reg_read_in == 8'd27) ? dbg_seq_r             :
+      (reg_read_in == 8'd28) ? pm_frame_edges_r[7:0]   :
+      (reg_read_in == 8'd29) ? pm_frame_edges_r[15:8]  :
+      (reg_read_in == 8'd30) ? {5'd0, pm_frame_edges_r[18:16]} :
+      (reg_read_in == 8'd31) ? pm_frame_peak_r[7:0]    :
+      (reg_read_in == 8'd32) ? {4'd0, pm_frame_peak_r[11:8]} :
+      (reg_read_in == 8'd33) ? pm_drop_r[7:0]          :
+      (reg_read_in == 8'd34) ? pm_drop_r[15:8]         :
       8'h00;
 
 endmodule

@@ -260,7 +260,7 @@ end
   10b input.
 */
 
-`define SGB_CIC_BITS (10+3*6) // 3 stages, /64 (2^6)
+`define SGB_CIC_BITS (16+3*6) // 3 stages, /64 (2^6); NES: 16-bit mono input
 
 reg [(`SGB_CIC_BITS-1):0] sgb_ci[2:0][1:0], sgb_io[2:0][1:0], sgb_co[2:0][1:0];
 reg [9:0] sgb_cicstate = 10'h200;
@@ -269,8 +269,8 @@ reg [5:0] sgb_phasediv = 0;
 reg       sgb_apu_clk_edge_r = 0;
 
 wire [(`SGB_CIC_BITS-1):0] sgb_bufi[1:0];
-assign sgb_bufi[1] = {{(`SGB_CIC_BITS-10){sgb_apu_dat[19]}}, sgb_apu_dat[19:10]};
-assign sgb_bufi[0] = {{(`SGB_CIC_BITS-10){sgb_apu_dat[9]}}, sgb_apu_dat[9:0]};
+assign sgb_bufi[1] = {{(`SGB_CIC_BITS-16){sgb_apu_dat[15]}}, sgb_apu_dat[15:0]};
+assign sgb_bufi[0] = {{(`SGB_CIC_BITS-16){sgb_apu_dat[15]}}, sgb_apu_dat[15:0]};
 
 always @(posedge clkin) begin
   sgb_apu_clk_edge_r <= sgb_apu_clk_edge;
@@ -404,7 +404,7 @@ wire signed [25:0] vol_sample;
 wire signed [15:0] vol_sample_sat;
 
 // TODO: arbitrary scaling which used to be in SGB APU
-wire signed [15:0] sgb_data_ch = lrck ? {{(16+18-`SGB_CIC_BITS-4){sgb_co[2][1][(`SGB_CIC_BITS-1)]}},sgb_co[2][1][(`SGB_CIC_BITS-1):18],4'h0} : {{(16+18-`SGB_CIC_BITS-4){sgb_co[2][0][(`SGB_CIC_BITS-1)]}},sgb_co[2][0][(`SGB_CIC_BITS-1):18],4'h0};
+wire signed [15:0] sgb_data_ch = lrck ? sgb_co[2][1][(`SGB_CIC_BITS-1):18] : sgb_co[2][0][(`SGB_CIC_BITS-1):18];
 //wire signed [15:0] sgb_data_ch = lrck ? {{2{sgb_apu_dat[19]}},sgb_apu_dat[19:10],4'h0} : {{2{sgb_apu_dat[9]}},sgb_apu_dat[9:0],4'h0};
 wire signed [25:0] sgb_vol_sample;
 
@@ -439,7 +439,7 @@ end
 // NES-core debug liveness (see port comment).  Shallow single-cycle cones at
 // 84MHz: 10-bit abs + 8-bit compare (CIC), 1 detect + 8-bit inc (LRCK).
 // ---------------------------------------------------------------------------
-wire signed [9:0] dbg_cic_ch0 = sgb_co[2][0][(`SGB_CIC_BITS-1):18];
+wire signed [9:0] dbg_cic_ch0 = sgb_co[2][0][(`SGB_CIC_BITS-1):(`SGB_CIC_BITS-10)];
 wire        [9:0] dbg_cic_abs = dbg_cic_ch0[9] ? (~dbg_cic_ch0 + 10'd1) : dbg_cic_ch0;
 wire       [15:0] dbg_dat_abs = vol_sample_sat[15] ? (~vol_sample_sat + 16'd1) : vol_sample_sat;
 always @(posedge clkin) begin

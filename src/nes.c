@@ -343,25 +343,38 @@ static char nes_mapper_msg[16];
    header iNES).  chr_max == 0 significa "CHR-RAM obrigatoria": o mapper nao
    tem seletor de CHR nenhum (CHR-RAM fixa de 8KB), entao um dump com CHR-ROM
    e' header errado e vira NOIMPL em vez de rodar com a CHR-ROM ignorada.
-   Mapper 4 fica FORA desta tabela: mantem o guard e o popup proprios. */
+   Mapper 4 fica FORA desta tabela: mantem o guard e o popup proprios.  Todo
+   outro mapper aceito por nes_core_for() TEM linha aqui (um host test confere):
+   sem ela o unico teto e' o generico de 1MB e a ROM aliasa em silencio. */
+
+#define NES_MMC1_PRG_MAX  16
+
+#define NES_PRG_ANY       0x80
+
 static const struct {
   uint8_t mapper;
   uint8_t prg_max;
   uint8_t chr_max;
 } nes_size_limits[] = {
+  {  0,  2,  1},
+  {  2, 16,  1},
+  {  3,  2,  4},
+  {  7, 16 | NES_PRG_ANY,  1},
+  { 28, 32,  4},
+  {  1, NES_MMC1_PRG_MAX, 16},
   /* MMC5: PRG = 7 bits de 8KB -> 1MB; CHR ate' 256KB (o id de janela do renderer tem 8
      bits).  CHR-RAM nao e' suportada pelo variante (chr_max != 0 so' vale p/ CHR-ROM; a
      recusa da CHR-RAM esta' abaixo, em nes_id). */
   {  5, 64, 32},
   /* Color Dreams: PRG 32K = d[1:0] -> 4x32KB = 128KB; CHR 8K = d[7:4] -> 16x8KB = 128KB */
-  { 11,  8, 16},
+  { 11,  8 | NES_PRG_ANY, 16},
   /* NINA-001: PRG 32K = d[1:0] -> 128KB; CHR 2x4K = d[3:0] -> 16x4KB = 64KB.
      CHR-ROM de EXATAMENTE 8KB cai em chr_size_class 0 e o RTL a le como BNROM
      (regra upstream `NINA = flags[13:11] != 0`), isto e', ignora a CHR-ROM e
      usa CHR-RAM -- nenhum titulo conhecido nesse caso, por isso nao rejeita. */
-  { 34,  8,  8},
+  { 34,  8 | NES_PRG_ANY,  8},
   /* GxROM: PRG 32K = d[5:4] -> 4x32KB = 128KB; CHR 8K = d[1:0] -> 4x8KB = 32KB */
-  { 66,  8,  4},
+  { 66,  8 | NES_PRG_ANY,  4},
   /* Sunsoft FME-7: PRG = prg_bank[4:0] -> 32x8KB = 256KB; CHR = chr_bank 8 bits -> 256x1KB = 256KB */
   { 69, 16, 32},
   /* Camerica BF9093/BF9097: PRG 16K = d[3:0] -> 16x16KB = 256KB; CHR-RAM fixa de 8KB.
@@ -370,13 +383,13 @@ static const struct {
      single-screen pela heuristica da 1a escrita em $8000-$9FFF, nao pelo header. */
   { 71, 16,  0},
   /* NINA-03/06: PRG 32K = d[5:3] -> 8x32KB = 256KB; CHR 8K = {d[6],d[2:0]} -> 16x8KB = 128KB */
-  { 79, 16, 16},
+  { 79, 16 | NES_PRG_ANY, 16},
   /* Jaleco JF-05..JF-10: PRG fixo (NROM, no maximo 32KB); CHR 8K = {d[0],d[1]} -> 4x8KB = 32KB */
   { 87,  2,  4},
   /* NINA-06 com controle de mirroring: seletores IDENTICOS aos do 79 */
-  {113, 16, 16},
+  {113, 16 | NES_PRG_ANY, 16},
   /* Camerica Quattro: PRG 16K = {outer d[4:3], inner d[1:0]} -> 16x16KB = 256KB; CHR-RAM fixa de 8KB */
-  {232, 16,  0},
+  {232, 16 | NES_PRG_ANY,  0},
 
   /* ---- Lote 2: familia Namco 108 (o MMC3 sem IRQ e sem $A000/$A001) ----
      Em TODOS: R6/R7 (PRG 8KB) = bits 3-0 do bank data -> 16x8KB = 128KB.  A CHR
@@ -406,7 +419,7 @@ static const struct {
   { 78,  8, 16},
   /* Jaleco JF-13 ($6000-$6FFF, ".CPP ..CC"): PRG 32K = d[5:4] -> 4x32KB = 128KB;
      CHR 8K = {d[6], d[1:0]} -> 8x8KB = 64KB.  ($7000-$7FFF e' o uPD7756C, sem audio) */
-  { 86,  8,  8},
+  { 86,  8 | NES_PRG_ANY,  8},
   /* Sunsoft-2 na placa 3 ("[CPPP MCCC]"): PRG 16K = d[6:4] -> 8x16KB = 128KB;
      CHR 8K = {d[7], d[2:0]} -> 16x8KB = 128KB; d[3] = 1scA/1scB */
   { 89,  8, 16},
@@ -423,7 +436,7 @@ static const struct {
   { 97, 16,  0},
   /* Crazy Climber (UNROM invertido, $8000 = PRIMEIRO fixo): PRG 16K = d[2:0]
      -> 8x16KB = 128KB; CHR-RAM 8KB */
-  {180,  8,  0},
+  {180,  8 | NES_PRG_ANY,  0},
   /* Sunsoft-1 ($6000-$7FFF, ".1HH .LLL"): PRG fixo de 32KB; CHR em DOIS
      bancos de 4KB -- $0000 = d[2:0] (8 bancos) e $1000 = {1, d[5:4]} (so'
      bancos 4-7, o bit 2 do numero de banco e' fixo em 1).  O alcance TOTAL sao
@@ -431,7 +444,7 @@ static const struct {
   {184,  2,  4},
   /* Jaleco JF-11/JF-14 ($6000-$7FFF, "[..PP CCCC]"): PRG 32K = d[5:4] -> 128KB;
      CHR 8K = d[3:0] -> 16x8KB = 128KB */
-  {140,  8, 16},
+  {140,  8 | NES_PRG_ANY, 16},
   /* Bandai 74161 + one-screen ("[MPPP CCCC]"): PRG 16K = d[6:4] -> 8x16KB =
      128KB; CHR 8K = d[3:0] -> 128KB; d[7] = 1scA/1scB */
   {152,  8, 16},
@@ -616,6 +629,7 @@ static uint8_t nes_mmc5_validated(const nes_header_t *header, uint8_t has_traine
 
 void nes_id(nes_romprops_t* props, uint8_t *filename) {
   nes_header_t* header = &(props->header);
+  uint8_t prg_odd;   /* PRG fora de potencia de dois (ver NES_PRG_ANY) */
 
   props->has_nes = 0;
   props->mapper_id = 0;
@@ -686,19 +700,23 @@ void nes_id(nes_romprops_t* props, uint8_t *filename) {
   }
 
   /* mapper number, derivacao iNES classica: nibble alto de flags7 + nibble
-     baixo de flags6.  Headers antigos contaminados ("DiskDude!" nos bytes
-     12-15) tem lixo no flags7 -> heuristica padrao de emulador: se os 4
-     ultimos bytes nao sao zero, confia so no nibble baixo. */
+     baixo de flags6.  Headers antigos contaminados por TEXTO ("DiskDude!"
+     escrito do byte 7 ao 15) tem lixo no flags7 -> confia so no nibble baixo
+     quando os bytes 12-15 trazem 3 ou mais caracteres ASCII imprimiveis.  Um
+     byte solto (dump com 1 ou '*' no byte 15, ou $FF de EPROM) NAO derruba o
+     nibble: com a regra antiga, "qualquer byte nao zero", um mapper 33 com um
+     byte perdido virava o 1 e rodava lixo como MMC1. */
   props->mapper_id = (header->flags7 & 0xF0) | (header->flags6 >> 4);
   /* A heuristica so' vale para iNES 1.0: num header NES 2.0 os bytes 12-15
      sao campos REAIS (timing, sistema, ROMs extras, expansion device) e o
      No-Intro grava byte 15 = 1 (controle padrao) em TODOS os dumps -- sem
      este gate, todo mapper >= 16 de um dump No-Intro virava o nibble baixo
      (21 -> 5, 69 -> 5, 33 -> 1...) e a ROM bootava com o mapper errado. */
-  if(!props->is_nes20
-     && (header->padding[1] || header->padding[2]
-         || header->padding[3] || header->padding[4])) {
-    props->mapper_id &= 0x0F;
+  if(!props->is_nes20) {
+    uint8_t i, text = 0;
+    for(i = 1; i <= 4; i++)
+      if(header->padding[i] >= 0x20 && header->padding[i] < 0x7F) text++;
+    if(text >= 3) props->mapper_id &= 0x0F;
   }
 
   /* NES 2.0: os campos que MENTEM tamanho/mapper rejeitam; SUBMAPPER e'
@@ -765,6 +783,14 @@ void nes_id(nes_romprops_t* props, uint8_t *filename) {
   }
   props->prg_size_class = nes_size_class(header->prg_16k_banks);
   props->chr_size_class = nes_size_class(header->chr_8k_banks);
+  prg_odd = (header->prg_16k_banks & (header->prg_16k_banks - 1)) != 0;
+
+  if(file_handle.fsize < 16UL + (props->has_trainer ? 512UL : 0UL)
+                         + props->prgsize_bytes + props->chrsize_bytes) {
+    props->error = MENU_ERR_NOIMPL;
+    props->error_param = (const uint8_t*)"file size";
+    return;
+  }
 
   /* Limites ESPECIFICOS do mapper 4 (design Sec. 6): o check generico acima
      aceita PRG ate' 1MB e CHR ate' 1MB, o que EXCEDE a largura dos seletores do
@@ -776,9 +802,11 @@ void nes_id(nes_romprops_t* props, uint8_t *filename) {
      O MMC6 (submapper 1, alias $F4) cai AQUI e nao no nes_size_limits[]: ele
      e' um modo do MMC3 com os MESMOS seletores (a wiki da' prgmax=512K e
      chrmax=256K para o HKROM tambem), o props->mapper_id continua 4 e o
-     alias so' aparece depois, no mapper_flags16. */
+     alias so' aparece depois, no mapper_flags16.  O MMC3 fixa o ultimo e o
+     penultimo banco de 8KB em "tudo 1": PRG fora de potencia de dois tambem
+     cai aqui (ver NES_PRG_ANY). */
   if(props->mapper_id == 4
-     && (header->prg_16k_banks > 32 || header->chr_8k_banks > 32)) {
+     && (header->prg_16k_banks > 32 || header->chr_8k_banks > 32 || prg_odd)) {
     props->error = MENU_ERR_NOIMPL;
     props->error_param = (const uint8_t*)"MMC3 size";
     return;
@@ -789,12 +817,15 @@ void nes_id(nes_romprops_t* props, uint8_t *filename) {
      a conta por mapper), aqui fica so' a aplicacao.  chr_max == 0 = CHR-RAM
      obrigatoria (mapper sem seletor de CHR): qualquer CHR-ROM no header e'
      header errado.  Para os demais, chr_8k_banks == 0 (CHR-RAM) continua
-     valendo -- o limite so' vale pra CHR-ROM. */
+     valendo -- o limite so' vale pra CHR-ROM.  PRG fora de potencia de dois
+     so' passa nas linhas com NES_PRG_ANY. */
   {
     uint8_t i;
     for(i = 0; i < sizeof(nes_size_limits) / sizeof(nes_size_limits[0]); i++) {
+      uint8_t prg_max = nes_size_limits[i].prg_max;
       if(nes_size_limits[i].mapper != props->mapper_id) continue;
-      if(header->prg_16k_banks > nes_size_limits[i].prg_max
+      if(header->prg_16k_banks > (prg_max & ~NES_PRG_ANY)
+         || (prg_odd && !(prg_max & NES_PRG_ANY))
          || (nes_size_limits[i].chr_max
                ? (header->chr_8k_banks > nes_size_limits[i].chr_max)
                : (header->chr_8k_banks != 0))) {

@@ -298,13 +298,48 @@ nes_snes_start:
         ;     NES_FRAME_SEQ++ da bridge ja' encontra o poll vivo. A bridge
         ;     re-zera o GO em qualquer reset do SNES (load/IGR) -- nao
         ;     re-zeramos aqui. DB=0 (reset), enderecamento absoluto banco 0
-        ;     como os demais acessos ao control block. ---
+        ;     como os demais acessos ao control block.
+        ;     The write waits for SNES line NES_GO_LINE (nes_go_wait): the core
+        ;     and the SNES run on the same master clock, so the line of the GO
+        ;     fixes where every NES frame is published for the whole session. ---
+        jsr nes_go_wait
         lda #$01
         sta NES_CTRL_GO
 
 nes_main_loop:
         jsr nes_dev_poll_frame
         bra nes_main_loop
+
+#define NES_GO_LINE 255
+nes_go_wait:
+        sep #$20 : .as
+        rep #$10 : .xl
+        ldx #$0000
+        .as : .xl
+ngw_leave:
+        jsr ngw_vlo
+        cmp #NES_GO_LINE
+        bne ngw_reach
+        dex
+        bne ngw_leave
+        rts
+        .as : .xl
+ngw_reach:
+        jsr ngw_vlo
+        cmp #NES_GO_LINE
+        beq ngw_done
+        dex
+        bne ngw_reach
+        .as : .xl
+ngw_done:
+        rts
+
+ngw_vlo:
+        sep #$20 : .as
+        lda $213f
+        lda $2137
+        lda $213d
+        rts
 
 #define NES_NTC_FRAMES 120          /* ~2 s at 60 Hz */
 #define NES_NTC_ROW    13           /* tilemap row of the text (of 28 shown) */

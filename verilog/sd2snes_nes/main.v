@@ -786,6 +786,12 @@ assign NES_ROM_RDY = RQ_NES_ROM_RDYr;
 wire NES_WE_HIT     = |(STATE & ST_NES_ROM_WR_ADDR);
 wire NES_ROM_RD_HIT = |(STATE & (ST_NES_ROM_RD_ADDR | ST_NES_ROM_RD_END));
 wire NES_ROM_WR_HIT = |(STATE & (ST_NES_ROM_WR_ADDR | ST_NES_ROM_WR_END));
+reg [1:0] mcu_we_dly; initial mcu_we_dly = 2'b00;
+reg [1:0] nes_we_dly; initial nes_we_dly = 2'b00;
+always @(posedge CLK2) begin
+  mcu_we_dly <= {mcu_we_dly[0] & MCU_WE_HIT, MCU_WE_HIT};
+  nes_we_dly <= {nes_we_dly[0] & NES_WE_HIT, NES_WE_HIT};
+end
 wire NES_ROM_HIT    = NES_ROM_RD_HIT | NES_ROM_WR_HIT;
 
 // ---------------------------------------------------------------------------
@@ -1148,8 +1154,8 @@ assign ROM_DATA[15:8] = ROM_ADDR0
 
 assign ROM_WE = SD_DMA_TO_ROM
                 ?MCU_WRITE
-                : NES_WE_HIT ? 1'b0
-                : MCU_WE_HIT ? 1'b0
+                : (NES_WE_HIT & nes_we_dly[1]) ? 1'b0
+                : (MCU_WE_HIT & mcu_we_dly[1]) ? 1'b0
                 : 1'b1;
 
 assign ROM_BHE =  ROM_ADDR0 && !(!SD_DMA_TO_ROM && NES_ROM_HIT && NES_ROM_WORD);

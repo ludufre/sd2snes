@@ -147,14 +147,16 @@ nes_boot_init:
         lda #$00
         sta @nes_chr_r1_v0
         sta @nes_chr_r1_v1
-        sta @nes_cspl_dom_ok         ; sem dominante ate' o 1o $13 de 8K
+        sta @nes_cspl_dom_ok         ; sem dominante ate' o 1o $13
         sta @nes_cspl_dom_age
+        sta @nes_cspl_dom4k
         sta @nes_sp_vadm             ; v3.1 VOFS por faixa: gates do frame
         sta @nes_vgap_pend
         rep #$20 : .al
         lda #$0000
         sta @nes_sp_bn
         sta @nes_cspl_dom
+        sta @nes_cspl_dom1
         sep #$20 : .as
 
         ; --- v2.3 raster-split de CHR (CMD_CHR_SPLITS): gates zerados

@@ -1231,7 +1231,7 @@ nes_chr_r0_v1    .byt 0     ; +$21
 nes_chr_r1_v0    .byt 0     ; +$22
 nes_chr_r1_v1    .byt 0     ; +$23
 nes_cspl_dom     .word 0    ; +$24: banco s0 da faixa DOMINANTE do ultimo $13
-nes_cspl_dom_ok  .byt 0     ; +$26: 1 = ha' dominante valida (so' em 8K)
+nes_cspl_dom_ok  .byt 0     ; +$26: 1 = ha' dominante valida (8K ou 4K: nes_cspl_dom4k)
 nes_cspl_dom_age .byt 0     ; +$27: frames desde o ultimo $13 (satura em 255).
                             ;       O $12 so' honra a dominante com age < 2
                             ;       (o $13 vem DEPOIS do $12 na ordem
@@ -1474,8 +1474,12 @@ nes_oam_holdn     .byt 0   ; quadros seguidos com a OAM retida
 nes_chrw_eobjn    .byt 0   ; janelas descidas pelo nes_chrw_early_obj neste vblank
 nes_dec_gen       .byt 0   ; geracao do decode (+1 por frame; nes_chrw_genok)
 nes_chrw_agtmp    .byt 0   ; rascunho do ncwg_idx
-nes_chrw_agw      .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 ; geracao que armou cada janela (regiao*8+k)
-; ------------------------------------------------------------
+nes_chrw_agw      .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+nes_cspl_bank1    .byt 0,0,0,0,0,0,0,0
+nes_cspl_dom1     .word 0
+nes_cspl_dom4k    .byt 0
+nes_csd_bank1     .word 0
+nes_cos_reg       .byt 0
 ; v3.13 -- SEGUNDO BUFFER das tabelas vivas de HDMA (ch2/ch3/ch4/ch5). PINADO em
 ; $7F4F00 (livre ate' o $7F5000 do MMC5) para os harnesses acharem o buffer que o
 ; A1T aponta: o seletor de cada canal diz qual dos dois foi escrito por ultimo
