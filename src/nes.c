@@ -166,15 +166,16 @@ static uint8_t nes_size_class(uint8_t banks) {
    Passe da comunidade -- tres familias novas, cada uma com o seu core (a
    particao de cores por familia de mapper: S principal, B = MMC3 e afins,
    K = Konami/Jaleco/Namco/Irem/Sunsoft e os novos):
-     - Bandai FCG-1/2 + LZ93D50: 16, 157, 159 (+ o 153 no RTL, fora da lista).  [core K]  Um arquivo de
+     - Bandai FCG-1/2 + LZ93D50: 16, 153, 159 (+ o 157 no RTL, fora da lista).  [core K]  Um arquivo de
        registradores so' (CHR 1KB x8, PRG 16KB, mirroring, contador de IRQ de 16
        bits) em duas fiacoes; o 16 decodifica as DUAS por endereco ($6000-$7FFF
        FCG-1/2, $8000-$FFFF LZ93D50), entao o submapper NES 2.0 nao precisa
-       viajar.  A EEPROM serial (24C01/24C02) e o leitor de codigo de barras do
-       Datach (157) NAO existem: $6000-$7FFF le zero (o 153 tem 8KB de WRAM ali).
-       Consequencia: o jogo nao salva (re-inicializa a EEPROM vazia) e o Datach
-       nao le cartao.  O 153 nao esta' na lista: o jogo dele nao inicializa
-       com a CART-RAM zerada, que e' como o firmware a entrega em todo load.
+       viajar.  A EEPROM serial do 16 (24C02) e do 159 (X24C01) e' o nes_eep.v
+       (o RTL espelha cada byte gravado na janela da CART-RAM, salva como bateria);
+       o leitor de codigo de barras do Datach (157) NAO existe: $6000-$7FFF le zero
+       e o Datach nao le cartao (o 153 tem 8KB de WRAM ali).  O 153 (Famicom Jump II) trava com a WRAM zerada: o
+       nes_load_prg a entrega com $FF (como o core do Mk.II), e o RTL so' liga a
+       WRAM pelo bit 5 do $800D.
      - Konami VRC6: 24 e 26.  [core K]  Dois numeros de iNES para duas fiacoes
        de UM chip (o 26 troca A0/A1), sem OR.  SEM os tres canais de audio.
      - TxSROM: 118.  [core B]  O MMC3 com o CIRAM A10 ligado em CHR A17: o bit
@@ -205,18 +206,24 @@ static const uint8_t nes_maps_s[] = {
   0, 1, 2, 3, 7, 28,
   11, 34, 66, 71, 79, 87, 113, 232,          /* lote 1 */
   70, 78, 86, 89, 93, 94, 97, 140, 152, 180, 184,   /* discretos do lote 2 */
-  72, 185                                     /* Jaleco JF-17, CNROM com CHR disable */
+  72, 185,                                    /* Jaleco JF-17, CNROM com CHR disable */
+  92,
+  155,
+  105
 };
-/* MMC3, familia Namco 108, Taito TC0190+TC0690 / X1-005 / X1-017.  O MMC6 e' o
-   submapper 1 do 4 (alias $F4, so' dentro do mapper_flags16). */
-static const uint8_t nes_maps_b[] = { 4, 88, 95, 154, 206, 33, 48, 80, 82, 118 };
+/* MMC3, familia Namco 108, Taito TC0190+TC0690 / X1-005 / X1-017 e os multicarts
+   37/47 (MMC3 + registrador de bloco em $6000-$7FFF).  O MMC6 e' o submapper 1 do 4
+   (alias $F4, so' dentro do mapper_flags16). */
+static const uint8_t nes_maps_b[] = { 4, 88, 95, 154, 206, 33, 48, 80, 82, 118, 76,
+                                      37, 47 };
 /* Sunsoft FME-7, Konami VRC1 / VRC2+VRC4, Namco 163 / 175+340, Jaleco SS 88006,
-   Irem G-101 / H3001, Konami VRC6 (24/26) e Bandai FCG/LZ93D50 (16/159).  O 153
-   (Bandai com 8KB de WRAM) e o 157 (Datach) tem o RTL no core K mas ficam FORA da
-   lista: o 153 nao inicializa com a CART-RAM zerada, e a tela dos jogos Datach nao
-   tem referencia de emulador confiavel nem foi provada em placa. */
+   Irem G-101 / H3001, Konami VRC6 (24/26) e Bandai FCG/LZ93D50 (16/159 e o 153, com
+   8KB de WRAM que nasce com $FF, ver nes_load_prg).  O 157 (Datach) tem o RTL no core K
+   mas fica FORA da lista: a tela dos jogos Datach nao tem referencia de emulador
+   confiavel nem foi provada em placa. */
 static const uint8_t nes_maps_k[] = { 69, 75, 21, 22, 23, 25, 19, 210, 18, 32, 65,
-                                      24, 26, 16, 159 };
+                                      24, 26, 16, 159, 153,
+                                      67 };   /* Sunsoft-3 */
 
 static uint8_t nes_map_in(const uint8_t *l, uint8_t n, uint8_t mapper) {
   while(n--) if(*l++ == mapper) return 1;
@@ -347,7 +354,7 @@ static char nes_mapper_msg[16];
    outro mapper aceito por nes_core_for() TEM linha aqui (um host test confere):
    sem ela o unico teto e' o generico de 1MB e a ROM aliasa em silencio. */
 
-#define NES_MMC1_PRG_MAX  16
+#define NES_MMC1_PRG_MAX  32
 
 #define NES_PRG_ANY       0x80
 
@@ -362,6 +369,10 @@ static const struct {
   {  7, 16 | NES_PRG_ANY,  1},
   { 28, 32,  4},
   {  1, NES_MMC1_PRG_MAX, 16},
+  {155, 16, 16},
+  {105, 16,  0},
+  { 92, 16, 16},
+  { 76,  8, 16},
   /* MMC5: PRG = 7 bits de 8KB -> 1MB; CHR ate' 256KB (o id de janela do renderer tem 8
      bits).  CHR-RAM nao e' suportada pelo variante (chr_max != 0 so' vale p/ CHR-ROM; a
      recusa da CHR-RAM esta' abaixo, em nes_id). */
@@ -487,12 +498,17 @@ static const struct {
   {153, 32,  0},
   {157, 16,  0},
 
+  { 67, 16, 16},
+
   /* ---- Passe da comunidade: TxSROM (118) ----
      O MMC3 (PRG de 6 bits x 8KB = 512KB) com o bit 7 do id de CHR desviado
      para o CIRAM A10: CHR ate' 128KB (16 bancos de 8KB).  Acima disso o bit 7
      chegaria ao barramento de endereco da CHR e a ROM aliasaria: a wiki avisa
      que nem a Nintendo fez TLSROM de 256KB. */
   {118, 32, 16},
+
+  { 37, 16, 32},
+  { 47, 16, 32},
 
   /* ---- Lote 3: Konami VRC1 (75) ----
      PRG ".... PPPP" = 4 bits x 8KB -> 16x8KB = 128KB.  CHR: 4 bits do
@@ -918,6 +934,7 @@ void nes_id(nes_romprops_t* props, uint8_t *filename) {
     return;
   }
   props->supported = 1;
+  if(props->mapper_id == 16 || props->mapper_id == 159) props->has_battery = 1;
 
   /* palavra exata enviada via CHIPFEAT -> mapper_flags_in[15:0] do nes_wrap
      (mapper_flags[31:16] = 0, como no GameLoader do fpganes).  O campo de
@@ -1560,9 +1577,14 @@ uint32_t nes_load_prg(uint8_t *nes_filename) {
      CIRAM 2KB, CPU-RAM 2KB, CART-RAM 8KB */
   nes_sram_memset_to(NES_PSRAM_CIRAM_ADDR,   2048, 0x00);
   nes_sram_memset_to(NES_PSRAM_WRAM_ADDR,    2048, 0x00);
-  /* MMC5: a superset de 64KB de PRG-RAM do core variante (8 bancos de 8KB em 0x3C0000) */
+  /* MMC5: a superset de 64KB de PRG-RAM do core variante (8 bancos de 8KB em 0x3C0000).
+     153: a WRAM nasce com $FF -- "When booting with WRAM filled with zeroes, Famicom Jump II
+     will freeze with a black screen" (INES_Mapper_153; o mesmo do core do Mk.II, nesmk2.c).
+     O nesave_attach roda depois: um .srm continua cobrindo a janela, e sem .srm a linha de
+     base do autosave e' esse $FF (nada e' gravado enquanto o jogo nao mexer na WRAM). */
   nes_sram_memset_to(NES_PSRAM_CARTRAM_ADDR,
-                     (nes_romprops.mapper_id == 5) ? 65536 : 8192, 0x00);
+                     (nes_romprops.mapper_id == 5) ? 65536 : 8192,
+                     (nes_romprops.mapper_id == 153) ? 0xFF : 0x00);
 
   /* breadcrumb de layout (criterio do gate da Fase 0/1c) */
   nes_breadcrumb_t bc;

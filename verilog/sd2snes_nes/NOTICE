@@ -1,0 +1,42 @@
+NES on the sd2snes Mk.III: what this core takes from the STormNes cores
+
+The NES core in this directory is strigeus/fpganes (GPL-2.0, see the header of each
+vendored file) adapted to the sd2snes by the sd2snes+ project (ludufre and
+contributors, GPL-2.0-only).  Some parts come from the STormNes cores of the
+sd2snes Mk.II (verilog/sd2snes_nesmk2*):
+
+Copyright (C) 2026 AndinhoNFS - STormNes
+https://github.com/AndinhoNFS
+Licensed under the GNU General Public License, version 2 only
+(SPDX-License-Identifier: GPL-2.0-only); see verilog/sd2snes_nesmk2/COPYING and
+verilog/sd2snes_nesmk2/NOTICE.
+
+Files brought in from the STormNes cores (each keeps its SPDX header and its
+"Projeto: AndinhoNFS - STormNes" credit line):
+
+  - nes_eep.v        the serial EEPROM of the Bandai boards (24C02 of mapper 16,
+                     X24C01 of mapper 159), from verilog/sd2snes_nesmk2/bandai/.
+                     Brought in as the author wrote it; the change for this core
+                     (the engine advances on the core's clock enable) is recorded
+                     in the git history and in a comment at the top of the file.
+
+Rules rewritten inside this core's own modules (no STormNes file copied; each
+place carries the comment "after the STormNes cores (AndinhoNFS)"):
+
+mmu.v
+  - module MMC1, mapper 155 (MMC1A): the $E000 bit 4 bypass of the fixed bank
+    (STormNes m1x core).
+  - module MMC1, mapper 105 (NES-EVENT): the unlock rule of the first 32 KiB,
+    the 30-bit timer and its DIP setting (STormNes m1w core).
+  - module MMC3, mappers 37 and 47: the outer-bank latch and the PRG A16/A17
+    formula of the 37 (STormNes m3x core).
+  - module Mapper1K, mapper 153: the WRAM enable on $800D bit 5 (STormNes k1g
+    core).
+  - module Mapper1K, mapper 67 (Sunsoft-3): the IRQ line one cycle after the
+    wrap and the counter held in the cycles that write $C800/$D800 (STormNes
+    k1b core).
+
+The rest of the Bandai EEPROM path is part of sd2snes+: the wiring in module
+Mapper1K of mmu.v, the ports through nes.v and the BANDAI EEPROM PORT of
+nes_wrap.v (the reload of the chip from the CART-RAM window after a reset and the
+mirror of each byte the game stores into it).

@@ -550,6 +550,7 @@ set_global_assignment -name VERILOG_FILE MicroCode.v
 set_global_assignment -name VERILOG_FILE ppu.v
 set_global_assignment -name VERILOG_FILE apu.v
 set_global_assignment -name VERILOG_FILE mmu.v
+set_global_assignment -name VERILOG_FILE nes_eep.v
 set_global_assignment -name VERILOG_FILE compat.v
 set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to PT5_in
 set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to PM6_out
@@ -557,4 +558,4 @@ set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to PM6_out
 set_instance_assignment -name PARTITION_HIERARCHY root_partition -to | -section_id Top
 
 # Fitter seed, pinned from a >= 5 seed sweep (see the README of this core family).
-set_global_assignment -name SEED 1
+set_global_assignment -name SEED 4

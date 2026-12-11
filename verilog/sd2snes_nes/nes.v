@@ -10,6 +10,16 @@
 // translation units alongside this file instead of textually including them --
 // keeping the `include`s here would double-define every module in them.
 
+`ifndef NES_BANDAI_EEP
+`ifndef NES_MMC5
+`ifndef NES_FDS
+`ifndef NES_NO_M1K
+`define NES_BANDAI_EEP
+`endif
+`endif
+`endif
+`endif
+
 // Sprite DMA Works as follows.
 // When the CPU writes to $4014 DMA is initiated ASAP.
 // DMA runs for 512 cycles, the first cycle it reads from address
@@ -260,6 +270,15 @@ module NES(input clk, input reset, input ce,
            output         fds_dw_w,
            input          fds_dw_busy
 `endif
+`ifdef NES_BANDAI_EEP
+           , output [7:0] ee_ra,
+           output         ee_ren,
+           input  [7:0]   ee_rd,
+           input          ee_rok,
+           output         ee_wreq,
+           output [7:0]   ee_wa,
+           output [7:0]   ee_wd
+`endif
            );
   reg [7:0] from_data_bus;
   wire [7:0] cpu_dout;
@@ -406,6 +425,9 @@ module NES(input clk, input reset, input ce,
                            , fds_pad, fds_sample,
                            fds_dk_a, fds_dk_en, fds_dk_d, fds_dk_ok,
                            fds_dw_req, fds_dw_a, fds_dw_d, fds_dw_w, fds_dw_busy
+`endif
+`ifdef NES_BANDAI_EEP
+                           , ee_ra, ee_ren, ee_rd, ee_rok, ee_wreq, ee_wa, ee_wd
 `endif
                            );
 `ifdef NES_FDS

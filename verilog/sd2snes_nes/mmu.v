@@ -15,18 +15,22 @@
 // file keeps ONLY:
 //   - MMC0     (mmu.v:5-21 upstream)   -- trivial NROM fallback, kept as `default`
 //   - MMC1     (mmu.v:25-133 upstream) -- mapper 1 (not exercised by nestest, but
-//                                          cheap and explicitly requested to stay)
+//                                          cheap and explicitly requested to stay),
+//                                          plus the SUROM 512 KiB PRG line that
+//                                          upstream never had
 //   - Mapper28 (mmu.v:946-1036 upstream) -- mappers 0, 2, 3, 7, 28 (nestest.nes is
 //                                          mapper 0, dispatched here)
-//   - MMC3     (mmu.v:251-395 upstream) -- mapper 4 (Phase 2.1; the 47/118/119
-//                                          variants that share the upstream module
-//                                          are pruned -- see that module's header)
+//   - MMC3     (mmu.v:251-395 upstream) -- mapper 4 (Phase 2.1; the 119
+//                                          variant that shares the upstream module
+//                                          is pruned -- see that module's header)
 //                                          plus, as MODES of the same module, the
-//                                          NAMCO 108 FAMILY (206, 88, 95, 154)
+//                                          NAMCO 108 FAMILY (206, 88, 95, 154,
+//                                          and the Namco 3446 board, 76)
 //                                          the TAITO TC0190/TC0690 pair (33,
-//                                          48), the MMC6 ($F4) and the TAITO
-//                                          X1-005/X1-017 pair (80, 82) -- all
-//                                          four reuse its register file.
+//                                          48), the MMC6 ($F4), the TAITO
+//                                          X1-005/X1-017 pair (80, 82), TxSROM
+//                                          (118) and the 37/47 multicarts -- all
+//                                          of them reuse its register file.
 //   - MapperDiscrete -- NOT an upstream module: ONE module covering mappers 11,
 //                       66, 79, 113, 87, 34 and 71/232, i.e. what upstream spread
 //                       over Mapper66 (mmu.v:1040), Mapper34 (1073), Mapper79
@@ -34,8 +38,9 @@
 //                       which upstream never had), and then the second discrete
 //                       batch -- 93, 89, 94, 97, 180, 184, 70, 152, 78 (+ the $F8
 //                       Cosmo Carrier alias), 86 and 140, none of which upstream
-//                       ever had either, and finally 72 (Jaleco JF-17) and 185
-//                       (CNROM with CHR disable). See that module's header for
+//                       ever had either, then 72 (Jaleco JF-17) and 185 (CNROM
+//                       with CHR disable), and 92 (Jaleco JF-19, the 72 with the
+//                       PRG halves swapped). See that module's header for
 //                       why they are fused and for the per-mapper deviations.
 //   - Mapper1K -- NOT an upstream module: the eight-1KB-window family, i.e.
 //                       iNES 18, 19, 32 (+ the $F1 Major League alias), 65, 75
@@ -98,6 +103,16 @@
 //     upstream's 0x100000, which is not part of this core's PSRAM map.
 // ---------------------------------------------------------------------------
 
+`ifndef NES_BANDAI_EEP
+`ifndef NES_MMC5
+`ifndef NES_FDS
+`ifndef NES_NO_M1K
+`define NES_BANDAI_EEP
+`endif
+`endif
+`endif
+`endif
+
 // No mapper chip
 module MMC0(input clk, input ce,
             input [31:0] flags,
@@ -138,7 +153,10 @@ module MMC1(input clk, input ce, input reset,
             // control control[1:0] (00=1-screen lower, 01=1-screen upper,
             // 10=vertical, 11=horizontal -- same field vram_a10_t decodes).
             // MultiMapper maps it to the protocol NTARR code (see ntarr_of).
-            output [1:0] snap_mirror);
+            output [1:0] snap_mirror,
+            // NES-EVENT (105) only: the tournament timer IRQ.  Appended at the
+            // END of the port list on purpose: the instantiation is POSITIONAL.
+            output reg irq);
   reg [4:0] shift;
 
 // CPPMM
@@ -199,18 +217,72 @@ module MMC1(input clk, input ce, input reset,
     end
   end
 
+  // MMC1A (mapper 155: Tatakae!! Ramen Man, The Money Game).  NESdev MMC1,
+  // ASIC revisions: "MMC1A: PRG-RAM is always enabled at $6000-$7FFF" (this
+  // module never gates the RAM, for any revision) and "Bit 4 of $E000 causes bit
+  // 3 to directly control PRG-ROM A17 instead of going through the fixed bank
+  // logic" -- i.e. with bit 4 set the fixed bank only fixes A16..A14 and keeps
+  // A17 from bit 3.  After the STormNes cores (AndinhoNFS), m1x core.
+  wire m155    = (flags[7:0] == 8'd155);
+  wire m1a_byp = m155 & prg_bank[4];
+
+  // NES-EVENT (mapper 105: Nintendo World Championships 1990).  NESdev NES-EVENT
+  // (Disch's notes): the MMC1 with its CHR bank 0 register repurposed,
+  //   $A000 [...I OAA.]  I = IRQ control / initialization toggle,
+  //                      O = PRG chip select, A = 32 KiB bank of the first chip
+  // two 128 KiB PRG chips, 8 KiB of UNBANKED CHR-RAM and a 30-bit M2 counter:
+  //   * "the first 32K is hardwired at $8000 until the timer is started": the
+  //     PRG stays on bank 0 of the first chip until I is written 0 and then 1;
+  //   * after that O = 0 picks a 32 KiB bank of the first chip by AA, and O = 1
+  //     the second chip with the ordinary MMC1 PRG modes over $E000 bits 2-0;
+  //   * I = 1 clears the counter and the pending IRQ and holds both there;
+  //     I = 0 counts one per CPU cycle; the IRQ fires when the count reaches
+  //     [1D CBAx xxxx ...] with the DIP switches as D, C, B, A.  Fixed here to
+  //     the official tournament setting ("'C' was closed, and the others were
+  //     open"): bits 29 and 27, $28000000 cycles = 6 min 15 s of play.
+  // After the STormNes cores (AndinhoNFS), m1w core: the same unlock rule, the
+  // same counter and the same DIP setting.  Clocked by `ce` (the CPU cycle),
+  // like every register here.
+  localparam [29:0] EV_LIMIT = 30'h28000000;
+  wire       m105      = (flags[7:0] == 8'd105);
+  reg        ev_seen0, ev_unlock;
+  reg [29:0] ev_cnt;
+  wire       ev_chip2  = ev_unlock & chr_bank_0[3];
+  // the fifth serial write lands on CHR bank 0 ($A000-$BFFF): its I bit is prg_din[0]
+  wire       ev_wr_c0  = m105 && prg_write && prg_ain[15] && !prg_din[7] && shift[0]
+                         && (prg_ain[14:13] == 2'd1);
+  always @(posedge clk) if (reset) begin
+    ev_seen0 <= 1'b0; ev_unlock <= 1'b0; ev_cnt <= 30'd0; irq <= 1'b0;
+  end else if (ce) begin
+    if (ev_wr_c0) begin
+      if (!prg_din[0]) ev_seen0 <= 1'b1;
+      else if (ev_seen0) ev_unlock <= 1'b1;
+    end
+    if (!m105 || chr_bank_0[4]) begin
+      ev_cnt <= 30'd0; irq <= 1'b0;
+    end else begin
+      ev_cnt <= ev_cnt + 30'd1;
+      if (ev_cnt == EV_LIMIT - 30'd1) irq <= 1'b1;
+    end
+  end
+
   // The PRG bank to load. Each increment here is 16kb. So valid values are 0..15.
   reg [3:0] prgsel;
   always @* begin
     casez({control[3:2], prg_ain[14]})
     3'b0?_?: prgsel = {prg_bank[3:1], prg_ain[14]};
-    3'b10_0: prgsel = 4'b0000;
+    3'b10_0: prgsel = {m1a_byp & prg_bank[3], 3'b000};
     3'b10_1: prgsel = prg_bank[3:0];
     3'b11_0: prgsel = prg_bank[3:0];
-    3'b11_1: prgsel = 4'b1111;
+    3'b11_1: prgsel = {~m1a_byp | prg_bank[3], 3'b111};
     endcase
+    if (m105) prgsel = ev_chip2 ? {1'b1, prgsel[2:0]}
+                                : {1'b0, chr_bank_0[2:1] & {2{ev_unlock}}, prg_ain[14]};
   end
-  wire [21:0] prg_aout_tmp = {4'b00_00,  prgsel, prg_ain[13:0]};
+  // SUROM (512 KiB PRG: Dragon Warrior III/IV, Final Fantasy I+II).
+  wire surom   = (flags[10:8] == 3'd5);
+  wire prg_a18 = surom & chr_bank_0[4];
+  wire [21:0] prg_aout_tmp = {3'b000, prg_a18, prgsel, prg_ain[13:0]};
 
   // The CHR bank to load. Each increment here is 4 kb. So valid values are 0..31.
   reg [4:0] chrsel;
@@ -220,6 +292,7 @@ module MMC1(input clk, input ce, input reset,
     2'b1_0: chrsel = chr_bank_0;
     2'b1_1: chrsel = chr_bank_1;
     endcase
+    if (m105) chrsel = {4'b0000, chr_ain[12]};
   end
   assign chr_aout = {5'b100_00, chrsel, chr_ain[11:0]};
 
@@ -243,10 +316,12 @@ module MMC1(input clk, input ce, input reset,
   assign prg_aout = prg_is_ram ? prg_ram : prg_aout_tmp;
   assign chr_allow = flags[15];
 
-  // sd2snes bridge tap: raw CHR-bank register state (register outputs only)
-  assign chr_snap_bank0 = chr_bank_0;
-  assign chr_snap_bank1 = chr_bank_1;
-  assign chr_snap_4k    = control[4];
+  // sd2snes bridge tap: raw CHR-bank register state (register outputs only).
+  // NES-EVENT publishes the one unbanked 8 KiB page (id 0, 8 KiB form): its CHR
+  // bank 0 register carries PRG and IRQ bits, never a CHR bank.
+  assign chr_snap_bank0 = m105 ? 5'd0 : chr_bank_0;
+  assign chr_snap_bank1 = m105 ? 5'd0 : chr_bank_1;
+  assign chr_snap_4k    = m105 ? 1'b0 : control[4];
   // sd2snes bridge tap (v2.0a): raw MMC1 mirror control (dynamic; power-on 0x0C
   // -> control[1:0]=00 = 1-screen lower, matching the golden mappers.py MMC1
   // reset state and the vram_a10_t decode above).
@@ -443,6 +518,15 @@ endmodule
 //        namco108_chrmap(...) & 0xFFFF` KEEPS A15, and "homebrew using this
 //        mapper could use the full 64 KiB". Nothing is masked here; Dragon
 //        Buster's 32KiB image loses the bit through the ordinary size mask.
+//   76   NAMCOT-3446 (Megami Tensei: Digital Devil Story).  INES_Mapper_076:
+//        the same chip and register file as the 206 ("$8000 [.... .AAA]",
+//        "$8001 [..DD DDDD]", mask $E001), rewired so that R:2..R:5 select
+//        FOUR 2 KiB CHR banks at $0000/$0800/$1000/$1800 and R:0/R:1 do
+//        nothing; CHR grows to 128 KiB.  PRG (R:6/R:7 at $8000/$A000, the
+//        last two banks fixed) and the header mirroring are the 206's.  In
+//        the window form that is "1 KiB window k = {R[2 + k/2], k[0]}", so
+//        the eight-window tap and the $14/$15 capture serve it unchanged:
+//        two consecutive 1 KiB ids per 2 KiB bank.
 //
 // CLOCKING: unlike MMC1/Mapper28 (clocked by cart_ce = 1 tick every 3 dots),
 // MMC3 is clocked by `ppu_ce` = ONE PPU DOT, exactly as upstream instantiates it
@@ -454,11 +538,26 @@ endmodule
 // stretches WALL TIME, not the dot count, so the filter keeps its hardware
 // meaning (15 dots = 5 M2 cycles).
 //
-// PRUNED (all three were served by the same upstream module; none is reachable
+// MULTICART MODE (37, 47): the Nintendo of Europe multicarts -- 37 = Super
+// Mario Bros. + Tetris + Nintendo World Cup, 47 = Super Spike V'Ball + Nintendo
+// World Cup -- are an MMC3 plus ONE outer-bank latch at $6000-$7FFF, written
+// "only when MMC3 PRG-RAM is enabled" and not write-protected ($A001), cleared
+// by the console reset; the boards have no PRG-RAM ("Impossible"), so the
+// window answers open bus.  Everything else is the MMC3, unchanged.
+//   37  [.... .QBB] (INES_Mapper_037): PRG A17 = Q, PRG A16 = Q0.Q1 + Q2.M16
+//       (M16 = the MMC3's own A16), i.e. 0-2 = the first 64 KiB, 3 = the second
+//       64 KiB, 4-6 = the upper 128 KiB with the MMC3 choosing A16, 7 = its upper
+//       64 KiB; CHR A17 = Q (two 128 KiB CHR blocks).
+//   47  [.... ...B] (INES_Mapper_047): B = PRG A17 and CHR A17 (two blocks of
+//       128 KiB PRG + 128 KiB CHR).
+// The block bit enters the PRG bank in `prgsel` and the CHR bank in
+// `chr_win_of`, so the window-vector tap publishes the ids WITH the outer block
+// applied (the same single-implementation rule as every other member).  After
+// the STormNes cores (AndinhoNFS), whose m3x core does the same with the same
+// formula.
+//
+// PRUNED (both were served by the same upstream module; neither is reachable
 // here, and each one costs area or actively conflicts):
-//   - mapper 47 (multicart): its block-select register is written by ANY write
-//     to $6000-$7FFF, which collides with the PRG-RAM window, and it is the only
-//     reason upstream's prg_allow/prg_aout carry `&& !mapper47`.
 //   - TQROM (mapper 119): 8KB of CHR-RAM at a SECOND address space
 //     (9'b11_1111_111); this core's CHR-RAM path is the 0x200000 one, and a
 //     second one with no target game is pure debt.
@@ -540,7 +639,8 @@ module MMC3(input clk, input ce, input reset,
   wire m88  = (mnum == 8'd88);
   wire m95  = (mnum == 8'd95);
   wire m154 = (mnum == 8'd154);
-  wire n108 = m206 | m88 | m95 | m154;
+  wire m76  = (mnum == 8'd76);
+  wire n108 = m206 | m88 | m95 | m154 | m76;
   // --- Taito TC0190 (33) / TC0690 (48) mode ---------------------------------
   // A SECOND mode of this module, for the same reason the Namco 108 family is
   // one: the Taito register file IS the MMC3's.  Two 2 KiB CHR banks at
@@ -572,6 +672,12 @@ module MMC3(input clk, input ce, input reset,
   // 118 image above that -- a 256KB one would put bit 7 on the address bus).
   wire m118 = (mnum == 8'd118);
   wire taito = t33 | t48;
+  // --- multicart mode (37, 47): see MULTICART MODE in the module header -------
+  wire m37 = (mnum == 8'd37);
+  wire m47 = (mnum == 8'd47);
+  wire mx  = m37 | m47;
+  reg [2:0] x_blk;                   // the $6000-$7FFF outer-bank latch
+  wire      x_chr_a17 = m37 ? x_blk[2] : x_blk[0];
 
   // --- MMC6 mode (internal alias $F4) ---------------------------------------
   // "The MMC3C and the MMC6 are alike, except the MMC6 has 1 KB of internal
@@ -692,7 +798,11 @@ module MMC3(input clk, input ce, input reset,
     ss_page <= 0;
     {m6_rd_hi, m6_wr_hi, m6_rd_lo, m6_wr_lo} <= 4'b0000;
     prg_bank_2 <= 0;
+    x_blk <= 3'd0;
   end else if (ce) begin
+    // 37/47 outer bank: only while the MMC3 RAM is enabled and writable.
+    if (prg_write && mx && (prg_ain[15:13] == 3'b011) && ram_enable && !ram_protect)
+      x_blk <= prg_din[2:0];
     // Mapper 154's one-screen latch sits OUTSIDE the $E001 register mask: its
     // page says the bit "is present over the entire 32kB range", and the latch
     // does not decode A0 either, so a bank DATA write updates it as well.
@@ -847,6 +957,9 @@ module MMC3(input clk, input ce, input reset,
             2'b10: prgsel = prg_bank_2;    // $C000
             2'b11: prgsel = 6'b111111;     // $E000 = last
             endcase
+    if (m37) prgsel = {prgsel[5], x_blk[2], (x_blk[1] & x_blk[0]) | (x_blk[2] & prgsel[3]),
+                       prgsel[2:0]};
+    if (m47) prgsel = {prgsel[5], x_blk[0], prgsel[3:0]};
   end
 
   // The CHR bank to load. Each increment here is 1kb. So valid values are 0..255.
@@ -872,7 +985,13 @@ module MMC3(input clk, input ce, input reset,
     reg [7:0] v;
     begin
       j = {k[2] ^ chr_a12_invert, k[1], k[0]};
-      if (!j[2]) v = {(j[1] ? chr_bank_1 : chr_bank_0), j[0]};
+      if (m76) case (k[2:1])
+        2'd0: v = {chr_bank_2[6:0], k[0]};
+        2'd1: v = {chr_bank_3[6:0], k[0]};
+        2'd2: v = {chr_bank_4[6:0], k[0]};
+        2'd3: v = {chr_bank_5[6:0], k[0]};
+      endcase
+      else if (!j[2]) v = {(j[1] ? chr_bank_1 : chr_bank_0), j[0]};
       else case (j[1:0])
         2'd0: v = chr_bank_2;
         2'd1: v = chr_bank_3;
@@ -885,7 +1004,9 @@ module MMC3(input clk, input ce, input reset,
       // the family has no A12 invert, so k[2] == j[2] and this is also exactly
       // "registers 2, 3, 4 and 5" as INES_Mapper_088 words it.  The page's
       // companion "AND with $3F" is the n_mask01/n_mask25 register width.
-      chr_win_of = v | {1'b0, n108_a16 & k[2], 6'd0};
+      v = v | {1'b0, n108_a16 & k[2], 6'd0};
+      // 37/47: CHR A17 is the outer block bit (two 128 KiB CHR blocks).
+      chr_win_of = mx ? {x_chr_a17, v[6:0]} : v;
     end
   endfunction
 
@@ -900,8 +1021,11 @@ module MMC3(input clk, input ce, input reset,
   // changes `flags`), but LEAVING IT OUT would freeze the vector at the value
   // it had for the previous ROM in simulation, which is precisely the class of
   // bug this list exists to prevent.
-  always @(chr_ain or chr_a12_invert or n108_a16 or chr_bank_0 or chr_bank_1
-           or chr_bank_2 or chr_bank_3 or chr_bank_4 or chr_bank_5) begin
+  // m76 is quasi-static like n108_a16 and listed for the same reason.
+  // mx and x_chr_a17 (the 37/47 outer block) are read by chr_win_of too.
+  always @(chr_ain or chr_a12_invert or n108_a16 or m76 or chr_bank_0 or chr_bank_1
+           or chr_bank_2 or chr_bank_3 or chr_bank_4 or chr_bank_5
+           or mx or x_chr_a17) begin
     chrsel     = chr_win_of(chr_ain[12:10]);
     // sd2snes bridge tap: the whole window vector (see the port comment).
     snap_win_r = {chr_win_of(3'd7), chr_win_of(3'd6),
@@ -934,7 +1058,8 @@ module MMC3(input clk, input ce, input reset,
   wire m6_rd  = ram_enable & (prg_ain[9] ? m6_rd_hi : m6_rd_lo);
   wire m6_wre = ram_enable & (prg_ain[9] ? m6_wr_hi : m6_wr_lo);
   wire m6_ok  = m6_win && (prg_write ? (m6_rd & m6_wre) : m6_rd);
-  wire mmc3_is_ram = !mmc6 && prg_ain >= 'h6000 && prg_ain < 'h8000
+  // 37/47 have no PRG-RAM: $6000-$7FFF is only their outer-bank latch.
+  wire mmc3_is_ram = !mmc6 && !mx && prg_ain >= 'h6000 && prg_ain < 'h8000
                      && ram_enable_eff && !(ram_protect && prg_write);
   assign prg_is_ram = mmc3_is_ram | m6_ok;
   assign prg_allow = prg_ain[15] && !prg_write || prg_is_ram;
@@ -1009,7 +1134,8 @@ endmodule
 // 93 (Sunsoft-3R), 89 (Sunsoft-3), 94 (HVC-UN1ROM), 97 (Irem TAM-S1),
 // 180 (UNROM inverted / Crazy Climber), 184 (Sunsoft-1), 70 (Bandai 74161),
 // 152 (Bandai 74161 + one-screen), 78 (Holy Diver / Cosmo Carrier),
-// 86 (Jaleco JF-13) and 140 (Jaleco JF-11/JF-14).
+// 86 (Jaleco JF-13) and 140 (Jaleco JF-11/JF-14), then 72 (Jaleco JF-17),
+// 185 (CNROM with CHR disable) and 92 (Jaleco JF-19).
 //
 // SECOND BATCH, one line per board, all from the NESdev page of the same
 // number (register diagrams quoted verbatim; d = the byte written):
@@ -1162,6 +1288,7 @@ module MapperDiscrete(input clk, input ce, input ppu_ce, input reset,
   wire m140 = (mapper == 8'd140);
   wire m72  = (mapper == 8'd72);
   wire m185 = (mapper == 8'd185);
+  wire m92  = (mapper == 8'd92);
   wire m78any = m78 | mF8;
   // Upstream Mapper34's rule verbatim: NINA-001 is assumed whenever the image
   // carries more than 8KB of CHR. A 34 with exactly 8KB of CHR-ROM therefore
@@ -1169,7 +1296,7 @@ module MapperDiscrete(input clk, input ce, input ppu_ce, input reset,
   wire nina = m34 && (flags[13:11] != 3'd0);
 
   always @(posedge clk) if (reset) begin
-    prg_bank  <= 5'd0;
+    prg_bank  <= m92 ? 5'b11111 : 5'd0;
     chr_bank0 <= 4'd0;
     // upstream Mapper34: "To be compatible with BxROM" -- but on the Sunsoft-1
     // the diagram's hardwired '1' is a WIRE, not a latch bit ("only banks 4-7
@@ -1243,7 +1370,8 @@ module MapperDiscrete(input clk, input ce, input ppu_ce, input reset,
       // clocks a '174 on the RISING EDGE of P (PRG) or C (CHR), so the game
       // writes the value with the bit set and then clears it to re-arm.  The
       // two previous-state bits are the whole mapper.
-      if (m72) begin
+      // 92 shares the latch, bit for bit; only the PRG layout below differs.
+      if (m72 | m92) begin
         if (prg_din[7] && !lat72[1]) prg_bank  <= {1'b0, prg_din[3:0]};
         if (prg_din[6] && !lat72[0]) chr_bank0 <= prg_din[3:0];
         lat72 <= prg_din[7:6];
@@ -1369,16 +1497,18 @@ module MapperDiscrete(input clk, input ce, input ppu_ce, input reset,
   //          (74HC08 instead of 74HC32).
   // "Last bank" is written as all-ones and MultiMapper's prg_mask folds it onto
   // the real last bank of the image, which is why no size ever appears here.
-  wire hi_sw = m97 | m180;
+  // 92 is the 180 shape: switchable at $C000, $8000 fixed to the FIRST bank.
+  wire hi_sw = m97 | m180 | m92;
+  wire lo_first = m180 | m92;
   reg [4:0] prgout16;
   always @* begin
     if (m232)       prgout16 = prg_ain[14] ? {1'b0, prg_bank[3:2], 2'b11} : prg_bank;
-    else if (hi_sw) prgout16 = prg_ain[14] ? prg_bank : (m180 ? 5'b00000 : 5'b11111);
+    else if (hi_sw) prgout16 = prg_ain[14] ? prg_bank : (lo_first ? 5'b00000 : 5'b11111);
     else            prgout16 = prg_ain[14] ? 5'b11111 : prg_bank;
   end
   // 72 is the ordinary UxROM shape (switchable at $8000, last fixed at $C000);
   // 185 is fixed 32 KiB, so it stays out of this list exactly like mapper 87.
-  wire is16k = m71 | m232 | m93 | m89 | m94 | m97 | m180 | m70 | m152 | m78any | m72;
+  wire is16k = m71 | m232 | m93 | m89 | m94 | m97 | m180 | m70 | m152 | m78any | m72 | m92;
   // NINA-001 is the only member with PRG-RAM; same CART-RAM window MMC1 /
   // Mapper28 / MMC3 use (PSRAM 0x3C0000), which is also what upstream
   // Mapper34 already did.
@@ -1993,6 +2123,8 @@ endmodule
 //   65   Irem H3001               $F007 mask, 16-bit down IRQ
 //   75   Konami VRC1              two 4 KiB CHR banks, three PRG banks
 //   210  Namco 175 / 340          = 19 without IRQ / NT select / internal RAM
+//   67   Sunsoft-3                four 2 KiB CHR banks, 16 KiB PRG, 16-bit
+//                                 down IRQ loaded high byte first
 //
 // NOT an upstream fpganes module: fpganes has none of these.  Written from the
 // nesdev pages INES_Mapper_018, INES_Mapper_019, INES_Mapper_032,
@@ -2064,17 +2196,22 @@ endmodule
 //   Mapper 16 therefore decodes BOTH windows by address (the two never overlap
 //   and no board has the other one's port), which is also the answer to an
 //   iNES 1.0 dump that says only "16": no submapper byte travels to the core.
-//   153/157/159 are the LZ93D50 alone -- in 153 $6000-$7FFF is 8 KiB of WRAM.
+//   153/157/159 are the LZ93D50 alone -- in 153 $6000-$7FFF is 8 KiB of WRAM,
+//   live only while $800D bit 5 enables it.
 //   * 153 and 157 have 8 KiB of UNBANKED CHR-RAM; their $x000-$x007 are the
 //     outer PRG bank (153: "256 KiB outer PRG-ROM bank", bit 0, applied to the
 //     fixed window too) and the EEPROM clock (157).  The CHR selects are
 //     therefore not written and sit at the identity (window k = k).
-//   * The serial EEPROM (24C01/24C02, and the Datach barcode) is NOT modelled:
-//     $6000-$7FFF reads return a constant 0 (SDA low = every transfer is
-//     acknowledged).  Measured on nine titles: forcing the read to 0 changes
-//     nothing the game shows; the game finds an empty save and starts fresh.
-//     Consequence, by design: no save data (the game re-initialises it) and the
-//     Datach barcode reader is absent.
+//   * The serial EEPROM of 16 (24C02) and 159 (X24C01) is nes_eep.v, after the
+//     STormNes cores (AndinhoNFS): $x00D writes drive SCL/SDA, $6000-$7FFF
+//     reads return SDA in bit 4 (the other bits are the address high byte, the
+//     open bus of an absolute read).  Its 256 bytes live in an M9K; every byte
+//     the game writes is mirrored into the CART-RAM window (0x3C0000 + EEPROM
+//     address, the layout of the Mk.II core, so the .srm is the same file on
+//     both boards), and after each core reset the M9K is reloaded from that
+//     window, which the firmware filled from the .srm.  Both go through
+//     nes_wrap's BANDAI EEPROM PORT, in laps where the core has no access of
+//     its own.  157 (the Datach barcode/EEPROM) is not modelled: reads are 0.
 module Mapper1K(input clk, input ce, input reset,
                 input [31:0] flags,
                 input [15:0] prg_ain, output [21:0] prg_aout,
@@ -2109,7 +2246,10 @@ module Mapper1K(input clk, input ce, input reset,
                 // patterns only the Namco 163 / 118-with-inversion reach.
                 // Appended at the END of the port list on purpose: the
                 // instantiation in MultiMapper is POSITIONAL.
-                output [3:0] snap_ntpages);
+                output [3:0] snap_ntpages,
+                input ppu_ce,
+                output [7:0] ee_ra, output ee_ren, input [7:0] ee_rd, input ee_rok,
+                output ee_wreq, output [7:0] ee_wa, output [7:0] ee_wd);
   reg [7:0] chr_bank0, chr_bank1, chr_bank2, chr_bank3;
   reg [7:0] chr_bank4, chr_bank5, chr_bank6, chr_bank7;
   reg [5:0] prg_bank0, prg_bank1, prg_bank2;
@@ -2131,6 +2271,14 @@ module Mapper1K(input clk, input ce, input reset,
   wire m153 = (mnum == 8'd153);
   wire m157 = (mnum == 8'd157);
   wire m159 = (mnum == 8'd159);
+  // Sunsoft-3 (67): see the SUNSOFT-3 block in the write decoder.
+  wire m67  = (mnum == 8'd67);
+  reg       s3_hi;                   // $C800 write toggle: 0 = the next write is the high byte
+  reg       s3_fire;                 // the counter wrapped: IRQ on the next cycle
+  // A cycle that writes $C800 or $D800 does not count (after the STormNes cores, AndinhoNFS:
+  // counting in the load cycle re-armed the IRQ).
+  wire      s3_wr = ce & prg_write & m67 & prg_ain[15] & prg_ain[11]
+                  & (prg_ain[14:13] == 2'b10);
   wire bnd  = m16 | m153 | m157 | m159;
   wire bnd_nobank = m153 | m157;         // CHR-RAM, no CHR select registers
   wire bnd_noram  = bnd & ~m153;         // $6000-$7FFF is the EEPROM port
@@ -2158,6 +2306,10 @@ module Mapper1K(input clk, input ce, input reset,
   wire       b_fcg = ce & prg_write & m16 & (prg_ain[15:13] == 3'b011);
   wire [3:0] bidx  = prg_ain[3:0];
   reg        b_outer;                                             // 153 only
+  // 153 only: the WRAM chip enable, $800D bit 5 ("PRG-RAM Chip Enable
+  // (1=Enable)", INES_Mapper_153).  Powers up off; the window answers open bus
+  // until the game turns it on (after the STormNes cores, AndinhoNFS).
+  reg        b_ram;
 
   // --- IRQ ------------------------------------------------------------------
   // One counter, three rules:
@@ -2199,12 +2351,13 @@ module Mapper1K(input clk, input ce, input reset,
     // its board ties CIRAM A10 to +5V, i.e. one-screen B forever.
     nt_page   <= mF1  ? 4'b1111
                : m18  ? 4'b1100
-               : (m32 | m65 | m75) ? 4'b1010
+               : (m32 | m65 | m75 | m67) ? 4'b1010
                :        4'b0000;
     prg_mode  <= 1'b0;
     irq_counter <= 0; irq_latch <= 0; irq_enable <= 0; irq_width <= 0;
     irq <= 0;
     b_outer <= 1'b0;
+    b_ram   <= 1'b0;
     // Bandai CHR-RAM boards: identity windows (the CHR selects are never
     // written there).  Power-on mirroring is the register's own zero =
     // vertical, the rule stated above.
@@ -2213,6 +2366,10 @@ module Mapper1K(input clk, input ce, input reset,
       chr_bank4 <= 8'd4; chr_bank5 <= 8'd5; chr_bank6 <= 8'd6; chr_bank7 <= 8'd7;
     end
     if (bnd) nt_page <= 4'b1010;
+    s3_hi <= 1'b0; s3_fire <= 1'b0;
+    if (m67) begin
+      chr_bank1 <= 8'd1; chr_bank3 <= 8'd1; chr_bank5 <= 8'd1; chr_bank7 <= 8'd1;
+    end
   end else if (ce) begin
     // Counter first, so a register write in the same cart cycle wins.
     if (irq_enable) begin
@@ -2235,8 +2392,16 @@ module Mapper1K(input clk, input ce, input reset,
         if (w12 | w16)    irq_counter[11:8]  <= cnt_dec[11:8];
         if (w16)          irq_counter[15:12] <= cnt_dec[15:12];
         if (b18) irq <= 1'b1;
+      end else if (m67) begin
+        if (!s3_wr) begin
+          irq_counter <= cnt_dec;
+          if (irq_counter == 16'd0) begin s3_fire <= 1'b1; irq_enable <= 1'b0; end
+        end
       end
     end
+    // The IRQ line rises the cycle after the wrap (after the STormNes cores,
+    // AndinhoNFS: measured against a reference emulator on Fantasy Zone II).
+    if (s3_fire) begin s3_fire <= 1'b0; irq <= 1'b1; end
 
     // --- Namco 163 IRQ registers live BELOW $8000 -------------------------
     // "$5000-$57FF all refers to one register, $5800-$5FFF to another."  These
@@ -2266,6 +2431,7 @@ module Mapper1K(input clk, input ce, input reset,
       end
       // 153: $8000-$8003 are the outer PRG bank ($8004-$8007 are not wired).
       if (m153 && (bidx[3:2] == 2'd0)) b_outer <= prg_din[0];
+      if (m153 && b_lz && (bidx == 4'd13)) b_ram <= prg_din[5];
       if (bidx == 4'd8) prg_bank0 <= {2'b00, prg_din[3:0]};
       if (bidx == 4'd9) case (prg_din[1:0])
                         2'd0: nt_page <= 4'b1010;   // vertical
@@ -2464,6 +2630,28 @@ module Mapper1K(input clk, input ce, input reset,
         if (blk == 3'd6) chr_bank0[3:0] <= prg_din[3:0];
         if (blk == 3'd7) chr_bank4[3:0] <= prg_din[3:0];
       end
+
+      if (m67) begin
+        if (!prg_ain[11]) irq <= 1'b0;
+        else case (blk)
+          3'd0: begin chr_bank0 <= {1'b0, prg_din[5:0], 1'b0}; chr_bank1 <= {1'b0, prg_din[5:0], 1'b1}; end
+          3'd1: begin chr_bank2 <= {1'b0, prg_din[5:0], 1'b0}; chr_bank3 <= {1'b0, prg_din[5:0], 1'b1}; end
+          3'd2: begin chr_bank4 <= {1'b0, prg_din[5:0], 1'b0}; chr_bank5 <= {1'b0, prg_din[5:0], 1'b1}; end
+          3'd3: begin chr_bank6 <= {1'b0, prg_din[5:0], 1'b0}; chr_bank7 <= {1'b0, prg_din[5:0], 1'b1}; end
+          3'd4: begin
+                  if (!s3_hi) irq_counter[15:8] <= prg_din; else irq_counter[7:0] <= prg_din;
+                  s3_hi <= ~s3_hi;
+                end
+          3'd5: begin irq_enable <= prg_din[4]; s3_hi <= 1'b0; end
+          3'd6: case (prg_din[1:0])
+                2'd0: nt_page <= 4'b1010;   // vertical
+                2'd1: nt_page <= 4'b1100;   // horizontal
+                2'd2: nt_page <= 4'b0000;
+                2'd3: nt_page <= 4'b1111;
+                endcase
+          3'd7: prg_bank0 <= {2'b00, prg_din[3:0]};
+        endcase
+      end
     end
   end
 
@@ -2485,6 +2673,7 @@ module Mapper1K(input clk, input ce, input reset,
     // (153: the last of the 256 KiB OUTER half the $8000 register picked).
     if (bnd) prgsel = prg_ain[14] ? {b_outer, 4'b1111, prg_ain[13]}
                                   : {b_outer, prg_bank0[3:0], prg_ain[13]};
+    if (m67) prgsel = {1'b0, prg_ain[14] ? 4'b1111 : prg_bank0[3:0], prg_ain[13]};
   end
 
   // --- CHR ------------------------------------------------------------------
@@ -2524,6 +2713,29 @@ module Mapper1K(input clk, input ce, input reset,
                   chr_win_of(3'd1), chr_win_of(3'd0)};
   end
 
+  wire       ee_on = m16 | m159;
+  wire       ee_sda;
+  reg        ee_ld;
+  reg  [7:0] ee_la;
+  wire       ee_plwe = ppu_ce & ee_ld & ee_on & ee_rok;
+  always @(posedge clk) if (reset) begin
+    ee_ld <= 1'b1; ee_la <= 8'd0;
+  end else if (ee_plwe) begin
+    ee_la <= ee_la + 8'd1;
+    if (&ee_la) ee_ld <= 1'b0;
+  end
+  assign ee_ra  = ee_la;
+  assign ee_ren = ee_ld & ee_on;
+`ifdef NES_BANDAI_EEP
+  nes_eep eep(.clk(clk), .rst(reset), .ce(ppu_ce), .c01(m159),
+              .wr(b_lz & ee_on & (bidx == 4'd13)), .d(prg_din), .sda_o(ee_sda),
+              .pl_rst(reset), .pl_we(ee_plwe), .pl_d(ee_rd),
+              .ew(ee_wreq), .ewa(ee_wa), .ewd(ee_wd));
+`else
+  assign ee_sda = 1'b1;
+  assign ee_wreq = 1'b0; assign ee_wa = 8'd0; assign ee_wd = 8'd0;
+`endif
+
   // --- Buses ----------------------------------------------------------------
   wire        prg_is_ram = (prg_ain[15:13] == 3'b011);
   wire [21:0] prg_ram    = {9'b11_1100_000, prg_ain[12:0]};
@@ -2540,18 +2752,17 @@ module Mapper1K(input clk, input ce, input reset,
   // whenever prg_allow is low).
   wire n163_irq_lo = m19 & (prg_ain[15:11] == 5'b01010);
   wire n163_irq_hi = m19 & (prg_ain[15:11] == 5'b01011);
-  // Bandai (not 153): the serial EEPROM / barcode port reads at $6000-$7FFF.
-  // It is absent, so the read is answered with a constant zero (module note).
   assign has_prg_dout = n163_irq_lo | n163_irq_hi | (bnd_noram & prg_is_ram & ~prg_write);
   always @* begin
-    if (bnd)              prg_dout = 8'h00;
+    if (bnd)              prg_dout = ee_on ? {prg_ain[15:13], ee_sda, prg_ain[11:8]} : 8'h00;
     else if (n163_irq_hi) prg_dout = {irq_enable, irq_counter[14:8]};
     else                  prg_dout = irq_counter[7:0];
   end
   // No RAM chip behind $6000-$7FFF on the Bandai boards except 153: allow low
   // there makes the mapper answer (reads) or the write fall on the floor, so the
   // FCG-1/2 register window never lands in the CART-RAM either.
-  assign prg_allow = (prg_ain[15] && !prg_write) || (prg_is_ram && !bnd_noram);
+  // 153: the WRAM only answers while $800D bit 5 enables it.
+  assign prg_allow = (prg_ain[15] && !prg_write) || (prg_is_ram && !bnd_noram && (!m153 || b_ram));
 
   // --- Mirroring ------------------------------------------------------------
   // One 4:1 mux over the per-quadrant CIRAM pages, for all six mappers.
@@ -2665,7 +2876,12 @@ module MultiMapper(input clk, input ce, input ppu_ce, input reset,
                    // exactly what the eight-1KB-window family can produce and
                    // the 2-bit field cannot name.  Same ce registration and
                    // shallow-cone contract as nt_snap_arr.
-                   output reg [3:0]  nt_snap_code);
+                   output reg [3:0]  nt_snap_code
+`ifdef NES_BANDAI_EEP
+                   , output [7:0] ee_ra, output ee_ren, input [7:0] ee_rd, input ee_rok,
+                   output ee_wreq, output [7:0] ee_wa, output [7:0] ee_wd
+`endif
+                   );
   // Raw mirror control (00=1scr-lo,01=1scr-hi,10=V,11=H) -> protocol NTARR
   // (H=0,V=1,1A/lo=2,1B/hi=3); lockstep with mappers.py MIRROR_TABLE ->
   // NTARR_BY_MODE.  Same field vram_a10 decodes in each mapper.
@@ -2704,9 +2920,11 @@ module MultiMapper(input clk, input ce, input ppu_ce, input reset,
   endfunction
 
   wire [1:0] mmc1_snap_mirror;
+  wire mmc1_irq;               // NES-EVENT (105) only
   MMC1 mmc1(clk, ce, reset, flags, prg_ain, mmc1_prg_addr, prg_read, prg_write, prg_din, mmc1_prg_allow,
                                    chr_ain, mmc1_chr_addr, mmc1_chr_allow, mmc1_vram_a10, mmc1_vram_ce,
-                                   mmc1_snap_bank0, mmc1_snap_bank1, mmc1_snap_4k, mmc1_snap_mirror);
+                                   mmc1_snap_bank0, mmc1_snap_bank1, mmc1_snap_4k, mmc1_snap_mirror,
+                                   mmc1_irq);
 
   wire map28_prg_allow, map28_vram_a10, map28_vram_ce, map28_chr_allow;
   wire [21:0] map28_prg_addr, map28_chr_addr;
@@ -2784,7 +3002,12 @@ module MultiMapper(input clk, input ce, input ppu_ce, input reset,
                                       m1k_prg_dout, m1k_prg_allow, m1k_has_dout,
                                       chr_ain, m1k_chr_addr, m1k_chr_allow, m1k_vram_a10, m1k_vram_ce,
                                       m1k_irq, m1k_snap_mirror, m1k_snap_win, m1k_pair0, m1k_pair1,
-                                      m1k_snap_pages);
+                                      m1k_snap_pages,
+`ifdef NES_BANDAI_EEP
+                                      ppu_ce, ee_ra, ee_ren, ee_rd, ee_rok, ee_wreq, ee_wa, ee_wd);
+`else
+                                      ppu_ce, , , 8'd0, 1'b0, , , );
+`endif
 
   // ---------------------------------------------------------------------------
   // MAPPER SELECT -- one-hot, and deliberately NOT a `case(flags[7:0])`.
@@ -2816,16 +3039,18 @@ module MultiMapper(input clk, input ce, input ppu_ce, input reset,
 `ifdef NES_NO_MMC1
   wire h_mmc1 = 1'b0;
 `else
-  wire h_mmc1 = (mnum == 8'd1);
+  // ... and the MMC1A (155) and the NES-EVENT (105), MODES of the same module
+  // (see module MMC1).
+  wire h_mmc1 = (mnum == 8'd1) || (mnum == 8'd155) || (mnum == 8'd105);
 `endif
   // Mapper 4 AND the Namco 108 family, which is a MODE of module MMC3 (206/88/
-  // 95/154 -- see that module's header).  They share this arm, so they also
+  // 95/154 and the Namco 3446, 76 -- see that module's header).  They share this arm, so they also
   // share the window-vector tap and the dynamic mirror tap below.
 `ifdef NES_NO_MMC3
   wire h_mmc3 = 1'b0;
 `else
   wire h_mmc3 = (mnum == 8'd4)  || (mnum == 8'd206) || (mnum == 8'd88) ||
-                (mnum == 8'd95) || (mnum == 8'd154) ||
+                (mnum == 8'd95) || (mnum == 8'd154) || (mnum == 8'd76) ||
                 // ... and the Taito TC0190/TC0690 pair, a SECOND mode of the
                 // same module (its register file is the MMC3's -- see the
                 // Taito block in module MMC3).  Riding this arm is the point:
@@ -2838,7 +3063,8 @@ module MultiMapper(input clk, input ce, input ppu_ce, input reset,
                 // ... and the Taito X1-005/X1-017 pair, a FOURTH.
                 (mnum == 8'd80) || (mnum == 8'd82) ||
                 // ... and TxSROM (118), a FIFTH: the MMC3 with CIRAM A10 on CHR A17.
-                (mnum == 8'd118);
+                (mnum == 8'd118) ||
+                (mnum == 8'd37) || (mnum == 8'd47);
 `endif
 `ifdef NES_NO_M28
   wire h_m28 = 1'b0;
@@ -2861,7 +3087,7 @@ module MultiMapper(input clk, input ce, input ppu_ce, input reset,
                 (mnum == 8'd89)  || (mnum == 8'd93) || (mnum == 8'd94) ||
                 (mnum == 8'd97)  || (mnum == 8'd140) || (mnum == 8'd152) ||
                 (mnum == 8'd180) || (mnum == 8'd184) || (mnum == 8'hF8) ||
-                (mnum == 8'd72)  || (mnum == 8'd185);
+                (mnum == 8'd72)  || (mnum == 8'd185) || (mnum == 8'd92);
 `endif
   // Konami VRC2/VRC4: the four iNES numbers are ONE chip with four different
   // register-line wirings, all decoded inside module VRC24.
@@ -2883,7 +3109,8 @@ module MultiMapper(input clk, input ce, input ppu_ce, input reset,
                 (mnum == 8'd210) ||
                 // ... and the Bandai FCG/LZ93D50 family.
                 (mnum == 8'd16) || (mnum == 8'd153) || (mnum == 8'd157) ||
-                (mnum == 8'd159);
+                (mnum == 8'd159) ||
+                (mnum == 8'd67);
 `endif
   // Mapper 75 rides the Mapper1K arm for the BUS but is the only member with
   // 4 KiB CHR granularity, so on the TAP side it announces the legacy $12 pair
@@ -2978,8 +3205,9 @@ module MultiMapper(input clk, input ce, input ppu_ce, input reset,
     // The VRC2/VRC4 arm is the third source; mapper 22 (the one VRC2 here)
     // cannot reach the $F00x block at all, so it contributes a constant 0 the
     // same way the Namco 108 family does on the MMC3 arm.
+    // The NES-EVENT timer (105) rides the MMC1 arm.
     irq       = (mmc3_irq & h_mmc3) | (map69_irq & h_m69) | (vrc_irq & h_vrc)
-              | (m1k_irq & h_m1k);
+              | (m1k_irq & h_m1k) | (mmc1_irq & h_mmc1);
     if (h_m1k && m1k_has_dout)   prg_dout = m1k_prg_dout;
     if (h_mmc3 && mmc3_has_dout) prg_dout = mmc3_prg_dout;
     has_chr_dout = h_disc & disc_chr_dis;
@@ -3011,6 +3239,9 @@ module MultiMapper(input clk, input ce, input ppu_ce, input reset,
   //             block below) and every fixed-CHR-RAM board, whose bank register
   //             is never written and must not be reported as if it were.
   wire tap_pair = disc_nina || (mnum == 8'd184) || h_m75;
+  wire       mmc1_surom = (flags[10:8] == 3'd5);
+  wire [4:0] m1_mask4   = mmc1_surom ? {chr_mask[3:0], 1'b1} : 5'h1f;
+  wire [3:0] m1_mask8   = mmc1_surom ? chr_mask[3:0]         : 4'hf;
   // The pair source: four-bit ids from the discrete batch, FIVE-bit ones from
   // the VRC1 (32 x 4 KiB = its full 128 KiB).  Zero-extended so one mask
   // covers both -- see the mask comment on the tap_pair arm below.
@@ -3020,7 +3251,7 @@ module MultiMapper(input clk, input ce, input ppu_ce, input reset,
                   (mnum == 8'd113) || (mnum == 8'd87)  || (mnum == 8'd89)  ||
                   (mnum == 8'd70)  || (mnum == 8'd152) || (mnum == 8'd78)  ||
                   (mnum == 8'hF8)  || (mnum == 8'd86)  || (mnum == 8'd140) ||
-                  (mnum == 8'd72)  || (mnum == 8'd185);
+                  (mnum == 8'd72)  || (mnum == 8'd185) || (mnum == 8'd92);
   wire tap_none = h_mmc3 || h_m69 || h_vrc || (h_m1k && !h_m75) ||
                   (mnum == 8'd71) || (mnum == 8'd232) || (mnum == 8'd93) ||
                   (mnum == 8'd94) || (mnum == 8'd97)  || (mnum == 8'd180) ||
@@ -3044,9 +3275,9 @@ module MultiMapper(input clk, input ce, input ppu_ce, input reset,
     if (ce) begin
       if (h_mmc1) begin  // MMC1
         chr_snap_s1_present <= mmc1_snap_4k;
-        chr_snap_s0_bank    <= mmc1_snap_4k ? {3'b000, mmc1_snap_bank0}
-                                            : {4'b0000, mmc1_snap_bank0[4:1]};
-        chr_snap_s1_bank    <= {3'b000, mmc1_snap_bank1};
+        chr_snap_s0_bank    <= mmc1_snap_4k ? {3'b000, mmc1_snap_bank0 & m1_mask4}
+                                            : {4'b0000, mmc1_snap_bank0[4:1] & m1_mask8};
+        chr_snap_s1_bank    <= {3'b000, mmc1_snap_bank1 & m1_mask4};
       end
       else if (tap_none) begin  // MMC3 / FME-7 -- CONSTANT sentinel, ON PURPOSE
         // MMC3's CHR view is a vector of EIGHT 1KB windows, which the slot0/slot1

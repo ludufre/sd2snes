@@ -545,6 +545,7 @@ set_global_assignment -name VERILOG_FILE ../sd2snes_nes/MicroCode.v
 set_global_assignment -name VERILOG_FILE ../sd2snes_nes/ppu.v
 set_global_assignment -name VERILOG_FILE ../sd2snes_nes/apu.v
 set_global_assignment -name VERILOG_FILE ../sd2snes_nes/mmu.v
+set_global_assignment -name VERILOG_FILE ../sd2snes_nes/nes_eep.v
 set_global_assignment -name VERILOG_FILE mmu_fds.v
 set_global_assignment -name VERILOG_FILE fds_snd.v
 set_global_assignment -name VERILOG_FILE ../sd2snes_fds/fds_drive.v
@@ -554,6 +555,6 @@ set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to PT5_in
 set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to PM6_out
 
 # Fitter seed, pinned from a 10 seed sweep (see the README of this core family).
-set_global_assignment -name SEED 9
+set_global_assignment -name SEED 10
 
 set_instance_assignment -name PARTITION_HIERARCHY root_partition -to | -section_id Top

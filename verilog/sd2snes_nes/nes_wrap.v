@@ -1,5 +1,14 @@
 // The golden bridge/mapper models and the testbenches these comments cite are not part of this repository.
 `timescale 1 ns / 1 ns
+`ifndef NES_BANDAI_EEP
+`ifndef NES_MMC5
+`ifndef NES_FDS
+`ifndef NES_NO_M1K
+`define NES_BANDAI_EEP
+`endif
+`endif
+`endif
+`endif
 //////////////////////////////////////////////////////////////////////////////////
 // nes_wrap -- sd2snes plumbing adapter around the vendored fpganes `NES` core.
 //
@@ -299,6 +308,17 @@ module nes_wrap(
   wire        fds_dw_busy_w;
   reg  [7:0]  fdk_d;
 `endif
+`ifdef NES_BANDAI_EEP
+  // Bandai serial EEPROM (mmu.v Mapper1K, nes_eep.v): the reload and mirror
+  // ports, served by the FSM below (see "BANDAI EEPROM PORT").
+  wire [7:0]  ee_ra_w;
+  wire        ee_ren_w;
+  wire        ee_rok_w;
+  wire        ee_wreq_w;
+  wire [7:0]  ee_wa_w;
+  wire [7:0]  ee_wd_w;
+  reg  [7:0]  eer_d;
+`endif
 
   NES core(
     .clk(CLK),
@@ -357,6 +377,10 @@ module nes_wrap(
     .fds_dk_a(fds_dk_a_w), .fds_dk_en(fds_dk_en_w), .fds_dk_d(fdk_d), .fds_dk_ok(fds_dk_ok_w),
     .fds_dw_req(fds_dw_req_w), .fds_dw_a(fds_dw_a_w), .fds_dw_d(fds_dw_d_w), .fds_dw_w(fds_dw_w_w),
     .fds_dw_busy(fds_dw_busy_w)
+`endif
+`ifdef NES_BANDAI_EEP
+    , .ee_ra(ee_ra_w), .ee_ren(ee_ren_w), .ee_rd(eer_d), .ee_rok(ee_rok_w),
+    .ee_wreq(ee_wreq_w), .ee_wa(ee_wa_w), .ee_wd(ee_wd_w)
 `endif
   );
 
@@ -432,6 +456,22 @@ module nes_wrap(
     fdk_en_r <= fds_dk_en_w;
   end
 `endif
+`ifdef NES_BANDAI_EEP
+  reg  [7:0]  eer_a_r;
+  reg         eer_en_r;
+  reg  [7:0]  eer_got_a;
+  reg         eer_got;
+  reg         eew_pend;
+  reg  [7:0]  eew_a, eew_d;
+  reg         ee_cur;
+  reg  [7:0]  ee_a;
+  wire        eer_need = eer_en_r & ~(eer_got & (eer_got_a == eer_a_r)) & ~core_hold_r;
+  assign ee_rok_w = eer_got & (eer_got_a == ee_ra_w);
+  always @(posedge CLK) begin
+    eer_a_r  <= ee_ra_w;
+    eer_en_r <= ee_ren_w;
+  end
+`endif
 
   reg    ce_pulse_r;
   assign core_ce = ce_pulse_r;
@@ -450,6 +490,9 @@ module nes_wrap(
 `ifdef NES_FDS
   assign ROM_BUS_ADDR   = aux_cur ? {4'b0000, aux_a} : {2'b00, mem_addr};
   assign ROM_BUS_WRDATA = aux_cur ? aux_wd : mem_dout;
+`elsif NES_BANDAI_EEP
+  assign ROM_BUS_ADDR   = ee_cur ? {2'b00, 14'h3C00, ee_a} : {2'b00, mem_addr};
+  assign ROM_BUS_WRDATA = ee_cur ? eew_d : mem_dout;
 `else
   assign ROM_BUS_ADDR   = {2'b00, mem_addr};
   assign ROM_BUS_WRDATA = mem_dout;
@@ -505,6 +548,11 @@ module nes_wrap(
       fdw_pend    <= 1'b0;
       fdw_hi      <= 1'b0;
 `endif
+`ifdef NES_BANDAI_EEP
+      ee_cur      <= 1'b0;
+      eer_got     <= 1'b0;
+      eew_pend    <= 1'b0;
+`endif
     end else begin
       if (pace_gap != PACE_GAP) pace_gap <= pace_gap + 4'd1;
       if (core_hold_r)                              pace_ctr <= 12'd4;
@@ -513,6 +561,9 @@ module nes_wrap(
       // a held core (boot handshake, reset; the FSM parks in S_PACE): the MCU may
       // rewrite the disk, so the fetched byte and a waiting write are dropped
       if (core_hold_r) begin fdk_got <= 1'b0; fdw_pend <= 1'b0; fdw_hi <= 1'b0; end
+`endif
+`ifdef NES_BANDAI_EEP
+      if (core_hold_r) begin eer_got <= 1'b0; eew_pend <= 1'b0; end
 `endif
 
       case (state)
@@ -525,6 +576,12 @@ module nes_wrap(
           if (fds_dw_req_w && !fdw_pend && !core_hold_r) begin
             fdw_pend <= 1'b1; fdw_hi <= 1'b0;
             fdw_a <= fds_dw_a_w; fdw_d <= fds_dw_d_w; fdw_w <= fds_dw_w_w;
+          end
+`endif
+`ifdef NES_BANDAI_EEP
+          ee_cur <= 1'b0;
+          if (ee_wreq_w && !eew_pend && !core_hold_r) begin
+            eew_pend <= 1'b1; eew_a <= ee_wa_w; eew_d <= ee_wd_w;
           end
 `endif
           if (need_read) begin
@@ -554,6 +611,22 @@ module nes_wrap(
             aux_a        <= fdk_a_r;
             state        <= S_REQ;
 `endif
+`ifdef NES_BANDAI_EEP
+          end else if (eew_pend && !core_hold_r) begin
+            ROM_BUS_WRQ  <= 1'b1;
+            req_is_write <= 1'b1;
+            ee_cur       <= 1'b1;
+            ee_a         <= eew_a;
+            eew_pend     <= 1'b0;
+            if (eer_got_a == eew_a) eer_got <= 1'b0;
+            state        <= S_REQ;
+          end else if (eer_need) begin
+            ROM_BUS_RRQ  <= 1'b1;
+            req_is_write <= 1'b0;
+            ee_cur       <= 1'b1;
+            ee_a         <= eer_a_r;
+            state        <= S_REQ;
+`endif
           end else begin
             state <= S_PACE;
           end
@@ -577,6 +650,13 @@ module nes_wrap(
                 fdk_d     <= ROM_BUS_RDDATA;
                 fdk_got_a <= aux_a;
                 fdk_got   <= 1'b1;
+              end else
+`endif
+`ifdef NES_BANDAI_EEP
+              if (ee_cur) begin
+                eer_d     <= ROM_BUS_RDDATA;
+                eer_got_a <= ee_a;
+                eer_got   <= 1'b1;
               end else
 `endif
               if (req_is_ppu) mem_rdata_ppu_r <= ROM_BUS_RDDATA;

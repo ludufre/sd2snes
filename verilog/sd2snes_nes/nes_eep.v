@@ -12,6 +12,9 @@
 // rapido do ucf.extra.  A travessia lenta -> rapida e' so' s_tog/s_dq (parados depois do ce); rapida -> lenta e' so' f_out -> s_sda (amostrado no ce).
 // SAVE: cada byte gravado sai em ew/ewa/ewd (o nes_sys o escreve na janela de PRG-RAM da PSRAM, que o firmware grava no .srm do jogo); na partida o player devolve a
 // janela (carregada do .srm) byte a byte por pl_rst/pl_we/pl_d, com a CPU parada.
+// sd2snes+ Mk.III (verilog/sd2snes_nes/, core K): every register inside the NES core closes on its clock enable (the main.sdc gives
+// the whole core a multicycle), so the engine and its block RAM below advance only on `ce` (the core's PPU-dot enable, from
+// module Mapper1K) instead of on every clk; the state machine is unchanged.  The reload comes from nes_wrap after each core reset.
 module nes_eep (
   input            clk,
   input            rst,
@@ -35,8 +38,8 @@ module nes_eep (
   reg [2:0] f_st; localparam IDLE = 3'd0, RX = 3'd1, ACK = 3'd2, TX = 3'd3, TXA = 3'd4;
   reg [1:0] f_nxt; localparam N_DEV = 2'd0, N_ADR = 2'd1, N_DAT = 2'd2;
   reg [3:0] f_bits; reg [7:0] f_sh, f_tx, f_addr, f_pla, f_ma, f_wd, f_mq; reg f_rw, f_acked, f_we, f_ew; reg [7:0] f_ewa, f_ewd; reg [2:0] f_ld;
-  (* ram_style = "block" *) reg [7:0] f_mem [0:255];
-  always @(posedge clk) begin if (f_we) f_mem[f_ma] <= f_wd; f_mq <= f_mem[f_ma]; end
+  (* ram_style = "block", ramstyle = "M9K" *) reg [7:0] f_mem [0:255];
+  always @(posedge clk) if (ce) begin if (f_we) f_mem[f_ma] <= f_wd; f_mq <= f_mem[f_ma]; end
   integer k; initial for (k = 0; k < 256; k = k + 1) f_mem[k] = 8'h00;
   wire nscl = s_dq[0], nsda = s_dq[1];
   wire ev = s_tog ^ f_tq;                                            // houve escrita em $800D no ce anterior
@@ -44,7 +47,7 @@ module nes_eep (
   assign ew = f_ew, ewa = f_ewa, ewd = f_ewd;
   always @(posedge clk) if (rst) s_sda <= 1'b1; else if (ce) s_sda <= f_out & (f_rd | f_sda);   // o dreno aberto: 0 de qualquer lado vence
   assign sda_o = s_sda;
-  always @(posedge clk) begin
+  always @(posedge clk) if (rst | ce) begin
     f_we <= 1'b0; f_ew <= 1'b0; f_tq <= s_tog; f_ld <= {f_ld[1:0], 1'b0};
     if (pl_rst) f_pla <= 8'd0;
     if (rst) begin f_tq <= 1'b0; f_scl <= 1'b1; f_sda <= 1'b1; f_rd <= 1'b0; f_out <= 1'b1; f_st <= IDLE; f_nxt <= N_DEV; f_bits <= 4'd0; f_addr <= 8'd0; f_rw <= 1'b0; f_acked <= 1'b0; f_ld <= 3'd0; end
