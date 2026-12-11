@@ -38,6 +38,7 @@ typedef struct __attribute__ ((__packed__)) _ssfix_record {
 } ssfix_record_t;
 
 void savestate_program(void);
+void savestate_program_off(void);
 void savestate_reset_abort(void);
 void savestate_slot_persist(void);
 void savestate_set_inputs(void);

@@ -127,9 +127,7 @@
 #define MAN_GUIDE_REC_BYTES (32)
 
 /* MANUAL_META (16B @ SRAM_MANUAL_META_ADDR): +0 flags, +1 npages(guide 0), +2 meta_abi, +3.. rsvd */
-#define MAN_META_FLAG_PRESENT  (0x01)   /* >=1 valid guide staged */
-#define MAN_META_FLAG_ERROR    (0x02)   /* a transient block-read failure (viewer shows error) */
-#define MAN_META_FLAG_ZREADY   (0x04)   /* a zoom page is staged and valid in $C5/$C6 */
+/* MAN_META_FLAG_*: manual.h */
 #define MAN_META_ABI           (3)      /* firmware<->igmenu.bin data-contract sanity (memmap.i65). 3: title[0] may carry a document-type slug (1..5) the shell translates */
 #define MAN_META_ZNROWS_OFS    (6)      /* u8 tile rows in the staged zoom page */
 #define MAN_META_ZPIXH_OFS     (7)      /* u16 LE 2x pixel height of the staged zoom page */
@@ -165,12 +163,24 @@
  * path in-game (the same source savestate.c / the COMBO_TRANSITION reload use). A rare base
  * mismatch (e.g. a patched game whose recent-list entry differs) just fails the reopen -> the
  * error latch -> the viewer shows an error, never a hang or wrong file. */
-static FIL      man_fil;
-static uint8_t  man_open;                 /* 1 while man_fil is a valid open .man */
-static uint8_t  man_guide_count;          /* compacted valid guide count (0..8) */
-static uint8_t  man_open_nn;              /* nn of the guide currently open in man_fil; 0xff = none */
-static struct { uint8_t nn, npages, zoom;      /* zoom: 1 = scrollable zoom section present */
-                uint16_t nblocks; } man_guides[MAN_MAX_GUIDES] IN_AHBRAM;
+typedef struct { uint8_t nn, npages, zoom;      /* zoom: 1 = scrollable zoom section present */
+                 uint16_t nblocks; } man_guide_t;
+#ifdef MANUAL_SPLIT
+#define MAN_SHARED                         /* one definition, seen by the two units */
+#else
+#define MAN_SHARED static
+#endif
+#ifndef MANUAL_PAGES_UNIT
+MAN_SHARED FIL      man_fil;
+MAN_SHARED uint8_t  man_open;                 /* 1 while man_fil is a valid open .man */
+MAN_SHARED uint8_t  man_guide_count;          /* compacted valid guide count (0..8) */
+MAN_SHARED uint8_t  man_open_nn;              /* nn of the guide currently open in man_fil; 0xff = none */
+MAN_SHARED man_guide_t man_guides[MAN_MAX_GUIDES] IN_AHBRAM;
+#else
+extern FIL man_fil;
+extern uint8_t man_open, man_guide_count, man_open_nn;
+extern man_guide_t man_guides[MAN_MAX_GUIDES];
+#endif
 /* path/header/index/stream scratch: the shared LEAF region (scratch.h), held by each public
    stager (manual_stage_meta / _s1page / _zpage) for its whole run -- nothing survives between
    calls, every read of it follows a write in the same call. */
@@ -180,10 +190,15 @@ SCRATCH_FITS(man_scratch_t, SCRATCH_LEAF_BYTES);
 /* Which zoom page is currently resident in $C5/$C6. Staging one is ~180KB of SPI (~180ms), and
    BOTH 1x bands of a PDF page map to the SAME zoom page -- so remembering it turns "toggle 2x on
    the other half of the page" from a visible reload into an instant scroll. 0xff = none. */
-static uint8_t  man_zres_guide = 0xff;
-static uint16_t man_zres_page;
-static uint8_t  man_s1res_guide = 0xff;   /* same idea for the scale-1 page (own PSRAM region, so */
-static uint16_t man_s1res_page;           /*   1x and 2x stay resident together -> instant toggle) */
+#ifndef MANUAL_PAGES_UNIT
+MAN_SHARED uint8_t  man_zres_guide = 0xff;
+MAN_SHARED uint16_t man_zres_page;
+MAN_SHARED uint8_t  man_s1res_guide = 0xff;   /* same idea for the scale-1 page (own PSRAM region, so */
+MAN_SHARED uint16_t man_s1res_page;           /*   1x and 2x stay resident together -> instant toggle) */
+#else
+extern uint8_t man_zres_guide, man_s1res_guide;
+extern uint16_t man_zres_page, man_s1res_page;
+#endif
 /* Last path staged by manual_stage_meta_cached() (the MENU-side entry point). The pre-boot game
    info screen restages the meta on EVERY Up/Down, and a full stage is a whole directory pass plus
    up to 8 f_open + header reads -- AND it clears the in-game session magic ($F4819E). Remembering
@@ -192,10 +207,12 @@ static uint16_t man_s1res_page;           /*   1x and 2x stay resident together 
    target, and it is always written before it is read. The VALIDITY FLAG deliberately stays in the
    normal .bss (1B, zero-initialised at boot): .ahbram is NOLOAD, so a flag living there would
    start as power-on garbage and could fake a hit against a garbage path. */
+#ifndef MANUAL_PAGES_UNIT
 static char     man_meta_cache_path[256] IN_AHBRAM;
 static uint8_t  man_meta_cache_valid;     /* .bss on purpose -- see above */
 static uint8_t  man_stage_refused;        /* the last manual_stage_meta could not take the
                                              scratch: its "no guides" must not be cached */
+#endif
 /* Where man_stage_zattrs builds one prebuilt tilemap row, INSIDE man_buf (attr bytes land at +0,
    the 128B of entries at +MAN_ZMAP_OFS). A dedicated buffer is a bad idea: the AHB region is down
    to ~100B free (measured from the .map after man_meta_cache_path went in; it was ~356B before),
@@ -205,7 +222,7 @@ static uint8_t  man_stage_refused;        /* the last manual_stage_meta could no
 
 /* Read a u16/u32 LE out of man_buf without alignment assumptions (man_buf is a byte scratch). */
 static uint16_t man_rd16(const uint8_t *p) { return (uint16_t)(p[0] | (p[1] << 8)); }
-static uint32_t man_rd32(const uint8_t *p) {
+static __attribute__((unused)) uint32_t man_rd32(const uint8_t *p) {
   return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
@@ -217,11 +234,13 @@ static void man_close(void) {
    read-only (man_open/man_open_nn set on success). The path only has to live across f_open, so
    man_buf is safe to reuse for header/index/stream after. nn==0 -> ".man"; 2..8 -> ".0N.man".
    Bounded; 0 on error. */
+#ifndef MANUAL_PAGES_UNIT
 static uint8_t man_probe_hit[MAN_MAX_GUIDES];  /* which candidates the directory scan found */
 /* 1 only once the directory scan actually RAN. Without this, any reason the scan could not run
    (path did not fit, no '/', f_opendir failed) leaves man_probe_hit all-zero and silently hides
    every guide -- worse than the un-optimised code, which at least still tried to open them. */
 static uint8_t man_probe_scanned;
+#endif
 
 static int man_open_guide(const uint8_t *rom_path, uint8_t nn) {
   int n;
@@ -242,6 +261,7 @@ static int man_open_guide(const uint8_t *rom_path, uint8_t nn) {
   return 1;
 }
 
+#ifndef MANUAL_PAGES_UNIT
 /* Zero MANUAL_GUIDES ($FF9000): head (count/selected/rsvd) + all 8 record slots. Fail-safe reset;
    the probe then writes real records write-through and finally patches the count into the head. */
 static void man_guides_clear(void) {
@@ -458,6 +478,9 @@ void manual_invalidate_resident(void) {
 void manual_forget(void) {
   man_meta_cache_valid = 0;
 }
+#endif
+
+#if !defined(MANUAL_SPLIT) || defined(MANUAL_PAGES_UNIT)
 
 /* ---------------------------------------------------------------- scrollable 2x zoom ----------
  * Stage ONE WHOLE 2x page (<=119KB) so the viewer can pan over it with nothing but PSRAM->VRAM
@@ -786,7 +809,7 @@ static void man_stage_zpage_body(uint8_t guide, uint16_t index, uint8_t mode) {
 
   for(tries = 0; tries < MAN_READ_RETRIES; tries++) {
     uint32_t tile_ofs, attr_ofs, pal_ofs;
-    uint16_t nrows, pix_h, first_block;
+    uint16_t nrows = 0, pix_h, first_block;   /* (set by man_zdir: = 0 only quiets the non-LTO build) */
     uint8_t  pdf_page, nblk;
     UINT     got;
 
@@ -863,3 +886,4 @@ void manual_stage_zpage(uint8_t guide, uint16_t index, uint8_t mode) {
   man_stage_zpage_body(guide, index, mode);
   scratch_leaf_drop();
 }
+#endif

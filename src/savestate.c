@@ -26,7 +26,16 @@ extern snes_romprops_t romprops;
 /* The savestate slot the running game started with (1..4), 0 when it has no savestate
    slots: the slot picked in the game (the in-game menu's STATES tab, the change-slot combo)
    is written back to its per-game file (SaveStateSlot, gameopt.h) when it differs (savestate_slot_persist). */
-static uint8_t ss_slot_start;
+#ifdef SAVESTATE_SPLIT
+#define SS_SHARED
+#else
+#define SS_SHARED static
+#endif
+#ifndef SAVESTATE_PROG_UNIT
+SS_SHARED uint8_t ss_slot_start;
+#else
+extern uint8_t ss_slot_start, ss_armed;
+#endif
 
 static const char *ss_base(void) {
   cfg_get_listed_game(LAST_FILE, file_lfn, 0);
@@ -42,6 +51,14 @@ static int ss_slot_path(char *line, int n, const char *base, uint8_t slot) {
   return path_asset(line, n, SS_BASEDIR, base, extend);
 }
 
+#ifndef SAVESTATE_PROG_UNIT
+/* The in-game handler is installed for the game that is loaded now (savestate_program got past
+   the core gate).  0 from power-on until then: savestate_reset_abort must never touch the PSRAM
+   before the first FPGA configuration (the UART console's sreset reaches snes_reset_pulse there). */
+SS_SHARED uint8_t ss_armed;
+#endif
+
+#if !defined(SAVESTATE_SPLIT) || defined(SAVESTATE_PROG_UNIT)
 /* Scan the SD for the 4 possible savestate slot files of the game being loaded and
    publish an occupancy bitmask (bit N-1 = slot N has <rom>0N.state) to
    SRAM_SS_SLOT_STATUS_ADDR for the in-game STATES tab.  Names are built EXACTLY as
@@ -65,10 +82,6 @@ void savestate_slot_status_stage(void) {
   file_res = FR_OK;
 }
 
-/* The in-game handler is installed for the game that is loaded now (savestate_program got past
-   the core gate).  0 from power-on until then: savestate_reset_abort must never touch the PSRAM
-   before the first FPGA configuration (the UART console's sreset reaches snes_reset_pulse there). */
-static uint8_t ss_armed;
 
 void savestate_program() {
   ss_slot_start = 0;
@@ -490,12 +503,26 @@ void savestate_set_fixes() {
   yaml_file_close();
 }
 
+#endif
+
+#ifndef SAVESTATE_PROG_UNIT
 void savestate_enable_handler(int enable) {
   uint16_t flags;
   printf("savestate_enable_handler->%d\n", enable);
   flags = (enable ? 0x0040 : 0x4000);
   fpga_write_cheat(7, flags);
 }
+
+#ifdef SAVESTATE_SPLIT
+void savestate_program_off(void) {
+  ss_slot_start = 0;
+  ss_armed = 0;
+  sram_writebyte(0, SRAM_SS_SLOT_STATUS_ADDR);
+  sram_writebyte(0, SS_STATE_ADDR);
+  hook_gate_arm(0, 0);
+  savestate_enable_handler(0);
+}
+#endif
 
 /* --- The gesture gate -------------------------------------------------------------------
    The FPGA sends an interrupt to the savestate handler (PSRAM, bank $C0) whenever a button is
@@ -636,3 +663,4 @@ void savestate_slot_persist(void) {
   slot_sidecar_state_set(ss_base(), slot - 1);
   ss_slot_start = slot;
 }
+#endif

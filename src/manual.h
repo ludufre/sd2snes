@@ -69,4 +69,9 @@ void manual_stage_zpage(uint8_t guide, uint16_t index, uint8_t mode);
  * toggling between them costs nothing. Publishes MANUAL_S1META. Bounded; never hangs. */
 void manual_stage_s1page(uint8_t guide, uint16_t page);
 
+/* MANUAL_META ($FF0760) +0 flags (manual.c; and the veneers of ovl/stub4.c on the Mk.II) */
+#define MAN_META_FLAG_PRESENT  (0x01)   /* >=1 valid guide staged */
+#define MAN_META_FLAG_ERROR    (0x02)   /* a transient block-read failure (viewer shows error) */
+#define MAN_META_FLAG_ZREADY   (0x04)   /* a zoom page is staged and valid in $C5/$C6 */
+
 #endif

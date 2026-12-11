@@ -42,6 +42,9 @@ uint32_t load_game_gate(uint8_t flags);        /* 0 = no overlay 5, NACKed */
 uint32_t load_check_prereqs(load_ctx_t *c);   /* 0 = NACKed, 2 = ask about the experimental core */
 void load_stage_bios(uint8_t *filename);
 void load_bs_pack_slot(const load_ctx_t *c);
+void load_saveram(const load_ctx_t *c);
+/* the game's patch over its staged image (patchload.c; card overlay 8 on the Mk.II): patch_ok */
+uint8_t load_apply_patch(const load_ctx_t *c);
 uint8_t link_game_check(uint8_t *path, const snes_romprops_t *p, uint8_t cls);
 /* what load_stage_bios has to do for this image: anything else needs no call */
 #define LOAD_NEEDS_BIOS() (romprops.mapper_id == 3 || romprops.has_sufami || romprops.has_dspx \

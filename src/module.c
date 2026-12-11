@@ -22,6 +22,9 @@
 /* sort.c: the READDIR sort cache, idle while a module's screen is open (module_gate) */
 extern uint32_t ptrcache[QSORT_MAXELEM];
 
+static uint8_t *mod_img;            /* where the image starts: ptrcache, or the top of the block */
+static uint8_t mod_hi;              /* a session module, at the top of the block: no spare */
+
 #ifdef MODULE_HOST_LINKED
 /* the host build links the modules in: no image, the spare is plain .bss */
 static uint32_t mod_spare_buf[3072 / 4];
@@ -44,7 +47,7 @@ extern uint8_t __ahbram_end__[];
 static uint8_t *mod_img_end;        /* the loaded image's end, 4-aligned */
 static uint8_t *module_spare(uint32_t *size)
 {
-  *size = MOD_END - (uint32_t)mod_img_end;
+  *size = mod_hi ? 0 : MOD_END - (uint32_t)mod_img_end;
   return mod_img_end;
 }
 #endif
@@ -86,6 +89,7 @@ static const module_api_t mod_api = {
 static module_fns_t mod;
 static uint8_t mod_live;            /* started, not stopped yet */
 static uint8_t mod_id;              /* the module in ptrcache, 0 = none (or gone) */
+static uint8_t mod_busy;            /* the module's own code is running (a call into it) */
 
 #ifdef MODULE_HOST_LINKED
 /* Host builds of the firmware (a test harness) cannot run an ARM image: there the modules are
@@ -98,8 +102,9 @@ extern const module_fns_t fdsmod_fns;
 #define FDSMOD_FNS 0               /* the FDS is the Mk.II's: no host build links it */
 #endif
 #define NESPAL_FNS 0               /* the NES palette is the Mk.II's (nespal.h): no host build links it */
-static int module_load(uint8_t id)
+static int module_load(uint8_t id, uint8_t hi)
 {
+  (void)hi;
   /* rmdir.bin is fopmod.c too: the host build links one module with both */
   static const module_fns_t *const fns[MODULE_COUNT] = { &nsfmod_fns, &mtmod_fns, &pcmmod_fns, &rtcmod_fns, &fopmod_fns,
                                                          &fopmod_fns, &rixmod_fns, FDSMOD_FNS, NESPAL_FNS };
@@ -108,7 +113,7 @@ static int module_load(uint8_t id)
   return 1;
 }
 #else
-static int module_load(uint8_t id)
+static int module_load(uint8_t id, uint8_t hi)
 {
   static const char *const file[MODULE_COUNT] = {
     "/sd2snes/nsfplay.bin", "/sd2snes/memtest.bin", "/sd2snes/pcmplay.bin",
@@ -121,13 +126,16 @@ static int module_load(uint8_t id)
 #endif
   };
   uint8_t *img = (uint8_t *)ptrcache;
-  const module_hdr_t *h = (const module_hdr_t *)img;
+  const module_hdr_t *h;
   uint32_t crc = crc32_init(), size, i;
   UINT br = 0;
   if(!id || id > MODULE_COUNT || !file[id - 1]) return 0;   /* (id 8 only exists with CONFIG_FDS, 9 on the Mk.II) */
   ovl_forget();                     /* the image goes over any card overlay */
   if(f_open(&file_handle, file[id - 1], FA_READ) != FR_OK) return 0;
   size = f_size(&file_handle);
+  if(hi && size <= MOD_END - OVL_FIL_RESERVE - (uint32_t)img)
+    img = (uint8_t *)((MOD_END - OVL_FIL_RESERVE - size) & ~7UL);
+  h = (const module_hdr_t *)img;
   if(size < sizeof(*h) || size > MOD_END - (uint32_t)img
      || f_read(&file_handle, img, size, &br) != FR_OK || br != size) {
     f_close(&file_handle);
@@ -139,6 +147,8 @@ static int module_load(uint8_t id)
   if(h->magic != MODULE_MAGIC || h->abi != MODULE_ABI || h->size != size
      || h->state_size > sizeof(scratch_frame) || crc32_finalize(crc) != h->crc)
     return 0;
+  mod_img = img;
+  mod_hi = img != (uint8_t *)ptrcache;
   mod_img_end = img + ((size + 3) & ~3UL);
   mod.start = (void *)((uint32_t)img + h->start);
   mod.ctl   = (void *)((uint32_t)img + h->ctl);
@@ -152,12 +162,14 @@ static int module_load(uint8_t id)
    opens inside a game load, with no menu to read it) */
 static int module_start(uint8_t id, const char *path, uint8_t status)
 {
+  int r;
   module_drop();
   /* the same module again (the next track, the next file): its image is still in place,
-     nothing has used ptrcache since -- every foreign command goes through module_gate */
-  if(id != mod_id) {
+     nothing has used ptrcache since -- every foreign command goes through module_gate, and
+     a card overlay only loads under a session module (ovl.c) */
+  if(id != mod_id || mod_hi == status) {
     mod_id = 0;
-    if(!module_load(id)) {
+    if(!module_load(id, !status)) {
       if(status) sram_writebyte(MODULE_ST_MISSING, SRAM_MODULE_STATUS);
       return MODULE_MISSING;
     }
@@ -165,7 +177,10 @@ static int module_start(uint8_t id, const char *path, uint8_t status)
   }
   if(status) sram_writebyte(MODULE_ST_OK, SRAM_MODULE_STATUS);
   mod_live = 1;
-  return mod.start(scratch_frame, &mod_api, path);
+  mod_busy++;
+  r = mod.start(scratch_frame, &mod_api, path);
+  mod_busy--;
+  return r;
 }
 
 int module_open(uint8_t id, const char *path)
@@ -180,18 +195,26 @@ int module_session(uint8_t id, const char *path)
 
 void module_drop(void)
 {
-  if(mod_live) mod.stop(scratch_frame);
+  if(mod_live) { mod_busy++; mod.stop(scratch_frame); mod_busy--; }
   mod_live = 0;
 }
 
+/* the block is the module's: a menu module (from ptrcache), or any module whose own code is
+   running. */
 int module_live(void)
 {
-  return mod_live;
+  return mod_live && (!mod_hi || mod_busy);
+}
+
+uintptr_t module_top(void)
+{
+  if(!mod_live || !mod_hi) return UINTPTR_MAX;
+  return (uintptr_t)mod_img - OVL_SESSION_SCRATCH;
 }
 
 void module_ctl(uint32_t param)
 {
-  if(mod_live) mod.ctl(scratch_frame, param);
+  if(mod_live) { mod_busy++; mod.ctl(scratch_frame, param); mod_busy--; }
 }
 
 void module_gate(uint8_t cmd)
@@ -210,6 +233,6 @@ int module_idle(void)
 {
   ovl_timing_tick();                /* measurement builds only (OVL_TIMING) */
   mod_hurry = 0;
-  if(mod_live) mod.idle(scratch_frame);
+  if(mod_live) { mod_busy++; mod.idle(scratch_frame); mod_busy--; }
   return mod_hurry;
 }

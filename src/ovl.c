@@ -124,8 +124,9 @@ static int __attribute__((noinline)) ovl_read(uint8_t id, uint8_t *dst)
   if(!id || id > OVL_MAX || !((OVL_BUILT >> (id - 1)) & 1))
     return 0;                       /* (0 is also ovl_cur's "nothing loaded") */
   if(ovl_cur == id) return 1;
-  /* overlay code is running (it would be overwritten), or a module owns the block (a
-     session module in a game, or this call comes from inside a module) */
+  /* overlay code is running (it would be overwritten), or a module owns the block (a menu
+     module, or this call comes from inside a module); a session module in a game sits at the
+     top of the block and leaves the room under it (module_top, checked below) */
   if(ovl_depth || module_live()) return 0;
   if(ovl_fail[id - 1]) {            /* refused since the menu load: not read again */
     ovl_err = ovl_fail[id - 1];
@@ -133,7 +134,9 @@ static int __attribute__((noinline)) ovl_read(uint8_t id, uint8_t *dst)
   }
   TM_START();
   if(dst == img) {
-    module_gate(0);                 /* forget the module image: it is about to be overwritten */
+    /* forget the module image: it is about to be overwritten (not a session module's, at the
+       top of the block: the image has to end under it) */
+    if(module_top() == UINTPTR_MAX) module_gate(0);
     ovl_cur = 0;
   }
   ovl_err = OVL_ERR_MISSING;
@@ -141,6 +144,10 @@ static int __attribute__((noinline)) ovl_read(uint8_t id, uint8_t *dst)
   ovl_err = OVL_ERR_REFUSED;
   size = f_size(OVL_FIL);
   n = dst == img ? size : sizeof(*h);
+  if(dst == img && (uintptr_t)img + size > module_top()) {
+    f_close(OVL_FIL);
+    TM_RET(0);
+  }
   if(size < sizeof(*h) || size > (uintptr_t)OVL_FIL - (uintptr_t)img
      || f_read(OVL_FIL, dst, n, &br) != FR_OK || br != n) {
     f_close(OVL_FIL);

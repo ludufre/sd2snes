@@ -58,12 +58,24 @@ _Static_assert(SRAM_LP_KEEP3_ADDR >= XC_IMAGE_HI && (SRAM_LP_KEEP3_ADDR >> 19) !
                && ((SRAM_LP_KEEP3_ADDR + 516) >> 19) != (0xE00000u >> 19), "LPK1 on map 3 over the xc core's memory");
 _Static_assert(XC_CRC_SOC_OFF + XC_CRC_SOC == 0x200u + 0x8000u, "XCCRC's xc_soc.bin part is what the load puts at 0xD20000");
 
+#ifdef XC_SPLIT
+#define XC_SHARED
+#else
+#define XC_SHARED static
+#endif
+#ifndef XC_LOAD_UNIT
 uint8_t xc_lp_ready;
-static uint32_t xcc_value;          /* this load's XCCRC, with xc_lp_ready */
+XC_SHARED uint32_t xcc_value;          /* this load's XCCRC, with xc_lp_ready */
 /* the LPHK words this load wrote (with xc_lp_ready), for every session reset to look at and write
    again (xc_hook_check), and whether the game loop's look already counted them lost */
-static uint32_t xc_lp_hook[XC_LPHK_MAX][2];
-static uint8_t  xc_lp_hook_n, xc_lp_hook_seen;
+XC_SHARED uint32_t xc_lp_hook[XC_LPHK_MAX][2];
+XC_SHARED uint8_t  xc_lp_hook_n, xc_lp_hook_seen;
+#else
+extern uint32_t xcc_value;
+extern uint32_t xc_lp_hook[XC_LPHK_MAX][2];
+extern uint8_t  xc_lp_hook_n, xc_lp_hook_seen;
+#endif
+#if !defined(XC_SPLIT) || defined(XC_LOAD_UNIT)
 /* the dump's part of XCCRC (the running CRC32 register after its XC_CRC_DUMP bytes) and the key of the
    file it was summed from: until the power goes, a load of the same file reads only the sample */
 static struct {
@@ -71,6 +83,7 @@ static struct {
   uint16_t date, time;
   uint8_t  ok;
 } xcd;
+#endif
 
 static uint32_t psram_of(uint32_t flash_addr) {
   uint32_t a = flash_addr - 0x10000000u;
@@ -109,6 +122,7 @@ static uint8_t soc_tables(xc_tabs_t *t) {
   return 1;
 }
 
+#ifndef XC_LOAD_UNIT
 const char *xc_check_files(void) {
   uint16_t sig = 0;
   xc_tabs_t t;
@@ -127,6 +141,9 @@ const char *xc_check_files(void) {
   file_res = FR_OK;
   return ok ? NULL : "xc_soc.bin";
 }
+#endif
+
+#if !defined(XC_SPLIT) || defined(XC_LOAD_UNIT)
 
 /* len bytes (a multiple of 512) from file offset off straight into the PSRAM at dst, by the
    SD DMA like load_stream */
@@ -263,6 +280,9 @@ uint8_t xc_load_image(void) {
   return !file_res;
 }
 
+#endif
+
+#ifndef XC_LOAD_UNIT
 /* XCCRC of this load (netblk.h): 1 and the value with the hook in */
 uint8_t xc_crc_get(uint32_t *crc) {
   *crc = xcc_value;
@@ -417,4 +437,5 @@ void xc_report(void) {
   file_close();
   file_res = FR_OK;
 }
+#endif
 #endif

@@ -20,7 +20,9 @@
 #include <stddef.h>
 #include <string.h>
 
+#ifndef PATCH_OVL
 uint8_t ips_pending_index = 0;
+#endif
 
 /* Both halves of the staged list have to stay inside the region they were given:
    the flags below the favorites mirror at $FF6000, the names and paths inside bank
@@ -59,11 +61,15 @@ _Static_assert(IPS_MAX_PATCHES * (PATCH_BASENAME_LEN + 1) <= 0x10000,
    never have held 254 of anything.
    AHB RAM is not zero-initialised, which is fine: entries 0..count-1 are fully
    written by the scan before anything reads them, and it is never a DMA target. */
+#ifndef PATCH_OVL
 uint8_t patch_order[IPS_MAX_PATCHES] __attribute__((section(".ahbram")));
+#endif
 
 /* How many entries the last scan staged; CMD_PATCH_META_SAVE writes the yml
    back from these without touching the card again. */
+#ifndef PATCH_OVL
 uint8_t ips_scan_count = 0;
+#endif
 
 /* Classify a filename by its extension: PATCH_TYPE_IPS, PATCH_TYPE_BPS, or -1 when
    it is neither.  ONE implementation for all three sites that need this (the
@@ -277,7 +283,9 @@ static int ips_hdr_coherent(const uint8_t *win, uint32_t image_size) {
    breadcrumb memory.c writes to $FF072E as 0xD0 + this value:
      0 (D0) offsets applied literally      2 (D2) user forced headered
      1 (D1) auto-detection shifted by 512  3 (D3) user forced headerless */
+#ifndef PATCH_OVL
 uint8_t ips_header_adj_used = 0;
+#endif
 
 uint32_t ips_apply(uint32_t sram_addr, uint8_t index, uint32_t rom_base_addr,
                    uint32_t original_rom_size, uint32_t rom_header_size,
@@ -551,7 +559,11 @@ static uint8_t  bps_sb[256] __attribute__((section(".ahbram")));
 static uint16_t bps_sb_pos;   /* next byte to consume */
 static uint16_t bps_sb_len;   /* valid bytes in buffer */
 static uint8_t  bps_eof;      /* latched at EOF; checked by bps_decode_vli */
+#ifndef PATCH_OVL
 uint32_t patch_targetread_bytes; /* DEBUG: bytes written byte-by-byte by TargetRead */
+#else
+extern uint32_t patch_targetread_bytes;
+#endif
 
 /* Minimum well-formed BPS: "BPS1" + 3 one-byte header VLIs + 12-byte CRC
    footer.  Anything smaller would underflow `action_end = fsize - 12` and/or

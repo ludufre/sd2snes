@@ -31,6 +31,7 @@ _Static_assert(offsetof(cheat_record_t, description) == 1 && offsetof(cheat_reco
                && offsetof(cheat_record_t, patches) == 256 && sizeof(cheat_record_t) == CHEAT_REC_ORIG_OFS
                && sizeof(cheat_patch_record_t) == 4, "cheat_record_t layout");
 
+#ifndef CHEAT_START_UNIT
 uint8_t rom_index;
 uint8_t wram_index;
 uint8_t enable_mask;
@@ -91,15 +92,22 @@ int cheat_read_code_string(int cheat_idx, int code_idx, char *out) {
    otherwise show them verbatim.  The implementation lives in yaml.c and is
    shared with the patch metadata reader, so both sides accept the same forms. */
 
+#else
+extern uint8_t rom_index, wram_index, enable_mask;
+#endif
+#if !defined(CHEAT_SPLIT) || defined(CHEAT_START_UNIT)
 static void cheat_init(void) {
   rom_index = 0;
   wram_index = 0;
   enable_mask = 0;
   snescmd_writebyte(ASM_RTS, SNESCMD_WRAM_CHEATS);
 }
+#endif
+#ifndef CHEAT_START_UNIT
 
 uint8_t cheat_hook_on;
 
+#endif
 #ifdef CONFIG_RA_SNAP
 /* PROTOTYPE: per-frame capture for an external RetroAchievements client (the
    network board on the USB port). The first entry of the WRAM cheat chain (run
@@ -171,10 +179,13 @@ uint8_t cheat_hook_on;
 #define RA_SNAP_F_PATCHED (0x01)
 #define RA_SNAP_F_MAGIC   (0x46)        /* 'F' at +0x13: the flags at +0x12 are this firmware's */
 #define RA_HOST_ADDR      (SRAM_NETBLK_ADDR + NB_HOST)
+#ifndef CHEAT_START_UNIT
 uint8_t ra_hardcore;
 uint8_t ra_off;
 uint8_t ra_hook_forced;
 uint8_t ra_follow;
+#endif
+#if !defined(CHEAT_SPLIT) || defined(CHEAT_START_UNIT)
 static const uint8_t ra_snap_code[] = {
   0xAF, 0x12, 0x42, 0x00,   /* lda @$004212   in vblank?                            */
   0x10, 0x12,               /* bpl ret        no: a mid-frame IRQ (ra_snap_install) */
@@ -245,6 +256,8 @@ void ra_snap_reset(void) {
   sram_writeblock(hdr, RA_SNAP_BUF_ADDR, sizeof(hdr));
   sram_writebyte(0, RA_SNAP_SEL_ADDR);
 }
+#endif
+#if !defined(CHEAT_SPLIT) || defined(CHEAT_START_UNIT)
 
 /* Every cheat_program: only the chain entry. Resetting the selector here (as the
    first version did) unhooked the client's routine whenever the in-game menu
@@ -277,6 +290,9 @@ static uint8_t ra_snap_useful(void) {
   return !romprops.fpga_conf || romprops.fpga_conf == FPGA_BASE || romprops.fpga_conf == FPGA_DSP;
 }
 #endif
+#endif
+
+#if !defined(CHEAT_SPLIT) || defined(CHEAT_START_UNIT)
 
 void cheat_program() {
   cheat_record_t cheat;
@@ -381,6 +397,8 @@ void cheat_program() {
 
   sgb_cheat_program();
 }
+#endif
+#ifndef CHEAT_START_UNIT
 
 void cheat_program_single(cheat_patch_record_t *cheat) {
   uint8_t is_wram_cheat;
@@ -905,3 +923,4 @@ int __attribute__((noinline)) cheat_yaml_save_current(void) {
   if(!line[0]) return -1;   /* no list was ever loaded, or its name did not fit */
   return cheat_yaml_write(line);
 }
+#endif

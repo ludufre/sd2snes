@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ovlreach.py <firmware.elf> <firmware.dis> <overlay undef list>
               [--ovl-dis <overlays.dis>] [--game <file.c>:<label>:<label> | <file.c>:<function>]...
-              <veneer names...>
+              [--session <veneer name>]... <veneer names...>
 
 Link-time check of the card overlay rules (ovl.h), on the final code (after LTO):
 
@@ -16,7 +16,12 @@ Link-time check of the card overlay rules (ovl.h), on the final code (after LTO)
     labels or a function's body.  Every function called there is a root, found in the image
     by name; one the image lacks (inlined, static) is followed into its own body in the
     sources of the --game file's directory, so whatever it calls is a root in its place.
-    (ovl_ensure also refuses at run time while a module is live.);
+    (ovl_ensure also refuses at run time while a module is live.)  The exception is a SESSION
+    overlay (--session names its veneers, OVL<N>_SESSION in its .mk): a session module sits at
+    the top of the block and such an overlay is built to fit under it (the Makefile checks
+    its image against the biggest session module, ovl.c against the live one), so the game
+    loops, the in-game command server and the USB server may enter it -- never an
+    interrupt handler nor the module API table;
  2. nothing an overlay calls into may reuse ptrcache (READDIR sort, module loader, the
     ZX0 window, the overlay loader itself): the running overlay would be overwritten;
  3. an overlay makes no call through a pointer (--ovl-dis, the overlays' own code): its
@@ -32,10 +37,12 @@ import re, struct, sys
 
 import os
 elf_path, dis_path, undef_path = sys.argv[1:4]
-args, games, ovl_dis = sys.argv[4:], [], None
+args, games, ovl_dis, session = sys.argv[4:], [], None, set()
 while args and args[0].startswith('--'):
     if args[0] == '--game':
         games.append(args[1])
+    elif args[0] == '--session':
+        session.add(args[1])
     elif args[0] == '--ovl-dis':
         ovl_dis = args[1]
     else:
@@ -242,7 +249,9 @@ for what, r in roots.items():
             bad += 1
             continue
         print('ovlreach: warning: %s not found in the image, not checked' % what)
-    hits = sorted(f for f in seen if f in enter)
+    ok = set() if what in ('exception/interrupt handlers', 'the module API table') \
+        else {f for f in enter if base(f) in session}
+    hits = sorted(f for f in seen if f in enter and f not in ok)
     ind = sorted(f for f in seen if f in indirect)
     print('ovlreach: %-30s %4d functions reached, %d through pointers not followed'
           % (what + ':', len(seen), len(ind)))

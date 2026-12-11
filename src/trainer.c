@@ -38,6 +38,7 @@ _Static_assert(sizeof(trainer_pin_t) * TRAINER_PIN_MAX == TRAINER_PINS_BYTES, "T
 
 #define TR_CE(ofs)          (SRAM_CHEAT_EDIT_ADDR + (uint32_t)(ofs))
 
+#if !defined(TRAINER_SPLIT) || defined(TRAINER_SERVE_UNIT)
 static const char tr_hex[] = "0123456789ABCDEF";   /* NUL included: sizing it [16] trips -Wunterminated-string-initialization on newer GCC */
 
 static char *tr_put_hex(char *p, uint32_t v, int digits) {
@@ -59,6 +60,8 @@ static int tr_make_desc(char *out, uint32_t addr, uint16_t val, uint8_t width) {
 
 /* A pin the MCU may act on: in use, and inside WRAM (a 16-bit one needs room for both
    bytes). Anything else is a stale or corrupt entry and is ignored. */
+#endif
+#ifndef TRAINER_SERVE_UNIT
 static int tr_pin_valid(const trainer_pin_t *p) {
   if(p->off >= TRAINER_WRAM_BYTES) return 0;          /* also rejects TRAINER_PIN_EMPTY */
   if((p->flags & TRAINER_PIN_WIDE) && p->off + 1 >= TRAINER_WRAM_BYTES) return 0;
@@ -112,6 +115,9 @@ void __attribute__((noinline)) trainer_program_freezes(void) {
   }
 }
 
+#endif
+
+#if !defined(TRAINER_SPLIT) || defined(TRAINER_SERVE_UNIT)
 /* SAVE: hand the address to the cheat editor as an ADD, exactly as if the user had
    typed it: name "Trainer $7E0DBF = 63", raw code(s) "7E0DBF63". Going through
    cheat_edit_serve is what gives the new cheat its display strings, its place at the
@@ -170,3 +176,4 @@ void trainer_save_done(void) {
   }
   cheat_program();
 }
+#endif

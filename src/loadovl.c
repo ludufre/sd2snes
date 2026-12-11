@@ -218,29 +218,7 @@ uint8_t link_game_check(uint8_t *path, const snes_romprops_t *p, uint8_t cls) {
    the Xeno Crisis image.  load_rom calls it only when one of them is wanted (LOAD_NEEDS_BIOS). */
 static uint8_t load_st018(const uint8_t *filename);
 
-/* The BS-X BIOS in the menu's language (CFG.bsx_auto_translate): the card's
-   /sd2snes/bsx/<code>.bps over the BIOS that was just staged at SRAM_BSX_BIOS_ADDR from
-   `bios`.  The language patches are made from the Japanese BIOS; another version of it
-   (English, Anti-DRM) is first taken back to that one by /sd2snes/bsx/conv/<CRC-32>.bps,
-   named after the version's CRC-32, whose BPS metadata is the version's language: a BIOS
-   in the menu's language already is not converted.  bps_apply_staged (patch.c) only
-   applies whole patches to the image they were made from, so a card without the files, a
-   BIOS that is another dump or was translated already and a damaged patch all leave the
-   BIOS as the card has it, without a word to the user.  Japanese is the BIOS's own
-   language and has no file.  Called before anything is put in the broadcast megabyte and
-   before the host is told of the load; the second copy of the BIOS goes where the Town's
-   radio will have its ring. */
-static void load_bsx_translate(uint8_t *bios) {
-  static const char codes[] = "enptesdefritrunl\0\0zh";   /* cfg_t.language order */
-  char path[] = "/sd2snes/bsx/xx.bps";
-  char conv[] = "/sd2snes/bsx/conv/XXXXXXXX.bps";
-  uint8_t lang = CFG.language;
-  if(!CFG.bsx_auto_translate || lang >= (sizeof(codes) - 1) / 2 || !codes[lang * 2]) return;
-  path[13] = codes[lang * 2];
-  path[14] = codes[lang * 2 + 1];
-  bps_apply_staged((uint8_t*)path, bios, SRAM_BSX_BIOS_ADDR, SRAM_BSX_XLATE_ADDR, SRAM_BSX_BIOS_SIZE,
-                   (uint8_t*)conv, (const uint8_t*)path + 13);
-}
+extern uint8_t bsx_xlate_req;
 
 void sufami_stage_slotb_rom(void) {
   uint8_t  hdr[0x38];
@@ -297,7 +275,7 @@ void load_stage_bios(uint8_t *filename) {
          over-the-air downloads into.  Seed the autosave baseline so prepare_reset only
          writes the .mpk back when the city actually changed the pack. */
       /* a patch the user picked for this very file is the user's choice of BIOS */
-      if(!ips_pending_index) load_bsx_translate(filename);
+      if(!ips_pending_index) bsx_xlate_req = 1;
       load_bs_baseunit_pack(filename);
       savetrack_seed(&bs_pack, calc_sram_crc_raw(SRAM_BSX_BASE_PACK_ADDR, SRAM_BSX_BASE_PACK_SIZE, 0));
     } else {
@@ -307,7 +285,7 @@ void load_stage_bios(uint8_t *filename) {
          load_sram_offload = sd_offload DMA, no MCU buffer. */
       printf("attempting to load BSX BIOS /sd2snes/bsxbios.bin...\n");
       load_sram_offload((uint8_t*)"/sd2snes/bsxbios.bin", SRAM_BSX_BIOS_ADDR, LOADRAM_AUTOSKIP_HEADER);
-      load_bsx_translate((uint8_t*)"/sd2snes/bsxbios.bin");
+      bsx_xlate_req = 2;
       load_sram_offload(filename, SRAM_BSX_BASE_PACK_ADDR, LOADRAM_AUTOSKIP_HEADER);
     }
     /* bsxpage.bin is optional: absent -> the broadcast page is left for a live satellite
@@ -384,10 +362,8 @@ void load_stage_bios(uint8_t *filename) {
       snes_menu_errmsg(MENU_ERR_SUPPLFILE, (void*)romprops.dsp_fw);
     }
   }
-  /* Xeno Crisis: the soft CPU's image around the kernel ROM (xc.c) */
-  if(romprops.has_xc && !xc_load_image()) {
-    snes_menu_errmsg(MENU_ERR_SUPPLFILE, (void*)"xenocrisis_rp2040.bin");
-  }
+  /* Xeno Crisis: the soft CPU's image around the kernel ROM (xc.c) is built by load_rom right
+     after this overlay returns (load_xc_image, memory.c), so it can live in another overlay */
 }
 
 

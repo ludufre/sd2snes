@@ -78,7 +78,7 @@ include version.mk
 # List C source files here. (C dependencies are automatically generated.)
 SRC  = main.c ff.c ccsbcs.c
 SRC += printf.c fileops.c fpga.c fpga_spi.c snes.c smc.c
-SRC += memory.c filetypes.c faulthandler.c sort.c crc32.c cic.c patch.c patch_copier.c
+SRC += memory.c filetypes.c faulthandler.c sort.c crc32.c cic.c patch.c patch_copier.c loadsave.c patchload.c
 SRC += cli.c ymodem.c rle.c zx0.c msu1.c crc16.c
 SRC += nesave.c cfg.c cheat.c yaml.c savestate.c sgb.c gbc.c sms.c atari.c nes.c nes_chr.c hwinfo.c gameinfo.c igmenu.c manual.c
 # Shared helpers: menu command handlers, file->PSRAM streaming, string/path
@@ -603,12 +603,26 @@ $$(OBJDIR)/ovl$(1).$$(OVL_SFX): $$(OBJDIR)/ovl$(1).elf $$(OBJDIR)/fw.hdr ovl/ovl
 	$$(Q)python3 ovl/ovlentries.py $$(OBJDIR)/ovl$(1).raw $$(OBJDIR)/ovl$(1).nm $(1) ovl/stub$(1).c $$(OVL$(1)_RENAME)
 	$$(Q)python3 ovl/ovlpack.py $$(OBJDIR)/ovl$(1).raw $$(OBJDIR)/fw.hdr $$@
 	@echo "  OVL$(1)   $$@ ($$$$(wc -c < $$@) bytes)"
-# Image + its AHB scratch must leave the loader's FIL room at the end of the block.
-ovlcheck$(1): $$(OBJDIR)/ovl$(1).$$(OVL_SFX) elf
+# Image + its AHB scratch must leave the loader's FIL room at the end of the block, and the
+# scratch stay within OVL_SESSION_SCRATCH (ovl.h: what ovl.c leaves for it under a session
+# module).  A session overlay (OVL<N>_SESSION = y) also has to fit under the biggest session
+# module (OVL_SESSION_MODS, loaded at the top of the block: module.c).
+ovlcheck$(1): $$(OBJDIR)/ovl$(1).$$(OVL_SFX) elf $(if $(filter y,$(OVL$(1)_SESSION)),modules)
 	$$(Q)e=$$$$($$(NM) $$(OBJDIR)/ovl$(1).elf | awk '$$$$3=="__ovl_scratch_end"{print $$$$1}'); \
+	  i=$$$$($$(NM) $$(OBJDIR)/ovl$(1).elf | awk '$$$$3=="__ovl_end"{print $$$$1}'); \
 	  room=$$$$(( $$(MODCHECK_END) - $$(OVL_FIL_RESERVE) - 0x$$$$e )); \
 	  echo "  OVLCHECK ovl$(1).$$(OVL_SFX): image+scratch end 0x$$$$e, $$$$room B before the loader's FIL"; \
-	  [ $$$$room -ge 0 ] || { echo "ovl: ovl$(1).$$(OVL_SFX) does not fit the module block"; exit 1; }
+	  [ $$$$room -ge 0 ] || { echo "ovl: ovl$(1).$$(OVL_SFX) does not fit the module block"; exit 1; }; \
+	  [ $$$$(( 0x$$$$e - 0x$$$$i )) -le $$(OVL_SESSION_SCRATCH) ] || \
+	    { echo "ovl: ovl$(1) has $$$$(( 0x$$$$e - 0x$$$$i )) B of AHB scratch, over OVL_SESSION_SCRATCH"; exit 1; }
+ifeq ($(OVL$(1)_SESSION),y)
+	$$(Q)i=$$$$($$(NM) $$(OBJDIR)/ovl$(1).elf | awk '$$$$3=="__ovl_end"{print $$$$1}'); m=0; \
+	  for b in $$(OVL_SESSION_MODS); do [ -f $$(OBJDIR)/$$$$b.bin ] || continue; \
+	    z=$$$$(wc -c < $$(OBJDIR)/$$$$b.bin); [ $$$$z -gt $$$$m ] && m=$$$$z; done; \
+	  room=$$$$(( ( ($$(MODCHECK_END) - $$(OVL_FIL_RESERVE) - m) & ~7 ) - $$(OVL_SESSION_SCRATCH) - 0x$$$$i )); \
+	  echo "  OVLCHECK ovl$(1) (session): $$$$room B under a $$$$m B session module"; \
+	  [ $$$$room -ge 0 ] || { echo "ovl: session overlay ovl$(1) does not fit under the session modules"; exit 1; }
+endif
 .PHONY: ovlcheck$(1)
 endef
 # Each built overlay's .bss slice, in id order: it starts at OVL<N>_BSS_AT, the sum of the
@@ -639,6 +653,7 @@ ovl: $(foreach n,$(OVL_N),ovlcheck$(n))
 	$(Q)for n in $(OVL_N); do $(OBJDUMP) -d $(OBJDIR)/ovl$$n.elf; done > $(OBJDIR)/ovl/ovl.dis
 	$(Q)python3 ovl/ovlreach.py $(TARGET).elf $(OBJDIR)/ovl/fw.dis $(OBJDIR)/ovl/imports_all.txt \
 	  --ovl-dis $(OBJDIR)/ovl/ovl.dis --game main.c:game_start:snes_loop_out --game msu1.c:msu1_loop \
+	  $(foreach n,$(OVL_N),$(if $(filter y,$(OVL$(n)_SESSION)),$(foreach f,$(OVL$(n)_RENAME),--session $(f)))) \
 	  $(OVL_RENAME) > $(OBJDIR)/ovl/reach.txt || { cat $(OBJDIR)/ovl/reach.txt; exit 1; }
 	$(Q)grep -v 'ptrcache users' $(OBJDIR)/ovl/reach.txt | sed 's/^/  /'
 # An overlay file defines no global variable: resident code can never see one, so a global
@@ -661,4 +676,7 @@ else
 ovl:
 endif
 OVL_FIL_RESERVE = 576
+OVL_SESSION_SCRATCH = 512
+# the modules a game load opens for the game (module_session): at the top of the block
+OVL_SESSION_MODS = rtc7110 fdsdisk nespal
 .PHONY: ovl

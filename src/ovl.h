@@ -34,6 +34,7 @@
 /* the loader's FIL sits at the end of the block (an overlay can be loaded while
    file_handle holds a ROM in load_rom); the build checks image + scratch against it */
 #define OVL_FIL_RESERVE  576
+#define OVL_SESSION_SCRATCH  512
 
 typedef struct {
   uint32_t magic;
