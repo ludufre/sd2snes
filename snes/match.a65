@@ -1,0 +1,2523 @@
+; ======================================================================
+;  Finding players.
+.link page $c6
+#include "memmap.i65"
+; memmap.i65 re-asserts '.link page $c0' on include; re-declare $c6 AFTER it.
+.link page $c6
+
+/* wifi.a65's answer copy (lockstep with WF_ANS there, as lpglist.a65 has it) */
+#define WF_ANS      $7E9A00
+#define WFR_OK      0
+#define WFR_FAIL    1
+#define WFR_NOANS   2
+#define WFR_CANCEL  3
+/* lpglist.a65's (lockstep) */
+#define LPG_N       SV_VARS+0
+#define LPG_TP      SV_VARS+12
+#define LPG_RP      SV_VARS+14
+#define LPG_EP      SV_VARS+18
+#define LPG_DP      SV_VARS+23
+#define LPG_BUF     LGC_BUF
+#define LPG_ROWBUF  LGC_BUF+LPG_RECSZ
+#define LPG_W       46
+#define LPG_BANK_MM $fb         /* the bank of LPG_TAB, LPG_REC and MM_LPTXT */
+/* friends.a65's (lockstep) */
+#define FR_RECSZ    128
+#define FR_RDESC    48
+#define FR_RID      112
+#define FR_RPR      116
+#define FR_RFL      117
+#define FR_NICKW    16
+#define FRA_SHOW    0
+#define FRA_FIX     1
+#define FRA_LOAD    2
+/* room.a65's (lockstep) */
+#define RMK_KIND    0
+#define RM_EXP      RM_VARS+16
+#define RM_DARK     RM_VARS+47
+#define LK_PAL      C4_SCR+103
+#define RM_SETMAX   1500
+#define RM_OFFMAX   480
+#define RM_GRACE    300
+#define RM_GOSHOW   60
+#define RM_STARTMAX 1800
+
+/* why the public play cannot be asked for (mm_why) */
+#define MMW_CAP     1           /* the Link has no LR_HC2_MATCH */
+#define MMW_FW      2           /* the firmware took this menu for one without it (NB_CAP3_MATCH) */
+#define MMW_PAIR    3
+#define MMW_POL     4           /* the Link's policy turned them off */
+
+#define MM_BK       $fc         /* MMLIST's bank */
+#define MM_REC      MMLIST+$1000
+#define MM_ROWS     120
+#define MM_RCRC     118
+#define MM_RKIND    116
+#define MM_RCRC2    120
+#define MM_GCRC     88
+#define MM_GPOS     97
+/* the quick match's box */
+#define QB_X        6
+#define QB_Y        10
+#define QB_W        52
+#define QB_H        9
+#define QB_TW       46          /* its lines: fr_line's room */
+/* the search's fields as mm_scopy has them (LROOM +384..+447) */
+#define MS_FLAGS    LR_S_FLAGS-LR_NNAMES
+#define MS_BARS     LR_S_BARS-LR_NNAMES
+#define MS_SECS     LR_S_SECS-LR_NNAMES
+#define MS_PID      LR_S_PID-LR_NNAMES
+#define MS_CRC      LR_S_CRC-LR_NNAMES
+#define MS_GAME     LR_S_GAME-LR_NNAMES
+#define MM_DVW      46
+
+mm_chk:
+  .as : .xl
+  lda #MMW_CAP
+  sta !mm_why
+  lda @LROOM+LR_HCAPS2
+  and #LR_HC2_MATCH
+  beq mm_mck_o
+  inc !mm_why
+  lda @NETBLK+NB_H_CAPS3
+  and #NB_CAP3_MATCH
+  beq mm_mck_o
+  inc !mm_why
+  lda @LROOM+LR_FLAGS
+  and #LR_F_PAIRED
+  beq mm_mck_o
+  inc !mm_why
+  lda #LPOL_F_MATCH/256
+  jsl @fr_polb
+  bcs mm_mck_o
+  stz !mm_why
+mm_mck_o:
+  .as : .xl
+  rts
+
+mm_upd:
+  .as : .xl
+  lda !mm_why
+  beq mm_mup_g
+  lda #$01
+mm_mup_g:
+  .as : .xl
+  sta !mm_gry
+  lda @MM_ON
+  cmp #$a5
+  bne mm_mup_o
+  jmp mm_avtxt
+mm_mup_o:
+  .as : .xl
+  rts
+
+mm_grey:
+  .as
+  lda @mm_gry
+  cmp #$01
+  rtl
+
+mm_gate:
+  .as : .xl
+  jsr mm_chk
+  lda !mm_why
+  beq mm_mg_nick
+  cmp #MMW_FW
+  bne mm_mg_r
+  ldx #!text_fr_oldfw1
+  ldy #!text_fr_oldfw2
+  jsr fr_msg2
+  clc
+  rts
+mm_mg_r:
+  .as : .xl
+  ldy #WQ_RM_R_OLDLINK
+  cmp #MMW_CAP
+  beq mm_mg_why
+  ldy #WQ_GBL_R_NOTPAIRED
+  cmp #MMW_PAIR
+  beq mm_mg_why
+  ldy #WQ_RM_R_NOTALLOWED   ; the policy: the neutral "not available yet", never the policy's text
+mm_mg_why:
+  .as : .xl
+  tya
+  jsl @px4_reason
+  .as : .xl
+  clc
+  rts
+mm_mg_nick:
+  .as : .xl
+  lda !mm_mf
+  and #WQ_MMF_NICKPEND
+  beq mm_mg_cs
+  ldx #!text_fr_nick1
+  ldy #!text_fr_url
+  jsr fr_msg2
+  clc
+  rts
+mm_mg_cs:
+  .as : .xl
+  lda !mm_mf
+  and #WQ_MMF_CONSENT
+  bne mm_mg_ok
+  jmp mm_consent
+mm_mg_ok:
+  .as : .xl
+  sec
+  rts
+
+mm_me:
+  .as : .xl
+  pha
+  phy
+  jsr rx_wipe
+  ply
+  pla
+  sta @WIFI_BLK+WQ_REQ_MM_WHAT
+  pha
+  tya
+  sta @WIFI_BLK+WQ_REQ_MM_VAL
+  lda #$01
+  sta @WIFI_BLK+WQ_REQ_MM_FETCH
+  pla
+  cmp #WQ_MMW_MARK
+  bcc mm_mme_go
+  cmp #WQ_MMW_MOVE+1
+  bcs mm_mme_go
+  ldx #$0008
+mm_mme_c:
+  .as : .xl
+  lda !mm_fcrc, x
+  sta @WIFI_BLK+WQ_REQ_MM_CRC, x
+  dex
+  bpl mm_mme_c
+mm_mme_go:
+  .as : .xl
+  lda #WQ_A_MM_MAGIC_V
+  sta !fr_mag
+  lda #WIFI_OP_MM_ME
+  ldy #1500
+  jsr fr_opm
+  bcc mm_mme_o
+  lda !WF_ANS+WQ_A_MM_FLAGS
+  sta !mm_mf
+  lda !WF_ANS+WQ_A_MM_NMARK
+  sta !mm_nmark
+  jsr mm_upd
+  sec
+mm_mme_o:
+  .as : .xl
+  rts
+
+mm_lp_pre:
+  .as : .xl
+  lda #$00
+  sta @MM_ON
+  stz !mm_nr
+  stz !mm_mf
+  ldx #!lpg_d_games
+  lda !fr_lpinv
+  cmp #$a5
+  beq mm_mlp_o
+  lda @LROOM+LR_HCAPS2
+  and #LR_HC2_MATCH
+  beq mm_mlp_o
+  lda #$a5
+  sta @MM_ON
+  jsr mm_chk
+  lda !mm_why
+  bne mm_mlp_g
+  lda #WQ_MMW_READ
+  ldy #$0000
+  jsr mm_me
+  bcs mm_mlp_r
+  lda #$00
+  sta @MM_ON
+  clc
+  rts
+mm_mlp_r:
+  .as : .xl
+  lda !mm_mf
+  and #WQ_MMF_AUTOOFF
+  beq mm_mlp_g
+  lda !mm_auto
+  cmp #$a5
+  beq mm_mlp_g
+  lda #$a5
+  sta !mm_auto
+  ldx #!text_mp_off1
+  ldy #!text_mp_off2
+  jsr fr_msg2
+mm_mlp_g:
+  .as : .xl
+  jsr mm_upd
+  ldx #!mm_d_lpg
+mm_mlp_o:
+  .as : .xl
+  sec
+  rts
+
+mm_lp_post:
+  .as : .xl
+  lda @MM_ON
+  cmp #$a5
+  bne mm_mlq_o
+  rep #$20 : .al
+  lda #!LPG_TAB+4
+  sta !LPG_TP
+  sep #$20 : .as
+  ldx #!mdesc_mp_quick
+  jsr fr_descl
+  ldx #!mtext_mp_quick
+  jsr fr_str
+  ldx #!mm_h_quick-1
+  jsr mm_fixrow
+  ldx #!mdesc_mp_rooms
+  jsr fr_descl
+  jsr mm_rmtxt
+  ldx #!mm_h_rooms-1
+  jsr mm_fixrow
+  ldx #!mdesc_mp_avail
+  jsr fr_descl
+  jsr mm_avtxt
+  ldx #!mm_h_avail-1
+  jsr mm_fixrow
+  ldx #!mdesc_mp_players
+  jsr fr_descl
+  ldx #!mtext_mp_players
+  jsr fr_str
+  ldx #!mm_h_players-1
+  jsr mm_fixrow
+  jsr fr_desc0
+  jsr mm_divtxt
+  ldx #!mm_t_div
+  jsr fr_rowtpl
+  jsr fr_putrow
+  lda #LPG_BANK_MM
+  sta @MM_YON
+  lda #$02
+  sta @MM_YROW
+mm_mlq_o:
+  .as : .xl
+  rts
+
+mm_lp_end:
+  .as : .xl
+  lda #$00
+  sta @MM_ON
+  sta @MM_YON
+  rts
+
+; mm_fixrow: a row of the four (MTYPE_FUNC, mm_grey), handler X + 1, text print_src, description fr_desc
+mm_fixrow:
+  .as : .xl
+  phx
+  ldx #!mm_t_fix
+  jsr fr_rowtpl
+  plx
+  stx !LPG_ROWBUF+4
+  jmp fr_putrow
+
+mm_divtxt:
+  .as : .xl
+  stz !mm_t
+  lda !LPG_N
+  clc
+  adc #$05
+  sta !mm_t+1
+  ldx #$0004
+mm_dvt_r:
+  .as : .xl
+  cpx #$0004+4*MENU_ENTRY_SIZE
+  beq mm_dvt_n
+  lda @LPG_TAB+3, x
+  sta longptr+2
+  rep #$20 : .al
+  lda @LPG_TAB+1, x
+  sta longptr
+  sep #$20 : .as
+  ldy #$0000
+mm_dvt_l:
+  .as : .xl
+  lda [longptr], y
+  beq mm_dvt_e
+  iny
+  bra mm_dvt_l
+mm_dvt_e:
+  .as : .xl
+  tya
+  cmp !mm_t
+  bcc mm_dvt_n
+  sta !mm_t
+mm_dvt_n:
+  .as : .xl
+  rep #$20 : .al
+  txa
+  clc
+  adc #MENU_ENTRY_SIZE
+  tax
+  sep #$20 : .as
+  dec !mm_t+1
+  bne mm_dvt_r
+  ldx #$0000
+mm_dvt_c:
+  .as : .xl
+  lda #$18
+  jsr fr_ch
+  cpx #MM_DVW
+  bcs mm_dvt_o
+  cpx !mm_t
+  bcc mm_dvt_c
+mm_dvt_o:
+  .as : .xl
+  ldy #!MM_LPTXT+96
+  jmp mm_fbput
+
+; mm_rmtxt: "Open rooms (n)" into the list's bank (MM_LPTXT), print_src / print_bank naming it
+mm_rmtxt:
+  .as : .xl
+  ldx #$0000
+  ldy #!text_mp_rooms
+  jsr mm_cat
+  jsr fr_sp
+  lda #$28                  ; '('
+  jsr fr_ch
+  lda !mm_nr
+  jsr fr_dec
+  lda #$29                  ; ')'
+  jsr fr_ch
+  ldy #!MM_LPTXT
+  jmp mm_fbput
+
+; mm_avtxt: "I am available: Yes|No" (blanks after it: show_menu prints the row over the one before)
+mm_avtxt:
+  .as : .xl
+  ldx #$0000
+  ldy #!text_mp_avail
+  jsr mm_cat
+  jsr fr_sp
+  ldy #!text_fr_no
+  lda !mm_mf
+  and #WQ_MMF_AVAIL
+  beq mm_mav_v
+  ldy #!text_fr_yes
+mm_mav_v:
+  .as : .xl
+  jsr mm_cat
+  jsr fr_sp
+  jsr fr_sp
+  jsr fr_sp
+  jsr fr_sp
+  ldy #!MM_LPTXT+48
+  ; fall through
+; mm_fbput: fr_line to $FB:Y (48 B), print_src / print_bank naming it
+mm_fbput:
+  .as : .xl
+  sty longptr
+  sty print_src
+  lda #LPG_BANK_MM
+  sta longptr+2
+  sta print_bank
+  ldy #$0000
+mm_mfb_l:
+  .as : .xl
+  lda !fr_line, y
+  sta [longptr], y
+  iny
+  cpy #$0030
+  bcc mm_mfb_l
+  rts
+
+; mm_cat: label Y (fr side) appended to fr_line at X (X past it)
+mm_cat:
+  .as : .xl
+  phx
+  tyx
+  jsr fr_str
+  plx
+  jmp fr_lcat
+; mm_catc: the same for a label of bank $C4 (px4_str)
+mm_catc:
+  .as : .xl
+  phx
+  tyx
+  jsl @px4_str
+  .as : .xl
+  plx
+  jmp fr_lcat
+
+mm_lp_cnt:
+  .as : .xl
+  stz !LPG_BUF+MM_RNR
+  stz !LPG_BUF+MM_RNA
+  lda !WF_ANS+WQ_A_LPG_FLAGS
+  and #WQ_LPGF_COUNTS
+  bne mm_mlc_go
+  rts
+mm_mlc_go:
+  .as : .xl
+  ldy !LPG_EP
+  lda !WQ_LPG_E_NROOMS, y
+  sta !LPG_BUF+MM_RNR
+  clc
+  adc !mm_nr
+  bcc mm_mlc_s
+  lda #$ff
+mm_mlc_s:
+  .as : .xl
+  sta !mm_nr
+  lda !WQ_LPG_E_NAVAIL, y
+  sta !LPG_BUF+MM_RNA
+  ora !LPG_BUF+MM_RNR
+  bne mm_mlc_t
+  rts
+mm_mlc_t:
+  .as : .xl
+  ldx #$0000
+  lda !LPG_BUF+MM_RNR
+  beq mm_mlc_a
+  ldy #!text_mp_c_rooms
+  jsr mm_cnt
+mm_mlc_a:
+  .as : .xl
+  lda !LPG_BUF+MM_RNA
+  beq mm_mlc_e
+  ldy #!text_mp_c_avail
+  jsr mm_cnt
+mm_mlc_e:
+  .as : .xl
+  stx !mm_t
+  ldy #$0000
+mm_mlc_l:
+  .as : .xl
+  lda !LPG_BUF, y
+  beq mm_mlc_ln
+  iny
+  bra mm_mlc_l
+mm_mlc_ln:
+  .as : .xl
+  rep #$20 : .al
+  tya
+  clc
+  adc !mm_t
+  cmp #LPG_W+1
+  bcc mm_mlc_fit
+  lda #LPG_W-2
+  sec
+  sbc !mm_t
+  tay
+  sep #$20 : .as
+  lda #$7f
+  sta !LPG_BUF, y
+  iny
+  lda #$80
+  sta !LPG_BUF, y
+  iny
+  rep #$20 : .al
+mm_mlc_fit:
+  .al : .xl
+  sep #$20 : .as
+  ldx #$0000
+mm_mlc_c:
+  .as : .xl
+  lda !fr_line, x
+  sta !LPG_BUF, y
+  beq mm_mlc_o
+  inx
+  iny
+  bra mm_mlc_c
+mm_mlc_o:
+  .as : .xl
+  rts
+; mm_cnt: "  <label Y> <A>" appended to fr_line at X
+mm_cnt:
+  .as : .xl
+  pha
+  jsr fr_sp
+  jsr fr_sp
+  jsr mm_cat
+  jsr fr_sp
+  pla
+  jmp fr_dec
+
+; mm_lp_rec (lpglist.a65 lpgx_play): X = the record of the row A picked (the four rows skipped), and
+; its open rooms in mm_gnr
+mm_lp_rec:
+  .as : .xl
+  lda @MM_ON
+  cmp #$a5
+  php
+  lda listsel_sel
+  plp
+  bne mm_mlr_n
+  sec
+  sbc #$05
+mm_mlr_n:
+  .as : .xl
+  rep #$20 : .al
+  and #$00ff
+  asl
+  asl
+  asl
+  asl
+  asl
+  asl
+  sta !mm_t
+  asl
+  clc
+  adc !mm_t
+  tax
+  sep #$20 : .as
+  lda @LPG_REC+MM_RNR, x
+  sta !mm_gnr
+  rts
+
+; mm_bycrc (lpgx_play): room.a65 rm_h_bycrc, its submenu with the rows of finding players on top when
+; the list has the four rows
+mm_bycrc:
+  .as : .xl
+  lda @MM_ON
+  sta @MM_GAME
+  jsl @rm_h_bycrc
+  lda #$00
+  sta @MM_GAME
+  rts
+
+mm_rows:
+  .as : .xl
+  ldx #!RM_TAB
+  stx !RM_TABP
+  lda @MM_GAME
+  cmp #$a5
+  beq mm_mro_1
+  rtl
+mm_mro_1:
+  .as : .xl
+  lda !RM_KD+RMK_KIND
+  cmp #WQ_RM_KIND_LINKPLAY
+  beq mm_mro_2
+  rtl
+mm_mro_2:
+  .as : .xl
+  ldx #$0003
+mm_mro_h:
+  .as : .xl
+  lda !RM_TAB, x
+  sta !mm_rmtab, x
+  dex
+  bpl mm_mro_h
+  ldy #!mm_rmtab+4
+  sty !LPG_TP
+  ldx #!mdesc_mp_gquick
+  jsr fr_descl
+  ldx #!mtext_mp_quick
+  jsr fr_str
+  ldx #!mm_h_gquick-1
+  jsr mm_wrow
+  ldx #!mdesc_mp_gopen
+  jsr fr_descl
+  ldx #!text_mp_gopen
+  jsr fr_str
+  ldx #!mm_h_gopen-1
+  jsr mm_wrow
+  lda !mm_gnr
+  bne mm_mro_j
+  jmp mm_mro_rows
+mm_mro_j:
+  .as : .xl
+  ldx #!mdesc_mp_gjoin
+  jsr fr_descl
+  ldx #$0000
+  ldy #!text_mp_gjoin
+  jsr mm_cat
+  jsr fr_sp
+  lda #$28
+  jsr fr_ch
+  lda !mm_gnr
+  jsr fr_dec
+  lda #$29
+  jsr fr_ch
+  ldx #$002f
+mm_mro_jt:
+  .as : .xl
+  lda !fr_line, x
+  sta !mm_gjtxt, x
+  dex
+  bpl mm_mro_jt
+  ldx #!mm_gjtxt
+  stx print_src
+  lda #^mm_gjtxt
+  sta print_bank
+  ldx #!mm_h_gjoin-1
+  jsr mm_wrow
+mm_mro_rows:
+  .as : .xl
+  ldx #!RM_TAB+4
+mm_mro_r:
+  .as : .xl
+  lda !$0000, x
+  beq mm_mro_end
+  ldy !LPG_TP
+  lda #MENU_ENTRY_SIZE
+  sta !mm_t
+mm_mro_c:
+  .as : .xl
+  lda !$0000, x
+  sta !$0000, y
+  inx
+  iny
+  dec !mm_t
+  bne mm_mro_c
+  sty !LPG_TP
+  cpx #!RM_TAB+4+MENU_ENTRY_SIZE
+  bne mm_mro_r
+  lda !RN_S
+  bne mm_mro_r
+  phx
+  ldx #!text_mp_gcode
+  jsr fr_str
+  rep #$20 : .al
+  lda !LPG_TP
+  sec
+  sbc #MENU_ENTRY_SIZE-1
+  tax
+  lda print_src
+  sta !$0000, x
+  sep #$20 : .as
+  lda print_bank
+  sta !$0002, x
+  plx
+  bra mm_mro_r
+mm_mro_end:
+  .as : .xl
+  ldy !LPG_TP
+  lda #$00
+  sta !$0000, y
+  ldx #!mm_rmtab
+  stx !RM_TABP
+mm_mro_o:
+  .as : .xl
+  rtl
+
+; mm_wrow: a row of the submenu's (mm_t_fix, handler X + 1, text print_src, description fr_desc) at
+; $7E:LPG_TP
+mm_wrow:
+  .as : .xl
+  phx
+  ldx #!mm_t_fix
+  jsr fr_rowtpl
+  plx
+  stx !LPG_ROWBUF+4
+  jmp fr_ch_put
+
+; ======================================================================
+;  The rows' handlers (show_menu MTYPE_FUNC: any DBR/DP in, rtl out), over the Link Play list or a
+;  game's room submenu.
+; ======================================================================
+mm_h_quick:
+  php
+  phb
+  phd
+  jsr mm_hin
+  jsr mm_gate
+  bcc mm_mhq_o
+  jsr mm_marked
+  bcc mm_mhq_o
+  ldx #$0008
+mm_mhq_z:
+  .as : .xl
+  stz !mm_qcrc, x
+  dex
+  bpl mm_mhq_z
+  jsr mm_quick
+mm_mhq_o:
+  .as : .xl
+  jmp mm_hout
+mm_h_rooms:
+  php
+  phb
+  phd
+  jsr mm_hin
+  jsr mm_gate
+  bcc mm_hout
+  ldx #$0008
+mm_mhr_z:
+  .as : .xl
+  stz !mm_fcrc, x
+  dex
+  bpl mm_mhr_z
+  ldx #!mm_s_rooms
+  jsr fr_screen
+  bra mm_hout
+mm_h_players:
+  php
+  phb
+  phd
+  jsr mm_hin
+  jsr mm_gate
+  bcc mm_hout
+  ldx #!mm_s_avail
+  jsr fr_screen
+  bra mm_hout
+mm_h_avail:
+  php
+  phb
+  phd
+  jsr mm_hin
+  lda listsel_pickbutton
+  cmp #$01
+  beq mm_mha_y
+  ldy #$0000
+  lda !mm_mf
+  and #WQ_MMF_AVAIL
+  bne mm_mha_set
+  jsr mm_gate
+  bcc mm_hout
+  jsr mm_marked
+  bcc mm_hout
+  ldy #$0001
+mm_mha_set:
+  .as : .xl
+  lda #WQ_MMW_AVAIL
+  jsr mm_me
+  bra mm_hout
+mm_mha_y:
+  .as : .xl
+  jsr mm_gate
+  bcc mm_hout
+  jsr mm_games
+  ; fall through
+mm_hout:
+  .as : .xl
+  ldx #!fr_save
+  jsl @px4_back
+  .as : .xl
+  pld
+  plb
+  plp
+  rtl
+mm_lockq:
+  php
+  sep #$20 : .as
+  rep #$10 : .xl
+  phx
+  phy
+  jsl @lock_validf
+  bcc mm_mlk_done
+  rep #$20 : .al
+  lda @NETBLK+NB_HOST_MAGIC
+  cmp #$5348
+  sep #$20 : .as
+  bne mm_mlk_o
+  rep #$20 : .al
+  lda @LROOM+LR_MAGIC
+  cmp #$524c                ; 'L','R' (published a moment after the host area, at a boot)
+  sep #$20 : .as
+  bne mm_mlk_o
+  lda @LROOM+LR_HCAPS2
+  and #LR_HC2_MATCH
+  beq mm_mlk_done
+  lda @NETBLK+NB_H_CAPS3
+  and #NB_CAP3_MATCH
+  beq mm_mlk_done
+  jsl @mm_lockoff
+mm_mlk_done:
+  .as
+  lda #$a5
+  sta @mm_loff
+mm_mlk_o:
+  .as
+  rep #$10 : .xl
+  ply
+  plx
+  plp
+  rtl
+
+; mm_lockoff (jsl, mm_lockq: the parental lock set): op 46 AVAIL 0, no box, a few
+; seconds at the most (B gives up)
+mm_lockoff:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  jsr rx_wipe
+  lda #WQ_MMW_AVAIL
+  sta @WIFI_BLK+WQ_REQ_MM_WHAT
+  lda #WIFI_OP_MM_ME
+  ldy #300
+  jsr lpg_ask
+  pld
+  plb
+  plp
+  rtl
+
+; mm_marked: carry SET = some game is marked; else My games, and carry SET when one is now
+mm_marked:
+  .as : .xl
+  lda !mm_nmark
+  bne mm_mkd_y
+  jsr mm_games
+  lda !mm_nmark
+  bne mm_mkd_y
+  clc
+  rts
+mm_mkd_y:
+  .as : .xl
+  sec
+  rts
+mm_hin:
+  .as : .xl
+  jsl @fmf_env
+  .as : .xl
+  ldx #!fr_save
+  jsl @px4_keep
+  .as : .xl
+  jsl @ui_call_coversync
+  jsl @fmf_env
+  .as : .xl
+  rts
+
+; the game's room submenu (mm_rows): its CRC32 in RM_CRC
+mm_h_gquick:
+  php
+  phb
+  phd
+  jsr mm_hin
+  jsr mm_gate
+  bcc mm_hout
+  ldx #$0008
+mm_mhg_c:
+  .as : .xl
+  lda !RM_CRC, x
+  sta !mm_qcrc, x
+  dex
+  bpl mm_mhg_c
+  jsr mm_quick
+  bra mm_hout
+mm_h_gopen:
+  php
+  phb
+  phd
+  jsr mm_hin
+  jsr mm_gate
+  bcc mm_hout
+  lda #RM_INV_PUBLIC
+  sta !RM_INV
+  lda #WQ_RM_KIND_LINKPLAY
+  sta !RM_INVK
+  ldx #$0003
+mm_mho_z:
+  .as : .xl
+  stz !RM_INVID, x
+  dex
+  bpl mm_mho_z
+  lda #LR_HC2_MATCH
+  sta !fr_rcap
+  lda #WQ_GBL_MODE_RHOST
+  jsr fr_room
+  bra mm_hout
+mm_h_gjoin:
+  php
+  phb
+  phd
+  jsr mm_hin
+  jsr mm_gate
+  bcs mm_mhj_go
+  jmp mm_hout
+mm_mhj_go:
+  .as : .xl
+  ldx #$0008
+mm_mhj_c:
+  .as : .xl
+  lda !RM_CRC, x
+  sta !mm_fcrc, x
+  dex
+  bpl mm_mhj_c
+  ldx #!mm_s_groom
+  jsr fr_screen
+  jmp mm_hout
+
+; ======================================================================
+;  The consent of the first time (mm_gate): Accept / Hide my IP: Yes|No / Not now, the text in the
+;  rows' description.
+; ======================================================================
+mm_consent:
+  .as : .xl
+  ldx #!text_mp_cs_t
+  jsr mm_title
+  jsr fr_ch_init
+  ldx #!mdesc_mp_cs
+  jsr fr_descl
+  ldx #!text_mp_cs_ok
+  jsr fr_str
+  jsr fr_ch_add
+  jsr mm_hidetxt
+  ldx #!mm_ctxt
+  stx print_src
+  lda #^mm_ctxt
+  sta print_bank
+  jsr fr_ch_add
+  ldx #!text_mp_cs_no
+  jsr fr_str
+  jsr fr_ch_add
+  jsr fr_ch_end
+  ldx #!fr_save
+  jsl @px4_back
+  .as : .xl
+  lda #$0d
+  sta window_x
+  lda #$0e
+  sta window_y
+  jsr fr_ch_go
+  cmp #$01
+  beq mm_mcs_yes
+  cmp #$02
+  bne mm_mcs_no
+  jsr mm_hidesw
+  lda #$01
+  sta menu_presel
+  bra mm_consent
+mm_mcs_yes:
+  .as : .xl
+  lda #WQ_MMW_CONSENT
+  ldy #$0001
+  jmp mm_me
+mm_mcs_no:
+  .as : .xl
+  clc
+  rts
+
+; mm_hidetxt: "Hide my IP (always through the server): Yes|No" in mm_ctxt
+mm_hidetxt:
+  .as : .xl
+  ldx #$0000
+  ldy #!text_mp_hide
+  jsr mm_cat
+  jsr fr_sp
+  ldy #!text_fr_no
+  lda !mm_mf
+  and #WQ_MMF_HIDEIP
+  beq mm_mht_v
+  ldy #!text_fr_yes
+mm_mht_v:
+  .as : .xl
+  jsr mm_cat
+  ldx #$002f
+mm_mht_c:
+  .as : .xl
+  lda !fr_line, x
+  sta !mm_ctxt, x
+  dex
+  bpl mm_mht_c
+  rts
+; mm_hidesw: op 46 HIDEIP, the other value
+mm_hidesw:
+  .as : .xl
+  ldy #$0001
+  lda !mm_mf
+  and #WQ_MMF_HIDEIP
+  beq mm_mhs_s
+  dey
+mm_mhs_s:
+  .as : .xl
+  lda #WQ_MMW_HIDEIP
+  jmp mm_me
+
+; mm_title: the choice's title (fr_nick) = label X
+mm_title:
+  .as : .xl
+  jsr fr_str
+  ldx #$0000
+  jsr fr_lcat
+  ldx #$0018
+mm_mtt_c:
+  .as : .xl
+  lda !fr_line, x
+  sta !fr_nick, x
+  dex
+  bpl mm_mtt_c
+  stz !fr_nick+24
+  rts
+
+mm_games:
+  .as : .xl
+  lda #MM_BK
+  sta @MM_YON
+  lda #$ff
+  sta @MM_YROW
+  ldx #!mm_s_games
+  jsr fr_screen
+  lda #LPG_BANK_MM
+  sta @MM_YON
+  lda #$02
+  sta @MM_YROW
+  rts
+
+mm_fix_g:
+  .as : .xl
+  jsr mm_fix0
+  ldx #!mdesc_mp_hide
+  jsr fr_descl
+  ldy #!text_fr_no
+  lda !mm_mf
+  and #WQ_MMF_HIDEIP
+  beq mm_mfg_v
+  ldy #!text_fr_yes
+mm_mfg_v:
+  .as : .xl
+  ldx #!text_mp_hide
+  jmp fr_vrow
+; mm_fix0: MMLIST's first row and record next
+mm_fix0:
+  .as : .xl
+  rep #$20 : .al
+  lda #!MMLIST+4
+  sta !LPG_TP
+  lda #!MM_REC
+  sta !LPG_RP
+  sep #$20 : .as
+  rts
+
+mm_fact_g:
+  .as : .xl
+  lda listsel_pickbutton
+  cmp #$01
+  beq mm_mfa_s
+  jsr mm_hidesw
+  lda #FRA_FIX
+  rts
+mm_mfa_s:
+  .as : .xl
+  lda #FRA_SHOW
+  rts
+
+mm_lact_g:
+  .as : .xl
+  ldx #$0008
+mm_mlg_c:
+  .as : .xl
+  lda !fr_rec+MM_GCRC, x
+  sta !mm_fcrc, x
+  dex
+  bpl mm_mlg_c
+  lda listsel_pickbutton
+  cmp #$01
+  bne mm_mlg_mark
+  lda !fr_rec+MM_GPOS
+  cmp #$02
+  bcc mm_mfa_s
+  dec
+  tay
+  lda #WQ_MMW_MOVE
+  jsr mm_me
+  bcc mm_mfa_s
+  dec !fr_sel
+  lda #FRA_LOAD
+  rts
+mm_mlg_mark:
+  .as : .xl
+  ldy #$0001
+  lda !fr_rec+MM_GPOS
+  beq mm_mlg_m
+  dey
+mm_mlg_m:
+  .as : .xl
+  lda #WQ_MMW_MARK
+  jsr mm_me
+  bcc mm_mfa_s
+  lda #FRA_LOAD
+  rts
+
+; the games' composer (mm_d_games): "[1] Name" for a marked one (its place), "[ ] Name" for the rest
+mm_gent:
+  .as : .xl
+  ldy !LPG_EP
+  lda !WQ_MMLE_POS, y
+  sta !LPG_BUF+MM_GPOS
+  ldx #$0000
+  lda #$5b                  ; '['
+  jsr fr_ch
+  lda !LPG_BUF+MM_GPOS
+  beq mm_mge_n
+  jsr fr_dec
+  bra mm_mge_b
+mm_mge_n:
+  .as : .xl
+  jsr fr_sp
+mm_mge_b:
+  .as : .xl
+  lda #$5d                  ; ']'
+  jsr fr_ch
+  jsr fr_sp
+  rep #$20 : .al
+  lda !LPG_EP
+  clc
+  adc #WQ_LPG_E_NAME
+  tay
+  sep #$20 : .as
+  lda #57
+  jsr fr_raw
+  jsr mm_line2rec
+  ldy !LPG_EP
+  ldx #$0000
+mm_mge_c:
+  .as : .xl
+  lda !WQ_LPG_E_CRC, y
+  sta !LPG_BUF+MM_GCRC, x
+  iny
+  inx
+  cpx #WQ_LPG_CRC_LEN
+  bcc mm_mge_c
+  stz !LPG_BUF+MM_GCRC, x
+  ldx #!mdesc_mp_gkeys
+  jsr fr_descl
+  jmp mm_recrow
+
+; mm_line2rec: fr_line (the row's text, its NUL) into the record being composed
+mm_line2rec:
+  .as : .xl
+  ldx #$002f
+mm_ml2_c:
+  .as : .xl
+  lda !fr_line, x
+  sta !LPG_BUF, x
+  dex
+  bpl mm_ml2_c
+  rts
+; mm_recrow: the record into the list (LPG_RP) and its row (its text the record's, its description
+; fr_desc) at LPG_TP
+mm_recrow:
+  .as : .xl
+  ldx #!LPG_BUF
+  ldy !LPG_RP
+  rep #$20 : .al
+  lda #FR_RECSZ
+  jsr lpg_put
+  sep #$20 : .as
+  ldx !LPG_RP
+  stx print_src
+  jsr fr_lbk
+  sta print_bank
+  jsr fr_rowtpl_pick
+  ldx #!LPG_ROWBUF
+  ldy !LPG_TP
+  rep #$20 : .al
+  lda #MENU_ENTRY_SIZE
+  jmp lpg_put
+
+; ======================================================================
+;  Players: the ones available now (op 40 AVAIL) or the last opponents (RECENT); the first row switches.
+; ======================================================================
+mm_fix_pl:
+  .as : .xl
+  jsr mm_fix0
+  ldx #!mdesc_mp_src
+  jsr fr_descl
+  ldy #!text_mp_src_av
+  ldx !fr_sd
+  cpx #!mm_s_avail
+  beq mm_mfp_v
+  ldy #!text_mp_src_rc
+mm_mfp_v:
+  .as : .xl
+  ldx #!text_mp_src
+  jmp fr_vrow
+mm_fact_pl:
+  .as : .xl
+  ldx !fr_sd
+  cpx #!mm_s_avail
+  bne mm_mfl_a
+  ldx #!mm_s_recent
+  bra mm_mfl_s
+mm_mfl_a:
+  .as : .xl
+  ldx #!mm_s_avail
+mm_mfl_s:
+  .as : .xl
+  stx !fr_sd
+  stz !fr_sel
+  lda #FRA_LOAD
+  rts
+
+; the players' composer: the nickname, then "Available |||" or "Playing", and the game
+mm_pent:
+  .as : .xl
+  rep #$20 : .al
+  lda !LPG_EP
+  clc
+  adc #WQ_FRE_NICK
+  tay
+  sep #$20 : .as
+  ldx #$0000
+  lda #24
+  jsr fr_raw
+mm_mpe_pad:
+  .as : .xl
+  cpx #FR_NICKW
+  bcs mm_mpe_st
+  jsr fr_sp
+  bra mm_mpe_pad
+mm_mpe_st:
+  .as : .xl
+  jsr fr_sp
+  jsr fr_sp
+  ldy !LPG_EP
+  lda !WQ_FRE_PRES, y
+  sta !mm_t
+  and #WQ_FRP_MASK
+  cmp #WQ_FRP_AVAIL
+  bne mm_mpe_pl
+  ldy #!text_fr_p5
+  jsr mm_cat
+  jsr fr_sp
+  lda !mm_t
+  lsr
+  lsr
+  lsr
+  lsr
+  jsr mm_bars
+  bra mm_mpe_g
+mm_mpe_pl:
+  .as : .xl
+  cmp #WQ_FRP_PLAYING
+  bne mm_mpe_g
+  ldy #!text_fr_p3
+  jsr mm_cat
+mm_mpe_g:
+  .as : .xl
+  ldy !LPG_EP
+  lda !WQ_FRE_GAME, y
+  beq mm_mpe_e
+  jsr fr_sp
+  jsr fr_sp
+  rep #$20 : .al
+  lda !LPG_EP
+  clc
+  adc #WQ_FRE_GAME
+  tay
+  sep #$20 : .as
+  lda #28
+  jsr fr_raw
+mm_mpe_e:
+  .as : .xl
+  phx
+  ldy !LPG_EP
+  ldx #$0000
+mm_mpe_c:
+  .as : .xl
+  lda !WQ_FRE_CRC, y
+  sta !LPG_BUF+MM_RCRC, x
+  iny
+  inx
+  cpx #WQ_LPG_CRC_LEN
+  bcc mm_mpe_c
+  plx
+  stz !fr_t+1
+  lda #$01
+  sta !fr_i
+  jmp fr_en_end
+
+; mm_bars: A & 3 bars ('|')
+mm_bars:
+  .as : .xl
+  and #$03
+  sta !mm_t+1
+mm_mbs_l:
+  .as : .xl
+  lda !mm_t+1
+  beq mm_mbs_o
+  lda #$7c
+  jsr fr_ch
+  dec !mm_t+1
+  bra mm_mbs_l
+mm_mbs_o:
+  .as : .xl
+  rts
+
+; A on a player: challenge (the available ones, for the game in common), add as a friend (not one
+; already, with the friends on), block
+mm_lact_pl:
+  .as : .xl
+  jsr fr_ch_init
+  jsr fr_desc0
+  rep #$20 : .al
+  stz !mm_t
+  sep #$20 : .as
+  ldx !fr_sd
+  cpx #!mm_s_avail
+  bne mm_mlp_add
+  lda !fr_rec+MM_RCRC
+  beq mm_mlp_add
+  ldx #$0000
+  ldy #!text_mp_chal
+  jsr mm_cat
+  jsr fr_sp
+  ldy #!fr_rec+FR_RDESC
+  lda #28
+  jsr fr_raw
+  ldx #$002f
+mm_mlp_ct:
+  .as : .xl
+  lda !fr_line, x
+  sta !mm_ctxt, x
+  dex
+  bpl mm_mlp_ct
+  ldx #!mm_ctxt
+  stx print_src
+  lda #^mm_ctxt
+  sta print_bank
+  lda #$01
+  jsr mm_act
+mm_mlp_add:
+  .as : .xl
+  lda !fr_rec+FR_RFL
+  and #WQ_FREF_FRIEND
+  bne mm_mlp_blk
+  lda @LROOM+LR_HCAPS2
+  and #LR_HC2_FRIENDS
+  beq mm_mlp_blk
+  jsl @fr_polf              ; the friends off by the policy: only that action goes
+  bcs mm_mlp_blk
+  ldx #!text_mp_addf
+  jsr fr_str
+  lda #$02
+  jsr mm_act
+mm_mlp_blk:
+  .as : .xl
+  jsl @fr_polf
+  bcs mm_mlp_sh
+  ldx #!text_fr_a_blk
+  jsr fr_str
+  lda #$03
+  jsr mm_act
+mm_mlp_sh:
+  .as : .xl
+  lda !mm_t
+  beq mm_mlp_none
+  jsr fr_ch_show
+  cmp #$00
+  beq mm_mlp_none
+  rep #$20 : .al
+  and #$00ff
+  tax
+  sep #$20 : .as
+  lda !mm_acts-1, x
+  cmp #$01
+  beq mm_mlp_chal
+  cmp #$02
+  beq mm_mlp_addq
+  ldx #!text_fr_q_blk
+  jsr fr_ask
+  bcc mm_mlp_none
+  lda #WQ_FRA_BLOCK
+  ldx #$0000
+  jmp fr_la_do
+mm_mlp_addq:
+  .as : .xl
+  ldx #!text_fr_q_add
+  jsr fr_ask
+  bcc mm_mlp_none
+  lda #WQ_FRA_ADD
+  ldx #!text_fr_sent
+  jmp fr_la_do
+mm_mlp_chal:
+  .as : .xl
+  ldx #$0007
+mm_mlp_cc:
+  .as : .xl
+  lda !fr_rec+MM_RCRC, x
+  sta !RM_CRC, x
+  dex
+  bpl mm_mlp_cc
+  stz !RM_CRC+8
+  ldx #$0003
+mm_mlp_ci:
+  .as : .xl
+  lda !fr_id, x
+  sta !RM_INVID, x
+  dex
+  bpl mm_mlp_ci
+  jsr mm_chal
+  lda #FRA_LOAD
+  rts
+mm_mlp_none:
+  .as : .xl
+  lda #FRA_SHOW
+  rts
+; mm_act: the row print_src / print_bank into the choice, its action A in mm_acts
+mm_act:
+  .as : .xl
+  ldx !mm_t
+  sta !mm_acts, x
+  inc !mm_t
+  jmp fr_ch_add
+
+; mm_chal: the challenge of the account RM_INVID for the game RM_CRC: an invitation's room (friends.a65
+; fr_room) with LR_HC2_MATCH, then "Waiting for <name>"
+mm_chal:
+  .as : .xl
+  lda #RM_INV_HOST
+  sta !RM_INV
+  lda #WQ_RM_KIND_LINKPLAY
+  sta !RM_INVK
+  lda #LR_HC2_MATCH
+  sta !fr_rcap
+  lda #WQ_GBL_MODE_RHOST
+  jmp fr_room
+
+; ======================================================================
+;  The open rooms (op 45): a row a room, "<nickname>  ||| <game>", its description the way it goes
+;  ("through the server") and the seats of a lobby.
+; ======================================================================
+mm_rent:
+  .as : .xl
+  rep #$20 : .al
+  lda !LPG_EP
+  clc
+  adc #WQ_MMRE_NICK
+  tay
+  sep #$20 : .as
+  ldx #$0000
+  lda #24
+  jsr fr_raw
+mm_mre_pad:
+  .as : .xl
+  cpx #FR_NICKW
+  bcs mm_mre_b
+  jsr fr_sp
+  bra mm_mre_pad
+mm_mre_b:
+  .as : .xl
+  jsr fr_sp
+  ldy !LPG_EP
+  lda !WQ_MMRE_BARS, y
+  sta !mm_t
+  jsr mm_bars
+mm_mre_bp:
+  .as : .xl
+  lda !mm_t
+  cmp #$03
+  bcs mm_mre_g
+  inc !mm_t
+  jsr fr_sp
+  bra mm_mre_bp
+mm_mre_g:
+  .as : .xl
+  jsr fr_sp
+  rep #$20 : .al
+  lda !LPG_EP
+  clc
+  adc #WQ_MMRE_GAME
+  tay
+  sep #$20 : .as
+  lda #26
+  jsr fr_raw
+  jsr mm_line2rec
+  ldx #$0000
+  ldy !LPG_EP
+  lda !WQ_MMRE_FLAGS, y
+  and #WQ_MMRF_RELAY
+  beq mm_mre_lob
+  ldy #!text_link_rm_pr
+  jsr mm_catc
+mm_mre_lob:
+  .as : .xl
+  ldy !LPG_EP
+  lda !WQ_MMRE_FLAGS, y
+  and #WQ_MMRF_LOBBY
+  beq mm_mre_dc
+  jsr fr_sp
+  jsr fr_sp
+  ldy #!text_mp_seats
+  jsr mm_cat
+  jsr fr_sp
+  ldy !LPG_EP
+  lda !WQ_MMRE_SEATS, y
+  and #$0f
+  jsr fr_dec
+  lda #$2f                  ; '/'
+  jsr fr_ch
+  ldy !LPG_EP
+  lda !WQ_MMRE_SEATS, y
+  lsr
+  lsr
+  lsr
+  lsr
+  jsr fr_dec
+mm_mre_dc:
+  .as : .xl
+  ldx #$002f
+mm_mre_dd:
+  .as : .xl
+  lda !fr_line, x
+  sta !LPG_BUF+FR_RDESC, x
+  dex
+  bpl mm_mre_dd
+  ldy !LPG_EP
+  ldx #$0000
+mm_mre_id:
+  .as : .xl
+  lda !WQ_MMRE_ID, y
+  sta !LPG_BUF+FR_RID, x
+  iny
+  inx
+  cpx #$0010
+  bcc mm_mre_id
+  jsr fr_rdesc
+  jmp mm_recrow
+
+; A on a room: enter it (ROOM_SET RJOIN, WQ_RM_RF_PUBLIC and its id, its kind and CRC32; BYCRC)
+mm_lact_room:
+  .as : .xl
+  lda !fr_rec+MM_RKIND
+  sta !RM_INVK
+  ldx #$0007
+mm_mlr_c:
+  .as : .xl
+  lda !fr_rec+MM_RCRC2, x
+  sta !RM_CRC, x
+  dex
+  bpl mm_mlr_c
+  stz !RM_CRC+8
+  ldx #$0003
+mm_mlr_i:
+  .as : .xl
+  lda !fr_id, x
+  sta !RM_INVID, x
+  dex
+  bpl mm_mlr_i
+  lda #RM_INV_PUBLIC
+  sta !RM_INV
+  lda #LR_HC2_MATCH
+  sta !fr_rcap
+  lda #WQ_GBL_MODE_RJOIN
+  jsr fr_room
+  lda #FRA_LOAD
+  rts
+
+; ======================================================================
+;  The quick match (mm_qcrc: a game, or empty for every game marked)
+; ======================================================================
+mm_quick:
+  .as : .xl
+  lda !RN_GOT
+  sta !mm_rkeep
+  lda !RN_S
+  sta !mm_rkeep+1
+  lda !RM_BYCRC
+  sta !mm_rkeep+2
+  ldx #!rm_k_lp
+  jsl @rm4_kind
+  .as : .xl
+  lda #LFR_SCR_SEARCH
+  sta @LFRIEND+LFR_SCREEN
+mm_mq_go:
+  .as : .xl
+  stz !mm_live
+  lda #WQ_RM_SACT_START
+  jsr mm_srch
+  bcs mm_mq_on
+  cmp #WQ_RM_R_CONSENT
+  bne mm_mq_why
+  lda !mm_mf
+  and #$ff-WQ_MMF_CONSENT
+  sta !mm_mf
+  jsr mm_consent
+  bcs mm_mq_go
+  bra mm_mq_out
+mm_mq_why:
+  .as : .xl
+  jsl @px4_reason
+  .as : .xl
+  bra mm_mq_out
+mm_mq_on:
+  .as : .xl
+  jsr mm_follow
+mm_mq_out:
+  .as : .xl
+  lda #LFR_SCR_LISTS
+  sta @LFRIEND+LFR_SCREEN
+  lda !mm_rkeep
+  sta !RN_GOT
+  lda !mm_rkeep+1
+  sta !RN_S
+  lda !mm_rkeep+2
+  sta !RM_BYCRC
+  rts
+
+mm_srch:
+  .as : .xl
+  pha
+  jsr rx_wipe
+  pla
+  sta @WIFI_BLK+WQ_REQ_RM_SACT
+  lda #WQ_GBL_MODE_RSEARCH
+  sta @WIFI_BLK+WQ_REQ_GBL_MODE
+  lda #WQ_RM_RF_BYCRC|WQ_RM_RF_NMENU
+  sta @WIFI_BLK+WQ_REQ_RM_FLAGS
+  ldx #$0008
+mm_msr_c:
+  .as : .xl
+  lda !mm_qcrc, x
+  sta @WIFI_BLK+WQ_REQ_RM_CRC, x
+  dex
+  bpl mm_msr_c
+  lda @LROOM+LR_GEN         ; the room as it was before: the search's is the next publication
+  sta !mm_gen0
+  ldy #RM_SETMAX
+  ; fall through
+; mm_rop: the room request in WIFI_BLK (its mode written) for the Link Play kind, under the wait box, Y
+; frames at most.  Carry as mm_srch's.  B: the Link may have done it: mode OFF.
+mm_rop:
+  .as : .xl
+  lda #WQ_RM_KIND_LINKPLAY
+  sta @WIFI_BLK+WQ_REQ_RM_KIND
+  lda @LROOM+LR_POLICY
+  cmp #WQ_RM_POL_RELAY+1
+  bcc mm_mrp_p
+  lda #WQ_RM_POL_AUTO
+mm_mrp_p:
+  .as : .xl
+  sta @WIFI_BLK+WQ_REQ_RM_POLICY
+  phy
+  ldx #!text_ra_asking
+  jsl @px4_str
+  .as : .xl
+  jsr rx_boxp
+  ply
+  lda #WIFI_OP_ROOM_SET
+  jsr lpg_ask
+  pha
+  jsr rx_bclose
+  pla
+  cmp #WFR_CANCEL
+  bne mm_mrp_nc
+  jsr mm_off
+  bra mm_mrp_said
+mm_mrp_nc:
+  .as : .xl
+  cmp #WFR_NOANS
+  bne mm_mrp_ans
+  jsr rx_noans
+mm_mrp_said:
+  .as : .xl
+  lda #$00
+  clc
+  rts
+mm_mrp_ans:
+  .as : .xl
+  lda !WF_ANS+WQ_A_GBL_MAGIC
+  cmp #$4c                  ; 'L'
+  bne mm_mrp_old
+  lda !WF_ANS+WQ_A_RM_KIND
+  cmp #WQ_RM_KIND_LINKPLAY
+  bne mm_mrp_old
+  lda @WIFI_BLK+WQ_ANS_STATUS
+  cmp #WIFI_ST_OK
+  beq mm_mrp_ok
+  lda !WF_ANS+WQ_A_GBL_REASON
+  bne mm_mrp_why
+  lda #WQ_RM_R_UNKNOWN
+mm_mrp_why:
+  .as : .xl
+  clc
+  rts
+mm_mrp_old:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS_STATUS   ; the queue's own failure (the Link busy), or a Link from before the rooms
+  cmp #WIFI_ST_FAIL+1
+  bcc mm_mrp_ol
+  jsr rx_fail
+  bra mm_mrp_said
+mm_mrp_ol:
+  .as : .xl
+  lda #WQ_RM_R_OLDLINK
+  clc
+  rts
+mm_mrp_ok:
+  .as : .xl
+  sec
+  rts
+
+; mm_off: ROOM_SET OFF for the Link Play kind, no box (the answer is not looked at)
+mm_off:
+  .as : .xl
+  jsr rx_wipe
+  lda #WQ_GBL_MODE_OFF
+  sta @WIFI_BLK+WQ_REQ_GBL_MODE
+  lda #WQ_RM_KIND_LINKPLAY
+  sta @WIFI_BLK+WQ_REQ_RM_KIND
+  ldy #RM_OFFMAX
+  lda #WIFI_OP_ROOM_SET
+  jmp lpg_ask
+
+mm_take:
+  .as : .xl
+  lda @LROOM+LR_GEN
+  sta !mm_t
+  lda !mm_live              ; not published since the request: the room before the search's, left alone
+  bne mm_mtk_go
+  lda !mm_t
+  cmp !mm_gen0
+  beq mm_mtk_no
+mm_mtk_go:
+  .as : .xl
+  rep #$20 : .al
+  lda @LROOM+LR_MAGIC
+  cmp #$524c
+  sep #$20 : .as
+  bne mm_mtk_no
+  lda @LROOM+LR_KIND
+  cmp #WQ_RM_KIND_LINKPLAY
+  bne mm_mtk_no
+  phb
+  rep #$30 : .al : .xl
+  lda #LR_HOST_LEN-1
+  ldx #!LROOM
+  ldy #!RM_COPY
+  mvn $7e, $ff
+  lda #63
+  ldx #!LROOM+LR_NNAMES
+  ldy #!mm_sraw
+  mvn $7e, $ff
+  sep #$20 : .as
+  plb
+  lda @LROOM+LR_GEN
+  cmp !mm_t
+  bne mm_take
+  cmp !RM_COPY+LR_GEN
+  bne mm_take
+  lda #$01
+  sta !mm_live
+  lda !RM_COPY+LR_STATE     ; the search's fields: only in its states, with no lobby's names there
+  cmp #WQ_RM_ST_SEARCH
+  bcc mm_mtk_ns
+  cmp #WQ_RM_ST_MATCHED+1
+  bcs mm_mtk_ns
+  lda !RM_COPY+LR_NSEATS
+  bne mm_mtk_ns
+  phb
+  rep #$30 : .al : .xl
+  lda #63
+  ldx #!mm_sraw
+  ldy #!mm_scopy
+  mvn $7e, $7e
+  sep #$20 : .as
+  plb
+mm_mtk_ns:
+  .as : .xl
+  lda !RM_COPY+LR_GEN
+  cmp !mm_gen
+  beq mm_mtk_s
+  sta !mm_gen
+  stz !mm_drawn
+  rep #$20 : .al
+  lda !RM_COPY+LR_EXPIRES
+  sta !mm_exp
+  sep #$20 : .as
+  lda #60
+  sta !mm_sec
+mm_mtk_s:
+  .as : .xl
+  sec
+  rts
+mm_mtk_no:
+  .as : .xl
+  clc
+  rts
+
+; mm_follow: the box, following LROOM to the BOOT, or to the end (said)
+mm_follow:
+  .as : .xl
+  ldx #LR_HOST_LEN-1
+mm_mfw_z:
+  .as : .xl
+  stz !RM_COPY, x
+  dex
+  bpl mm_mfw_z
+  ldx #63
+mm_mfw_s:
+  .as : .xl
+  stz !mm_scopy, x
+  dex
+  bpl mm_mfw_s
+  lda !WF_ANS+WQ_A_GBL_STATE
+  sta !RM_COPY+LR_STATE
+  lda !WF_ANS+WQ_A_GBL_MODE
+  sta !RM_COPY+LR_MODE
+  rep #$20 : .al
+  stz !mm_to
+  stz !mm_start
+  stz !mm_exp
+  sep #$20 : .as
+  stz !RM_DARK
+  stz !mm_drawn
+  stz !mm_pal
+  stz !mm_dage
+  lda !mm_gen0
+  sta !mm_gen
+  lda #60
+  sta !mm_sec
+  jsr mm_bopen
+mm_mfw_l:
+  .as : .xl
+  jsr rx_frame
+  lda !mm_dage
+  inc
+  beq mm_mfw_ag
+  sta !mm_dage
+mm_mfw_ag:
+  .as : .xl
+  rep #$20 : .al
+  lda @NETBLK+NB_HOST_MAGIC
+  cmp #$5348                ; 'H','S': the firmware zeroes it when the host stops talking
+  sep #$20 : .as
+  beq mm_mfw_h
+  jsr mm_fend
+  jmp rx_noans
+mm_mfw_h:
+  .as : .xl
+  jsr mm_take
+  bcs mm_mfw_t
+  rep #$20 : .al
+  inc !mm_to
+  lda !mm_to
+  cmp #RM_GRACE
+  sep #$20 : .as
+  bcc mm_mfw_st
+  lda #8
+  bra mm_mfw_endr
+mm_mfw_t:
+  .as : .xl
+  rep #$20 : .al
+  stz !mm_to
+  sep #$20 : .as
+mm_mfw_st:
+  .as : .xl
+  lda !RM_COPY+LR_STATE
+  cmp #WQ_RM_ST_STARTING
+  beq mm_mfw_go
+  cmp #WQ_GBL_ST_WAIT
+  beq mm_mfw_al
+  cmp #WQ_GBL_ST_LINKED
+  beq mm_mfw_al
+  cmp #WQ_RM_ST_SEARCH
+  bcc mm_mfw_dead
+  cmp #WQ_RM_ST_MATCHED+1
+  bcc mm_mfw_al
+mm_mfw_dead:
+  .as : .xl
+  lda !RM_COPY+LR_REASON
+  bne mm_mfw_endr
+  lda #8
+mm_mfw_endr:
+  .as : .xl
+  pha
+  jsr mm_fend
+  pla
+  jsl @px4_reason
+  .as : .xl
+  rts
+mm_mfw_go:
+  .as : .xl
+  rep #$20 : .al
+  inc !mm_start
+  lda !mm_start
+  cmp #RM_GOSHOW
+  sep #$20 : .as
+  bcc mm_mfw_gs
+  lda !RM_DARK
+  bne mm_mfw_gs
+  jsl @rm4_dark
+  .as : .xl
+mm_mfw_gs:
+  .as : .xl
+  rep #$20 : .al
+  lda !mm_start
+  cmp #RM_STARTMAX
+  sep #$20 : .as
+  bcc mm_mfw_tick
+  jsr mm_fend               ; the game never started
+  jsr mm_off
+  lda #WQ_RM_R_CART
+  jsl @px4_reason
+  .as : .xl
+  rts
+mm_mfw_al:
+  .as : .xl
+  rep #$20 : .al
+  stz !mm_start
+  sep #$20 : .as
+  lda !RM_DARK
+  beq mm_mfw_tick
+  jsl @rm4_light
+  .as : .xl
+  stz !mm_drawn
+mm_mfw_tick:
+  .as : .xl
+  dec !mm_sec
+  bne mm_mfw_dr
+  lda #60
+  sta !mm_sec
+  rep #$20 : .al
+  lda !mm_exp
+  beq mm_mfw_e0
+  dec
+  sta !mm_exp
+mm_mfw_e0:
+  .al : .xl
+  sep #$20 : .as
+  stz !mm_drawn
+mm_mfw_dr:
+  .as : .xl
+  lda !mm_drawn
+  bne mm_mfw_k
+  jsr mm_qdraw
+mm_mfw_k:
+  .as : .xl
+  lda !RM_COPY+LR_STATE
+  cmp #WQ_RM_ST_STARTING
+  beq mm_mfw_next
+  cmp #WQ_RM_ST_FOUNDAV
+  bne mm_mfw_kb
+  lda pad_a
+  beq mm_mfw_ky
+  lda !mm_dage
+  cmp #30
+  bcc mm_mfw_ky
+  jsr mm_fend
+  ldx #$0003
+mm_mfw_cp:
+  .as : .xl
+  lda !mm_dpid, x
+  sta !RM_INVID, x
+  dex
+  bpl mm_mfw_cp
+  ldx #$0007
+mm_mfw_cc:
+  .as : .xl
+  lda !mm_dcrc, x
+  sta !RM_CRC, x
+  dex
+  bpl mm_mfw_cc
+  stz !RM_CRC+8
+  jmp mm_chal
+mm_mfw_ky:
+  .as : .xl
+  lda pad_y
+  beq mm_mfw_kb
+  bra mm_mfw_stop
+mm_mfw_kb:
+  .as : .xl
+  lda pad_b
+  beq mm_mfw_next
+  lda !RM_COPY+LR_STATE
+  cmp #WQ_RM_ST_SEARCH
+  beq mm_mfw_stop
+  cmp #WQ_RM_ST_FOUNDAV
+  beq mm_mfw_skip
+  cmp #WQ_RM_ST_MATCHED
+  bne mm_mfw_leave
+  lda !RM_COPY+LR_MODE
+  cmp #WQ_GBL_MODE_RSEARCH
+  bne mm_mfw_next
+mm_mfw_skip:
+  .as : .xl
+  lda #WQ_RM_SACT_SKIP
+  jsr mm_srch
+  bcs mm_mfw_sk
+  pha
+  jsr mm_fend
+  pla
+  jsl @px4_reason
+  .as : .xl
+  rts
+mm_mfw_sk:
+  .as : .xl
+  lda !WF_ANS+WQ_A_GBL_STATE
+  sta !RM_COPY+LR_STATE
+  stz !mm_drawn
+mm_mfw_next:
+  .as : .xl
+  jmp mm_mfw_l
+mm_mfw_leave:
+  .as : .xl
+  jsr mm_fend
+  jmp mm_off
+mm_mfw_stop:
+  .as : .xl
+  jsr mm_fend
+  jsr mm_off
+  ; fall through
+; mm_stay: "Stay available for challenges?" (not when it is): Yes = op 46 AVAIL 1
+mm_stay:
+  .as : .xl
+  lda !mm_mf
+  and #WQ_MMF_AVAIL
+  bne mm_mst_o
+  ldx #!text_mp_stay
+  jsr fr_str
+  jsl @fmf_cl_first
+  .as : .xl
+  jsl @fmf_confirm
+  .as : .xl
+  bcc mm_mst_o
+  lda #WQ_MMW_AVAIL
+  ldy #$0001
+  jsr mm_me
+mm_mst_o:
+  .as : .xl
+  rts
+
+; mm_fend: the screen lit again, the box shut
+mm_fend:
+  .as : .xl
+  jsl @rm4_light
+  .as : .xl
+  ; fall through
+mm_bclose:
+  .as : .xl
+  jsr mm_bgeo
+  jsl @ui_call_wclose
+  jsl @fmf_env
+  .as : .xl
+  rts
+mm_bopen:
+  .as : .xl
+  jsr mm_bgeo
+  lda #$ff
+  sta bar_xl
+  sta bar_yl
+  sta bar_wl
+  lda #^zero
+  sta window_tbank
+  ldx #!zero
+  stx window_taddr
+  jsl @ui_call_wopen
+  jsl @fmf_env
+  .as : .xl
+  rts
+mm_bgeo:
+  .as : .xl
+  lda #QB_X
+  sta window_x
+  lda #QB_Y
+  sta window_y
+  lda #QB_W
+  sta window_w
+  lda #QB_H
+  sta window_h
+  rts
+; mm_bput: line A of the box = fr_line[0..X), blank-padded, in palette mm_pal (then 0)
+mm_bput:
+  .as : .xl
+  pha
+  lda #$20
+mm_mbp_p:
+  .as : .xl
+  cpx #QB_TW
+  bcs mm_mbp_e
+  sta !fr_line, x
+  inx
+  bra mm_mbp_p
+mm_mbp_e:
+  .as : .xl
+  stz !fr_line, x
+  pla
+  clc
+  adc #QB_Y+1
+  sta print_y
+  stz print_y+1
+  lda #QB_X+3
+  sta print_x
+  stz print_x+1
+  lda #QB_TW
+  sta print_count
+  stz print_count+1
+  lda !mm_pal
+  sta print_pal
+  stz print_pal+1
+  stz !mm_pal
+  ldx #!fr_line
+  stx print_src
+  lda #^fr_line
+  sta print_bank
+  jsl @gi_call_hiprint
+  jsl @fmf_env
+  .as : .xl
+  rts
+
+mm_qdraw:
+  .as : .xl
+  lda #$01
+  sta !mm_drawn
+  lda !RM_COPY+LR_STATE
+  cmp #WQ_RM_ST_FOUNDAV
+  beq mm_mqd_0
+  ldx #$0003
+mm_mqd_z:
+  .as : .xl
+  stz !mm_dpid, x
+  dex
+  bpl mm_mqd_z
+mm_mqd_0:
+  .as : .xl
+  ldx #$0000
+  ldy #!mtext_mp_quick
+  jsr mm_cat
+  lda #$00
+  jsr mm_bput
+  ldx #$0000
+  lda #$01
+  jsr mm_bput
+  lda !RM_COPY+LR_STATE
+  cmp #WQ_RM_ST_SEARCH
+  beq mm_mqd_sr
+  jmp mm_mqd_f
+mm_mqd_sr:
+  .as : .xl
+  ldx #$0000
+  ldy #!text_mp_look
+  jsr mm_cat
+  jsr fr_sp
+  lda #$28
+  jsr fr_ch
+  rep #$20 : .al
+  lda !mm_scopy+MS_SECS
+  sta !fr_i
+  sep #$20 : .as
+  jsr fr_mmss
+  lda #$29
+  jsr fr_ch
+  lda #$02
+  jsr mm_bput
+  ldx #$0000
+  lda #$03
+  jsr mm_bput
+  ldx #$0000
+  lda #$04
+  jsr mm_bput
+  ldx #$0000
+  lda !RM_COPY+LR_REASON
+  beq mm_mqd_s5
+  jsl @rm4_rtxt
+  .as : .xl
+  ldx #$0000
+  jsr fr_lcat
+  lda #$01
+  sta !mm_pal
+mm_mqd_s5:
+  .as : .xl
+  lda #$05
+  jsr mm_bput
+  ldy #!text_mp_k_srch
+  jmp mm_mqd_keys
+mm_mqd_f:
+  .as : .xl
+  cmp #WQ_RM_ST_FOUNDAV
+  bne mm_mqd_m
+  ldx #$0003                ; who the box shows now: a challenge goes to this one, after a while
+mm_mqd_pc:
+  .as : .xl
+  lda !mm_scopy+MS_PID, x
+  cmp !mm_dpid, x
+  beq mm_mqd_pn
+  stz !mm_dage
+mm_mqd_pn:
+  .as : .xl
+  sta !mm_dpid, x
+  dex
+  bpl mm_mqd_pc
+  ldx #$0007
+mm_mqd_pg:
+  .as : .xl
+  lda !mm_scopy+MS_CRC, x
+  sta !mm_dcrc, x
+  dex
+  bpl mm_mqd_pg
+  ldy #!text_mp_found
+  jsr mm_peer
+  jsr mm_gq
+  ldx #$0000
+  lda !mm_scopy+MS_FLAGS
+  and #LR_SF_PLAYING
+  beq mm_mqd_f5
+  ldy #!text_mp_play
+  jsr mm_cat
+  lda #$01
+  sta !mm_pal
+mm_mqd_f5:
+  .as : .xl
+  lda #$05
+  jsr mm_bput
+  ldy #!text_mp_k_found
+  bra mm_mqd_keys
+mm_mqd_m:
+  .as : .xl
+  cmp #WQ_RM_ST_MATCHED
+  bne mm_mqd_c
+  lda #$02
+  sta !mm_pal
+  ldy #!text_mp_match
+  jsr mm_peer
+  jsr mm_gq
+  jsr mm_starts
+  lda #$05
+  jsr mm_bput
+  ldy #!text_mp_k_srch
+  bra mm_mqd_keys
+mm_mqd_c:
+  .as : .xl
+  ldx #$0000
+  ldy #!text_link_rm_conn
+  cmp #WQ_RM_ST_STARTING
+  bne mm_mqd_cc
+  ldy #!text_link_rm_go
+mm_mqd_cc:
+  .as : .xl
+  jsr mm_catc
+  lda #$02
+  jsr mm_bput
+  jsr mm_gq
+  ldx #$0000
+  lda #$05
+  jsr mm_bput
+  ldx #$0000
+  lda !RM_COPY+LR_STATE
+  cmp #WQ_RM_ST_STARTING
+  beq mm_mqd_k6
+  ldy #!text_link_rm_k_lp
+  jsr mm_catc
+  bra mm_mqd_k6
+mm_mqd_keys:
+  .as : .xl
+  ldx #$0000
+  jsr mm_cat
+mm_mqd_k6:
+  .as : .xl
+  lda #$06
+  jmp mm_bput
+
+; mm_peer: line 2 = "<label Y> <LR_PEER>"
+mm_peer:
+  .as : .xl
+  ldx #$0000
+  jsr mm_cat
+  jsr fr_sp
+  ldy #!RM_COPY+LR_PEER
+  lda #24
+  jsr fr_raw
+  lda #$02
+  jmp mm_bput
+; mm_gq: line 3 = "Game: <LR_S_GAME>", line 4 = the bars and the way ("through the server")
+mm_gq:
+  .as : .xl
+  ldx #$0000
+  lda !mm_scopy+MS_GAME
+  beq mm_mgq_3
+  ldy #!text_mp_game
+  jsr mm_cat
+  jsr fr_sp
+  ldy #!mm_scopy+MS_GAME
+  lda #36
+  jsr fr_raw
+mm_mgq_3:
+  .as : .xl
+  lda #$03
+  jsr mm_bput
+  ldx #$0000
+  lda !mm_scopy+MS_BARS
+  jsr mm_bars
+  lda !mm_scopy+MS_FLAGS
+  and #LR_SF_RELAY
+  beq mm_mgq_4
+  jsr fr_sp
+  jsr fr_sp
+  ldy #!text_link_rm_pr
+  jsr mm_catc
+mm_mgq_4:
+  .as : .xl
+  lda #$04
+  jmp mm_bput
+; mm_starts: fr_line = "Starts in <mm_exp> s" (X past it)
+mm_starts:
+  .as : .xl
+  ldx #$0000
+  ldy #!text_mp_start
+  jsr mm_cat
+  jsr fr_sp
+  lda !mm_exp
+  jsr fr_dec
+  jsr fr_sp
+  lda #$73
+  jmp fr_ch
+
+mm_lobm:
+  .as : .xl
+  phb
+  rep #$30 : .al : .xl
+  lda #63
+  ldx #!RN_NAMESN
+  ldy #!mm_scopy
+  mvn $7e, $fc
+  sep #$20 : .as
+  plb
+  rep #$20 : .al
+  lda !RM_EXP
+  sta !mm_exp
+  sep #$20 : .as
+  ldx #$0000
+  ldy #!text_mp_match
+  jsr mm_cat
+  jsr fr_sp
+  ldy #!RM_COPY+LR_PEER
+  lda #24
+  jsr fr_raw
+  lda #$02
+  sta !LK_PAL
+  lda #$00
+  jsr mm_rput
+  lda #$01
+  jsl @rm4_blank
+  .as : .xl
+  ldx #$0000
+  lda !mm_scopy+MS_GAME
+  beq mm_mlb_2
+  ldy #!text_mp_game
+  jsr mm_cat
+  jsr fr_sp
+  ldy #!mm_scopy+MS_GAME
+  lda #36
+  jsr fr_raw
+mm_mlb_2:
+  .as : .xl
+  lda #$02
+  jsr mm_rput
+  ldx #$0000
+  lda !mm_scopy+MS_BARS
+  jsr mm_bars
+  lda !mm_scopy+MS_FLAGS
+  and #LR_SF_RELAY
+  beq mm_mlb_3
+  jsr fr_sp
+  jsr fr_sp
+  ldy #!text_link_rm_pr
+  jsr mm_catc
+mm_mlb_3:
+  .as : .xl
+  lda #$03
+  jsr mm_rput
+  jsr mm_starts
+  lda #$04
+  jsr mm_rput
+  lda #$05
+  jsl @rm4_blank
+  .as : .xl
+  ldx #$0000
+  ldy #!text_link_rm_k_lp
+  jsr mm_catc
+  lda #$06
+  jsr mm_rput
+  sec
+  rtl
+; mm_rput: fr_line as the room window's line A (room.a65 rm_put, palette LK_PAL)
+mm_rput:
+  .as : .xl
+  pha
+  ldx #$0000
+mm_mrt_c:
+  .as : .xl
+  lda !fr_line, x
+  sta !RM_LINE, x
+  beq mm_mrt_p
+  inx
+  bra mm_mrt_c
+mm_mrt_p:
+  .as : .xl
+  pla
+  jsl @rm4_put
+  .as : .xl
+  rts
+
+; ======================================================================
+;  The data
+mm_d_lpg:
+ .byt  WIFI_OP_LP_GAMES, $50, LPG_MAX-5, LPGF_RATE, LPG_BANK_MM, 0
+ .word !LPG_TAB, !LPG_TAB+4+5*MENU_ENTRY_SIZE, !LPG_REC, LPG_RECSZ, !lpg_ent_games, !lpg_t_games
+
+; the screens (friends.a65 FRS_*) and their lists, in MMLIST
+mm_s_rooms:
+ .byt  0
+ .word !mm_d_rooms, !text_mp_rnone, !fr_fix_none, !fr_fact_none, !mm_lact_room
+mm_s_groom:
+ .byt  0
+ .word !mm_d_groom, !text_mp_rnone, !fr_fix_none, !fr_fact_none, !mm_lact_room
+mm_s_avail:
+ .byt  1
+ .word !mm_d_avail, !text_mp_pnone, !mm_fix_pl, !mm_fact_pl, !mm_lact_pl
+mm_s_recent:
+ .byt  1
+ .word !mm_d_recent, !text_mp_pnone, !mm_fix_pl, !mm_fact_pl, !mm_lact_pl
+mm_s_games:
+ .byt  1
+ .word !mm_d_games, !text_mp_gnone, !mm_fix_g, !mm_fact_g, !mm_lact_g
+mm_d_rooms:
+ .byt  WIFI_OP_MM_ROOMS, WQ_A_MMR_MAGIC_V, MM_ROWS, LPGF_EMPTY|LPGF_CRC, MM_BK, WQ_MMR_ANYKIND
+ .word !MMLIST, !MMLIST+4, !MM_REC, FR_RECSZ, !mm_rent, !mm_t_rooms
+mm_d_groom:
+ .byt  WIFI_OP_MM_ROOMS, WQ_A_MMR_MAGIC_V, MM_ROWS, LPGF_EMPTY|LPGF_CRC, MM_BK, WQ_RM_KIND_LINKPLAY
+ .word !MMLIST, !MMLIST+4, !MM_REC, FR_RECSZ, !mm_rent, !mm_t_rooms
+mm_d_avail:
+ .byt  WIFI_OP_FR_LIST, WQ_A_FR_MAGIC_V, MM_ROWS-1, LPGF_EMPTY, MM_BK, WQ_FR_SRC_AVAIL
+ .word !MMLIST, !MMLIST+4+MENU_ENTRY_SIZE, !MM_REC+FR_RECSZ, FR_RECSZ, !mm_pent, !mm_t_players
+mm_d_recent:
+ .byt  WIFI_OP_FR_LIST, WQ_A_FR_MAGIC_V, MM_ROWS-1, LPGF_EMPTY, MM_BK, WQ_FR_SRC_RECENT
+ .word !MMLIST, !MMLIST+4+MENU_ENTRY_SIZE, !MM_REC+FR_RECSZ, FR_RECSZ, !mm_pent, !mm_t_players
+mm_d_games:
+ .byt  WIFI_OP_MM_ME, WQ_A_MM_MAGIC_V, MM_ROWS-1, LPGF_EMPTY|LPGF_MMLIST, MM_BK, 0
+ .word !MMLIST, !MMLIST+4+MENU_ENTRY_SIZE, !MM_REC+FR_RECSZ, FR_RECSZ, !mm_gent, !mm_t_games
+; the lists' titles (LPGD_TTL)
+mm_t_rooms:
+  .as : .xl
+  ldx #!text_mp_rooms
+  jmp fr_str
+mm_t_players:
+  .as : .xl
+  ldx #!text_mp_pl
+  jmp fr_str
+mm_t_games:
+  .as : .xl
+  ldx #!text_mp_games
+  jmp fr_str
+
+mm_t_div:
+ .byt  MTYPE_NOSEL
+ .word 0
+ .byt  0
+ .word 0
+ .byt  0
+ .byt  0
+ .byt  0,0,0
+ .word 0
+ .byt  0
+ .byt  0,0,0
+ .byt  0,0,0
+ .word !(lpg_grey6-1)
+ .byt  ^(lpg_grey6-1)
+
+; the rows of finding players (the Link Play list's four, a game's three): A runs it over the menu
+mm_t_fix:
+ .byt  MTYPE_FUNC
+ .word 0
+ .byt  0
+ .word 0
+ .byt  ^mm_h_quick
+ .byt  0
+ .byt  0,0,0
+ .word 0
+ .byt  0
+ .byt  0,0,0
+ .byt  0,0,0
+ .word !(mm_grey-1)
+ .byt  ^(mm_grey-1)

@@ -493,6 +493,7 @@ def main():
     # list (romsrch.a65 / lpglist.a65, bank $C6), with their tables AND their pool in $C6 (const_lang_rx.a65, after
     # the bank's code).  Read through rx_str (romsrch.a65), never from another bank.
     RX_PREFIXES = ("text_rx_", "mtext_rx_", "mdesc_rx_")
+    FR_PREFIXES = ("text_fr_", "mtext_fr_", "mdesc_fr_", "text_mp_", "mtext_mp_", "mdesc_mp_")
     # the banks with a string pool of their own: tag (the labels' prefix), its label
     # prefixes, the bank, the generated file's suffix, the comment on its first line
     SIDE = (("fm", FM_PREFIXES, "$c3", "_fm",
@@ -504,7 +505,9 @@ def main():
             ("cv", CV_PREFIXES, "$c1", "_cv",
              "the saves screen's cloud delete strings (build_const.py: text_cvd_*)"),
             ("rx", RX_PREFIXES, "$c6", "_rx",
-             "the ROM index strings (build_const.py: text_rx_* / mtext_rx_* / mdesc_rx_*)"))
+             "the ROM index strings (build_const.py: text_rx_* / mtext_rx_* / mdesc_rx_*)"),
+            ("fr", FR_PREFIXES, "$c5", "_fr",
+             "the friends' strings (build_const.py: text_fr_* / mtext_fr_* / mdesc_fr_*)"))
     # a side bank whose pool is another file's: tag -> (the pool's bank, its file's suffix, the
     # label and the text of the magic that file starts with)
     SIDE_POOL = {"c4": ("$c6", "_c6", "c6_bank_magic", "LNK6")}
@@ -577,7 +580,7 @@ def main():
                     ("text_mtl_", 40), ("text_mt_", 32), ("text_pcm_", 40), ("text_nsf_", 40),
                     ("text_px_mtl_", 40),
                     ("mtext_", 40),
-                    ("mdesc_", 160), ("text_err_", 26),
+                    ("mdesc_mp_cs", 250), ("mdesc_", 160), ("text_err_", 26),
                     ("text_ovl_sysinfo", 40),   # a System Information row (sysinfo_render.a65)
                     ("text_ovl_", 26),
                     # the file manager's yes/no box centres these in FMC_W-4 = 40 columns
@@ -600,6 +603,8 @@ def main():
                     # 48-column popup / lobby line as text_link_rm_ (fileman.a65 fm_center)
                     ("text_lk3_rm3", 48),
                     ("text_lk5_", 48),
+                    ("text_fr_", 46),
+                    ("text_mp_", 46),
                     ("text_ce_kbd_keys_", 42), ("text_ce_", 6))
     WIDTH_DEFAULT = 56
 

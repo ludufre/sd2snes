@@ -263,6 +263,7 @@ menu_select_loop1
   jsr printtime
   jsl @mouse_listmode        ; fork: the mouse points at this list's rows (mouse.a65)
   jsr read_pad
+  jsl @mm_ykey
   lda listcover_active       ; Recent/Favorite cover-on-highlight (no-op elsewhere)
   beq mslc_skip
   jsr listcover_update
@@ -1227,6 +1228,12 @@ show_menu_scrollbar:
 ; show_menu_scroll_repaint: repaint the visible rows + scrollbar after menu_top moved.
 ; Only ever reached with menu_scroll_active=1, i.e. from within show_menu's frame
 ; (DP = show_menu locals, DB = $80). Mirrors favsel_scroll_redraw.
+ui_call_smrepaint:
+  jsr show_menu_scroll_repaint
+ui_call_barpos:
+  jsr menu_select_barpos
+  rtl
+
 show_menu_scroll_repaint:
   php
   sep #$20 : rep #$10 : .as : .xl

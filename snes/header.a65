@@ -22,9 +22,11 @@
 ; SI2 block, (b) understands the $02-prefixed CHEAT_TITLE, (c) tolerates an empty
 ; cheat description and (d) an empty CHEAT_NAMES entry. A menu without the marker has
 ; the start of RESET here (sei/clc = $78/$18), which can never match 'S','2'.
+; Version 2 adds the second feature byte at $C0FF14 (MENU_CAP_FEAT2, below).
 ; Only the reset VECTOR ($C0FFFC) references RESET, so shifting it (4 bytes for the
-; marker, 3 more for the hx_pad address below) is safe.
-  .byt $53, $32, $01, $ff        ; magic, sysinfo caps version, feature bits
+; marker, 3 more for the hx_pad address below, 11 for the game options' words, 1 for
+; MENU_CAP_FEAT2) is safe.
+  .byt $53, $32, $02, $ff        ; magic, marker version (2: MENU_CAP_FEAT2 below), feature bits
 ; $C0FF05 is the marker's 4th byte: a FEATURE BITMASK, not padding. Bit 0 (=
 ; MENU_CAP_FEAT_HXPAD) means "the three bytes at $C0FF06 are the address of hx_pad".
 ; Bit 1 (= MENU_CAP_FEAT_EXPWARN) means "this menu answers EXP_ASK": the firmware asks
@@ -64,6 +66,9 @@
 ; utils/hdrcheck.py on every build.
   .byt $c1
   .word menu_enttab_cfg, strtab_lo, strtab_hi, strpool_bank, strtab_nlang_latin
+; $C0FF14 (MENU_CAP_FEAT2, read only with the marker's version byte at 2 or more): the second
+; feature byte.
+  .byt $03
 RESET:
   sei
   clc

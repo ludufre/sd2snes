@@ -94,6 +94,13 @@ rnl_o:
 
 rn_facts:
   .as : .xl
+  lda !RM_COPY+LR_STATE
+  cmp #WQ_RM_ST_MATCHED
+  bne rnf_n
+  lda #WQ_GBL_ST_WAIT
+  sta !RM_ST
+rnf_n:
+  .as : .xl
   jsr rn_isn
   bcc rnf_o
   lda !RM_ST
@@ -154,8 +161,7 @@ rn_rstr:
   rtl
 rnr_no:
   .as : .xl
-  clc
-  rtl
+  jmp @fr_rstr
 rn_t_reasons:
   .word !text_lk5_rm42
   .word !text_lk5_rm43
@@ -165,6 +171,12 @@ rn_t_reasons:
 
 ; ----------------------------------------------------------------------
 rn_draw:
+  .as : .xl
+  lda !RM_COPY+LR_STATE
+  cmp #WQ_RM_ST_MATCHED
+  bne rnd_n
+  jmp @mm_lobm
+rnd_n:
   .as : .xl
   jsr rn_isn
   bcs rnd_go
@@ -810,6 +822,10 @@ rngo_no:
 
 rn_rows:
   .as : .xl
+  jsl @rn_rows4
+  jmp @mm_rows
+rn_rows4:
+  .as : .xl
   lda !RN_S
   bne rnr_4
   rtl
@@ -934,6 +950,32 @@ rn_rflags:
   ora !RN_T
   sta !RN_T
 rnf2_o:
+  .as : .xl
+  lda !RM_INV
+  cmp #RM_INV_PUBLIC
+  bne rnf2_i
+  lda #WQ_RM_RF_PUBLIC
+  bra rnf2_f
+rnf2_i:
+  .as : .xl
+  and #$fe
+  cmp #RM_INV_HOST
+  bne rnf2_x
+  lda #WQ_RM_RF_INVITE
+rnf2_f:
+  .as : .xl
+  ora !RN_T
+  sta !RN_T
+  phx
+  ldx #$0003
+rnf2_id:
+  .as : .xl
+  lda !RM_INVID, x
+  sta @WIFI_BLK+WQ_REQ_RM_ID, x
+  dex
+  bpl rnf2_id
+  plx
+rnf2_x:
   .as : .xl
   lda !RN_T
   rtl

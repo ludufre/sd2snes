@@ -969,6 +969,7 @@ lkn3_packed:
   .as : .xl
   lda #$00                  ; locked from now on, not from the next boot
   sta @LOCK_OPEN
+  sta @mm_loff
   jsr lk_save
   ldx #!text_lock_on
   jmp lk_popup

@@ -1287,7 +1287,8 @@ wfi_end:
 ;  net_icon: printtime's tail, every frame the clock is drawn (menubggate.a65 net_icon_gate,
 ;  after the bank's magic): with the Link on the port saying it reached the internet lately
 ;  (NB_HS_F_INET in NETBLK's host area), its icon left of the clock, green: a Wi-Fi fan, glyphs
-;  12/13 (utils/fontedit.py STATUS_ICONS).  On cells 40/41, one blank cell before the clock at
+;  12/13 (utils/fontedit.py STATUS_ICONS), or what the friends put there (an invitation, requests:
+;  friendsres.a65 fr_nicon composes FR_NIBUF before this runs).  On cells 40/41, one blank cell before the clock at
 ;  $2b: under the scrolling background a composed map word covers an even column and the odd
 ;  one after it with ONE palette, the left one's, so an icon ending on cell 42 turned the
 ;  clock's first digit green.  The cells are only written while the icon is on, and blanked once
@@ -1304,7 +1305,7 @@ net_icon:
   rep #$10 : .xl
   jsr fm_env
   .as : .xl
-  ldx #!ni_icon
+  ldx #!FR_NIBUF
   ldy #$0002                ; green
   rep #$20 : .al
   lda @NETBLK+NB_HOST_MAGIC
@@ -1323,7 +1324,7 @@ ni_off:
   lda !NET_ICON
   beq ni_out
   stz !NET_ICON
-  ldx #!ni_blank
+  ldx #!FR_NIBUF+3
   ldy #$0000
 ni_change:
   .as : .xl
@@ -1345,7 +1346,7 @@ ni_print:
   pha
   sty print_pal             ; (hiprint reads the low bytes of print_pal/x/y/count only)
   stx print_src
-  lda #^ni_icon
+  lda #^FR_NIBUF
   sta print_bank
   lda #$28                  ; cells 40/41: one composed map word of its own
   sta print_x
@@ -1376,8 +1377,6 @@ ni_out:
   plb
   plp
   rtl
-ni_icon .byt 12, 13, 0       ; utils/fontedit.py STATUS_ICONS "wifi"
-ni_blank .byt "  ", 0
 
 ; ======================================================================
 ;  Far entries for bank $C4 (link.a65), which runs like this bank (DP 0, DB $7E) but cannot

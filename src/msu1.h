@@ -65,6 +65,7 @@ void menu_sfx_silence(void);              /* drain the DAC ring after a SNES res
 void menu_sfx_forget(void);               /* drop the PSRAM preload cache + rewind its allocator */
 void menu_sfx_window(uint32_t base);      /* move the cache window (the tour: SRAM_ONB_SFX_ADDR) + forget */
 int  game_sfx_play(const char *filename, int first); /* the same one-shot in a game (feature bits untouched); 0 = no such effect */
+extern const char *const menu_sfx_files[4];          /* the menu's four effects by the SFX mailbox's numbers 1..4 (netblk.c) */
 
 /* Looping background music via the same DAC (FMV info-screen audio): like menu_sfx but
    no one-shot deadline -- loops the whole clip from sample 0 until menu_music_stop. Shares

@@ -1,0 +1,72 @@
+; ======================================================================
+;  Resident pieces of the online screens.
+; ======================================================================
+.link page $c0
+#include "memmap.i65"
+.link page $c0
+
+fq_banks:
+  php
+  rep #$20 : .al
+  lda @FM_BANK_MAGIC+2
+  cmp #$3142
+  bne fqb_no
+  lda @C4_BANK_MAGIC+2
+  cmp #$314b
+  bne fqb_no
+  lda @C5_BANK_MAGIC+2
+  cmp #$354b
+  bne fqb_no
+  lda @C6_BANK_MAGIC+2
+  cmp #$364b
+  bne fqb_no
+  plp
+  sec
+  rtl
+fqb_no:
+  .al
+  plp
+  clc
+  rtl
+
+mm_ykey:
+  php
+  sep #$20 : .as
+  lda @LFRIEND+LFR_SCREEN
+  cmp #LFR_SCR_FRIENDS
+  bne mky_y0
+  lda $0a
+  cmp #$fb
+  bne mky_y0
+  lda @LFRIEND+LFR_LREV
+  cmp @fr_lrev
+  beq mky_y0
+  lda @fr_rel
+  cmp #$a5
+  beq mky_y0
+  lda #$a5
+  sta @fr_rel
+  lda #$01
+  sta @pad_a
+mky_y0:
+  .as
+  lda @MM_YON
+  beq mky_o
+  cmp $0a
+  bne mky_o
+  lda @MM_YROW
+  cmp #$ff
+  beq mky_y
+  cmp @listsel_sel
+  beq mky_y
+  lda #$00
+  bra mky_s
+mky_y:
+  .as
+  lda #$01
+mky_s:
+  .as
+  sta @listsel_pickbutton
+mky_o:
+  plp
+  rtl

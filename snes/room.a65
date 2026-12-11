@@ -367,6 +367,38 @@ rm4_game:
   .as : .xl
   jsr rm_game
   rtl
+; rm4_kind / rm4_set / rm4_lobby (friends.a65 fr_room, bank $C6: an invitation's room): rm_kind of
+; descriptor X, rm_set of mode A (carry as its), rm_lobby
+rm4_kind:
+  .as : .xl
+  jsr rm_kind
+  rtl
+rm4_set:
+  .as : .xl
+  jsr rm_set
+  rtl
+rm4_lobby:
+  .as : .xl
+  jsr rm_lobby
+  rtl
+; rm4_dark / rm4_light / rm4_rtxt (match.a65's quick match): rm_dark, rm_light; reason A's text in
+; print_src / print_bank
+rm4_dark:
+  .as : .xl
+  jsr rm_dark
+  rtl
+rm4_light:
+  .as : .xl
+  jsr rm_light
+  rtl
+rm4_rtxt:
+  .as : .xl
+  jsr rm_reason_c3
+  bcs rm4_rt_o
+  jsr rm_reason_lbl
+  jsr c4_str
+rm4_rt_o:
+  rtl
 
 ; rm_lr_ok: carry SET = the Link publishes LROOM ('L','R').  .as/.xl, keeps X and Y.
 rm_lr_ok:
@@ -1173,7 +1205,7 @@ rm_menu_x:
   lda #$7e
   pha
   plb
-  ldx #!RM_TAB
+  ldx !RM_TABP
   jsl @ui_call_show_menu
   jsl @fmf_env
   .as : .xl
@@ -2350,7 +2382,8 @@ rm_facts:
   beq rm_facts_peer
   cmp #WQ_RM_ST_STARTING
   beq rm_facts_peer
-  lda !RM_COPY+LR_PEER
+  jsl @fr_rm_l3
+  bcs rm_facts_exp
   beq rm_facts_exp
 rm_facts_peer:
   .as : .xl
@@ -2403,8 +2436,7 @@ rm_draw_2:
   .as : .xl
   lda !RM_COPY+LR_CODE
   bne rm_draw_code
-  lda #$00
-  jsr cl_blank
+  jsl @fr_rm_l0
   jmp rm_draw_st
 rm_draw_code:
   .as : .xl
@@ -2471,7 +2503,8 @@ rm_draw_l3:                 ; line 3: the other player, or the time the room sti
   bra rm_draw_path
 rm_draw_pl:
   .as : .xl
-  lda !RM_COPY+LR_PEER
+  jsl @fr_rm_l3
+  bcs rm_draw_b3
   beq rm_draw_exp
   ldx #$0000
   ldy #!text_link_rm_peer

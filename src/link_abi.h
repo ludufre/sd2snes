@@ -48,6 +48,7 @@
 #define SRAM_LROOM_ADDR        (0xFF4640L) /* LROOM, the rooms of Link Play and the link cable (netblk.h) */
 #define SRAM_LPFP_ADDR         (0xFF4800L) /* LPFP, the Link Play image's fingerprint (netblk.h) */
 #define SRAM_LPOLICY_ADDR      (0xFF5200L) /* LPOLICY, the host's policy and its message for the menu (netblk.h) */
+#define SRAM_LFRIEND_ADDR      (0xFF5300L) /* LFRIEND, the friend requests and the invitation waiting, for the menu (netblk.h) */
 #define SRAM_GIFILE_ADDR       (0xFF5E00L) /* GIFILE, the file whose CRC32 the info screen shows (netblk.h) */
 #define SRAM_LPX_ADDR          (0xFF43E0L) /* LPX, the game's second identity (XCCRC) in the Link Play mode, 8 B (netblk.h) */
 #define SRAM_LP_KEEP3_ADDR     (0xEAD000L) /* map 3: where a host keeps "LPK1" + the firmware's 512-byte BRAM (netblk.h, THE MAP) */

@@ -1459,7 +1459,7 @@ text_link_rm_r16        .byt "This game has no Link Play support yet", 0
 text_link_rm_r17        .byt "The other console has a different game", 0
 text_link_rm_r18        .byt "This room is for another kind of play", 0
 text_link_rm_r19        .byt "Update the Link's firmware", 0
-text_link_rm_r20        .byt "Not available for this account yet", 0
+text_link_rm_r20        .byt "Not available yet", 0
 text_link_rm_r21        .byt "The networks do not allow a direct connection", 0
 text_link_rm_r22        .byt "The connection is too slow to play", 0
 text_link_rm_r23        .byt "The connection is losing too many packets", 0
@@ -1529,6 +1529,134 @@ text_rx_e_fw            .byt "Update the cartridge's firmware", 0
 text_rx_lp_on           .byt "On the card: A plays it online", 0
 text_rx_lp_off          .byt "Not on the card", 0
 text_rx_lp_chk          .byt "Looking for it on the card", 127, 128, 0
+mtext_fr_row            .byt "Friends", 127, 128, 0
+mdesc_fr_row            .byt "Friends on the Link: who is online, friend requests, invitations to play", 0
+text_fr_title           .byt "Friends", 0
+text_fr_btitle          .byt "Blocked players", 0
+text_fr_add             .byt "Add a friend", 127, 128, 0
+mdesc_fr_add            .byt "Find an account by its nickname and send it a friend request", 0
+text_fr_reqs            .byt "Friend requests:", 0
+mdesc_fr_reqs           .byt "A goes to the first request in the list", 0
+text_fr_state           .byt "My status:", 0
+mdesc_fr_state          .byt "Online: invitations ring. Busy: they wait in silence. Invisible: you look offline", 0
+text_fr_st0             .byt "Online", 0
+text_fr_st1             .byt "Busy", 0
+text_fr_st2             .byt "Invisible", 0
+text_fr_show            .byt "Show my game:", 0
+mdesc_fr_show           .byt "Your friends see the game you are playing", 0
+text_fr_open            .byt "Accept friend requests:", 0
+mdesc_fr_open           .byt "Anyone who knows your nickname can ask to be your friend", 0
+text_fr_yes             .byt "Yes", 0
+text_fr_no              .byt "No", 0
+text_fr_blocked         .byt "Blocked players", 127, 128, 0
+mdesc_fr_blocked        .byt "The players you blocked: A on one unblocks it", 0
+text_fr_p0              .byt "Offline", 0
+text_fr_p1              .byt "Online", 0
+text_fr_p2              .byt "Busy", 0
+text_fr_p3              .byt "Playing", 0
+text_fr_p4              .byt "In a match", 0
+text_fr_p5              .byt "Available", 0
+text_fr_reqin           .byt "Wants to be your friend", 0
+text_fr_reqout          .byt "Request sent", 0
+text_fr_invin           .byt "Invites you", 0
+text_fr_invoth          .byt "Invited another console", 0
+text_fr_empty           .byt "No friends yet: add one by nickname", 0
+text_fr_bempty          .byt "Nobody is blocked", 0
+text_fr_more            .byt "More", 127, 128, 0
+text_fr_first           .byt "Back to the start", 0
+text_fr_a_inv           .byt "Invite to play", 127, 128, 0
+text_fr_a_rem           .byt "Remove from friends", 0
+text_fr_a_blk           .byt "Block", 0
+text_fr_a_acc           .byt "Accept", 0
+text_fr_a_ref           .byt "Refuse", 0
+text_fr_a_cxl           .byt "Take the request back", 0
+text_fr_q_add           .byt "Send a friend request to", 0
+text_fr_q_acc           .byt "Accept the friend request of", 0
+text_fr_q_rem           .byt "Remove from your friends", 0
+text_fr_q_blk           .byt "Block (you will not see each other)", 0
+text_fr_q_unb           .byt "You blocked this player. Unblock", 0
+text_fr_q_unb2          .byt "Unblock", 0
+text_fr_sent            .byt "Friend request sent", 0
+text_fr_now             .byt "You are friends now", 0
+text_fr_unblocked       .byt "Unblocked", 0
+text_fr_isfr            .byt "You are friends already", 0
+text_fr_wait            .byt "The request was sent already", 0
+text_fr_prompt          .byt "The friend's nickname", 0
+text_fr_nick1           .byt "Choose your nickname first, at", 0
+text_fr_url             .byt "sd2snes.ludufre.com/account", 0
+text_fr_oldfw1          .byt "Turn the console off and on", 0
+text_fr_oldfw2          .byt "to finish the update", 0
+text_fr_keys            .byt "A: OK", 0
+text_fr_inv_of          .byt "Invitation from", 0
+text_fr_chal_of         .byt "Challenge from", 0
+text_fr_waitfor         .byt "Waiting for", 0
+text_fr_r38             .byt "Your friend does not have this game", 0
+text_fr_r39             .byt "Your friend said no", 0
+text_fr_r40             .byt "Your friend cannot be invited now", 0
+text_fr_r41             .byt "Nobody answered in time", 0
+text_fr_r51             .byt "This invitation is no longer valid", 0
+text_fr_r52             .byt "There is an invitation between you already", 0
+text_fr_r64             .byt "Choose a nickname on the account site first", 0
+text_fr_r65             .byt "No account with this nickname", 0
+text_fr_r66             .byt "The friends list is full", 0
+text_fr_r67             .byt "This account does not take requests", 0
+text_fr_r68             .byt "Too many requests: try again later", 0
+text_fr_r69             .byt "That is your own nickname", 0
+text_fr_r70             .byt "You are friends already, or asked already", 0
+text_fr_r71             .byt "That request or invitation is gone", 0
+mtext_mp_quick          .byt "Quick match", 0
+mdesc_mp_quick          .byt "Looks for an open room, a player looking too or one available, in your marked games", 0
+mdesc_mp_gquick         .byt "Looks for an open room, a player looking too or one available, for this game", 0
+text_mp_rooms           .byt "Open rooms", 0
+mdesc_mp_rooms          .byt "Rooms with no code that anyone with the game can enter", 0
+text_mp_avail           .byt "I am available:", 0
+mdesc_mp_avail          .byt "Y: my games and IP. Others can challenge you", 0
+mtext_mp_players        .byt "Players", 127, 128, 0
+mdesc_mp_players        .byt "Who is available now, and your last opponents in public matches", 0
+text_mp_gopen           .byt "Create an open room", 0
+mdesc_mp_gopen          .byt "A room with no code: anyone with this game can enter it", 0
+text_mp_gjoin           .byt "Enter an open room", 0
+mdesc_mp_gjoin          .byt "The open rooms of this game", 0
+text_mp_gcode           .byt "Create a room with a code", 0
+text_mp_cs_t            .byt "Public matches", 0
+mdesc_mp_cs             .byt "In public matches, players you do not know see your nickname. In a direct match the other player may see your IP address. Hiding it, every match goes through the server, with a little more delay.", 0
+text_mp_cs_ok           .byt "I accept", 0
+text_mp_hide            .byt "Hide my IP (always through the server):", 0
+text_mp_cs_no           .byt "Not now", 0
+mdesc_mp_hide           .byt "The other player never sees your IP: every match goes through the server", 0
+text_mp_look            .byt "Looking for a match", 0
+text_mp_found           .byt "Available:", 0
+text_mp_match           .byt "Match found:", 0
+text_mp_game            .byt "Game:", 0
+text_mp_start           .byt "Starts in", 0
+text_mp_play            .byt "Playing now: the challenge may take a while", 0
+text_mp_k_srch          .byt "B: cancel", 0
+text_mp_k_found         .byt "A: challenge  B: next  Y: stop", 0
+text_mp_stay            .byt "Stay available for challenges?", 0
+text_mp_o_wait          .byt "Open room: waiting for someone to enter", 0
+text_mp_rnone           .byt "No open room right now", 0
+text_mp_seats           .byt "Seats:", 0
+text_mp_games           .byt "My games", 0
+mdesc_mp_gkeys          .byt "Y: up in the order. A: mark or unmark", 0
+text_mp_gnone           .byt "None of the Link Play games is on the card", 0
+text_mp_pl              .byt "Players", 0
+text_mp_src             .byt "Show:", 0
+text_mp_src_av          .byt "Available now", 0
+text_mp_src_rc          .byt "Recent opponents", 0
+mdesc_mp_src            .byt "A: the players available now, or your last opponents", 0
+text_mp_pnone           .byt "Nobody here right now", 0
+text_mp_chal            .byt "Challenge to", 0
+text_mp_addf            .byt "Add as a friend", 0
+text_mp_off1            .byt "Two challenges went unanswered:", 0
+text_mp_off2            .byt "you are not available any more", 0
+text_mp_c_rooms         .byt "Rooms:", 0
+text_mp_c_avail         .byt "Avail.:", 0
+text_mp_r47             .byt "That open room closed or is full", 0
+text_mp_r48             .byt "No game marked: Y on I am available", 0
+text_mp_r49             .byt "Accept the public matches screen first", 0
+text_mp_r50             .byt "Someone hides the IP: no server for this room", 0
+text_mp_r53             .byt "You are Invisible: change it in Friends", 0
+text_mp_r54             .byt "The other player cancelled. Looking again", 127, 128, 0
 text_link_rm_r34        .byt "This game is not on the card any more", 0
 ; the room's reason 37, WQ_RM_R_POLICY (room.a65 rm_reason_pop: then the policy's own text, lpolicy.a65)
 text_link_rm_r37        .byt "Turned off by the Link's server", 0

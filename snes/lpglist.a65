@@ -79,6 +79,7 @@
 #define LPGS_ON     1
 #define LPGS_OFF    2
 #define LPGS_CHK    3
+#define LPG_DP      SV_VARS+23  /* word: the list's descriptor (LPGD_*), an address of this bank */
 
 ; The row's handler (show_menu MTYPE_FUNC from lpgames.a65's row, any DBR/DP in, rtl out): the
 ; list, one step in from the Link submenu, no further right than its widest row allows.
@@ -91,6 +92,8 @@ lpgx_open:
   ldx #!SV_SAVE
   jsl @px4_keep
   .as : .xl
+  lda #LFR_SCR_LISTS
+  sta @LFRIEND+LFR_SCREEN
   lda @LROOM+LR_HCAPS
   and #LR_HC_LPGAMES
   bne lpg_h_cap
@@ -100,8 +103,12 @@ lpgx_open:
   bra lpg_h_back
 lpg_h_cap:
   .as : .xl
+  jsr mm_lp_pre
+  bcc lpg_h_back
+  stx !LPG_DP
   jsr lpg_fetch
   bcc lpg_h_back
+  jsr mm_lp_post
   ldx #!SV_SAVE             ; the window show_menu greyed
   jsl @px4_back
   .as : .xl
@@ -131,6 +138,9 @@ lpg_h_y:
   .as : .xl
 lpg_h_back:
   .as : .xl
+  jsr mm_lp_end
+  lda #LFR_SCR_NONE
+  sta @LFRIEND+LFR_SCREEN
   ldx #!SV_SAVE
   jsl @px4_back
   .as : .xl
@@ -147,21 +157,7 @@ lpgx_play:
   phd
   jsl @fmf_env
   .as : .xl
-  rep #$20 : .al
-  lda listsel_sel           ; the record: LPG_REC + row x LPG_RECSZ (192 = 128 + 64)
-  and #$00ff
-  asl
-  asl
-  asl
-  asl
-  asl
-  asl
-  sta !LPG_EP
-  asl
-  clc
-  adc !LPG_EP
-  tax
-  sep #$20 : .as
+  jsr mm_lp_rec
   ldy #$0000
 lpg_pl_c:
   .as : .xl
@@ -171,7 +167,11 @@ lpg_pl_c:
   iny
   cpy #$0009
   bcc lpg_pl_c
-  jsl @rm_h_bycrc
+  jsr fr_lp_pick
+  bcs lpg_pl_o
+  jsr mm_bycrc
+lpg_pl_o:
+  .as : .xl
   pld
   plb
   plp
@@ -184,8 +184,9 @@ lpg_grey6:
   rtl
 
 ; ======================================================================
-;  lpg_fetch: the list into LPG_TAB / LPG_REC, page after page, under the wait box.  Carry SET
-;  = a list of one game or more, its table ended; CLEAR = a popup said why, or B.
+;  lpg_fetch: the list of descriptor LPG_DP into its table and records, page after page, under the
+;  wait box.  Carry SET = a list of one entry or more (or none, with LPGF_EMPTY), its table ended
+;  and titled; CLEAR = a popup said why, or B.  LPG_N = the entries taken.
 ; ======================================================================
 lpg_fetch:
   .as : .xl
@@ -199,10 +200,11 @@ lpg_f_start:
   .as : .xl
   stz !LPG_I
   stz !SV_PG
+  ldx !LPG_DP
   rep #$20 : .al
-  lda #!LPG_TAB+4
+  lda @$c60000+LPGD_TAB, x
   sta !LPG_TP
-  lda #!LPG_REC
+  lda @$c60000+LPGD_REC, x
   sta !LPG_RP
   sep #$20 : .as
   lda #$01                  ; page 0: the Link fetches the list from the GameDB first
@@ -230,8 +232,9 @@ lpg_f_nc:
   rts
 lpg_f_ans:
   .as : .xl
+  ldx !LPG_DP
   lda !WF_ANS+WQ_A_LPG_MAGIC
-  cmp #$50                  ; 'P'
+  cmp @$c60000+LPGD_MAG, x
   beq lpg_f_p
   lda @WIFI_BLK+WQ_ANS_STATUS   ; without it: a Link that does not know the op (it answers FAIL), unless
   cmp #WIFI_ST_FAIL+1           ;   the queue itself failed (the Link busy with another request)
@@ -256,6 +259,14 @@ lpg_f_why:
   .as : .xl
   cmp #WQ_GBL_R_RATE        ; the rooms' text of it speaks of rooms: the server's being full says it
   bne lpg_f_pop
+  ldx !LPG_DP
+  lda @$c60000+LPGD_FL, x
+  and #LPGF_RATE
+  bne lpg_f_rf
+  lda #WQ_GBL_R_RATE
+  bra lpg_f_pop
+lpg_f_rf:
+  .as : .xl
   lda #WQ_RM_R_RELAYFULL
 lpg_f_pop:
   .as : .xl
@@ -272,15 +283,19 @@ lpg_f_ok:
   bne lpg_f_next
   lda !WF_ANS+WQ_A_LPG_GEN
   sta !LPG_GEN
+  ldx !LPG_DP
   lda !WF_ANS+WQ_A_LPG_N
-  cmp #LPG_MAX+1
+  cmp @$c60000+LPGD_MAX, x
   bcc lpg_f_n
-  lda #LPG_MAX
+  lda @$c60000+LPGD_MAX, x
 lpg_f_n:
   .as : .xl
   sta !LPG_N
   cmp #$00                  ; (the store says nothing of A)
   bne lpg_f_take
+  lda @$c60000+LPGD_FL, x
+  and #LPGF_EMPTY
+  bne lpg_f_done
   jsr rx_bclose             ; no game: said so, with no error blip (nothing failed)
   ldx #!text_link_lpg_empty
   jsl @px4_str
@@ -321,33 +336,118 @@ lpg_f_take:
   jmp lpg_f_req
 lpg_f_done:
   .as : .xl
-  ldx !LPG_TP               ; the table's end, and its header: one line a row, titled "Link Play"
+  ldy !LPG_TP               ; the table's end, and its header: one line a row, and the title
+  jsr lpg_bp
   lda #$00
-  sta @LPG_TAB, x
-  lda #$01
-  sta @LPG_TAB
-  ldx #!text_link_rm_title
-  jsl @px4_str
-  .as : .xl
+  sta [longptr]
+  ldx !LPG_DP
+  jsr (!LPGD_TTL, x)
+  ldx !LPG_DP
   rep #$20 : .al
-  lda print_src
-  sta @LPG_TAB+1
+  lda @$c60000+LPGD_HDR, x
+  tay
   sep #$20 : .as
+  jsr lpg_bp
+  lda #$01
+  sta [longptr]
+  ldy #$0001
+  lda print_src
+  sta [longptr], y
+  iny
+  lda print_src+1
+  sta [longptr], y
+  iny
   lda print_bank
-  sta @LPG_TAB+3
+  sta [longptr], y
   jsr rx_bclose
   sec
   rts
 
-; lpg_req: WIFI_OP_LP_GAMES for page SV_PG (A = 1: fetched from the GameDB first), waiting at most Y
-; frames (B gives up), the screen as it is.  A = WFR_*; with an answer, its payload in WF_ANS.
+; lpg_bp: longptr = Y in the list's bank (LPGD_BK).  Keeps X and Y.
+lpg_bp:
+  .as : .xl
+  sty longptr
+  phx
+  ldx !LPG_DP
+  lda @$c60000+LPGD_BK, x
+  sta longptr+2
+  plx
+  rts
+
+; lpg_put: A bytes (16 bits, 1 or more) from $7E:X to the list's bank at Y (lpg_bp), any widths in, .as/.xl out
+lpg_put:
+  rep #$30 : .al : .xl
+  sta !LPG_WAIT
+  sep #$20 : .as
+  jsr lpg_bp
+  ldy #$0000
+lpg_pt_l:
+  .as : .xl
+  lda !$0000, x
+  sta [longptr], y
+  inx
+  iny
+  cpy !LPG_WAIT
+  bcc lpg_pt_l
+  rts
+
+; lpg_t_games: the Link Play list's title (descriptor lpg_d_games)
+lpg_t_games:
+  .as : .xl
+  ldx #!text_link_rm_title
+  jsl @px4_str
+  .as : .xl
+  rts
+
+; lpg_req: the descriptor's op for page SV_PG (A = 1: fetched from the GameDB first; the request's +4
+; of the block is LPGD_ARG), waiting at most Y frames (B gives up), the screen as it is.  A = WFR_*; with an
+; answer, its payload in WF_ANS.  lpg_ask: request A (its payload written) the same way.
 lpg_req:
   .as : .xl
-  sty !LPG_WAIT
-  sta @WIFI_BLK+WQ_REQ_BSX_SRC
+  ldx !LPG_DP
+  pha
+  lda @$c60000+LPGD_FL, x
+  and #LPGF_MMLIST
+  beq lpg_rq_p
+  pla
+  sta @WIFI_BLK+WQ_REQ_MM_FETCH
+  lda #WQ_MMW_LIST
+  sta @WIFI_BLK+WQ_REQ_MM_WHAT
   lda !SV_PG
-  sta @WIFI_BLK+WQ_REQ_BSX_WHAT
-  lda #WIFI_OP_LP_GAMES
+  sta @WIFI_BLK+WQ_REQ_MM_VAL
+  bra lpg_rq_op
+lpg_rq_p:
+  .as : .xl
+  pla
+  sta @WIFI_BLK+WQ_REQ_LPG_FETCH
+  lda !SV_PG
+  sta @WIFI_BLK+WQ_REQ_LPG_PAGE
+  lda @$c60000+LPGD_ARG, x
+  sta @WIFI_BLK+WQ_REQ_FR_SRC
+  lda @$c60000+LPGD_FL, x
+  and #LPGF_CRC
+  beq lpg_rq_op
+  phx
+  ldx #$0008
+lpg_rq_c:
+  .as : .xl
+  lda !mm_fcrc, x
+  sta @WIFI_BLK+WQ_REQ_MMR_CRC, x
+  dex
+  bpl lpg_rq_c
+  plx
+lpg_rq_op:
+  .as : .xl
+  lda @$c60000+LPGD_OP, x
+  cmp #WIFI_OP_FR_LIST
+  bne lpg_ask
+  pha
+  lda !fr_win
+  sta @WIFI_BLK+WQ_REQ_FRL_WIN
+  pla
+lpg_ask:
+  .as : .xl
+  sty !LPG_WAIT
   jsr rx_send
   bcs lpg_q_sent
   lda #WFR_NOANS
@@ -401,8 +501,8 @@ lpg_q_fail:
   lda #WFR_FAIL
   rts
 
-; lpg_take: the games of the page in WF_ANS that the list still takes (WQ_LPG_PER at the most,
-; LPG_N in all), each a row at LPG_TP and a record at LPG_RP.
+; lpg_take: the entries of the page in WF_ANS that the list still takes (WQ_LPG_PER at the most,
+; LPG_N in all), each a row at LPG_TP and a record at LPG_RP (the descriptor's composer).
 lpg_take:
   .as : .xl
   stz !LPG_J
@@ -432,8 +532,8 @@ lpg_tk_l:
   .as : .xl
   lda !LPG_K
   beq lpg_tk_o
-  jsr lpg_state
-  jsr lpg_entry
+  ldx !LPG_DP
+  jsr (!LPGD_ENT, x)
   inc !LPG_I
   inc !LPG_J
   dec !LPG_K
@@ -446,9 +546,10 @@ lpg_tk_l:
   clc
   adc #MENU_ENTRY_SIZE
   sta !LPG_TP
+  ldx !LPG_DP
   lda !LPG_RP
   clc
-  adc #LPG_RECSZ
+  adc @$c60000+LPGD_RSZ, x
   sta !LPG_RP
   sep #$20 : .as
   bra lpg_tk_l
@@ -498,9 +599,13 @@ lpg_st_o:
   sta !LPG_ST
   rts
 
+; lpg_ent_games: the Link Play list's composer (lpg_d_games): what the card has of the game, then
 ; lpg_entry: the game at LPG_EP: its record composed in LPG_BUF (the row's text, then the
 ; description at LPG_DESC, its CRC32 at LPG_RCRC and its card bits at LPG_RCARD) and copied to
 ; $FB:LPG_RP, and its row (its template by LPG_ST, naming the two texts) to $FB:LPG_TP.
+lpg_ent_games:
+  .as : .xl
+  jsr lpg_state
 lpg_entry:
   .as : .xl
   lda #$ff                  ; the name's length and where its tags start
@@ -620,15 +725,14 @@ lpg_e_crc:
   stz !LPG_BUF+LPG_RCRC, x
   lda !LPG_ST
   sta !LPG_BUF+LPG_RCARD
-  phb                       ; the record into bank $FB
-  rep #$20 : .al
-  lda #LPG_RECSZ-1
-  ldx #!LPG_BUF
+  jsr mm_lp_cnt
+  ldx #!LPG_BUF             ; the record into the list's bank
   ldy !LPG_RP
-  mvn $fb, $7e
-  plb
-  sep #$20 : .as            ; its row: the template, the two texts' places, into bank $FB
-  ldx #!lpg_t_game
+  rep #$20 : .al
+  lda #LPG_RECSZ
+  jsr lpg_put
+  sep #$20 : .as
+  ldx #!lpg_t_game          ; its row: the template, the two texts' places, into the list's bank
   lda !LPG_ST
   beq lpg_e_tpl
   ldx #!lpg_t_play
@@ -648,14 +752,18 @@ lpg_e_tpl:
   clc
   adc #LPG_DESC
   sta !LPG_ROWBUF+11
-  phb
-  lda #MENU_ENTRY_SIZE-1
+; lpg_rowput: LPG_ROWBUF (its texts named in the record, their bank the list's) to the list at LPG_TP
+lpg_rowput:
+  sep #$20 : .as
+  ldx !LPG_DP
+  lda @$c60000+LPGD_BK, x
+  sta !LPG_ROWBUF+3
+  sta !LPG_ROWBUF+13
   ldx #!LPG_ROWBUF
   ldy !LPG_TP
-  mvn $fb, $7e
-  plb
-  sep #$20 : .as
-  rts
+  rep #$20 : .al
+  lda #MENU_ENTRY_SIZE
+  jmp lpg_put
 
 ; lpg_card: with LPG_ST, two blanks and what the card has of the game ("On the card", ...) at $7E:X
 ; (X past it, the description's end kept)
@@ -752,9 +860,14 @@ lpg_ell:
   rts
 
 ; ======================================================================
-;  The texts and the templates
+;  The texts, the templates and the descriptor
 ; ======================================================================
 lpg_crclbl .byt "  CRC32 ", 0
+
+; the Link Play list (lpgx_open): WIFI_OP_LP_GAMES, 'P', LPG_TAB / LPG_REC in bank $FB
+lpg_d_games:
+ .byt  WIFI_OP_LP_GAMES, $50, LPG_MAX, LPGF_RATE, LPG_BANK, 0
+ .word !LPG_TAB, !LPG_TAB+4, !LPG_REC, LPG_RECSZ, !lpg_ent_games, !lpg_t_games
 
 ; a game's row of the list: its text and its description are its record's (lpg_entry).  Inert (no
 ; word of the card), grey and inert (not on the card), or A plays it (on the card).

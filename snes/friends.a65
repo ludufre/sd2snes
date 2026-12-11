@@ -1,0 +1,2485 @@
+; ======================================================================
+;  Main menu > Friends.
+.link page $c6
+#include "memmap.i65"
+; memmap.i65 re-asserts '.link page $c0' on include; re-declare $c6 AFTER it.
+.link page $c6
+
+/* wifi.a65's answer copy (lockstep with WF_ANS there, as lpglist.a65 has it) */
+#define WF_ANS      $7E9A00
+#define WFR_OK      0
+#define WFR_FAIL    1
+#define WFR_NOANS   2
+#define WFR_CANCEL  3
+#define MTYPE_INFO  $05         /* a row show_menu prints and does nothing with */
+#define LPG_N       SV_VARS+0   /* lpglist.a65's: the entries taken */
+#define LPG_TP      SV_VARS+12  /* ... word: the next row of the table */
+#define LPG_RP      SV_VARS+14  /* ... word: the next record */
+#define LPG_EP      SV_VARS+18  /* ... word: the answer's entry being taken (in WF_ANS) */
+#define LPG_DP      SV_VARS+23  /* ... word: the list's descriptor */
+#define LPG_BUF     LGC_BUF     /* lpglist.a65's record being composed (FR_RECSZ of it here) */
+#define LPG_ROWBUF  LGC_BUF+LPG_RECSZ  /* ... and its row */
+/* room.a65's (lockstep): the lobby's countdown and the palette of the line it prints next */
+#define RM_PICK     RM_VARS+1
+#define RM_EXP      RM_VARS+16
+#define LK_PAL      C4_SCR+103
+#define FR_MMW      40          /* the main menu's invitation row, in columns */
+
+
+/* the list (FRLIST, bank $FB): the table at +0, a record a row from FR_REC.  A record: */
+#define FR_BK       $fb         /* FRLIST's bank (memmap.i65) */
+#define FR_REC      FRLIST+$1000
+#define FR_RECSZ    128
+#define FR_RTXT     0           /* the row's text, FR_W columns and the NUL */
+#define FR_RDESC    48          /* its description (the game), 39 B */
+#define FR_RNICK    87          /* the nickname, 25 B */
+#define FR_RID      112         /* the account, u32 */
+#define FR_RPR      116         /* WQ_FRE_PRES (the entry's order: the id, the presence, the flags) */
+#define FR_RFL      117         /* WQ_FREF_* */
+#define FR_W        46          /* a row, in columns (as the Link Play list's) */
+#define FR_NICKW    16          /* the status starts at least this far in */
+#define FR_NFIX     6           /* the friends' fixed rows */
+/* the keyboard's field: the menu's part of LFRIEND (+102..+127, which the Link never writes) */
+#define FR_KBD      LFRIEND+102
+#define FR_KBDMAX   24
+
+; ======================================================================
+;  fr_str: label X of the fr side (const_lang_fr, bank $C5) in the menu's language -> print_src /
+;  print_bank.
+; ======================================================================
+fr_str:
+  .as : .xl
+  cpx #!frtab_lo
+  bcc frs_plain
+  cpx #!frtab_hi
+  bcs frs_plain
+  lda cur_lang
+  cmp @frtab_nlang
+  bcc frs_lang
+  lda #$00
+frs_lang:
+  .as : .xl
+  rep #$20 : .al
+  and #$00ff
+  pha
+  asl
+  sta !fr_ss
+  txa
+  clc
+  adc !fr_ss
+  tax
+  lda @$c50000, x
+  sta print_src
+  plx
+  sep #$20 : .as
+  lda @frpool_bank, x
+  sta print_bank
+  rts
+frs_plain:
+  .as : .xl
+  stx print_src
+  lda #^frtab_lo
+  sta print_bank
+  rts
+
+; fr_pre: FMX_PRE = label X resolved (fmf_popup's text, the keyboard's prompt)
+fr_pre:
+  .as : .xl
+  jsr fr_str
+  jmp rx_pre
+
+; fr_pop: a popup of label X with the confirm blip (good news); fr_popx: the error blip
+fr_pop:
+  .as : .xl
+  jsr fr_str
+  jmp rx_popok
+fr_popx:
+  .as : .xl
+  jsr fr_str
+  jmp rx_popp
+
+; fr_ask: the yes/no box: label X over the nickname in fr_nick.  Carry SET = Yes.
+fr_ask:
+  .as : .xl
+  jsr fr_str
+  jsl @fmf_cl_first
+  .as : .xl
+  ldx #!fr_nick
+  stx print_src
+  lda #$7e
+  sta print_bank
+  jsl @fmf_cl_add
+  .as : .xl
+  jsl @fmf_confirm
+  .as : .xl
+  rts
+
+; fr_msg2: a box of two lines, labels X and Y, until A, B or Start (rx_box's place and size)
+fr_msg2:
+  .as : .xl
+  phy
+  jsr fr_str
+  jsr rx_boxp
+  plx
+  jsr fr_str
+  lda #$01
+  jsr rx_bline
+  ldx #!text_fr_keys
+  jsr fr_str
+  lda #$02
+  jsr rx_bline
+  lda #$04
+  sta @SFX_MAILBOX
+fr_m2_l:
+  .as : .xl
+  jsr rx_frame
+  lda pad_a
+  ora pad_b
+  ora pad_start
+  beq fr_m2_l
+  jmp rx_bclose
+
+; ======================================================================
+;  The requests.
+; ======================================================================
+fr_op:
+  .as : .xl
+  pha
+  lda #WQ_A_FR_MAGIC_V
+  sta !fr_mag
+  pla
+; fr_opm: the same with the answer's magic in fr_mag (op 46's 'M')
+fr_opm:
+  .as : .xl
+  pha
+  phy
+  ldx #!text_ra_asking
+  jsl @px4_str
+  .as : .xl
+  jsr rx_boxp
+  ply
+  pla
+  jsr lpg_ask
+  pha
+  jsr rx_bclose
+  pla
+  cmp #WFR_CANCEL
+  beq fr_op_n
+  cmp #WFR_NOANS
+  bne fr_op_a
+  jsr rx_noans
+fr_op_n:
+  .as : .xl
+  clc
+  rts
+fr_op_a:
+  .as : .xl
+  lda !WF_ANS+WQ_A_LPG_MAGIC
+  cmp !fr_mag
+  beq fr_op_m
+  lda @WIFI_BLK+WQ_ANS_STATUS
+  cmp #WIFI_ST_FAIL+1
+  bcc fr_op_old
+  jsr rx_fail
+  clc
+  rts
+fr_op_old:
+  .as : .xl
+  lda #WQ_RM_R_OLDLINK
+  bra fr_op_why
+fr_op_m:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS_STATUS
+  cmp #WIFI_ST_OK
+  bne fr_op_f
+  sec
+  rts
+fr_op_f:
+  .as : .xl
+  lda !WF_ANS+WQ_A_LPG_REASON
+  bne fr_op_why
+  lda #WQ_RM_R_UNKNOWN
+fr_op_why:
+  .as : .xl
+  jsl @px4_reason
+  .as : .xl
+  clc
+  rts
+
+; fr_me: op 43, what A, value Y (8 bits): my status and options (fr_st, fr_mef, fr_nreq)
+fr_me:
+  .as : .xl
+  pha
+  phy
+  jsr rx_wipe
+  ply
+  pla
+  sta @WIFI_BLK+WQ_REQ_FR_WHAT
+  tya
+  sta @WIFI_BLK+WQ_REQ_FR_VAL
+  lda #WIFI_OP_FR_ME
+  ldy #1500
+  jsr fr_op
+  bcc fr_me_o
+  lda !WF_ANS+WQ_A_FR_STATE
+  sta !fr_st
+  lda !WF_ANS+WQ_A_FR_MEF
+  sta !fr_mef
+  lda !WF_ANS+WQ_A_FR_NREQ
+  sta !fr_nreq
+  sec
+fr_me_o:
+  .as : .xl
+  rts
+
+; fr_act: op 42, action A for the account fr_id.  Carry as fr_op's.
+fr_act:
+  .as : .xl
+  pha
+  jsr rx_wipe
+  pla
+  sta @WIFI_BLK+WQ_REQ_FR_ACT
+  ldx #$0003
+fr_ac_l:
+  .as : .xl
+  lda !fr_id, x
+  sta @WIFI_BLK+WQ_REQ_FR_ID, x
+  dex
+  bpl fr_ac_l
+  lda #WIFI_OP_FR_ACT
+  ldy #1500
+  jmp fr_op
+
+fr_open:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  ldx #!fr_save
+  jsl @px4_keep
+  .as : .xl
+  jsl @ui_call_coversync
+  jsl @fmf_env
+  .as : .xl
+  jsr fr_can
+  bcc fr_o_out
+  lda #LFR_SCR_FRIENDS
+  sta @LFRIEND+LFR_SCREEN
+  lda #WQ_FRW_READ
+  ldy #$0000
+  jsr fr_me
+  bcc fr_o_out
+  lda !fr_mef
+  and #WQ_FRMF_NICKPEND
+  beq fr_o_go
+  ldx #!text_fr_nick1
+  ldy #!text_fr_url
+  jsr fr_msg2
+  bra fr_o_out
+fr_o_go:
+  .as : .xl
+  ldx #!fr_s_friends
+  jsr fr_screen
+fr_o_out:
+  .as : .xl
+  lda #LFR_SCR_NONE
+  sta @LFRIEND+LFR_SCREEN
+  ldx #!fr_save
+  jsl @px4_back
+  .as : .xl
+  pld
+  plb
+  plp
+  rtl
+
+; fr_can: carry SET = the friends can be asked for; CLEAR = a popup said why (the row's greying,
+; friendsres.a65 fr_grey, in words)
+fr_can:
+  .as : .xl
+  lda @LROOM+LR_HCAPS2
+  and #LR_HC2_FRIENDS
+  bne fr_cn_fw
+  lda #WQ_RM_R_OLDLINK      ; "update the Link's firmware"
+  bra fr_cn_why
+fr_cn_fw:
+  .as : .xl
+  lda @NETBLK+NB_H_CAPS3
+  and #NB_CAP3_FRIENDS
+  bne fr_cn_pr
+  ldx #!text_fr_oldfw1
+  ldy #!text_fr_oldfw2
+  jsr fr_msg2
+  clc
+  rts
+fr_cn_pr:
+  .as : .xl
+  lda @LROOM+LR_FLAGS
+  and #LR_F_PAIRED
+  bne fr_cn_pol
+  lda #WQ_GBL_R_NOTPAIRED
+fr_cn_why:
+  .as : .xl
+  jsl @px4_reason
+  .as : .xl
+  clc
+  rts
+fr_cn_pol:
+  .as : .xl
+  jsl @fr_polf
+  bcc fr_cn_ok
+  lda #WQ_RM_R_NOTALLOWED
+  bra fr_cn_why
+fr_cn_ok:
+  .as : .xl
+  sec
+  rts
+
+#define FRS_NFIX    0           /* the fixed rows */
+#define FRS_LD      1           /* word: the list's descriptor (lpglist.a65 LPGD_*) */
+#define FRS_EMPTY   3           /* word: the text of the row of an empty list (fr side) */
+#define FRS_FIX     5           /* word: builds the fixed rows and their records (none: a routine that returns) */
+#define FRS_FACT    7           /* word: A on fixed row A; A out: FRA_* */
+#define FRS_LACT    9           /* word: A on a row of the list (its record in fr_rec); A out: FRA_* */
+#define FRA_SHOW    0           /* the list again, as it is */
+#define FRA_FIX     1           /* ... with its fixed rows built again */
+#define FRA_LOAD    2           /* ... read again from the Link */
+
+fr_screen:
+  .as : .xl
+  stx !fr_sd
+  stz !fr_sel
+  stz !fr_rel
+  stz !fr_win
+  stz !fr_lent
+fr_sc_load:
+  .as : .xl
+  stz !fr_nreq
+  jsr fr_sc_dp
+  jsr lpg_fetch
+  bcs fr_sc_got
+  rts
+fr_sc_got:
+  .as : .xl
+  lda @LFRIEND+LFR_LREV
+  sta !fr_lrev
+  stz !fr_rel
+  stz !fr_more
+  lda !WF_ANS+WQ_A_LPG_FLAGS
+  bit #WQ_LPGF_WIN
+  beq fr_sc_nw
+  and #WQ_LPGF_MORE
+  beq fr_sc_nm
+  inc !fr_more
+fr_sc_nm:
+  .as : .xl
+  lda @LFRIEND+LFR_O_MAGIC
+  cmp #LFR_MAGIC0
+  bne fr_sc_nq
+  lda @LFRIEND+LFR_NREQ
+  sta !fr_nreq
+fr_sc_nq:
+  .as : .xl
+  lda !LPG_N                    ;   a window that emptied (the list shrank): the one before it, the bar
+  bne fr_sc_nw
+  lda !fr_win
+  beq fr_sc_nw
+  dec !fr_win
+  lda #$ff
+  sta !fr_sel
+  jmp fr_sc_load
+fr_sc_nw:
+  .as : .xl
+  lda !LPG_N
+  sta !fr_cnt
+  bne fr_sc_rows
+  jsr fr_desc0
+  ldx !fr_sd
+  rep #$20 : .al
+  lda @$c60000+FRS_EMPTY, x
+  tax
+  sep #$20 : .as
+  jsr fr_str
+  jsr fr_rowtpl_info
+  jsr fr_putrow
+  lda #$01
+fr_sc_rows:
+  .as : .xl
+  ldx !fr_sd
+  clc
+  adc @$c60000+FRS_NFIX, x
+  sta !fr_rows
+  sta !fr_nav0
+  lda !fr_more
+  beq fr_sc_nb
+  ldx #!text_fr_more
+  jsr fr_navrow
+fr_sc_nb:
+  .as : .xl
+  lda !fr_win
+  beq fr_sc_ne
+  ldx #!text_fr_first
+  jsr fr_navrow
+fr_sc_ne:
+  .as : .xl
+  ldy !LPG_TP
+  jsr lpg_bp
+  lda #$00
+  sta [longptr]
+  jsr fr_sc_dp
+  ldx !fr_sd
+  jsr (!FRS_FIX, x)
+fr_sc_show:
+  .as : .xl
+  lda !fr_sel
+  cmp !fr_rows
+  bcs fr_sc_last
+  cmp !fr_nav0
+  bcc fr_sc_sel
+  lda !fr_lent
+  beq fr_sc_sel
+fr_sc_last:
+  .as : .xl
+  lda !fr_nav0
+  dec
+  sta !fr_sel
+fr_sc_sel:
+  .as : .xl
+  stz !fr_lent
+  ldx #!fr_save
+  jsl @px4_back
+  .as : .xl
+  lda window_x
+  inc
+  inc
+  cmp #10
+  bcc fr_sc_x
+  lda #$09
+fr_sc_x:
+  .as : .xl
+  sta window_x
+  lda window_y
+  inc
+  cmp #14
+  bcc fr_sc_y
+  lda #13
+fr_sc_y:
+  .as : .xl
+  sta window_y
+  stz !fr_pick
+  lda !fr_sel
+  sta menu_presel
+  jsr fr_sc_dp
+  ldx !LPG_DP
+  lda @$c60000+LPGD_BK, x
+  pha
+  rep #$20 : .al
+  lda @$c60000+LPGD_HDR, x
+  tax
+  sep #$20 : .as
+  plb
+  jsl @ui_call_show_menu
+  jsl @fmf_env
+  .as : .xl
+  lda !fr_pick
+  bne fr_sc_pick
+  rts
+fr_sc_pick:
+  .as : .xl
+  dec
+  sta !fr_sel
+  lda !fr_rel
+  cmp #$a5
+  bne fr_sc_act
+  stz !fr_rel
+  jmp fr_sc_load
+fr_sc_act:
+  .as : .xl
+  lda !fr_sel
+  ldx !fr_sd
+  cmp @$c60000+FRS_NFIX, x
+  bcs fr_sc_list
+  jsr (!FRS_FACT, x)
+  bra fr_sc_after
+fr_sc_list:
+  .as : .xl
+  cmp !fr_nav0
+  bcs fr_sc_nav
+  inc !fr_lent
+  jsr fr_getrec
+  ldx !fr_sd
+  jsr (!FRS_LACT, x)
+fr_sc_after:
+  .as : .xl
+  cmp #FRA_LOAD
+  beq fr_sc_load
+  pha
+  lda @LFRIEND+LFR_LREV
+  cmp !fr_lrev
+  beq fr_sc_same
+  pla
+  jmp fr_sc_load
+fr_sc_same:
+  .as : .xl
+  pla
+  cmp #FRA_FIX
+  bne fr_sc_show
+  jsr fr_sc_dp
+  ldx !fr_sd
+  jsr (!FRS_FIX, x)
+  bra fr_sc_show
+fr_sc_nav:
+  .as : .xl
+  sbc !fr_nav0
+  bne fr_sc_top
+  lda !fr_more
+  beq fr_sc_top
+  inc !fr_win
+  bra fr_sc_w
+fr_sc_top:
+  .as : .xl
+  stz !fr_win
+fr_sc_w:
+  .as : .xl
+  lda @$c60000+FRS_NFIX, x
+  sta !fr_sel
+  jmp fr_sc_load
+; fr_navrow: a navigation row, label X, no description (one more row on the screen)
+fr_navrow:
+  .as : .xl
+  jsr fr_str
+  jsr fr_desc0
+  jsr fr_rowtpl_pick
+  inc !fr_rows
+  jmp fr_putrow
+; fr_lbk: A = the list's bank (LPG_DP's LPGD_BK).  Keeps X and Y.
+fr_lbk:
+  .as : .xl
+  phx
+  ldx !LPG_DP
+  lda @$c60000+LPGD_BK, x
+  plx
+  rts
+; fr_sc_dp: LPG_DP = the screen's list descriptor
+fr_sc_dp:
+  .as : .xl
+  ldx !fr_sd
+  rep #$20 : .al
+  lda @$c60000+FRS_LD, x
+  sta !LPG_DP
+  sep #$20 : .as
+  rts
+
+; fr_h_pick: every row's handler (MTYPE_FUNC_CLOSE, any DBR/DP in): fr_pick = the row + 1
+fr_h_pick:
+  php
+  sep #$20 : .as
+  lda @listsel_sel
+  inc
+  sta @fr_pick
+  plp
+  rtl
+
+fr_getrec:
+  .as : .xl
+  jsr fr_sc_dp
+  ldx !fr_sd
+  lda !fr_sel
+  sec
+  sbc @$c60000+FRS_NFIX, x
+  rep #$20 : .al
+  and #$00ff
+  sta !fr_t
+  ldx !LPG_DP
+  lda @$c60000+LPGD_REC, x
+fr_gr_m:
+  .al : .xl
+  dec !fr_t
+  bmi fr_gr_a
+  clc
+  adc @$c60000+LPGD_RSZ, x
+  bra fr_gr_m
+fr_gr_a:
+  .al : .xl
+  tay
+  sep #$20 : .as
+  jsr fr_lbk
+  sty longptr
+  sta longptr+2
+  ldy #$0000
+fr_gr_l:
+  .as : .xl
+  lda [longptr], y
+  sta !fr_rec, y
+  iny
+  cpy #FR_RECSZ
+  bcc fr_gr_l
+  ldx #$0000
+fr_gr_n:
+  .as : .xl
+  lda !fr_rec+FR_RNICK, x
+  sta !fr_nick, x
+  inx
+  cpx #25
+  bcc fr_gr_n
+  ldx #$0003
+fr_gr_i:
+  .as : .xl
+  lda !fr_rec+FR_RID, x
+  sta !fr_id, x
+  dex
+  bpl fr_gr_i
+  rts
+
+; ======================================================================
+;  Rows.
+; ======================================================================
+fr_rowtpl_info:
+  .as : .xl
+  ldx #!fr_t_info
+  bra fr_rowtpl
+fr_rowtpl_pick:
+  .as : .xl
+  ldx #!fr_t_pick
+fr_rowtpl:
+  .as : .xl
+  rep #$20 : .al
+  lda #MENU_ENTRY_SIZE-1
+  ldy #!LPG_ROWBUF
+  phb
+  mvn $7e, $c6
+  plb
+  lda print_src
+  sta !LPG_ROWBUF+1
+  lda !fr_desc
+  sta !LPG_ROWBUF+11
+  sep #$20 : .as
+  lda print_bank
+  sta !LPG_ROWBUF+3
+  lda !fr_desc+2
+  sta !LPG_ROWBUF+13
+  rts
+fr_putrow:
+  .as : .xl
+  ldx #!LPG_ROWBUF
+  ldy !LPG_TP
+  rep #$20 : .al
+  lda #MENU_ENTRY_SIZE
+  jsr lpg_put
+  sep #$20 : .as
+  rep #$20 : .al
+  lda !LPG_TP
+  clc
+  adc #MENU_ENTRY_SIZE
+  sta !LPG_TP
+  sep #$20 : .as
+  rts
+
+; fr_descl: fr_desc = label X resolved; fr_desc0: no description
+fr_descl:
+  .as : .xl
+  jsr fr_str
+  rep #$20 : .al
+  lda print_src
+  sta !fr_desc
+  sep #$20 : .as
+  lda print_bank
+  sta !fr_desc+2
+  rts
+fr_desc0:
+  .as : .xl
+  ldx #$0000
+  stx !fr_desc
+  stz !fr_desc+2
+  rts
+; fr_rdesc: fr_desc = the description of the record being composed (LPG_RP + FR_RDESC, the list's bank),
+; or none when it is empty
+fr_rdesc:
+  .as : .xl
+  lda !LPG_BUF+FR_RDESC
+  beq fr_desc0
+  rep #$20 : .al
+  lda !LPG_RP
+  clc
+  adc #FR_RDESC
+  sta !fr_desc
+  sep #$20 : .as
+  jsr fr_lbk
+  sta !fr_desc+2
+  rts
+
+fr_fix_friends:
+  .as : .xl
+  rep #$20 : .al
+  lda #!FRLIST+4
+  sta !LPG_TP
+  lda #!FR_REC
+  sta !LPG_RP
+  sep #$20 : .as
+  ldx #!mdesc_fr_add
+  jsr fr_descl
+  ldx #!text_fr_add
+  jsr fr_str
+  jsr fr_rowtpl_pick
+  jsr fr_putrow
+  ldx #!mdesc_fr_reqs
+  jsr fr_descl
+  ldx #!text_fr_reqs
+  lda !fr_nreq
+  jsr fr_vrow_n
+  ldx #!mdesc_fr_state
+  jsr fr_descl
+  lda !fr_st
+  cmp #WQ_FRST_INVISIBLE+1
+  bcc fr_fx_st
+  lda #WQ_FRST_ONLINE
+fr_fx_st:
+  .as : .xl
+  rep #$20 : .al
+  and #$00ff
+  asl
+  tax
+  lda @fr_t_st, x
+  tay
+  sep #$20 : .as
+  ldx #!text_fr_state
+  jsr fr_vrow
+  ldx #!mdesc_fr_show
+  jsr fr_descl
+  lda #WQ_FRMF_SHOWGAME
+  ldx #!text_fr_show
+  jsr fr_vrow_yn
+  ldx #!mdesc_fr_open
+  jsr fr_descl
+  lda #WQ_FRMF_REQOPEN
+  ldx #!text_fr_open
+  jsr fr_vrow_yn
+  ldx #!mdesc_fr_blocked
+  jsr fr_descl
+  ldx #!text_fr_blocked
+  jsr fr_str
+  jsr fr_rowtpl_pick
+  jmp fr_putrow
+
+; fr_vrow_yn: a row "<label X> Yes|No" by bit A of fr_mef
+fr_vrow_yn:
+  .as : .xl
+  ldy #!text_fr_yes
+  and !fr_mef
+  bne fr_vrow
+  ldy #!text_fr_no
+; fr_vrow: a row "<label X> <label Y>", composed in its record (LPG_RP, then the next record)
+fr_vrow:
+  .as : .xl
+  phy
+  jsr fr_str
+  ldx #$0000
+  jsr fr_lcat
+  jsr fr_sp
+  ply
+  phx
+  tyx
+  jsr fr_str
+  plx
+  jsr fr_lcat
+  bra fr_vrow_put
+; fr_vrow_n: a row "<label X> <A>" (A in decimal)
+fr_vrow_n:
+  .as : .xl
+  pha
+  jsr fr_str
+  ldx #$0000
+  jsr fr_lcat
+  jsr fr_sp
+  pla
+  pha
+  jsr fr_dec
+  pla
+  inc
+  bne fr_vrow_put
+  lda #$2b                  ; '+'
+  jsr fr_ch
+fr_vrow_put:
+  .as : .xl
+  stz !fr_line, x
+  ldx #!fr_line
+  ldy !LPG_RP
+  rep #$20 : .al
+  lda #FR_W+1
+  jsr lpg_put
+  sep #$20 : .as
+  ldx !LPG_RP
+  stx print_src
+  jsr fr_lbk
+  sta print_bank
+  jsr fr_rowtpl_pick
+  jsr fr_putrow
+  rep #$20 : .al
+  lda !LPG_RP
+  clc
+  adc #FR_RECSZ
+  sta !LPG_RP
+  sep #$20 : .as
+  rts
+
+fr_lcat:
+  .as : .xl
+  rep #$20 : .al
+  lda print_src
+  sta print_ptr
+  sep #$20 : .as
+  lda print_bank
+  sta print_ptr+2
+  ldy #$0000
+fr_lc_l:
+  .as : .xl
+  lda [print_ptr], y
+  cmp #$02                  ; 0 and 1 end a string
+  bcc fr_lc_o
+  jsr fr_ch
+  iny
+  bra fr_lc_l
+fr_lc_o:
+  .as : .xl
+  rts
+fr_sp:
+  .as : .xl
+  lda #$20
+fr_ch:
+  .as : .xl
+  cpx #FR_W
+  bcs fr_ch_cut
+  sta !fr_line, x
+  inx
+fr_ch_o:
+  .as : .xl
+  stz !fr_line, x
+  rts
+fr_ch_cut:
+  .as : .xl
+  lda #$7f
+  sta !fr_line+FR_W-2
+  lda #$80
+  sta !fr_line+FR_W-1
+  bra fr_ch_o
+fr_dec:
+  .as : .xl
+  ldy #$0000
+fr_dc_h:
+  .as : .xl
+  cmp #100
+  bcc fr_dc_t
+  sbc #100
+  iny
+  bra fr_dc_h
+fr_dc_t:
+  .as : .xl
+  pha
+  tya
+  beq fr_dc_t0
+  clc
+  adc #$30
+  jsr fr_ch
+fr_dc_t0:
+  .as : .xl
+  pla
+  ldy #$0000
+fr_dc_tl:
+  .as : .xl
+  cmp #10
+  bcc fr_dc_u
+  sbc #10
+  iny
+  bra fr_dc_tl
+fr_dc_u:
+  .as : .xl
+  pha
+  tya
+  bne fr_dc_tp
+  lda !fr_line-1, x         ; a zero ten after a hundred is written
+  cmp #$30
+  bcc fr_dc_u0
+  cmp #$3a
+  bcs fr_dc_u0
+  lda #$00
+fr_dc_tp:
+  .as : .xl
+  clc
+  adc #$30
+  jsr fr_ch
+fr_dc_u0:
+  .as : .xl
+  pla
+  clc
+  adc #$30
+  jmp fr_ch
+; fr_mmss: the seconds in fr_i (word) as m:ss (9:59 at the most)
+fr_mmss:
+  .as : .xl
+  lda !fr_i+1
+  bne fr_ms_big
+  lda !fr_i
+  ldy #$0000
+fr_ms_m:
+  .as : .xl
+  cmp #60
+  bcc fr_ms_s
+  sbc #60
+  iny
+  bra fr_ms_m
+fr_ms_big:
+  .as : .xl
+  lda #59
+  ldy #$0009
+fr_ms_s:
+  .as : .xl
+  cpy #$000a
+  bcc fr_ms_9
+  lda #59
+  ldy #$0009
+fr_ms_9:
+  .as : .xl
+  pha
+  tya
+  clc
+  adc #$30
+  jsr fr_ch
+  lda #$3a                  ; ':'
+  jsr fr_ch
+  pla
+  cmp #10
+  bcs fr_ms_2
+  pha
+  lda #$30
+  jsr fr_ch
+  pla
+  clc
+  adc #$30
+  jmp fr_ch
+fr_ms_2:
+  .as : .xl
+  jmp fr_dec
+
+fr_raw:
+  .as : .xl
+  sta !fr_t
+fr_rw_l:
+  .as : .xl
+  lda !fr_t
+  beq fr_rw_o
+  lda !$0000, y
+  beq fr_rw_o
+  cmp #$20                  ; what the font cannot show as one cell: '?'
+  bcc fr_rw_q
+  cmp #$f1
+  bcc fr_rw_c
+fr_rw_q:
+  .as : .xl
+  lda #$3f
+fr_rw_c:
+  .as : .xl
+  jsr fr_ch
+  iny
+  dec !fr_t
+  bra fr_rw_l
+fr_rw_o:
+  .as : .xl
+  rts
+
+fr_ent:
+  .as : .xl
+  ldy !LPG_EP
+  rep #$20 : .al
+  tya
+  clc
+  adc #WQ_FRE_NICK
+  tay
+  sep #$20 : .as
+  ldx #$0000
+  lda #24
+  jsr fr_raw
+fr_en_pad:
+  .as : .xl
+  cpx #FR_NICKW
+  bcs fr_en_st
+  jsr fr_sp
+  bra fr_en_pad
+fr_en_st:
+  .as : .xl
+  jsr fr_sp
+  jsr fr_sp
+  ldy !LPG_EP
+  lda !WQ_FRE_FLAGS, y
+  sta !fr_t+1
+  bit #WQ_FREF_REQIN
+  beq fr_en_ni
+  inc !fr_nreq
+fr_en_ni:
+  .as : .xl
+  ldy #!text_fr_invin
+  bit #WQ_FREF_INVIN
+  beq fr_en_rq
+  phx
+  rep #$20 : .al
+  lda !LPG_EP
+  clc
+  adc #WQ_FRE_NICK
+  tay
+  sep #$20 : .as
+  jsr fr_invof
+  plx
+  ldy #!text_fr_invin
+  bcs fr_en_lbl
+  ldy #!text_fr_invoth
+  bra fr_en_lbl
+fr_en_rq:
+  .as : .xl
+  ldy #!text_fr_reqin
+  bit #WQ_FREF_REQIN
+  bne fr_en_lbl
+  ldy #!text_fr_reqout
+  bit #WQ_FREF_REQOUT
+  bne fr_en_lbl
+  phx
+  ldx !LPG_DP
+  lda @$c60000+LPGD_ARG, x
+  plx
+  cmp #WQ_FR_SRC_BLOCKED
+  bne fr_en_pr
+  lda #$01
+  sta !fr_i
+  jmp fr_en_end
+fr_en_pr:
+  .as : .xl
+  ldy !LPG_EP
+  lda !WQ_FRE_PRES, y
+  and #WQ_FRP_MASK
+  cmp #WQ_FRP_AVAIL+1
+  bcc fr_en_p
+  lda #WQ_FRP_OFFLINE
+fr_en_p:
+  .as : .xl
+  sta !fr_i
+  rep #$20 : .al
+  and #$00ff
+  asl
+  phx
+  tax
+  lda @fr_t_pres, x
+  plx
+  tay
+  sep #$20 : .as
+fr_en_lbl:
+  .as : .xl
+  phx
+  tyx
+  jsr fr_str
+  plx
+  jsr fr_lcat
+  ldy !LPG_EP
+  lda !WQ_FRE_GAME, y
+  beq fr_en_end
+  lda #$3a                  ; ':'
+  jsr fr_ch
+  jsr fr_sp
+  rep #$20 : .al
+  lda !LPG_EP
+  clc
+  adc #WQ_FRE_GAME
+  tay
+  sep #$20 : .as
+  lda #28
+  jsr fr_raw
+fr_en_end:
+  .as : .xl
+  phx
+  ldx #$0000
+fr_en_cp:
+  .as : .xl
+  lda !fr_line, x
+  sta !LPG_BUF+FR_RTXT, x
+  inx
+  cpx #FR_W+1
+  bcc fr_en_cp
+  plx
+  ldx #$0000
+  ldy !LPG_EP
+fr_en_d:
+  .as : .xl
+  lda !WQ_FRE_GAME, y
+  cmp #$20
+  bcs fr_en_d1
+  cmp #$00
+  beq fr_en_d1
+  lda #$3f
+fr_en_d1:
+  .as : .xl
+  sta !LPG_BUF+FR_RDESC, x
+  iny
+  inx
+  cpx #28
+  bcc fr_en_d
+  stz !LPG_BUF+FR_RDESC, x
+  ldx #$0000
+  ldy !LPG_EP
+fr_en_n:
+  .as : .xl
+  lda !WQ_FRE_NICK, y
+  sta !LPG_BUF+FR_RNICK, x
+  iny
+  inx
+  cpx #25
+  bcc fr_en_n
+  stz !LPG_BUF+FR_RNICK+24
+  ldx #$0000
+  ldy !LPG_EP
+fr_en_i:
+  .as : .xl
+  lda !WQ_FRE_ID, y
+  sta !LPG_BUF+FR_RID, x
+  iny
+  inx
+  cpx #$0006
+  bcc fr_en_i
+  ldx #!LPG_BUF
+  ldy !LPG_RP
+  rep #$20 : .al
+  lda #FR_RECSZ
+  jsr lpg_put
+  sep #$20 : .as
+  ldx !LPG_RP
+  stx print_src
+  jsr fr_lbk
+  sta print_bank
+  jsr fr_rdesc
+  jsr fr_rowtpl_pick
+  lda !fr_t+1
+  and #WQ_FREF_INVIN|WQ_FREF_REQIN
+  bne fr_en_row
+  lda !fr_t+1
+  and #WQ_FREF_REQOUT
+  bne fr_en_grey
+  lda !fr_i
+  bne fr_en_row
+fr_en_grey:
+  .as : .xl
+  rep #$20 : .al
+  lda #!lpg_grey6-1
+  sta !LPG_ROWBUF+20
+  sep #$20 : .as
+  lda #^lpg_grey6
+  sta !LPG_ROWBUF+22
+fr_en_row:
+  .as : .xl
+  ldx #!LPG_ROWBUF
+  ldy !LPG_TP
+  rep #$20 : .al
+  lda #MENU_ENTRY_SIZE
+  jmp lpg_put
+
+; ======================================================================
+;  A on a fixed row of the friends (FRS_FACT), A = the row; A out: FRA_*
+; ======================================================================
+fr_fact_friends:
+  .as : .xl
+  cmp #$00
+  bne fr_fa_1
+  jmp fr_add
+fr_fa_1:
+  .as : .xl
+  cmp #$01
+  bne fr_fa_2
+  jmp fr_first_req
+fr_fa_2:
+  .as : .xl
+  cmp #$02
+  bne fr_fa_3
+  lda !fr_st
+  inc
+  cmp #WQ_FRST_INVISIBLE+1
+  bcc fr_fa_st
+  lda #WQ_FRST_ONLINE
+fr_fa_st:
+  .as : .xl
+  tay
+  lda #WQ_FRW_STATE
+  bra fr_fa_me
+fr_fa_3:
+  .as : .xl
+  cmp #$03
+  bne fr_fa_4
+  lda #WQ_FRMF_SHOWGAME
+  ldx #WQ_FRW_SHOWGAME
+  bra fr_fa_yn
+fr_fa_4:
+  .as : .xl
+  cmp #$04
+  bne fr_fa_5
+  lda #WQ_FRMF_REQOPEN
+  ldx #WQ_FRW_REQOPEN
+fr_fa_yn:
+  .as : .xl
+  ldy #$0001
+  and !fr_mef
+  beq fr_fa_v
+  dey
+fr_fa_v:
+  .as : .xl
+  txa
+fr_fa_me:
+  .as : .xl
+  jsr fr_me
+  lda #FRA_FIX
+  rts
+fr_fa_5:
+  .as : .xl
+  lda !fr_win
+  pha
+  lda !fr_sel
+  pha
+  rep #$20 : .al
+  lda !fr_sd
+  pha
+  sep #$20 : .as
+  ldx #!fr_s_blocked
+  jsr fr_screen
+  rep #$20 : .al
+  pla
+  sta !fr_sd
+  sep #$20 : .as
+  pla
+  sta !fr_sel
+  pla
+  sta !fr_win
+  lda #FRA_LOAD
+  rts
+
+; fr_first_req: the bar onto the first request received in the list (its rows' records)
+fr_first_req:
+  .as : .xl
+  lda #FR_NFIX
+  sta !fr_sel
+fr_fq_l:
+  .as : .xl
+  lda !fr_sel
+  sec
+  sbc #FR_NFIX
+  cmp !fr_cnt
+  bcs fr_fq_no
+  jsr fr_getrec
+  lda !fr_rec+FR_RFL
+  and #WQ_FREF_REQIN
+  bne fr_fq_o
+  inc !fr_sel
+  bra fr_fq_l
+fr_fq_no:
+  .as : .xl
+  lda #$01
+  sta !fr_sel
+fr_fq_o:
+  .as : .xl
+  lda #FRA_SHOW
+  rts
+
+fr_add:
+  .as : .xl
+  ldx #!text_fr_prompt
+  jsr fr_pre
+  lda #FR_KBDMAX
+  ldx #!FR_KBD
+  jsl @wf_kbd_far
+  .as : .xl
+  bcs fr_ad_typed
+fr_ad_none:
+  .as : .xl
+  lda #FRA_SHOW
+  rts
+fr_ad_typed:
+  .as : .xl
+  lda @FR_KBD
+  beq fr_ad_none
+  jsr rx_wipe
+  ldx #$0000
+fr_ad_cp:
+  .as : .xl
+  lda @FR_KBD, x
+  sta @WIFI_BLK+WQ_REQ_FR_NICK, x
+  beq fr_ad_req
+  inx
+  cpx #FR_KBDMAX
+  bcc fr_ad_cp
+fr_ad_req:
+  .as : .xl
+  lda #WIFI_OP_FR_FIND
+  ldy #1500
+  jsr fr_op
+  bcc fr_ad_none
+  ldx #$0003
+fr_ad_id:
+  .as : .xl
+  lda !WF_ANS+WQ_A_FR_ID, x
+  sta !fr_id, x
+  dex
+  bpl fr_ad_id
+  ldx #$0000
+fr_ad_nk:
+  .as : .xl
+  lda !WF_ANS+WQ_A_FR_NICK, x
+  sta !fr_nick, x
+  inx
+  cpx #24
+  bcc fr_ad_nk
+  stz !fr_nick+24
+  lda !WF_ANS+WQ_A_FR_REL
+  cmp #WQ_FRREL_NONE
+  bne fr_ad_r1
+  ldx #!text_fr_q_add
+  lda #WQ_FRA_ADD
+  ldy #!text_fr_sent
+  bra fr_ad_do
+fr_ad_r1:
+  .as : .xl
+  cmp #WQ_FRREL_REQIN
+  bne fr_ad_r2
+  ldx #!text_fr_q_acc
+  lda #WQ_FRA_ACCEPT
+  ldy #!text_fr_now
+  bra fr_ad_do
+fr_ad_r2:
+  .as : .xl
+  cmp #WQ_FRREL_BLOCKED
+  bne fr_ad_r3
+  ldx #!text_fr_q_unb
+  lda #WQ_FRA_UNBLOCK
+  ldy #!text_fr_unblocked
+  bra fr_ad_do
+fr_ad_r3:
+  .as : .xl
+  ldx #!text_fr_isfr
+  cmp #WQ_FRREL_FRIEND
+  beq fr_ad_say
+  ldx #!text_fr_wait
+  cmp #WQ_FRREL_REQOUT
+  beq fr_ad_say
+  ldy #WQ_FR_R_CLOSED
+  cmp #WQ_FRREL_CLOSED
+  beq fr_ad_why
+  ldy #WQ_FR_R_SELF
+  cmp #WQ_FRREL_SELF
+  beq fr_ad_why
+  ldy #WQ_RM_R_UNKNOWN
+fr_ad_why:
+  .as : .xl
+  tya
+  jsl @px4_reason
+  .as : .xl
+  lda #FRA_SHOW
+  rts
+fr_ad_say:
+  .as : .xl
+  jsr fr_pop
+  lda #FRA_SHOW
+  rts
+fr_ad_do:
+  .as : .xl
+  phy
+  pha
+  jsr fr_ask
+  pla
+  ply
+  bcs fr_ad_yes
+  lda #FRA_SHOW
+  rts
+fr_ad_yes:
+  .as : .xl
+  phy
+  jsr fr_act
+  plx
+  bcc fr_ad_back
+  jsr fr_pop
+fr_ad_back:
+  .as : .xl
+  lda #FRA_LOAD
+  rts
+
+fr_lact_friends:
+  .as : .xl
+  lda !fr_rec+FR_RFL
+  bit #WQ_FREF_INVIN
+  beq fr_la_req
+  ldy #!fr_rec+FR_RNICK
+  jsr fr_invof
+  bcc fr_la_fr
+  jsr fr_c_invite
+  cmp #$00
+  beq fr_la_none
+  pha
+  ldy #!fr_rec+FR_RNICK
+  jsr fr_still
+  pla
+  bcc fr_la_load
+  cmp #$01
+  bne fr_la_ref
+  jsr fr_accept
+  lda #FRA_LOAD
+  rts
+fr_la_ref:
+  .as : .xl
+  jsr fr_refuse
+  lda #FRA_LOAD
+  rts
+fr_la_req:
+  .as : .xl
+  bit #WQ_FREF_REQIN
+  beq fr_la_out
+  ldx #!fr_c_req
+  jsr fr_choose
+  cmp #$01
+  bne fr_la_rq2
+  lda #WQ_FRA_ACCEPT
+  ldx #!text_fr_now
+  bra fr_la_do
+fr_la_rq2:
+  .as : .xl
+  cmp #$02
+  bne fr_la_blk
+  lda #WQ_FRA_REFUSE
+  ldx #$0000
+  bra fr_la_do
+fr_la_out:
+  .as : .xl
+  bit #WQ_FREF_REQOUT
+  beq fr_la_fr
+  ldx #!fr_c_out
+  jsr fr_choose
+  cmp #$01
+  beq fr_la_cxl
+  cmp #$02
+  bne fr_la_none
+  lda #$03
+  bra fr_la_blk
+fr_la_cxl:
+  .as : .xl
+  lda #WQ_FRA_REMOVE
+  ldx #$0000
+  bra fr_la_do
+fr_la_fr:
+  .as : .xl
+  ldx #!fr_c_friend
+  jsr fr_choose
+  cmp #$01
+  bne fr_la_rem
+  jsr fr_invite
+  lda #FRA_SHOW
+  rts
+fr_la_rem:
+  .as : .xl
+  cmp #$02
+  bne fr_la_blk
+  ldx #!text_fr_q_rem
+  jsr fr_ask
+  bcc fr_la_none
+  lda #WQ_FRA_REMOVE
+  ldx #$0000
+  bra fr_la_do
+fr_la_blk:
+  .as : .xl
+  cmp #$03
+  bne fr_la_none
+  ldx #!text_fr_q_blk
+  jsr fr_ask
+  bcc fr_la_none
+  lda #WQ_FRA_BLOCK
+  ldx #$0000
+fr_la_do:
+  .as : .xl
+  phx
+  jsr fr_act
+  plx
+  bcc fr_la_load
+  cpx #$0000
+  beq fr_la_load
+  jsr fr_pop
+fr_la_load:
+  .as : .xl
+  lda #FRA_LOAD
+  rts
+fr_la_none:
+  .as : .xl
+  lda #FRA_SHOW
+  rts
+
+; the blocked players' rows (fr_s_blocked FRS_LACT): unblock
+fr_lact_blocked:
+  .as : .xl
+  ldx #!text_fr_q_unb2
+  jsr fr_ask
+  bcc fr_la_none
+  lda #WQ_FRA_UNBLOCK
+  ldx #!text_fr_unblocked
+  bra fr_la_do
+
+; fr_fix_none: a screen with no fixed rows (its list from FRLIST+4)
+fr_fix_none:
+  .as : .xl
+  rts
+fr_fact_none:
+  .as : .xl
+  lda #FRA_SHOW
+  rts
+
+fr_choose:
+  .as : .xl
+  lda @$c60000, x
+  sta !fr_t+1
+  inx
+  stx !fr_i
+  jsr fr_desc0
+  jsr fr_ch_init
+fr_ch_r:
+  .as : .xl
+  lda !fr_t+1
+  beq fr_ch_show
+  ldx !fr_i
+  rep #$20 : .al
+  lda @$c60000, x
+  inx
+  inx
+  stx !fr_i
+  tax
+  sep #$20 : .as
+  jsr fr_str
+  jsr fr_ch_add
+  dec !fr_t+1
+  bra fr_ch_r
+; fr_ch_show: the choice fr_ch_init / fr_ch_add made, one step in from the list.  A = the row picked
+; (1..), 0 = B.
+fr_ch_show:
+  .as : .xl
+  jsr fr_ch_end
+  ldx #!fr_save
+  jsl @px4_back
+  .as : .xl
+  lda window_x
+  clc
+  adc #$04
+  sta window_x
+  lda window_y
+  inc
+  inc
+  sta window_y
+; fr_ch_go: the same with the window's place the caller's
+fr_ch_go:
+  .as : .xl
+  stz !fr_pick
+  lda #$7e
+  pha
+  plb
+  ldx #!fr_sub
+  jsl @ui_call_show_menu
+  jsl @fmf_env
+  .as : .xl
+  lda !fr_pick
+  rts
+; fr_ch_end: the choice's table ended
+fr_ch_end:
+  .as : .xl
+  ldy !LPG_TP
+  lda #$00
+  sta !$0000, y
+  rts
+; fr_ch_init: an empty choice (fr_sub, 4 rows at the most), titled with the nickname in fr_nick
+fr_ch_init:
+  .as : .xl
+  lda #$01
+  sta !fr_sub
+  ldx #!fr_nick
+  stx !fr_sub+1
+  lda #$7e
+  sta !fr_sub+3
+  ldy #!fr_sub+4
+  sty !LPG_TP
+  rts
+; fr_ch_add: a row of the choice, its text print_src / print_bank, its description fr_desc; fr_ch_put:
+; LPG_ROWBUF as the next row at $7E:LPG_TP
+fr_ch_add:
+  .as : .xl
+  jsr fr_rowtpl_pick
+fr_ch_put:
+  .as : .xl
+  ldy !LPG_TP
+  ldx #$0000
+fr_ch_c:
+  .as : .xl
+  lda !LPG_ROWBUF, x
+  sta !$0000, y
+  iny
+  inx
+  cpx #MENU_ENTRY_SIZE
+  bcc fr_ch_c
+  sty !LPG_TP
+  rts
+
+; ======================================================================
+;  Invitations.
+; ======================================================================
+fr_invite:
+  .as : .xl
+  lda #$a5
+  sta !fr_lpinv
+  ldx #!fr_save
+  jsl @px4_back
+  .as : .xl
+  jsl @lpgx_open
+  jsl @fmf_env
+  .as : .xl
+  stz !fr_lpinv
+  lda #LFR_SCR_FRIENDS
+  sta @LFRIEND+LFR_SCREEN
+  rts
+
+fr_lp_pick:
+  .as : .xl
+  lda !fr_lpinv
+  cmp #$a5
+  beq fr_lpp_inv
+  clc
+  rts
+fr_lpp_inv:
+  .as : .xl
+  lda #LR_HC2_FRIENDS
+  sta !fr_rcap
+  lda #RM_INV_HOST
+  sta !RM_INV
+  lda #WQ_RM_KIND_LINKPLAY
+  sta !RM_INVK
+  ldx #$0003
+fr_lpp_id:
+  .as : .xl
+  lda !fr_id, x
+  sta !RM_INVID, x
+  dex
+  bpl fr_lpp_id
+  lda #WQ_GBL_MODE_RHOST
+  jsr fr_room
+  sec
+  rts
+
+fr_room:
+  .as : .xl
+  pha
+  lda @LROOM+LR_HCAPS2
+  and !fr_rcap
+  bne fr_rm_go
+  pla
+  lda #WQ_RM_R_OLDLINK
+  jsl @px4_reason
+  .as : .xl
+  bra fr_rm_o
+fr_rm_go:
+  .as : .xl
+  ldx #!fr_rsave
+  jsl @px4_keep
+  .as : .xl
+  lda !RN_GOT
+  sta !fr_rkeep
+  lda !RN_S
+  sta !fr_rkeep+1
+  lda !RM_BYCRC
+  sta !fr_rkeep+2
+  stz !RM_PICK              ; a room of two: never the lobby an older pick of "for up to S" asked for
+  ldx #$0006
+fr_rm_c:
+  .as : .xl
+  stz !RM_CODE, x
+  dex
+  bpl fr_rm_c
+  lda #$01
+  sta !RM_BYCRC
+  ldx #!rm_k_lp
+  lda !RM_INVK
+  cmp #WQ_RM_KIND_LINKPLAY
+  beq fr_rm_k
+  ldx #!rm_k_gbg
+fr_rm_k:
+  .as : .xl
+  jsl @rm4_kind
+  .as : .xl
+  pla
+  jsl @rm4_set
+  .as : .xl
+  bcc fr_rm_end
+  jsl @rm4_lobby
+  .as : .xl
+fr_rm_end:
+  .as : .xl
+  lda !fr_rkeep
+  sta !RN_GOT
+  lda !fr_rkeep+1
+  sta !RN_S
+  lda !fr_rkeep+2
+  sta !RM_BYCRC
+  ldx #!fr_rsave
+  jsl @px4_back
+  .as : .xl
+fr_rm_o:
+  .as : .xl
+  stz !RM_INV
+  rts
+
+; fr_accept: the invitation LFRIEND holds (fr_take's copy): ROOM_SET RJOIN with its id, kind and CRC32
+fr_accept:
+  .as : .xl
+  lda #LR_HC2_FRIENDS|LR_HC2_MATCH
+  sta !fr_rcap
+  lda #RM_INV_ACCEPT
+  sta !RM_INV
+  lda !fr_cpa+LFR_INV_KIND
+  sta !RM_INVK
+  ldx #$0003
+fr_acc_id:
+  .as : .xl
+  lda !fr_cpa+LFR_INV_ID, x
+  sta !RM_INVID, x
+  dex
+  bpl fr_acc_id
+  ldx #$0007
+fr_acc_crc:
+  .as : .xl
+  lda !fr_cpa+LFR_INV_CRC, x
+  sta !RM_CRC, x
+  dex
+  bpl fr_acc_crc
+  stz !RM_CRC+8
+  lda #WQ_GBL_MODE_RJOIN
+  jmp fr_room
+
+; fr_refuse: op 42 INV_REFUSE of the invitation fr_take copied
+fr_refuse:
+  .as : .xl
+  ldx #$0003
+fr_rf_id:
+  .as : .xl
+  lda !fr_cpa+LFR_INV_ID, x
+  sta !fr_id, x
+  dex
+  bpl fr_rf_id
+  lda #WQ_FRA_INV_REFUSE
+  jmp fr_act
+
+fr_take:
+  .as : .xl
+  phx
+  phy
+  lda #$08
+  sta !fr_n
+fr_tk_l:
+  .as : .xl
+  jsr fr_copy
+  bcs fr_tk_v
+  dec !fr_n
+  bne fr_tk_l
+  bra fr_tk_no
+fr_tk_v:
+  .as : .xl
+  jsr fr_valid
+  bcc fr_tk_no
+  lda !fr_cpa+LFR_INV
+  cmp #LFR_INV_PENDING
+  bne fr_tk_no
+  ply
+  plx
+  sec
+  rts
+fr_tk_no:
+  .as : .xl
+  ply
+  plx
+  clc
+  rts
+
+fr_invof:
+  .as : .xl
+  jsr fr_take
+  bcc fr_iof_no
+  ldx #$0000
+fr_iof_l:
+  .as : .xl
+  lda @LFRIEND+LFR_INV_NICK, x
+  cmp !$0000, y
+  bne fr_iof_no
+  cmp @LFRIEND+LFR_INV_NICK, x
+  bne fr_iof_no
+  cmp #$00
+  beq fr_iof_y
+  iny
+  inx
+  cpx #24
+  bcc fr_iof_l
+fr_iof_y:
+  .as : .xl
+  sec
+  rts
+fr_iof_no:
+  .as : .xl
+  clc
+  rts
+
+; fr_still: fr_invof, or "this invitation is no longer valid" (carry CLEAR)
+fr_still:
+  .as : .xl
+  jsr fr_invof
+  bcs fr_st_o
+  lda #WQ_RM_R_INVGONE
+  jsl @px4_reason
+  .as : .xl
+  clc
+fr_st_o:
+  .as : .xl
+  rts
+
+fr_c_invite:
+  .as : .xl
+  lda #$01
+  sta menu_presel
+  ldx #!fr_c_inv
+  jmp fr_choose
+
+; fr_copy: LFRIEND +0..+23 into fr_cpb, then carry SET = the same as fr_cpa (the copy before), which
+; takes it either way
+fr_copy:
+  .as : .xl
+  ldx #$0017
+fr_cp_l:
+  .as : .xl
+  lda @LFRIEND, x
+  sta !fr_cpb, x
+  dex
+  bpl fr_cp_l
+  ldx #$0017
+  sec
+fr_cp_c:
+  .as : .xl
+  lda !fr_cpb, x
+  cmp !fr_cpa, x
+  beq fr_cp_n
+  clc
+fr_cp_n:
+  .as : .xl
+  sta !fr_cpa, x
+  dex
+  bpl fr_cp_c
+  rts
+
+fr_valid:
+  .as : .xl
+  lda !fr_cpa+LFR_O_MAGIC
+  cmp #LFR_MAGIC0
+  bne fr_vl_no
+  lda !fr_cpa+LFR_O_MAGIC+1
+  cmp #LFR_MAGIC1
+  bne fr_vl_no
+  lda !fr_cpa+LFR_O_VERSION
+  cmp #LFRIEND_VERSION
+  bne fr_vl_no
+  rep #$20 : .al
+  lda @NETBLK+NB_HOST_MAGIC
+  cmp #$5348
+  sep #$20 : .as
+  bne fr_vl_no
+  lda @LROOM+LR_HCAPS2
+  and #LR_HC2_FRIENDS|LR_HC2_MATCH
+  beq fr_vl_no
+  lda @NETBLK+NB_H_CAPS3
+  and #NB_CAP3_FRIENDS|NB_CAP3_MATCH
+  beq fr_vl_no
+  sec
+  rts
+fr_vl_no:
+  .as : .xl
+  clc
+  rts
+
+fr_quiet:
+  .as : .xl
+  lda !fr_cpa+LFR_FLAGS
+  and #LFR_F_QUIET
+  bne fr_qt_y
+  phx
+  phy
+  jsl @lock_validf
+  ply
+  plx
+  rts
+fr_qt_y:
+  .as : .xl
+  sec
+  rts
+
+fr_idle:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  jsr fr_copy
+  bcc fr_id_out
+  lda !fr_cpa+LFR_GEN
+  sta !FR_GSEEN
+  stz !FR_NIMODE
+  jsr fr_valid
+  bcc fr_id_out
+  jsr fr_quiet
+  bcs fr_id_out
+  lda !fr_cpa+LFR_NREQ
+  beq fr_id_rlow
+  lda #$02
+  sta !FR_NIMODE
+fr_id_rlow:
+  .as : .xl
+  lda !fr_cpa+LFR_NREQ
+  cmp @LFRIEND+LFR_SEEN_NREQ
+  beq fr_id_inv
+  sta @LFRIEND+LFR_SEEN_NREQ
+  bcc fr_id_inv             ; fewer: only taken down
+  jsr fr_sound
+fr_id_inv:
+  .as : .xl
+  lda !fr_cpa+LFR_INV
+  cmp #LFR_INV_PENDING
+  bne fr_id_out
+  lda #$01
+  sta !FR_NIMODE
+  rep #$20 : .al
+  lda !fr_cpa+LFR_INV_ID
+  cmp @LFRIEND+LFR_SEEN_INV
+  bne fr_id_new
+  lda !fr_cpa+LFR_INV_ID+2
+  cmp @LFRIEND+LFR_SEEN_INV+2
+  beq fr_id_o16
+fr_id_new:
+  .al : .xl
+  lda !fr_cpa+LFR_INV_ID
+  sta @LFRIEND+LFR_SEEN_INV
+  lda !fr_cpa+LFR_INV_ID+2
+  sta @LFRIEND+LFR_SEEN_INV+2
+  sep #$20 : .as
+  jsr fr_sound
+fr_id_o16:
+  .al : .xl
+  sep #$20 : .as
+fr_id_out:
+  .as : .xl
+  pld
+  plb
+  plp
+  rtl
+
+; fr_sound: the menu's confirm blip (sfx.a65's numbering), the invitation's and the requests' sound
+fr_sound:
+  .as : .xl
+  lda #$02
+  sta @SFX_MAILBOX
+  rts
+
+fr_mm_inv:
+  .as : .xl
+  phy
+  rep #$20 : .al
+  lda print_ptr
+  pha
+  sep #$20 : .as
+  lda print_ptr+2
+  pha
+  phx
+  jsr fr_take
+  bcc fr_mi_no
+  jsr fr_quiet
+  bcs fr_mi_no
+  ldx #$0003                ; the invitation this row is about: A accepts that one only
+fr_mi_id:
+  .as : .xl
+  lda !fr_cpa+LFR_INV_ID, x
+  sta !fr_invid, x
+  dex
+  bpl fr_mi_id
+  ldx #!text_fr_inv_of
+  lda !fr_cpa+LFR_INV_ORIGIN
+  cmp #LFR_ORG_PUBLIC
+  bne fr_mi_lbl
+  ldx #!text_fr_chal_of
+fr_mi_lbl:
+  .as : .xl
+  jsr fr_str
+  ldx #$0000
+  jsr fr_lcat
+  jsr fr_sp
+  phx
+  ldx #LFR_HOST_LEN-LFR_INV_NICK-1
+fr_mi_cpy:
+  .as : .xl
+  lda @LFRIEND+LFR_INV_NICK, x
+  sta !fr_rec, x
+  dex
+  bpl fr_mi_cpy
+  plx
+  ldy #!fr_rec
+  lda #24
+  jsr fr_raw
+  lda #$3a                  ; ':'
+  jsr fr_ch
+  jsr fr_sp
+  ldy #!fr_rec+LFR_INV_GAME-LFR_INV_NICK
+fr_mi_g:
+  .as : .xl
+  cpx #FR_MMW
+  bcc fr_mi_g1
+  lda !$0000, y
+  beq fr_mi_ge
+  lda #$7f
+  sta !fr_line+FR_MMW-2
+  lda #$80
+  sta !fr_line+FR_MMW-1
+  bra fr_mi_ge
+fr_mi_g1:
+  .as : .xl
+  lda !$0000, y
+  beq fr_mi_ge
+  cmp #$20
+  bcc fr_mi_gq
+  cmp #$7f
+  bcc fr_mi_gc
+fr_mi_gq:
+  .as : .xl
+  lda #$3f
+fr_mi_gc:
+  .as : .xl
+  jsr fr_ch
+  iny
+  bra fr_mi_g
+fr_mi_ge:
+  .as : .xl
+  ldx #$0000
+fr_mi_cp:
+  .as : .xl
+  lda !fr_line, x
+  sta !mm_inv, x
+  beq fr_mi_row
+  inx
+  cpx #FR_MMW
+  bcc fr_mi_cp
+  stz !mm_inv, x
+fr_mi_row:
+  .as : .xl
+  plx
+  phx
+  rep #$20 : .al
+  txa
+  clc
+  adc #!mm_tab
+  tay
+  lda #MENU_ENTRY_SIZE-1
+  ldx #!fr_t_mminv
+  phb
+  mvn $7e, $c6
+  plb
+  pla
+  clc
+  adc #MENU_ENTRY_SIZE
+  tax
+  sep #$20 : .as
+  bra fr_mi_o
+fr_mi_no:
+  .as : .xl
+  plx
+fr_mi_o:
+  .as : .xl
+  pla
+  sta print_ptr+2
+  rep #$20 : .al
+  pla
+  sta print_ptr
+  sep #$20 : .as
+  ply
+  rtl
+
+fr_mm_row:
+  .as : .xl
+  rep #$20 : .al
+  lda @LROOM+LR_MAGIC
+  cmp #$524c
+  sep #$20 : .as
+  beq fr_mr_go
+  rtl
+fr_mr_go:
+  .as : .xl
+  phy
+  rep #$20 : .al
+  phx                       ; the row's offset in mm_tab
+  txa
+  clc
+  adc #!mm_tab
+  sta !fr_i
+  tay
+  lda #MENU_ENTRY_SIZE-1
+  ldx #!fr_t_mmrow
+  phb
+  mvn $7e, $c6
+  plb
+  sep #$20 : .as
+  ldx #!mtext_fr_row
+  ldy #$0001
+  jsr fr_rowstr
+  ldx #!mdesc_fr_row
+  ldy #$000b
+  jsr fr_rowstr
+  rep #$20 : .al
+  pla
+  clc
+  adc #MENU_ENTRY_SIZE
+  tax
+  sep #$20 : .as
+  ply
+  rtl
+
+; fr_rowstr: label X resolved, into the row at fr_i + Y (word and bank)
+fr_rowstr:
+  .as : .xl
+  phy
+  jsr fr_str
+  rep #$20 : .al
+  pla
+  clc
+  adc !fr_i
+  tax
+  lda print_src
+  sta !$0000, x
+  sep #$20 : .as
+  lda print_bank
+  sta !$0002, x
+  rts
+
+fr_inv_open:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  ldx #!fr_save
+  jsl @px4_keep
+  .as : .xl
+  jsl @ui_call_coversync
+  jsl @fmf_env
+  .as : .xl
+  jsr fr_take
+  bcc fr_io_gone
+  jsr fr_io_same
+  bcs fr_io_go
+fr_io_gone:
+  .as : .xl
+  lda #WQ_RM_R_INVGONE
+  jsl @px4_reason
+  .as : .xl
+  bra fr_io_out
+fr_io_go:
+  .as : .xl
+  ldx #$0000
+fr_io_t:
+  .as : .xl
+  lda !mm_inv, x
+  sta !fr_nick, x
+  inx
+  cpx #24
+  bcc fr_io_t
+  stz !fr_nick+24
+  jsr fr_c_invite
+  cmp #$00
+  beq fr_io_out
+  pha
+  jsr fr_take
+  pla
+  bcc fr_io_gone
+  pha
+  jsr fr_io_same
+  pla
+  bcc fr_io_gone
+  cmp #$01
+  bne fr_io_ref
+  jsr fr_accept
+  bra fr_io_out
+fr_io_ref:
+  .as : .xl
+  jsr fr_refuse
+fr_io_out:
+  .as : .xl
+  ldx #!fr_save
+  jsl @px4_back
+  .as : .xl
+  pld
+  plb
+  plp
+  rtl
+
+; fr_io_same: carry SET = fr_cpa's invitation is the one the main menu's row shows (fr_invid)
+fr_io_same:
+  .as : .xl
+  ldx #$0003
+fr_is_l:
+  .as : .xl
+  lda !fr_cpa+LFR_INV_ID, x
+  cmp !fr_invid, x
+  bne fr_is_no
+  dex
+  bpl fr_is_l
+  sec
+  rts
+fr_is_no:
+  .as : .xl
+  clc
+  rts
+
+; ======================================================================
+;  The room's window (room.a65 rm_draw, bank $C4) for a room with no code.
+; ======================================================================
+fr_rm_l0:
+  .as : .xl
+  jsr fr_rm_inv
+  bcs fr_l0_w
+  lda !RM_COPY+LR_FLAGS
+  and #LR_F_PUBLIC
+  beq fr_l0_b
+  lda !RM_COPY+LR_STATE
+  cmp #WQ_GBL_ST_WAIT
+  bne fr_l0_b
+  ldx #!text_mp_o_wait
+  jsr fr_str
+  ldx #$0000
+  jsr fr_lcat
+  bra fr_l0_cp0
+fr_l0_b:
+  .as : .xl
+  lda #$00
+  jsl @rm4_blank
+  .as : .xl
+  rtl
+fr_l0_w:
+  .as : .xl
+  ldx #!text_fr_waitfor
+  jsr fr_str
+  ldx #$0000
+  jsr fr_lcat
+  jsr fr_sp
+  ldy #!RM_COPY+LR_PEER
+  lda #20
+  jsr fr_raw
+  jsr fr_sp
+  lda #$28                  ; '('
+  jsr fr_ch
+  rep #$20 : .al
+  lda !RM_EXP
+  sta !fr_i
+  sep #$20 : .as
+  jsr fr_mmss
+  lda #$29                  ; ')'
+  jsr fr_ch
+fr_l0_cp0:
+  .as : .xl
+  ldx #$0000
+fr_l0_cp:
+  .as : .xl
+  lda !fr_line, x
+  sta !RM_LINE, x
+  beq fr_l0_put
+  inx
+  bra fr_l0_cp
+fr_l0_put:
+  .as : .xl
+  lda #$02
+  sta !LK_PAL
+  lda #$00
+  jsl @rm4_put
+  .as : .xl
+  rtl
+fr_rm_l3:
+  .as : .xl
+  jsr fr_rm_inv
+  bcs fr_l3_o
+  lda !RM_COPY+LR_PEER
+  clc
+fr_l3_o:
+  .as : .xl
+  rtl
+; fr_rm_inv: carry SET = the room is an invitation still waiting for its answer
+fr_rm_inv:
+  .as : .xl
+  lda !RM_COPY+LR_FLAGS
+  and #LR_F_INVITE
+  beq fr_ri_no
+  lda !RM_COPY+LR_STATE
+  cmp #WQ_GBL_ST_WAIT
+  bne fr_ri_no
+  sec
+  rts
+fr_ri_no:
+  .as : .xl
+  clc
+  rts
+
+fr_rstr:
+  .as : .xl
+  ldx #$0000
+fr_rs_l:
+  .as : .xl
+  pha
+  lda @fr_t_rsn, x
+  beq fr_rs_no
+  cmp $01, s
+  beq fr_rs_hit
+  pla
+  inx
+  inx
+  inx
+  bra fr_rs_l
+fr_rs_hit:
+  .as : .xl
+  rep #$20 : .al
+  lda @fr_t_rsn+1, x
+  tax
+  sep #$20 : .as
+  jsr fr_str
+  pla
+  sec
+  rtl
+fr_rs_no:
+  .as : .xl
+  pla
+  clc
+  rtl
+
+; ======================================================================
+;  The data
+fr_s_friends:
+ .byt  FR_NFIX
+ .word !fr_d_friends, !text_fr_empty, !fr_fix_friends, !fr_fact_friends, !fr_lact_friends
+fr_s_blocked:
+ .byt  0
+ .word !fr_d_blocked, !text_fr_bempty, !fr_fix_none, !fr_fact_none, !fr_lact_blocked
+; their lists (lpglist.a65 LPGD_*): op 40, 'A', the source in the request's +4, FRLIST's rows after the
+; fixed ones
+fr_d_friends:
+ .byt  WIFI_OP_FR_LIST, WQ_A_FR_MAGIC_V, WQ_FRL_WIN_N, LPGF_EMPTY, FR_BK, WQ_FR_SRC_FRIENDS
+ .word !FRLIST, !FRLIST+4+FR_NFIX*MENU_ENTRY_SIZE, !FR_REC+FR_NFIX*FR_RECSZ, FR_RECSZ, !fr_ent, !fr_t_title
+fr_d_blocked:
+ .byt  WIFI_OP_FR_LIST, WQ_A_FR_MAGIC_V, WQ_FRL_WIN_N, LPGF_EMPTY, FR_BK, WQ_FR_SRC_BLOCKED
+ .word !FRLIST, !FRLIST+4, !FR_REC, FR_RECSZ, !fr_ent, !fr_t_btitle
+; the lists' titles (LPGD_TTL)
+fr_t_title:
+  .as : .xl
+  ldx #!text_fr_title
+  jmp fr_str
+fr_t_btitle:
+  .as : .xl
+  ldx #!text_fr_btitle
+  jmp fr_str
+
+; the choices (fr_choose): a count, then the rows' labels
+fr_c_friend:
+ .byt  3
+ .word !text_fr_a_inv, !text_fr_a_rem, !text_fr_a_blk
+fr_c_req:
+ .byt  3
+ .word !text_fr_a_acc, !text_fr_a_ref, !text_fr_a_blk
+fr_c_out:
+ .byt  2
+ .word !text_fr_a_cxl, !text_fr_a_blk
+fr_c_inv:
+ .byt  2
+ .word !text_fr_a_acc, !text_fr_a_ref
+
+; the presence's texts (WQ_FRP_*) and my status's (WQ_FRST_*)
+fr_t_pres:
+ .word !text_fr_p0, !text_fr_p1, !text_fr_p2, !text_fr_p3, !text_fr_p4, !text_fr_p5
+fr_t_st:
+ .word !text_fr_st0, !text_fr_st1, !text_fr_st2
+
+; the reasons with a text here (fr_rstr): the number, its label; 0 ends it
+fr_t_rsn:
+ .byt  WQ_RM_R_INVNOROM : .word !text_fr_r38
+ .byt  WQ_RM_R_INVREFUSED : .word !text_fr_r39
+ .byt  WQ_RM_R_INVUNAVAIL : .word !text_fr_r40
+ .byt  WQ_RM_R_INVEXPIRED : .word !text_fr_r41
+ .byt  WQ_RM_R_INVGONE : .word !text_fr_r51
+ .byt  WQ_RM_R_INVEXISTS : .word !text_fr_r52
+ .byt  WQ_RM_R_PUBCLOSED : .word !text_mp_r47
+ .byt  WQ_RM_R_NOCOMMON : .word !text_mp_r48
+ .byt  WQ_RM_R_CONSENT : .word !text_mp_r49
+ .byt  WQ_RM_R_RELAYREQ : .word !text_mp_r50
+ .byt  WQ_RM_R_INVISIBLE : .word !text_mp_r53
+ .byt  WQ_RM_R_PEERSKIP : .word !text_mp_r54
+ .byt  WQ_FR_R_NICKPEND : .word !text_fr_r64
+ .byt  WQ_FR_R_NOTFOUND : .word !text_fr_r65
+ .byt  WQ_FR_R_FULL : .word !text_fr_r66
+ .byt  WQ_FR_R_CLOSED : .word !text_fr_r67
+ .byt  WQ_FR_R_TOOMANY : .word !text_fr_r68
+ .byt  WQ_FR_R_SELF : .word !text_fr_r69
+ .byt  WQ_FR_R_ALREADY : .word !text_fr_r70
+ .byt  WQ_FR_R_GONE : .word !text_fr_r71
+ .byt  0
+
+; the rows' templates: A picks it (MTYPE_FUNC_CLOSE), or an inert one; their texts fr_rowtpl's
+fr_t_pick:
+ .byt  MTYPE_FUNC_CLOSE
+ .word 0
+ .byt  0
+ .word !fr_h_pick-1
+ .byt  ^fr_h_pick
+ .byt  0
+ .byt  0,0,0
+ .word 0
+ .byt  0
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+fr_t_info:
+ .byt  MTYPE_INFO
+ .word 0
+ .byt  0
+ .word 0
+ .byt  0
+ .byt  0
+ .byt  0,0,0
+ .word 0
+ .byt  0
+ .byt  0,0,0
+ .byt  0,0,0
+ .word !(lpg_grey6-1)
+ .byt  ^(lpg_grey6-1)
+; the main menu's rows: Friends (its texts written by fr_mm_row) and the invitation (mm_inv, its
+; description the game's name in LFRIEND)
+fr_t_mmrow:
+ .byt  MTYPE_FUNC
+ .word 0
+ .byt  0
+ .word !fr_mm_gate-1
+ .byt  ^fr_mm_gate
+ .byt  0
+ .byt  0,0,0
+ .word 0
+ .byt  0
+ .byt  0,0,0
+ .byt  0,0,0
+ .word !(fr_grey-1)
+ .byt  ^(fr_grey-1)
+fr_t_mminv:
+ .byt  MTYPE_FUNC_CLOSE
+ .word !mm_inv
+ .byt  ^mm_inv
+ .word !fr_inv_gate-1
+ .byt  ^fr_inv_gate
+ .byt  0
+ .byt  0,0,0
+ .word !LFRIEND+LFR_INV_GAME
+ .byt  ^LFRIEND
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0

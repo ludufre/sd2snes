@@ -375,7 +375,7 @@ mpp_out:
   rtl
 
 ; msel_nosel: menu_desc_redraw (menu.a65), Up / Down just moved the bar: past the rows it does not
-; stop on (link.a65 msel_nosel_c4).  .as, any DB / DP; A X Y lost.
+; stop on (c5code.a65 msel_nosel_c4).  .as, any DB / DP; A X Y lost.
 msel_nosel:
   .as
   jsr gira_gate
@@ -496,6 +496,12 @@ lkn_no:
   plp
   clc
   rts
+
+; lock_validf (jsl, friends.a65 fr_quiet): lock_valid, carry SET = the lock has a code.  A X Y lost.
+lock_validf:
+  .as : .xl
+  jsr lock_valid
+  rtl
 
 ; lock_valid: carry set = CFG_LOCK_CODE is a real code: 4 to 10 buttons 1..12 (a 0 nibble
 ; ends it), Y = its length.  lock.a65 lk_valid is the same, near there.  .as/.xl, A X lost.
@@ -638,6 +644,8 @@ lke_no:
 lock_targets:
   .word !menu_enttab_cfg : .byt ^menu_enttab_cfg              ; Settings
   .word !link_mm_gate-1 : .byt ^link_mm_gate                  ; the main menu's Link
+  .word !fr_mm_gate-1 : .byt ^fr_mm_gate                      ; the main menu's Friends (friendsres.a65)
+  .word !fr_inv_gate-1 : .byt ^fr_inv_gate                    ; ... the main menu's invitation row
   .word !kv_language : .byt ^kv_language                      ; the main menu's Language
   .word !kv_patch_hdrmode : .byt ^kv_patch_hdrmode            ; a patch's header mode
   .word !patch_create_rom-1 : .byt ^patch_create_rom        ; a patched ROM to the card

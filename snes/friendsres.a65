@@ -1,0 +1,119 @@
+; ======================================================================
+;  The friends' resident pieces.
+.link page $c0
+#include "memmap.i65"
+.link page $c0
+
+; fr_nicon (jsl, printtime, every frame): FR_NIBUF from FR_NIMODE (memmap.i65 FR_*).  Any widths in, kept; A X lost.
+fr_nicon:
+  php
+  rep #$30 : .al : .xl
+  lda @FR_NIMODE
+  and #$00ff
+  cmp #$0003
+  bcc fni_m
+  lda #$0000
+fni_m:
+  .al : .xl
+  asl
+  tax
+  sep #$20 : .as
+  cmp #$02
+  bne fni_g
+  lda @FR_BLINK
+  inc
+  sta @FR_BLINK
+  and #$20
+  beq fni_g
+  ldx #$0006
+fni_g:
+  .as : .xl
+  lda @fr_nitab, x
+  sta @FR_NIBUF
+  lda @fr_nitab+1, x
+  sta @FR_NIBUF+1
+  lda #$20
+  sta @FR_NIBUF+3
+  sta @FR_NIBUF+4
+  lda #$00
+  sta @FR_NIBUF+2
+  sta @FR_NIBUF+5
+  plp
+  rtl
+fr_nitab .byt 12, 13, 164, 165, 14, 15, $20, $20
+
+fr_polf:
+  .as
+  lda #LPOL_F_FRIENDS/256
+; fr_polb (jsl): the same for the bits A of the features' high byte (match.a65: LPOL_F_MATCH)
+fr_polb:
+  .as
+  pha
+  jsr lpol_ok
+  pla
+  bcc fpf_o
+  and @LPOLICY_FEATURES+1
+  cmp #$01
+fpf_o:
+  .as
+  rtl
+
+fr_grey:
+  .as
+  lda @LROOM+LR_HCAPS2
+  and #LR_HC2_FRIENDS
+  beq fgr_y
+  lda @NETBLK+NB_H_CAPS3
+  and #NB_CAP3_FRIENDS
+  beq fgr_y
+  lda @LROOM+LR_FLAGS
+  and #LR_F_PAIRED
+  beq fgr_y
+  jsl @fr_polf
+  rtl
+fgr_y:
+  .as
+  sec
+  rtl
+
+; fr_mm_gate: the main menu's Friends row (show_menu MTYPE_FUNC, any DBR/DP in, rtl out), in the
+; parental lock's list (fmres.a65 lock_targets).
+fr_mm_gate:
+  jsl @fr_banks
+  bcc fmg_o
+  jmp @fr_open
+fmg_o:
+  rtl
+fr_inv_gate:
+  jsl @fr_banks
+  bcc fmg_o
+  jmp @fr_inv_open
+
+fr_idle_gate:
+  php
+  sep #$20 : .as
+  lda @mm_loff
+  cmp #$a5
+  beq fig_l
+  jsl @fq_banks
+  bcc fig_l
+  jsl @mm_lockq
+fig_l:
+  .as
+  lda @LFRIEND+LFR_GEN
+  cmp @FR_GSEEN
+  beq fig_o
+  jsl @fq_banks
+  bcc fig_o
+  jsl @fr_idle
+fig_o:
+  plp
+  rtl
+
+; fr_banks: carry SET = banks $C3..$C6 are the menu's (staged again when they were not)
+fr_banks:
+  jsl @fm_bank_ok
+  bcc fbk_o
+  jsl @c4_bank_okf
+fbk_o:
+  rtl

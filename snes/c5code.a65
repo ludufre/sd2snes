@@ -12,6 +12,7 @@
 #include "memmap.i65"
 ; memmap.i65 re-asserts '.link page $c0' on include; re-declare $c5 AFTER it.
 .link page $c5
+#define LK_DIR      C4_SCR+42
 
 ; lat1_c5 (media_lat1, pcmplay.a65): A = a tag's byte, $7F or above, read as Latin-1 -> A = the
 ; glyph the font has for it: its own (the accents of ACCENTS), else a look-alike (the letter
@@ -68,3 +69,115 @@ lat1_tbl:
   .byt  68, 155, 234, 149, 150, 151, 240, 120,  79, 235, 152,  85, 157,  89,  80, 238   ; U+00D0
   .byt 131, 130, 132, 133, 236,  97,  97, 141, 224, 134, 135, 228, 230, 136, 226, 227   ; U+00E0
   .byt 100, 154, 231, 137, 138, 139, 237,  63, 111, 225, 140, 229, 156, 121, 112, 121   ; U+00F0
+
+; ======================================================================
+;  msel_nosel_c4: from fmres.a65 msel_nosel (menu.a65 menu_desc_redraw, after Up / Down moved the
+;  bar): on a row the bar does not stop on (MTYPE_NOSEL) it goes on the same way, or back the
+;  other way past the end of the list; a list that scrolls brings the row into view.  .as, DB and
+;  DP show_menu's; A X Y lost; listsel_sel, bar_yl and menu_top moved.
+; ======================================================================
+msel_nosel_c4:
+  php
+  phd
+  pea $0000
+  pld
+  sep #$20 : .as
+  rep #$10 : .xl
+  jsr msc_type
+  cmp #MTYPE_NOSEL
+  bne msc_out
+  lda @pad_up               ; the way the bar went
+  beq msc_down
+  lda #$ff
+  bra msc_dir
+msc_down:
+  .as : .xl
+  lda #$01
+msc_dir:
+  .as : .xl
+  sta @LK_DIR
+  ldx #$0010
+msc_loop:
+  .as : .xl
+  dex
+  beq msc_out
+  lda @listsel_sel
+  clc
+  adc @LK_DIR
+  bmi msc_turn
+  cmp @listsel_max
+  bcs msc_turn
+  sta @listsel_sel
+  lda @LK_DIR
+  bmi msc_upbar
+  lda @bar_yl
+  clc
+  adc @listsel_step
+  bra msc_bar
+msc_upbar:
+  .as : .xl
+  lda @bar_yl
+  sec
+  sbc @listsel_step
+msc_bar:
+  .as : .xl
+  sta @bar_yl
+  phx
+  jsr msc_type
+  plx
+  cmp #MTYPE_NOSEL
+  beq msc_loop
+  lda @menu_scroll_active
+  beq msc_out
+  lda @listsel_sel
+  cmp @menu_top
+  bcc msc_top
+  sec
+  sbc @menu_top
+  cmp @menu_vis
+  bcc msc_bar_only
+  lda @listsel_sel
+  sec
+  sbc @menu_vis
+  inc
+msc_top:
+  .as : .xl
+  sta @menu_top
+  pld
+  plp
+  jsl @ui_call_smrepaint
+  rtl
+msc_bar_only:
+  .as : .xl
+  pld
+  plp
+  jsl @ui_call_barpos
+  rtl
+msc_out:
+  .as : .xl
+  pld
+  plp
+  rtl
+msc_turn:
+  .as : .xl
+  lda @LK_DIR
+  eor #$fe
+  sta @LK_DIR
+  bra msc_loop
+; msc_type: A = the type of row listsel_sel of the menu the description box reads (desc_menu_ptr)
+msc_type:
+  .as : .xl
+  lda @listsel_sel
+  sta @$004202
+  lda #MENU_ENTRY_SIZE
+  sta @$004203
+  nop
+  nop
+  rep #$20 : .al
+  lda @$004216
+  clc
+  adc #$0004
+  tay
+  sep #$20 : .as
+  lda [desc_menu_ptr], y
+  rts

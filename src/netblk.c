@@ -122,6 +122,7 @@ void netblk_init(void) {
   _Static_assert(SRAM_LROOM_ADDR + LROOM_SIZE == SRAM_LPFP_ADDR, "one memset clears LROOM and LPFP");
   sram_memset(SRAM_LROOM_ADDR, LROOM_SIZE + LPFP_SIZE, 0);   /* the rooms block, whole, and the host's fingerprints (netblk.h) */
   sram_writeshort(0, SRAM_LPOLICY_ADDR);   /* the host's policy: its magic only, the menu's ack (+10) stays */
+  sram_memset(SRAM_LFRIEND_ADDR, LFRIEND_SIZE, 0);
   lp_room_region = LP_REGION_NONE;    /* with LR_PATH */
   radio_init();
 }
@@ -319,15 +320,23 @@ void netblk_room_game(const uint8_t *path, uint8_t ask) {
   netblk_pal_refresh();
 }
 
+static uint8_t menu_cap_feat2(void) {
+  uint8_t caps[3];
+  sram_readblock(caps, SRAM_MENU_ADDR + MENU_ADDR_SYSINFO_CAPS, sizeof(caps));
+  return caps[0] == MENU_CAP_MAGIC0 && caps[1] == MENU_CAP_MAGIC1 && caps[2] >= MENU_CAP_VER_FEAT2
+         ? sram_readbyte(SRAM_MENU_ADDR + MENU_ADDR_FEAT2) : 0;
+}
+
 /* The caps (netblk.h, CAPS): from the menu image loaded last and the settings.  Every menu
    load and every SAVE_CFG. */
 static void nb_caps(void) {
+  uint8_t f2 = menu_cap_feat2() & (MENU_CAP_FEAT2_FRIENDS | MENU_CAP_FEAT2_MATCH);
   /* The unlock sound (RA_SFX below) plays at the MSU-1 volume register, which only the SNES
      writes: the menu's NMI sets it to full every frame, but only while FEAT_MSU1 is on, which
      used to wait for the first menu sound -- with the menu sounds off, a game then started with
      the register at 0 (its value after a configuration of the FPGA) and the sound was mute.  The
      menu has no use for the bit otherwise; every game load takes it away (menu_sfx_shutdown). */
-  if(CFG.ra_sound && !(current_features & FEAT_MSU1))
+  if((CFG.ra_sound || f2) && !(current_features & FEAT_MSU1))
     fpga_set_features(current_features | FEAT_MSU1);
   sram_writeshort(NB_CAP_RADIO | NB_CAP_RADIO_TOWN | NB_CAP_RA_SFX | NB_CAP_RA_LIST | NB_CAP_LINKPLAY | NB_CAP_ROOM
 #ifdef CONFIG_RA_SNAP
@@ -339,7 +348,10 @@ static void nb_caps(void) {
                   | (menu_cap_feat() & MENU_CAP_FEAT_FONTTXT ? NB_CAP2_FONTTXT << 8 : 0)
                   | nb_cap2_pal() << 8
                   , NB(NB_H_CAPS));
-  sram_writebyte(NB_CAP3_LPMAP3 | NB_CAP3_FILEKEY | NB_CAP3_SDK | NB_CAP3_FILEOFF | NB_CAP3_FILELEN | NB_CAP3_LGPATH,
+  _Static_assert(NB_CAP3_FRIENDS == MENU_CAP_FEAT2_FRIENDS << 6 && NB_CAP3_MATCH == MENU_CAP_FEAT2_MATCH << 6,
+                 "CAPS3's two top bits are the menu's FEAT2 bits 0 and 1");
+  sram_writebyte(NB_CAP3_LPMAP3 | NB_CAP3_FILEKEY | NB_CAP3_SDK | NB_CAP3_FILEOFF | NB_CAP3_FILELEN | NB_CAP3_LGPATH
+                 | f2 << 6,
                  NB(NB_H_CAPS3));
 }
 
@@ -373,6 +385,7 @@ void netblk_host_watch(void) {
   sram_memset(SRAM_LROOM_ADDR, LR_HOST_LEN, 0);   /* and its part of the rooms block: no room without it */
   sram_writeshort(0, SRAM_LPFP_ADDR);   /* and its fingerprints: another host may come, with another list */
   sram_writeshort(0, SRAM_LPOLICY_ADDR);   /* and its policy (the magic: the menu's ack stays) */
+  sram_writeshort(0, SRAM_LFRIEND_ADDR);
   if(sram_readshort(NB(NB_HOST + NB_HS_MAGIC)) != ('H' | 'S' << 8)) return;
   sram_memset(NB(NB_HOST), NB_HOST_LEN, 0);
   printf("netblk: the USB host went quiet, its area cleared\n");
@@ -588,7 +601,8 @@ void netblk_wifi_req(void) {
      room asked for looks at the CIC again, and with the Link Play list at the GSU core's file
      (nb_gsu_refresh: the host leaves out of both what CAPS2 says this cart cannot run) */
   if(nb_mode == NB_MODE_MENU) {
-    if(op == WIFI_OP_ROOM_SET && sram_readbyte(SRAM_WIFI_ADDR + WQ_REQ_RM_KIND) == WQ_RM_KIND_LINKPLAY) {
+    if((op == WIFI_OP_ROOM_SET && sram_readbyte(SRAM_WIFI_ADDR + WQ_REQ_RM_KIND) == WQ_RM_KIND_LINKPLAY)
+       || op == WIFI_OP_FR_LIST || op == WIFI_OP_MM_ROOMS || op == WIFI_OP_MM_ME) {
       lp_pair_look();
       nb_gsu_refresh();
     }
@@ -621,6 +635,11 @@ void netblk_bsx_wait(void) {
 }
 
 /* ---- the RetroAchievements unlock sound (netblk.h, RA_SFX) ---- */
+
+const char *const menu_sfx_files[4] = {
+  "/sd2snes/sfx_cursor.pcm", "/sd2snes/sfx_confirm.pcm",
+  "/sd2snes/sfx_back.pcm",   "/sd2snes/sfx_error.pcm"
+};
 
 #define RS(off) (SRAM_RA_SFX_ADDR + (off))
 static const char ra_sfx_file[] = "/sd2snes/sfx_achievement.pcm";
@@ -670,10 +689,23 @@ void ra_sfx_preview_end(void) {
    each of its builds (fpga_base, and the Mk.II's fpga_basex / fpga_bsx); a game on a chip core or
    another console's has none.  The sound lives in the menu's effect window, which no ROM of the
    base core reaches (memmap.h): a larger one would be overwritten, and is told apart all the same. */
-static uint8_t rs_play(void) {
+static int rs_lock_on(void) {
+  uint8_t i, n;
+  for(i = 0; i < 10; i++) {
+    n = CFG.lock_code[i >> 1];
+    n = i & 1 ? n & 15 : n >> 4;
+    if(!n) break;
+    if(n > 12) return 0;
+  }
+  return i >= 4;
+}
+
+static uint8_t rs_play(uint8_t kind) {
   int first;
-  /* Link Play: the effect window is the shared save's (memmap.h, SRAM_LP_SAVE_ADDR) */
-  if(!CFG.ra_sound || linkplay_on) return RS_R_OFF;
+  /* Link Play: the effect window is the shared save's (memmap.h, SRAM_LP_SAVE_ADDR).  The unlock sound
+     has its setting; the menu's effects (an invitation) are silenced by the parental lock alone. */
+  if(linkplay_on || (kind ? rs_lock_on() : !CFG.ra_sound)) return RS_R_OFF;
+  if(kind > RS_K_LAST) return RS_R_KIND;
   if(romprops.has_msu1) return RS_R_MSU1;
   if(radio_active()) return RS_R_RADIO;
   if((romprops.fpga_conf && romprops.fpga_conf != FPGA_BASE)
@@ -683,8 +715,10 @@ static uint8_t rs_play(void) {
   rs_tried = 1;
   {
     char name[sizeof(ra_sfx_file) + 1];
-    rs_name(name, CFG.ra_sound);
-    if(!game_sfx_play(name, first)) return RS_R_NOFILE;
+    const char *f = name;
+    if(kind) f = menu_sfx_files[kind - 1];
+    else rs_name(name, CFG.ra_sound);
+    if(!game_sfx_play(f, first)) return RS_R_NOFILE;
   }
   rs_fired = 1;
   return RS_R_PLAYED;
@@ -694,12 +728,13 @@ static uint8_t rs_play(void) {
    The MSU-1 loop only answers (rs_play's second rule): one call each, so the two cannot drift. */
 void netblk_ra_sfx_poll(void) {
   uint8_t b[RS_DONE + 1], a[2];
+  _Static_assert(RS_REQ == 0 && RS_KIND == 1 && RS_DONE == 2, "one read takes the request, its kind and the answer");
   if(getticks() - rs_t < MS_TO_TICKS(100)) return;
   rs_t = getticks();
   sram_readblock(b, RS(0), sizeof(b));
   if(b[RS_REQ] == b[RS_DONE]) return;
   a[0] = b[RS_REQ];                    /* RS_DONE */
-  a[1] = rs_play();                    /* RS_RES */
+  a[1] = rs_play(b[RS_KIND]);          /* RS_RES */
   sram_writeblock(a, RS(RS_DONE), 2);
   printf("RA sound: request %u -> %u\n", a[0], a[1]);
 }

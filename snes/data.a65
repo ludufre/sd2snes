@@ -762,10 +762,14 @@ mq_len          .word 0    ;   its length in bytes, 0 = row 0 shows something el
 mq_off          .word 0    ;   the first byte shown
 mq_wait         .word 0    ;   frames until it moves (or starts over)
 
-; the main menu with the Link row (link.a65 link_mm_c4): 4 + 7 x 23 + 1 = 166 B, room for 8 rows.
-; In low WRAM on purpose: the game info screen, opened from the Recents with the main menu still
-; open under them, runs setup_gfx, which zeroes $7E8000-$7EFFFF.
+; the main menu with the Link row (link.a65 link_mm_c4): 4 + 9 x 23 + 1 = 212 B, room for 10 rows
+; (an invitation, Recents, Favorites, Link, Search ROMs, Friends, System Information, Memory test,
+; Settings, Language).  In low WRAM on purpose: the game info screen, opened from the Recents with the
+; main menu still open under them, runs setup_gfx, which zeroes $7E8000-$7EFFFF.
 mm_tab
+  .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+  .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+  .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
   .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
   .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
   .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
@@ -781,5 +785,113 @@ mm_tab
 mm_txt          .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 ; its Link row's text, "Link" and the ellipsis
 lpol_seen       .word 0    ; the id of the Link's policy (LPOLICY_ID) this menu load looked at last, 0 = none
                            ;   (lpolicy.a65 lpol_idle). Zeroed at cold boot (main.a65): a gate, never $55
+; the friends (friends.a65): written before they are read, none of them a gate.  Low WRAM: the friends'
+; list stays open under the Link Play list and the room's lobby, whose screens use the rest.
+mm_inv          .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+fr_save         .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0
+fr_rsave        .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0
+fr_pick         .byt 0
+fr_sel          .byt 0
+fr_sd           .word 0
+fr_st           .byt 0
+fr_mef          .byt 0
+fr_nreq         .byt 0
+fr_lpinv        .byt 0
+fr_n            .byt 0     ; scratch
+fr_lrev         .byt 0
+fr_t            .word 0    ; scratch
+fr_ss           .word 0
+fr_i            .word 0    ; scratch
+fr_desc         .byt 0,0,0
+fr_id           .byt 0,0,0,0
+fr_nick         .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                .byt 0,0,0,0,0,0,0,0,0,0
+fr_cpa          .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                .byt 0,0,0,0,0,0,0,0
+fr_cpb          .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 ; ... the one read after it
+                .byt 0,0,0,0,0,0,0,0
+fr_line         .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+fr_rec          .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+fr_sub          .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                .byt 0,0,0,0
+fr_rows         .byt 0
+fr_cnt          .byt 0
+fr_invid        .byt 0,0,0,0 ; the invitation the main menu's row shows (fr_mm_inv): accepted only while it is LFRIEND's
+fr_rcap         .byt 0
+fr_rkeep        .byt 0,0,0 ; RN_GOT, RN_S and RM_BYCRC of a room submenu under fr_room's room, given back after it
+fr_rel          .byt 0
+fr_mag          .byt 0
+mm_mf           .byt 0
+mm_why          .byt 0
+mm_gry          .byt 0
+mm_nr           .byt 0
+mm_gnr          .byt 0
+mm_fcrc         .byt 0,0,0,0,0,0,0,0,0
+mm_qcrc         .byt 0,0,0,0,0,0,0,0,0
+mm_gen0         .byt 0     ; LROOM's LR_GEN before the search was asked for
+mm_gen          .byt 0
+mm_live         .byt 0
+mm_drawn        .byt 0
+mm_sec          .byt 0     ; frames to the next second
+mm_pal          .byt 0
+mm_exp          .word 0
+mm_to           .word 0
+mm_start        .word 0
+mm_t            .word 0    ; scratch
+mm_acts         .byt 0,0,0,0
+mm_nmark        .byt 0
+mm_dpid         .byt 0,0,0,0
+mm_dcrc         .byt 0,0,0,0,0,0,0,0
+mm_dage         .byt 0
+mm_rkeep        .byt 0,0,0 ; RN_GOT, RN_S, RM_BYCRC of a room submenu under the quick match, given back after it
+mm_auto         .byt 0
+mm_loff         .byt 0
+mm_sraw         .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 ; LROOM +384..+447 as copied, before LR_GEN says it holds
+                .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+mm_scopy        .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+mm_gjtxt        .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+mm_ctxt         .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+mm_rmtab        .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+; the friends' windows (friends.a65 fr_screen): written before they are read, none of them a gate
+fr_win          .byt 0
+fr_more         .byt 0
+fr_nav0         .byt 0
+fr_lent         .byt 0     ; 1 = the action was on an entry of the list (the bar never lands on a navigation row)
 
 _END            .byt 0

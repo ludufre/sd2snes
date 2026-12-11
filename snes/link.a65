@@ -110,7 +110,7 @@ c4s_plain:
 #define LK_LEDV     C4_SCR+32   /* the LED row's value (show_menu edits it, lk_commit sends it) */
 #define LK_LEDKV    C4_SCR+33   /* 7 B: its value table without an LED: $FF "no LED", the end */
 #define LK_CADDR    C4_SCR+40   /* word: lk_commit, the value's address */
-#define LK_DIR      C4_SCR+42   /* msel_nosel_c4: the way the bar goes, 1 or $FF */
+#define LK_DIR      C4_SCR+42   /* c5code.a65 msel_nosel_c4: the way the bar goes, 1 or $FF */
 #define LK_RIGHT    63          /* lk_menu: a window's right border stays on column 62 at the most */
 /* C4_SCR+43..+51: lk_menuw's scratch (LKW_*) */
 #define LK_LBV      C4_SCR+52   /* the LED brightness row's value, 1..WQ_LEDB_LEVELS (show_menu edits it, lkc_ledb sends it) */
@@ -228,6 +228,7 @@ lmc_head:
   iny
   cpy #$0004
   bne lmc_head
+  jsl @fr_mm_inv            ; an invitation waiting for this console: the first row (friends.a65, bank $C6)
 lmc_row:
   .as : .xl
   lda [print_ptr], y        ; type 0 = the end
@@ -241,6 +242,7 @@ lmc_row:
   bne lmc_copy
   jsr lmc_link
   jsl @rx_mm_row            ; Search ROMs (romsrch.a65, bank $C6), after the Link row
+  jsl @fr_mm_row            ; Friends (friends.a65, bank $C6), after it
 lmc_copy:
   .as : .xl
   lda #MENU_ENTRY_SIZE
@@ -6478,94 +6480,6 @@ lkck_s:
   inc !SV_V_SPD
 lkck_out:
   .as : .xl
-  rts
-
-; ======================================================================
-;  msel_nosel_c4: from fmres.a65 msel_nosel (menu.a65 menu_desc_redraw, after Up / Down moved the
-;  bar): on a row the bar does not stop on (MTYPE_NOSEL) it goes on the same way, or back the
-;  other way past the end of the list.  Only in a show_menu that fits (no scrolling).  .as, any
-;  DB / DP; A X Y lost; listsel_sel and bar_yl moved.
-; ======================================================================
-msel_nosel_c4:
-  php
-  phd
-  pea $0000
-  pld
-  sep #$20 : .as
-  rep #$10 : .xl
-  lda @menu_scroll_active
-  bne msc_out
-  jsr msc_type
-  cmp #MTYPE_NOSEL
-  bne msc_out
-  lda @pad_up               ; the way the bar went
-  beq msc_down
-  lda #$ff
-  bra msc_dir
-msc_down:
-  .as : .xl
-  lda #$01
-msc_dir:
-  .as : .xl
-  sta @LK_DIR
-  ldx #$0010                ; rows at most
-msc_loop:
-  .as : .xl
-  dex
-  beq msc_out
-  lda @listsel_sel
-  clc
-  adc @LK_DIR
-  bmi msc_turn              ; past the first row
-  cmp @listsel_max
-  bcs msc_turn              ; past the last
-  sta @listsel_sel
-  lda @LK_DIR
-  bmi msc_upbar
-  lda @bar_yl
-  clc
-  adc @listsel_step
-  bra msc_bar
-msc_upbar:
-  .as : .xl
-  lda @bar_yl
-  sec
-  sbc @listsel_step
-msc_bar:
-  .as : .xl
-  sta @bar_yl
-  phx
-  jsr msc_type
-  plx
-  cmp #MTYPE_NOSEL
-  beq msc_loop
-msc_out:
-  .as : .xl
-  pld
-  plp
-  rtl
-msc_turn:
-  .as : .xl
-  lda @LK_DIR
-  eor #$fe                  ; 1 <-> $FF
-  sta @LK_DIR
-  bra msc_loop
-; msc_type: A = the type of row listsel_sel of the menu the description box reads (desc_menu_ptr)
-msc_type:
-  .as : .xl
-  lda @listsel_sel
-  sta @$004202
-  lda #MENU_ENTRY_SIZE
-  sta @$004203
-  nop
-  nop
-  rep #$20 : .al
-  lda @$004216
-  clc
-  adc #$0004
-  tay
-  sep #$20 : .as
-  lda [desc_menu_ptr], y
   rts
 
 ; ======================================================================

@@ -191,6 +191,15 @@
    NB_CAP3_LGPATH: SNES_CMD_LINK_GAME takes LR_WHERE_PATH (the game LR_PATH names, a host's) and answers
    LR_G_MISSING to LR_G_ASK ("Rooms" below).  Without it (an older firmware) +8 = 3 would name the browser's file,
    so a menu sends it only with the bit.  A constant, with +24.
+   NB_CAP3_FRIENDS: the menu image loaded last advertises MENU_CAP_FEAT2_FRIENDS (memmap.h, the marker's second
+   feature byte): it has the friends' screens, follows LFRIEND and sends ops 40..43 and WQ_RM_RF_INVITE ("Friends
+   and finding players" below).  NB_CAP3_MATCH: ... MENU_CAP_FEAT2_MATCH: it has the screens of finding players
+   (open rooms, available, the quick match: ops 45 and 46, WQ_RM_RF_PUBLIC, WQ_GBL_MODE_RSEARCH) and takes the
+   counts of WIFI_OP_LP_GAMES (WQ_LPGF_COUNTS).  Without them (a block read, an older menu) a host sends no
+   invitation, no challenge and no count to the menu.  Written by netblk_menu() from the image just loaded, like
+   NB_CAP2_FWCHAN; the last value holds while a game runs.  A firmware that may write either bit also plays
+   RA_SFX's RS_KIND 1..4 (below).  +28's eight bits are all taken with them: a later capability goes in a byte of
+   its own (+30).
 
    CAPS (+24, v2).  NB_CAP_RA_CFG: the menu image this firmware loaded last advertises
    MENU_CAP_FEAT_RA ($C0FF05, memmap.h), so the user picks the RetroAchievements mode on the
@@ -1049,11 +1058,23 @@
                          can be played with no file picked: ROOM_SET with WQ_RM_RF_BYCRC (below).
                          The bits are what the host knew when it answered: a card changed since
                          (files moved by a computer) is found out by the room (WQ_RM_R_NOROM).
+                         THE COUNTS (a host with LR_HC2_MATCH, to a cartridge that says NB_CAP3_MATCH;
+                         WQ_LPGF_COUNTS in the flags says so): each entry's name is cut at 57
+                         characters (its NUL at +65 at the latest) and +66 (WQ_LPG_E_NROOMS) is the
+                         number of open rooms of that game this console could enter now, +67
+                         (WQ_LPG_E_NAVAIL) the number of players available for it (accounts, not
+                         consoles), both 255 for 255 or more ("Friends and finding players" below).
+                         A snapshot of the host's last look at the cloud: they may change from one
+                         answer to the next without the generation moving.  Without the flag the two
+                         bytes are the name's zero padding.
    WQ_RM_RF_BYCRC (Link Play rooms, with WQ_LPGF_CARD): the request's WQ_REQ_RM_CRC is an entry of
    the list, and the host starts the file its ROM index has for it instead of LR_PATH (which the
    menu leaves alone: SNES_CMD_LINK_GAME is not sent).  With both flags BYCRC wins.  No file for
    that crc, or one the card does not have any more: FAIL with WQ_RM_R_NOROM at once, no room; the
-   host walks the card again.  Everything else of the room is as with WQ_RM_RF_PATH.
+   host walks the card again.  Everything else of the room is as with WQ_RM_RF_PATH.  A link cable
+   room (kind 0) takes it too, with a host that has LR_HC2_FRIENDS or LR_HC2_MATCH, in an invitation
+   (RHOST, RJOIN) and in an open room (RJOIN): the host starts the .gb / .gbc its index has for the
+   CRC32 once the other player is in, as WQ_RM_RF_PATH starts LR_PATH ("Friends and finding players").
    Rooms of 3 to 5 players (seats).  A Link Play game whose image has S seats (S = 3..5) is played
    in a room of up to S players, a LOBBY: whoever enters takes the first free place of its list,
    and the player who created it (place 0, the master) starts the game once two or more are in.
@@ -1116,8 +1137,230 @@
    (LR_RES_*, LR_NCUT).  A lobby full when one enters by code: WQ_GBL_R_FULL, as a room of two.
    Its own reasons: WQ_RM_R_MASTERLEFT (the master left: the session ended for all),
    WQ_RM_R_DROPPED (this console was cut from the session), WQ_RM_R_FEW (a start with fewer than
-   two), WQ_RM_R_LATE (the session started without this console).  WQ_RM_RF_INVITE and the reasons
-   38..41 are kept for the friends' invitations, which come later.
+   two), WQ_RM_R_LATE (the session started without this console).
+   Friends and finding players (a host with LR_HC2_FRIENDS, LR_HC2_MATCH or both; a menu with NB_CAP3_FRIENDS,
+   NB_CAP3_MATCH: each side offers a part only when the other says it has it -- a menu never sends ops 40..46,
+   WQ_RM_RF_INVITE or WQ_RM_RF_PUBLIC to a host without the bit, which an older host would take as a room by code).
+   The cloud owns all of it (friendships, presence, invitations, open rooms, who is available, the search); the
+   host caches it and is the menu's only way to it; the firmware keeps the blocks and does nothing else.  The match
+   itself is a room as above: an invitation, an open room and a quick match all end in the room of today (the same
+   transport, the BOOT by the hosts).  The two halves are switched off separately by the operator's policy,
+   LPOL_F_FRIENDS and LPOL_F_MATCH (LPOLICY): a host then refuses their ops with WQ_RM_R_POLICY and a menu greys
+   their rows.  A challenge is an invitation to a player who is not a friend: it needs LPOL_F_MATCH alone, and the
+   host delivers challenges with LPOL_F_FRIENDS set.
+   THE MENU'S CAPS.  A host asks the cloud for this console's invitations (the inbox) only while NB_H_CAPS3 says
+   NB_CAP3_FRIENDS (friends' invitations) or NB_CAP3_MATCH (challenges; and only then does it publish this console
+   as available), the value of the last menu load holding while a game runs: without the bit the cloud takes the
+   console as one that cannot be invited (the inviter is told WQ_RM_R_INVUNAVAIL at once).  A menu with the screens
+   also looks at the bits in NB_H_CAPS3: a menu newer than the firmware that loaded it (the window before the power
+   cycle that a firmware update needs) finds them 0, and tells the user to restart the console instead.
+   EVERY REQUEST of these ops (40..46) and of a room with the flags below has its payload +2..+34 zeroed first, then
+   its fields written: a field left from an earlier request (a filter) would count.
+   THE LISTS.  Op 40 (WIFI_OP_FR_LIST), op 45 (WIFI_OP_MM_ROOMS) and op 46's list (WQ_MMW_LIST) are paged as
+   WIFI_OP_LP_GAMES is, with the same answer: request (ops 40 and 45; op 46's below) +2 the page, +3 = 1: from the
+   cloud first (BUSY, then the answer with the same seq within 20 s; a menu asks page 0 with 1 and the next pages,
+   in order, with 0; no copy, or a copy of another source or filter, does as 1); answered OK or FAIL with the op's
+   magic at +52 in both, +53 the reason (0 with OK), +54 the entries of the whole list (255 at most), +55 the page,
+   +56 the copy's generation (1..255, 0 skipped: a reader takes the other pages only with page 0's), +57 flags
+   (WQ_LPGF_PARTIAL: the cloud had more than the copy holds), +58 WQ_LPG_PER (3) entries of WQ_LPG_ENT (68) B, zero
+   past the list's end.  The host keeps one copy per op and source (WQ_REQ_FR_SRC; op 45 with its two filters).
+   THE WINDOWS (op 40 only: the friends and the blocked have no limit in the cloud).  The list is read a window at
+   a time: request +14 (WQ_REQ_FRL_WIN) the window, 0 = the first; window w is the entries w x WQ_FRL_WIN_N to
+   (w + 1) x WQ_FRL_WIN_N - 1 of the whole list, in the cloud's order, and the pages above are pages of the window
+   (+2 page p = the window's entries 3p..3p+2, +54 the entries of THIS window, 0..WQ_FRL_WIN_N).  The host's copy
+   is one window: a fetch 0 for another window does as 1.  A host that reads +14 says WQ_LPGF_WIN in every OK of
+   op 40, with: +51 (WQ_A_FRL_TOTLO) and +53 (WQ_A_FRL_TOTHI, in an OK only: a FAIL's +53 is its reason) the
+   entries of the whole list, u16, 65535 for more; WQ_LPGF_MORE = window w + 1 has entries (a menu offers "more"
+   only with it, so a host without windows, which never says it, is never asked for one); WQ_LPGF_PARTIAL = there
+   are entries past this window's last one (the next windows, or a window cut short).  A window past the list's
+   end (the list shrank) is an OK with no entry and no WQ_LPGF_MORE: a menu then goes back to window 0.  The
+   sources WQ_FR_SRC_AVAIL and WQ_FR_SRC_RECENT have one window (window 0 whatever +14 says, never WQ_LPGF_MORE).
+   A request without the field (+14 is 0 after the wipe below: an older menu) is window 0, as before.  Op 26 and
+   ops 45 and 46 have nothing at +14 (their fields end at +13): a menu may write the window there for every list,
+   0 for theirs.
+   Like the BSX ops, without the LED and cloud fields.  Names are in the menu font's codes (NB_CAP2_FONTTXT; ASCII
+   without it), NUL-terminated and zero-padded.  The other ops (41, 42, 43, and 46 but its list) answer BUSY at once,
+   then, with the same seq within 20 s, OK or FAIL with the magic and the reason the same way; their fields end
+   before +88 (the LED and cloud fields, which they carry).  A FAIL without the magic is a host that does not know
+   the op.  The request's fields are offsets in the block, all below WQ_REQ_PASS.
+     WIFI_OP_FR_LIST  'A'  request +4 (WQ_REQ_FR_SRC), +14 (WQ_REQ_FRL_WIN) the window: WQ_FR_SRC_FRIENDS the
+                           friends, with no limit, as the cloud orders them, which is stable from one window to
+                           the next: the requests this account received, then its friends, then the requests it
+                           sent, each by nickname (the presence moves nobody; the invitation to this console is
+                           LFRIEND's, the main menu's row), WQ_FR_SRC_AVAIL
+                           the players available now with a game in common with this console (best first),
+                           WQ_FR_SRC_RECENT the last opponents of public matches, WQ_FR_SRC_BLOCKED the accounts
+                           this one blocked (for WQ_FRA_UNBLOCK; the cloud keeps 200 at most).  An entry:
+                             +0   4  WQ_FRE_ID     the account's id, u32 LE, never 0
+                             +4   1  WQ_FRE_PRES   WQ_FRP_* in bits 0-3; bits 4-5 (WQ_FRP_BARS_SHIFT) the quality
+                                                   as WQ_MMRE_BARS (AVAIL only, else 0)
+                             +5   1  WQ_FRE_FLAGS  WQ_FREF_*
+                             +6  25  WQ_FRE_NICK   the nickname, 24 characters at most
+                             +31  8  WQ_FRE_CRC    a game's CRC32, 8 hex digits in capitals, no NUL; zeroes =
+                                                   none: AVAIL the best game in common (what a challenge asks
+                                                   for), RECENT the last game played together; FRIENDS may come
+                                                   with zeroes and the name alone
+                             +39 29  WQ_FRE_GAME   that game's name, 28 characters at most (FRIENDS: the game the
+                                                   friend plays, when the friend shows it)
+                           A friend is offline, online, busy, playing (a game runs) or in a match (a seat in a
+                           live room); an available player is available or playing (the challenge may wait for
+                           the menu); a recent one 0 (not shown) or available; a blocked one 0.  Invisible and
+                           blocked accounts are never in the other sources.  WQ_FREF_INVIN says the friend's
+                           invitation waits for THIS ACCOUNT: it may be for another console of it (the cloud sends
+                           one only to consoles whose card has the game), so a menu offers to accept only with
+                           LFRIEND's LFR_INV_PENDING, and otherwise says the invitation is for another console.
+     WIFI_OP_FR_FIND  'A'  request +2 (WQ_REQ_FR_NICK) a nickname, char[25] NUL, as typed: ASCII, A-Z a-z 0-9 _ . -
+                           (the cloud matches it whole, small and capital letters alike).  OK: +54 (WQ_A_FR_ID)
+                           u32 LE the account, +58 (WQ_A_FR_REL) WQ_FRREL_*, +59 (WQ_A_FR_NICK) char[25] the
+                           nickname as the cloud writes it.  FAIL WQ_FR_R_NOTFOUND, also for an account that
+                           blocked this one.
+     WIFI_OP_FR_ACT   'A'  request +2 (WQ_REQ_FR_ACT) WQ_FRA_*, +3 (WQ_REQ_FR_ID) u32 LE: an account (add,
+                           accept, refuse, remove, block, unblock) or an invitation (WQ_FRA_INV_REFUSE:
+                           LFRIEND's LFR_INV_ID; WQ_FRA_INV_CANCEL: 0 = this console's own invitation, which
+                           leaving its room also cancels).  OK: +54 WQ_A_FR_ID and +58 WQ_A_FR_REL as they are
+                           after it (0 for an invitation).
+     WIFI_OP_FR_ME    'A'  request +2 (WQ_REQ_FR_WHAT) WQ_FRW_READ; WQ_FRW_STATE with +3 a WQ_FRST_*;
+                           WQ_FRW_SHOWGAME, WQ_FRW_REQOPEN with +3 0 / 1.  OK (to a change: as it is after
+                           it): +54 (WQ_A_FR_STATE) WQ_FRST_*, +55 (WQ_A_FR_MEF) WQ_FRMF_*, +56
+                           (WQ_A_FR_MENICK) char[25] this account's nickname, +81 (WQ_A_FR_NFRIENDS) its
+                           friends, +82 (WQ_A_FR_NREQ) the requests it received and did not answer, both 255 for
+                           more; a host with windows also says them whole: +83 (WQ_A_FR_NFRIENDS16) and +85
+                           (WQ_A_FR_NREQ16), u16 LE, 65535 for more (0 and 0 from an older host: then +81, +82).
+     WIFI_OP_MM_ROOMS 'O'  the open rooms this console could enter now (the cloud lists a room only to a console
+                           that would pass the entry: the game on its card, the same image and video standard, no
+                           block either way, a seat, the privacy rule), best first.  Request +4
+                           (WQ_REQ_MMR_KIND) a kind, WQ_RM_KIND_*, or WQ_MMR_ANYKIND; +5 (WQ_REQ_MMR_CRC)
+                           char[9] a game's CRC32 as WQ_REQ_RM_CRC, empty = any.  An entry:
+                             +0   4  WQ_MMRE_ID    the room's number in the cloud, u32 LE, never 0: the same for
+                                                   the room's whole life and never given to another room, so a
+                                                   menu may keep it across lists and searches; the cloud enters
+                                                   by it (WQ_RM_RF_PUBLIC), and a number whose room is gone is
+                                                   WQ_RM_R_PUBCLOSED, never another room
+                             +4   1  WQ_MMRE_KIND  WQ_RM_KIND_*
+                             +5   1  WQ_MMRE_BARS  the estimated quality, 1..3 bars; 0 = not known (no relay in
+                                                   common: such rooms come last)
+                             +6   1  WQ_MMRE_FLAGS WQ_MMRF_*
+                             +7   1  WQ_MMRE_SEATS the seats taken in bits 0-3, the room's seats (2..5) in 4-7
+                             +8   8  WQ_MMRE_CRC   the game's CRC32, 8 hex digits in capitals, no NUL
+                             +16 25  WQ_MMRE_NICK  the nickname of the player who opened it
+                             +41 27  WQ_MMRE_GAME  the game's name, 26 characters at most
+     WIFI_OP_MM_ME    'M'  this account's choices for finding players.  Request +2 (WQ_REQ_MM_WHAT) WQ_MMW_*,
+                           +3 (WQ_REQ_MM_VAL) its value, +4 (WQ_REQ_MM_CRC) char[9] a game's CRC32 as
+                           WQ_REQ_RM_CRC (MARK, MOVE), +13 (WQ_REQ_MM_FETCH) 1 = from the cloud first (READ, LIST):
+                             WQ_MMW_READ     nothing else
+                             WQ_MMW_AVAIL    +3 1 = available, 0 = not (AVAILABLE below)
+                             WQ_MMW_MARK     +3 1 = mark the game, 0 = unmark it; a game marked goes last
+                             WQ_MMW_MOVE     +3 the game's new place among the marked ones, 1..n
+                             WQ_MMW_HIDEIP   +3 1 = this account's public matches always through the relay
+                             WQ_MMW_CONSENT  +3 1 = the user accepted the first-time screen, 0 = withdrawn
+                             WQ_MMW_LIST     +3 the page, +13 the fetch, as the lists above
+                           OK to all but the list (to a change: as it is after it): +54 (WQ_A_MM_FLAGS)
+                           WQ_MMF_*, +55 (WQ_A_MM_NMARK) the games marked, +56 (WQ_A_MM_NGAMES) the inventory's
+                           games (the Link Play list's games this card has), +57 (WQ_A_MM_LGEN) the list's
+                           generation, which moves with every mark and move.  THE LIST is the inventory in a
+                           WIFI_OP_LP_GAMES page's layout: the marked games first, in the order of preference,
+                           then the others by name; +51 (WQ_A_MML_MARK) bit i = entry i of the page is marked;
+                           +56 the list's generation, the same counter as WQ_A_MM_LGEN; +57 WQ_LPGF_PARTIAL and
+                           nothing else (no WQ_LPGF_CARD: +51 is not the card's); an entry is +0 the CRC32 (8
+                           digits, no NUL), +8 the name char[58], ASCII as the Link Play list's, +66 (WQ_MMLE_POS)
+                           its place in the order, 1..n, 0 = not marked, +67 0.  The marks and the order are the
+                           account's (one list for the quick match and for being available); a game new on the
+                           card comes marked, last.
+   Their reasons (+53), and the rooms' below: the network's (WQ_GBL_R_NONET, WQ_GBL_R_NOTPAIRED, WQ_GBL_R_NOINET,
+   WQ_GBL_R_RATE, WQ_GBL_R_BADARG), WQ_RM_R_NOTALLOWED, WQ_RM_R_POLICY, WQ_RM_R_CONSENT (every public thing: op 45,
+   op 40 with WQ_FR_SRC_AVAIL, WQ_MMW_AVAIL, open rooms, challenges, the search), WQ_RM_R_INVISIBLE (the account
+   is Invisible, WQ_FRST_INVISIBLE: it does nothing public -- WQ_MMW_AVAIL 1, a ROOM_SET with WQ_RM_RF_PUBLIC
+   (open, enter), WQ_GBL_MODE_RSEARCH, a challenge -- and a menu says so), WQ_RM_R_UNKNOWN, and the account's
+   own WQ_FR_R_* (from WQ_FR_R_FIRST, past every room reason; a room's answer may carry them too).  A menu shows its
+   generic "not available" for a number it has no text for.
+   INVITATIONS (LR_HC2_FRIENDS; a challenge: LR_HC2_MATCH).  WIFI_OP_ROOM_SET with WQ_RM_RF_INVITE and block +22
+   (WQ_REQ_RM_ID) u32 LE.  An invitation opens a room of two, or a lobby with one player invited.
+     invite, challenge   WQ_GBL_MODE_RHOST, the kind, the game, WQ_REQ_RM_ID the account (a friend's WQ_FRE_ID; a
+                         challenge's WQ_FRE_ID or LR_S_PID).  The game: Link Play, WQ_REQ_RM_CRC with
+                         WQ_RM_RF_BYCRC (or WQ_RM_RF_PATH, a file the menu picked); the link cable,
+                         WQ_REQ_RM_CRC with WQ_RM_RF_PATH and LR_PATH (the "Link cable..." row of a Game Boy
+                         game, as today) or with WQ_RM_RF_BYCRC.  The CRC32 is always there (the cloud looks
+                         for the game in the cards of the account invited).  The host opens the room and the
+                         cloud the invitation as one thing (a request repeated makes neither twice).  OK once both
+                         are there; FAIL at once with WQ_RM_R_INVNOROM (no console of that account online has the
+                         game), WQ_RM_R_INVUNAVAIL (offline, Invisible, blocked, not available for that game, a
+                         console that cannot be invited: one answer for all of them) or WQ_RM_R_INVEXISTS (an
+                         invitation between the two, either way, is alive, or one waits for that account).  Then
+                         LROOM shows the room with LR_F_INVITE: WQ_GBL_ST_WAIT, LR_PEER the player invited,
+                         LR_EXPIRES the seconds left to answer; an answer and the room goes on as any (the other
+                         player in, STARTING and the BOOT, or LINKED for the link cable) or ends in
+                         WQ_GBL_ST_ERROR with WQ_RM_R_INVREFUSED, WQ_RM_R_INVEXPIRED, WQ_RM_R_INVUNAVAIL or
+                         WQ_RM_R_INVNOROM (the invited console's card no longer had the game).  WQ_GBL_MODE_OFF
+                         cancels.
+     accept              WQ_GBL_MODE_RJOIN, no code, the kind LFR_INV_KIND, WQ_REQ_RM_CRC = LFR_INV_CRC (and a
+                         NUL), WQ_RM_RF_BYCRC (the host starts the card's file for that CRC32: of the link cable
+                         kind a .gb / .gbc its index has, as WQ_RM_RF_PATH would start LR_PATH), WQ_REQ_RM_ID =
+                         LFR_INV_ID.  Accepting is entering: the cloud seats this console in the same
+                         transaction.  FAIL WQ_RM_R_INVGONE (cancelled, expired, taken by another console of the
+                         account, its room closed), WQ_RM_R_NOROM, or a room's reason.
+     refuse              WIFI_OP_FR_ACT, WQ_FRA_INV_REFUSE with LFR_INV_ID.
+   OPEN ROOMS (LR_HC2_MATCH), of both kinds.  WIFI_OP_ROOM_SET with WQ_RM_RF_PUBLIC:
+     open                WQ_GBL_MODE_RHOST: a room without a code (LR_CODE empty, LR_F_PUBLIC) that WIFI_OP_MM_ROOMS
+                         lists; a room by code is never listed.  The game as a room by code gives it (Link Play:
+                         WQ_REQ_RM_CRC and WQ_RM_RF_BYCRC or WQ_RM_RF_PATH; the link cable: the CRC32 and
+                         WQ_RM_RF_PATH from a Game Boy game's row, as today).
+     enter               WQ_GBL_MODE_RJOIN, no code, WQ_REQ_RM_ID = WQ_MMRE_ID, the kind WQ_MMRE_KIND,
+                         WQ_REQ_RM_CRC = WQ_MMRE_CRC, and WQ_RM_RF_BYCRC (Link Play: always; the link cable: the
+                         host starts the .gb / .gbc the index has, FAIL WQ_RM_R_NOROM without one; without the flag
+                         it is the link cable's room of today, the player loads the game later).  At once, with no
+                         countdown: the room goes on as one entered by code (Link Play: WAIT while the two connect,
+                         STARTING, the BOOT; the link cable: LINKED).  FAIL WQ_RM_R_PUBCLOSED (gone, full, no longer
+                         for this console), WQ_RM_R_NOCOMMON, WQ_RM_R_CONSENT, WQ_RM_R_RELAYREQ, or a room's reason.
+     The one who opened the room sees who came in (LR_PEER) and can only leave (WQ_GBL_MODE_OFF, which closes it); a
+     player is never put out.  WQ_RM_RF_INVITE with WQ_RM_RF_PUBLIC is WQ_GBL_R_BADARG.
+   THE QUICK MATCH (LR_HC2_MATCH; Link Play only).  WIFI_OP_ROOM_SET with WQ_GBL_MODE_RSEARCH, the Link Play kind,
+   WQ_RM_RF_BYCRC (and WQ_RM_RF_NMENU, as always), WQ_REQ_RM_CRC one game's CRC32 or empty (block +12 = 0: every
+   game marked), +26 (WQ_REQ_RM_SACT) WQ_RM_SACT_*:
+     WQ_RM_SACT_START    start the search (a room or search of this console is left first): BUSY, then OK once
+                         the cloud has it, within 16 s, or FAIL (WQ_RM_R_CONSENT; WQ_RM_R_NOCOMMON, no marked game
+                         on this card; WQ_FR_R_NICKPEND; WQ_RM_R_POLICY; the network's)
+     WQ_RM_SACT_SKIP     in WQ_RM_ST_FOUNDAV or WQ_RM_ST_MATCHED with LR_MODE WQ_GBL_MODE_RSEARCH: not this one:
+                         back to looking, never offered that account again in this search: OK at once.  Only the
+                         mode, the kind and +26 count (the rest is ignored); with LR_MODE anything else it is
+                         WQ_GBL_R_BADARG
+   WQ_GBL_MODE_OFF ends it.  The host asks the cloud on its own, at the pace the cloud sets, while the search
+   lasts.  LROOM meanwhile, published once a second in these three states (LR_KIND Link Play, LR_MODE
+   WQ_GBL_MODE_RSEARCH):
+     WQ_RM_ST_SEARCH     looking; LR_S_SECS the seconds since it started; LR_REASON 0, or the reason the last
+                         match found failed (below)
+     WQ_RM_ST_FOUNDAV    a player available with a game in common: LR_PEER the nickname, LR_S_PID the account,
+                         LR_S_CRC / LR_S_GAME the game, LR_S_BARS, LR_S_FLAGS.  Nothing goes out without the
+                         user: the challenge (INVITATIONS, WQ_REQ_RM_ID = LR_S_PID, the game LR_S_CRC) ends the
+                         search; WQ_RM_SACT_SKIP or OFF otherwise.  The search goes on meanwhile and may turn
+                         into WQ_RM_ST_MATCHED: a challenge sent at that moment undoes the pair (the other side
+                         goes back to its search), as expected.
+     WQ_RM_ST_MATCHED    a match found, starting by itself when LR_EXPIRES (WQ_MM_COUNTDOWN at first) reaches 0:
+                         LR_PEER, LR_S_CRC / LR_S_GAME / LR_S_BARS / LR_S_FLAGS.  Either (1) the search entered an
+                         open room, or (2) the cloud paired two searches.  The searcher(s) see it with LR_MODE
+                         WQ_GBL_MODE_RSEARCH, and B is WQ_RM_SACT_SKIP: (2) both go back to their searches; (1) the
+                         searcher leaves and the room is open again for its owner.  The OWNER of the open room of
+                         (1), who was not searching, sees WQ_RM_ST_MATCHED too (the nickname, the bars, the
+                         countdown) with LR_MODE WQ_GBL_MODE_RHOST: its only key is leaving (WQ_GBL_MODE_OFF,
+                         which closes the room).
+     WQ_GBL_ST_ERROR     it stopped: LR_REASON
+   After the countdown the room goes on by itself (WAIT while the two connect, STARTING, the BOOT), and a searcher's
+   LR_MODE stays WQ_GBL_MODE_RSEARCH until the BOOT.  A room or pair reached by the search that fails before the
+   BOOT, for any reason of a room (the other side left, the hole that did not open, a slow link, WQ_RM_R_TIMEOUT,
+   ...), goes back to WQ_RM_ST_SEARCH with LR_MODE WQ_GBL_MODE_RSEARCH and LR_REASON that reason (for a line of the
+   screen, never a popup); the host skips that account by itself.  A match found that the OTHER searcher cancelled in
+   its countdown (its WQ_RM_SACT_SKIP) is WQ_RM_R_PEERSKIP there, only in this state (a menu from before this reason
+   says "not available" for it).  The search ends in WQ_GBL_ST_ERROR only for a
+   reason of the network, the policy, the consent or the account (WQ_FR_R_*), and otherwise with OFF or the BOOT;
+   also with another ROOM_SET, a menu load (NB_EV_MENU_READY) or a game start that is not its own BOOT.  It forms
+   pairs only; a lobby of 3 to 5 it finds is entered as from the list (no countdown: the lobby above).  LROOM's +384
+   holds the LR_S_* fields in the three states (LR_NSEATS is 0 then), and LR_NNAMES in every other.
+   THE LINK CABLE (kind 0) has open rooms and invitations, never the search nor the countdown: entering or accepting
+   goes to LINKED as a room by code, and the one who opened it can only leave.
+   AVAILABLE (WQ_MMW_AVAIL).  While it is on, players who see this account may challenge it (INVITATIONS; LFRIEND
+   with LFR_ORG_PUBLIC).  It lasts while this console's heartbeat does (a session of Link Play holds it) and never
+   comes back on by itself; two challenges in a row that expire unanswered turn it off in the cloud
+   (WQ_MMF_AUTOOFF says so until the next WQ_MMW_AVAIL).  The host keeps the wish in its RAM across a session and
+   publishes it again after; its restart forgets it.
      WIFI_OP_ROMIDX      the host's ROM index of the card (/sd2snes/romindex.rix, romidx_fmt.h: the
                          file the menu reads for its search by name, and what the Link Play list's
                          card bits come from).  Request: +2 (WQ_REQ_RIX_CMD) WQ_RIX_CMD_STATUS (0)
@@ -1406,7 +1649,8 @@
      +8    1  LR_REASON        host: WQ_GBL_R_* / WQ_RM_R_*
      +9    1  LR_PHASE         host: as WQ_A_RM_PHASE
      +10   1  LR_PATHK         host: WQ_RM_PATH_*
-     +11   1  LR_FLAGS         host: LR_F_PAIRED, LR_F_NOGAME, LR_F_ALTERN (WQ_GBLF_*'s bits)
+     +11   1  LR_FLAGS         host: LR_F_PAIRED, LR_F_NOGAME, LR_F_ALTERN, LR_F_INVITE, LR_F_PUBLIC
+                               (WQ_GBLF_*'s bits)
      +12   2  LR_RTT           host: ms; 0 = not measured
      +14   1  LR_DELAY         host
      +15   1  LR_SEAT          host
@@ -1456,6 +1700,16 @@
                                NUL-terminated: what the host starts with its USB BOOT
      +384 64  LR_NNAMES        host (with LR_HC2_SEATS): the names of a lobby's other places (above);
                                read only with LR_NSEATS nonzero
+              or, in LR_STATE WQ_RM_ST_SEARCH / _FOUNDAV / _MATCHED (LR_NSEATS 0 then; "Friends and finding
+              players", THE QUICK MATCH), the search's fields (host, with LR_HC2_MATCH):
+                 +384  1  LR_S_FLAGS  LR_SF_RELAY the match goes through the relay ("through the server");
+                                      LR_SF_PLAYING the player found is playing (the challenge may wait)
+                 +385  1  LR_S_BARS   the estimated quality, 1..3 bars, 0 = not known
+                 +386  2  LR_S_SECS   SEARCH: the seconds since the search started, u16 LE
+                 +388  4  LR_S_PID    FOUNDAV: the account to challenge, u32 LE (WQ_REQ_RM_ID)
+                 +392  8  LR_S_CRC    FOUNDAV / MATCHED: the game's CRC32, 8 hex digits in capitals, no NUL
+                 +400 37  LR_S_GAME   ... its name, 36 characters at most, coded as LR_PEER, NUL-terminated
+                 +437 11  0
    The host owns +0..+95 (LR_HOST_LEN) and LR_NNAMES, and writes them in one VPUT whose last range is LR_GEN: a
    reader copies the range and takes the copy only when LR_GEN is the same before and after.  It
    publishes at every change of state; once a second only while a room waits with no game running
@@ -1543,7 +1797,16 @@
    says so with NB_CAP_RA_SFX in NETBLK +24.  Two writers, by byte:
      +0    1  RS_REQ    host: +1 for every unlock (or burst of unlocks) to announce; the host
                         reads it back and writes it plus one (it is the only writer), wraps
-     +1    1  RS_KIND   host: 0 (reserved for the kind of event; the firmware plays one sound)
+     +1    1  RS_KIND   host: which sound, RS_K_*: RS_K_UNLOCK (0) the unlock sound; 1..4 the menu's
+                        effect of that number (RS_K_CURSOR, RS_K_CONFIRM, RS_K_BACK, RS_K_ERROR:
+                        /sd2snes/sfx_cursor.pcm, sfx_confirm.pcm, sfx_back.pcm, sfx_error.pcm, the files the
+                        menu plays), for an invitation or a challenge that came with a game running
+                        (RS_K_INVITE, "Friends and finding players", LFRIEND).  Only to a firmware that
+                        publishes NB_CAP3_FRIENDS or NB_CAP3_MATCH: an older one plays the unlock sound for
+                        any kind.  The host writes RS_KIND before RS_REQ (two ranges of one VPUT, RS_REQ
+                        last), and asks once per invitation (its id), never again at the menu.  A host uses
+                        RS_K_INVITE and RS_K_UNLOCK only: the menu's effects' cache has 4 places, and a
+                        fifth sound in one game would be RS_R_NOFILE
      +2    1  RS_DONE   firmware: the RS_REQ it handled last
      +3    1  RS_RES    firmware: what it did with it, RS_R_*
      +4    4  reserved, 0
@@ -1553,15 +1816,20 @@
    != RS_DONE = a request; RS_DONE is written with RS_RES, so a host that reads RS_DONE == what
    it wrote has its answer.  Requests closer than that make one sound.  The rules, in order:
      RS_R_OFF     the setting is off (CFG.ra_sound, YAML RetroAchievementsSound, Settings >
-                  Link > RetroAchievements > Unlock sound; default on)
+                  Link > RetroAchievements > Unlock sound; default on) -- for RS_K_UNLOCK; for the
+                  kinds 1..4: the parental lock is on (CFG.lock_code holds a code the menu takes: 4 to
+                  10 buttons of 1..12); for every kind: a game in the Link Play mode
+     RS_R_KIND    a kind past RS_K_LAST: nothing played
      RS_R_MSU1    an MSU-1 game: it owns the DAC, its music is never cut
      RS_R_RADIO   an internet radio session holds the DAC (the SoundLink in the BS-X Town)
      RS_R_CORE    the game runs on a core without the fetcher (every chip core: DSP, SA-1, GSU,
                   CX4, S-DD1, ...; the other consoles)
      RS_R_MUTE    the MSU-1 volume register is 0 (only the SNES writes it, and a configuration of
                   the FPGA zeroes it: the menu's NMI sets it while FEAT_MSU1 is on, which
-                  netblk_menu turns on with the setting; a game on a core loaded since then has 0)
-     RS_R_NOFILE  /sd2snes/sfx_achievement.pcm is missing or is not an MSU-1 PCM that fits
+                  netblk_menu turns on with the setting, or with a menu that says NB_CAP3_FRIENDS or
+                  NB_CAP3_MATCH (an invitation's sound); a game on a core loaded since then has 0)
+     RS_R_NOFILE  /sd2snes/sfx_achievement.pcm (the kind's file) is missing or is not an MSU-1 PCM
+                  that fits
      RS_R_PLAYED  played
    The sound is an MSU-1 PCM file (44.1 kHz, 16-bit stereo, L == R keeps half the PSRAM on a core
    that plays mono bodies), loaded at the first request of a game into the menu's sound-effect
@@ -1621,6 +1889,57 @@
    cheat.c), LPOL_F_RA reads as RetroAchievements off for that game and LPOL_F_RA_HC as softcore (no
    lock down).  It never writes the block but its magic.  An older firmware or menu ignores the block;
    an older host writes none (magic 0, or zeroed as above).
+   LFRIEND.  SRAM_LFRIEND_ADDR ($FF5300), LFRIEND_SIZE (128) B, BSRAM: what the host's friends and finding players
+   have for the menu without a request (a host with LR_HC2_FRIENDS or LR_HC2_MATCH; "Friends and finding players"
+   above): the friend requests waiting and the one invitation (or challenge) waiting for this console.  In the
+   mould of LPOLICY: two writers, by range, and the generation written last.
+     +0   2  'F','R'   (LFR_O_MAGIC; the values LFR_MAGIC0/1) host
+     +2   1  LFR_O_VERSION: LFRIEND_VERSION (1), the layout; a later one only appends, counts up  host
+     +3   1  LFR_GEN   +1 at every publication (0 skipped), written LAST                         host
+     +4   1  LFR_NREQ  friend requests received and not answered (255 for 255 or more)           host
+     +5   1  LFR_INV   LFR_INV_NONE (0), LFR_INV_PENDING (1): an invitation waits for an answer   host
+     +6   1  LFR_INV_KIND    its room's kind, WQ_RM_KIND_*                                     host
+     +7   1  LFR_INV_ORIGIN  LFR_ORG_FRIEND a friend's invitation, LFR_ORG_PUBLIC a challenge of a player
+                             who saw this account available                                    host
+     +8   4  LFR_INV_ID      the invitation's id, u32 LE, never 0 with LFR_INV_PENDING: what the
+                             accept (WQ_REQ_RM_ID) and the refusal (WQ_FRA_INV_REFUSE) carry, and what
+                             tells one invitation from another                                 host
+     +12  8  LFR_INV_CRC     the game's CRC32, 8 hex digits in capitals, no NUL                 host
+     +20  2  LFR_INV_SECS    the seconds left to answer when this was published, u16 LE          host
+     +22  1  LFR_FLAGS       LFR_F_QUIET the account is Busy: the invitation is there but not
+                             announced (no icon, no sound; the friends' screen shows it);
+                             LFR_F_RELAY the match would go through the relay                   host
+     +23  1  LFR_INV_BARS    the estimated quality, 1..3 bars, 0 = not known                    host
+     +24 25  LFR_INV_NICK    who invites: the nickname, coded as LR_PEER, NUL-terminated        host
+     +49 37  LFR_INV_GAME    the game's name, 36 characters at most, coded the same way          host
+     +86  1  LFR_LREV        moves (+1, wraps) whenever the friends list or a relation changes in
+                             the cloud: a menu with the friends' screen open asks op 40 again, with
+                             the fetch, when it moved                                           host
+     +87  9  0                                                                                 host
+     +96  4  LFR_SEEN_INV    the menu's: the LFR_INV_ID it announced last (0 = none)            menu
+     +100 1  LFR_SEEN_NREQ   the menu's: the LFR_NREQ it announced last                         menu
+     +101 1  LFR_SCREEN      the menu's: LFR_SCR_* the screen of these features it has open: 0 none,
+                             LFR_SCR_FRIENDS, LFR_SCR_LISTS (the Link Play list, Players, the open
+                             rooms, the marked games), LFR_SCR_SEARCH; written when it opens one,
+                             zeroed when it closes it and at the menu's boot                    menu
+     +102 26 0                                                                                 menu
+   The host reads LFR_SCREEN with the rest of the block, at least every 2 s while NETBLK's mode is menu (with its
+   look at NETBLK: no request of the cart's), and asks the cloud faster while it is not 0 (the cloud sets the pace).
+   The host owns +0..+95 (LFR_HOST_LEN) and writes them in one VPUT whose last range is +0..+3 (the magic, the
+   version and LFR_GEN): whenever the account's requests or its waiting invitation change, and at least every
+   10 s while an invitation waits (LFR_INV_SECS); it never writes +96..+127.  A reader copies +0..+95 and takes the
+   copy only with the magic, a version it knows and the same LFR_GEN before and after.  An answered, cancelled,
+   expired invitation, or one another console of the account took: LFR_INV 0.  The menu, in its idle loop (as it
+   looks at the ROM index), announces an invitation once per LFR_INV_ID (icon, sound, the first row of the main
+   menu) and writes LFR_SEEN_INV, and the requests only when LFR_NREQ grows past LFR_SEEN_NREQ (which it then
+   writes, and lowers when LFR_NREQ comes down); a new generation alone (the seconds moving) announces nothing.
+   With a game running nobody reads the block: the host asks RA_SFX for RS_K_INVITE once per LFR_INV_ID (never
+   with LFR_F_QUIET) and the invitation waits for the menu.  Valid only while the host area (NETBLK +448) says
+   'H','S': the firmware zeroes the whole block at its boot (the menu's bytes too: PSRAM comes up with anything),
+   and its magic alone where it zeroes LPOLICY's when the host goes quiet in the menu; the host writes it again when
+   it finds the cartridge.  A menu takes a NEW invitation (an LFR_INV_ID it has not announced) only from two copies
+   in a row that are the same: a copy taken across the host's write may hold half of it.  No host with the friends or
+   finding players: magic 0.  Nothing of it ever goes to the card.
    RALIST.  SRAM_RALIST_ADDR ($DE0000), RALIST_SIZE (one bank), PSRAM: the RetroAchievements list of
    the game running, published by the HOST (which holds the set and evaluates it) for the in-game
    menu's achievements screen.  Valid in GAME mode only.  A firmware that reserves the bank says so
@@ -1805,6 +2124,8 @@
 #define NB_CAP3_FILEOFF     0x08      /* CAPS3: the FILE space's GET and PUT take NB_USB_F_FILEOFF (a file in pieces) */
 #define NB_CAP3_FILELEN     0x10      /* CAPS3: with NB_USB_F_FILEOFF a FILE GET's non-zero size (bytes 252..255) is a maximum */
 #define NB_CAP3_LGPATH      0x20      /* CAPS3: SNES_CMD_LINK_GAME takes LR_WHERE_PATH and answers LR_G_MISSING ("Rooms") */
+#define NB_CAP3_FRIENDS     0x40      /* CAPS3: the menu loaded last has the friends' screens (MENU_CAP_FEAT2_FRIENDS); with it RS_KIND 1..4 */
+#define NB_CAP3_MATCH       0x80      /* CAPS3: ... the screens of finding players (MENU_CAP_FEAT2_MATCH); with it RS_KIND 1..4 */
 #define NB_USB_F_FILEOFF    0x20      /* the USB command's flag (byte 6): an offset at NB_USB_FILEOFF_AT (NB_CAP3_FILEOFF) */
 #define NB_USB_FILEOFF_AT   248       /* ... big-endian, bytes 248..251 of the command */
 
@@ -1910,8 +2231,50 @@ _Static_assert(WQ_A_RG_CRC + 8 == WQ_A_RG_TICK && WQ_A_RG_TICK < WQ_A_RG_TEXT, "
 #define LPOL_F_PATCHES      0x0080    /* patches from the cloud */
 #define LPOL_F_PRESENCE     0x0100    /* the presence report (Discord) */
 #define LPOL_F_SDK          0x0200    /* the game SDK: a host serves no mailbox (sdk_abi.h) */
+#define LPOL_F_FRIENDS      0x0400    /* the friends list, its presence and invitations (ops 40..43, WQ_RM_RF_INVITE to a friend) */
+#define LPOL_F_MATCH        0x0800    /* finding players: open rooms, available, challenges, the quick match (ops 45, 46) */
 #define LPOL_F_ALL          0xFFFF    /* with LPOL_A_UPDATE: bits a host does not know yet are off too */
 _Static_assert(LPOL_O_TEXT + LPOL_TEXT_LEN == LPOLICY_SIZE, "LPOLICY's text ends the block");
+/* LFRIEND (SRAM_LFRIEND_ADDR): the friend requests and the invitation waiting for this console */
+#define LFRIEND_SIZE        128
+#define LFRIEND_VERSION     1
+#define LFR_MAGIC0          'F'       /* the values at LFR_O_MAGIC */
+#define LFR_MAGIC1          'R'
+#define LFR_O_MAGIC         0
+#define LFR_O_VERSION       2
+#define LFR_GEN             3         /* +1 at every publication (0 skipped), written last */
+#define LFR_NREQ            4         /* friend requests waiting, 255 = 255 or more */
+#define LFR_INV             5         /* LFR_INV_NONE / LFR_INV_PENDING */
+#define LFR_INV_KIND        6         /* WQ_RM_KIND_* */
+#define LFR_INV_ORIGIN      7         /* LFR_O_* */
+#define LFR_INV_ID          8         /* u32 LE, never 0 with LFR_INV_PENDING */
+#define LFR_INV_CRC         12        /* 8 hex digits in capitals, no NUL */
+#define LFR_INV_SECS        20        /* u16 LE: the seconds left when published */
+#define LFR_FLAGS           22        /* LFR_F_* */
+#define LFR_INV_BARS        23        /* 1..3, 0 = not known */
+#define LFR_INV_NICK        24        /* char[WQ_FR_NICK_LEN], coded as LR_PEER */
+#define LFR_INV_GAME        49        /* char[LFR_INV_GAME_LEN] */
+#define LFR_INV_GAME_LEN    37
+#define LFR_LREV            86        /* moves when the friends list or a relation changed: op 40 again */
+#define LFR_HOST_LEN        96        /* +0..+95: the host's */
+#define LFR_SEEN_INV        96        /* the menu's: u32, the LFR_INV_ID it announced last */
+#define LFR_SEEN_NREQ       100       /* the menu's: the LFR_NREQ it announced last */
+#define LFR_SCREEN          101       /* the menu's: LFR_SCR_*, the screen open */
+#define LFR_SCR_NONE        0
+#define LFR_SCR_FRIENDS     1         /* the friends */
+#define LFR_SCR_LISTS       2         /* the Link Play list, Players, the open rooms, the marked games */
+#define LFR_SCR_SEARCH      3         /* the quick match */
+#define LFR_INV_NONE        0
+#define LFR_INV_PENDING     1
+#define LFR_ORG_FRIEND      0         /* LFR_INV_ORIGIN: a friend's invitation */
+#define LFR_ORG_PUBLIC      1         /* ... a challenge of a player who saw this account available */
+#define LFR_F_QUIET         0x01      /* LFR_FLAGS: the account is Busy: no announcement (icon, sound) */
+#define LFR_F_RELAY         0x02      /* ... the match would go through the relay */
+_Static_assert(LFR_INV_CRC + 8 == LFR_INV_SECS && LFR_INV_SECS + 2 == LFR_FLAGS && LFR_INV_NICK == LFR_INV_BARS + 1
+               && LFR_INV_NICK + 25 == LFR_INV_GAME && LFR_INV_GAME + LFR_INV_GAME_LEN <= LFR_HOST_LEN
+               && LFR_INV_GAME + LFR_INV_GAME_LEN <= LFR_LREV && LFR_LREV < LFR_HOST_LEN
+               && LFR_SEEN_INV == LFR_HOST_LEN && LFR_SEEN_NREQ + 1 == LFR_SCREEN && LFR_SCREEN < LFRIEND_SIZE,
+               "LFRIEND's fields: the host's part, then the menu's");
 #define WQ_A_LED            88        /* hosts >= 0.7.0, every answer but a scan's: 0 off, 1 on, $FF no driver */
 #define WQ_A_CLOUD          89        /* hosts >= 0.8.0, every answer but a scan's: WQ_CLOUD_* */
 #define WQ_A_CLOUD_CODE     90        /* char[8] NUL: the pairing code (state WQ_CLOUD_PAIRING) */
@@ -2222,6 +2585,14 @@ _Static_assert(WQ_A_GBL_CODE + WQ_GBL_CODE_LEN <= WQ_A_GBL_HOST && WQ_A_GBL_HOST
 #define RS_R_CORE           5
 #define RS_R_MUTE           6
 #define RS_R_NOFILE         7
+#define RS_R_KIND           8         /* a kind past RS_K_LAST */
+#define RS_K_UNLOCK         0         /* RS_KIND: the RetroAchievements unlock sound (CFG.ra_sound's file) */
+#define RS_K_CURSOR         1         /* ... the menu's effects, by the menu's numbers: /sd2snes/sfx_cursor.pcm */
+#define RS_K_CONFIRM        2         /* ... sfx_confirm.pcm */
+#define RS_K_BACK           3         /* ... sfx_back.pcm */
+#define RS_K_ERROR          4         /* ... sfx_error.pcm */
+#define RS_K_LAST           4
+#define RS_K_INVITE         RS_K_CONFIRM   /* an invitation or a challenge with a game running (LFRIEND) */
 
 /* LPARM (SRAM_LPARM_ADDR) */
 #define LPARM_SIZE          32
@@ -2313,13 +2684,21 @@ _Static_assert(WQ_A_BSX_ORIG + WQ_A_BSX_VAL_LEN < WQ_A_BSX_LIST, "the speed row'
 #define WQ_RM_CRC_LEN       9         /* 8 hex digits and the NUL */
 #define WQ_REQ_RM_FLAGS     21        /* WQ_RM_RF_* */
 #define WQ_RM_RF_PATH       0x01      /* LROOM's LR_PATH names the file to start (Link Play; the link cable: a Game Boy file) */
-#define WQ_RM_RF_BYCRC      0x02      /* Link Play: the host starts the file its ROM index has for WQ_REQ_RM_CRC (WQ_LPGF_CARD) */
-#define WQ_RM_RF_INVITE     0x04      /* reserved: the friends' invitations (not yet) */
+#define WQ_RM_RF_BYCRC      0x02      /* the host starts the file its ROM index has for WQ_REQ_RM_CRC: Link Play (WQ_LPGF_CARD); the link
+                                         cable's invitations and open rooms with LR_HC2_FRIENDS / _MATCH (a .gb / .gbc) */
+#define WQ_RM_RF_INVITE     0x04      /* an invitation (RHOST: WQ_REQ_RM_ID = the account) or its accept (RJOIN: = LFR_INV_ID), both kinds */
 #define WQ_RM_RF_NMENU      0x08      /* Link Play: this menu shows the lobby of 3 to 5 players (every request it sends) */
 #define WQ_RM_RF_LOBBY      0x10      /* ... with WQ_RM_RF_NMENU, a create of a game with seats is a lobby (without it: a room of two) */
+#define WQ_RM_RF_PUBLIC     0x20      /* an open room (LR_HC2_MATCH), both kinds: RHOST opens one without a code, RJOIN enters WQ_REQ_RM_ID */
+#define WQ_REQ_RM_ID        22        /* u32 LE, with WQ_RM_RF_INVITE or WQ_RM_RF_PUBLIC: an account, an invitation, a room */
+#define WQ_REQ_RM_SACT      26        /* WQ_GBL_MODE_RSEARCH: WQ_RM_SACT_* */
+#define WQ_RM_SACT_START    0         /* start the search */
+#define WQ_RM_SACT_SKIP     1         /* not the player found, nor the pair made: the search goes on without that account (LR_MODE RSEARCH only) */
 #define WQ_GBL_MODE_RSTART  5         /* WQ_REQ_GBL_MODE, Link Play kind only: the master starts the lobby in force */
 #define WQ_GBL_MODE_RGAME   6         /* WQ_REQ_GBL_MODE, Link Play kind only: the game of WQ_REQ_RM_CRC's seats (WQ_A_RM_GSEATS) */
-#define WQ_RM_MODE_LAST     6         /* the last mode of a Link Play room (the link cable's: WQ_GBL_MODE_LAST) */
+#define WQ_GBL_MODE_RSEARCH 7         /* WQ_REQ_GBL_MODE, Link Play kind only: the quick match (LR_HC2_MATCH, WQ_REQ_RM_SACT) */
+#define WQ_RM_MODE_LAST     7         /* the last mode of a Link Play room (the link cable's: WQ_GBL_MODE_LAST) */
+#define WQ_MM_COUNTDOWN     10        /* WQ_RM_ST_MATCHED (the quick match only): the seconds before the match starts by itself */
 #define WQ_A_RM_GSEATS      76        /* WQ_GBL_MODE_RGAME's answer: the game's seats (3..5), 0 = a game of two */
 #define WQ_RM_KIND_GBLINK   0         /* WQ_REQ_RM_KIND, WQ_A_RM_KIND, LR_KIND, LR_RES_KIND */
 #define WQ_RM_KIND_LINKPLAY 1
@@ -2348,10 +2727,15 @@ _Static_assert(WQ_A_BSX_ORIG + WQ_A_BSX_VAL_LEN < WQ_A_BSX_LIST, "the speed row'
 #define WQ_GBLF_NOGAME      0x02      /* WQ_A_GBL_FLAGS: no Game Boy game runs (the link cable's room goes by its own state) */
 #define WQ_GBLF_ALTERN      0x04      /* WQ_A_GBL_FLAGS: the game played in the room takes turns as the master of the link */
 #define WQ_GBLF_RIXPATH     0x08      /* WQ_A_GBL_FLAGS, a BYCRC look's answer (WQ_GBL_MODE_RGAME): LR_PATH names the card's file for its CRC32 */
+#define WQ_GBLF_INVITE      0x10      /* WQ_A_GBL_FLAGS, LR_FLAGS: the room is an invitation waiting for LR_PEER's answer */
+#define WQ_GBLF_PUBLIC      0x20      /* ... the room is an open one (WQ_RM_RF_PUBLIC): no code, listed by WIFI_OP_MM_ROOMS */
 #define WQ_RM_ST_STARTING   5         /* WQ_A_GBL_STATE, LR_STATE: agreed, the game is about to start (Link Play, and a link
                                          cable room asked with WQ_RM_RF_PATH) */
 #define WQ_RM_ST_ENDED      6         /* ... the session is over (the reason says how; Link Play only) */
-#define WQ_RM_ST_LAST       6
+#define WQ_RM_ST_SEARCH     7         /* ... WQ_GBL_MODE_RSEARCH: looking (LR_S_SECS; LR_REASON: why the last match found failed, or 0) */
+#define WQ_RM_ST_FOUNDAV    8         /* ... a player available to challenge (LR_PEER, LR_S_PID, LR_S_CRC, LR_S_GAME) */
+#define WQ_RM_ST_MATCHED    9         /* ... the quick match found one: it starts by itself when LR_EXPIRES reaches 0 */
+#define WQ_RM_ST_LAST       9
 #define WQ_RM_R_BUSY        15        /* WQ_A_GBL_REASON, LR_REASON, LR_RES_REASON: the transport is taken by the other kind's room */
 #define WQ_RM_R_UNSUPPORTED 16        /* Link Play: the host cannot play this ROM */
 #define WQ_RM_R_MISMATCH    17        /* the other console's game is not this one */
@@ -2382,16 +2766,24 @@ _Static_assert(WQ_A_BSX_ORIG + WQ_A_BSX_VAL_LEN < WQ_A_BSX_LIST, "the speed row'
 #define WQ_RM_R_POLICY      37        /* Link Play and the link cable: the host refused the room because its operator's
                                          policy turned the feature off, or wants the host or the cartridge updated
                                          (LPOLICY: its text says which) */
-#define WQ_RM_R_FR_RSV38    38        /* reserved: the friends' invitations (not yet) */
-#define WQ_RM_R_FR_RSV39    39        /* ... */
-#define WQ_RM_R_FR_RSV40    40        /* ... */
-#define WQ_RM_R_FR_RSV41    41        /* ... */
+#define WQ_RM_R_INVNOROM    38        /* an invitation: no console of the account invited has the game */
+#define WQ_RM_R_INVREFUSED  39        /* ... the player invited said no */
+#define WQ_RM_R_INVUNAVAIL  40        /* ... the player cannot be invited now (offline, Invisible, not available: one answer) */
+#define WQ_RM_R_INVEXPIRED  41        /* ... nobody answered in time */
 #define WQ_RM_R_MASTERLEFT  42        /* Link Play, a lobby: the player who created the room left, the session ended */
 #define WQ_RM_R_DROPPED     43        /* ... this console lost the connection and was cut from the session */
 #define WQ_RM_R_FEW         44        /* ... a start with fewer than two players in the room */
 #define WQ_RM_R_LATE        45        /* ... the session started without this console */
 #define WQ_RM_R_TIMEOUT     46        /* Link Play: the room did not open (or was not entered) in time, nothing failed */
-#define WQ_RM_R_LAST        46
+#define WQ_RM_R_PUBCLOSED   47        /* an open room: gone, full, or no longer one this console may enter */
+#define WQ_RM_R_NOCOMMON    48        /* no game in common (an open room, a challenge), or none marked on this card (the search) */
+#define WQ_RM_R_CONSENT     49        /* this account has not accepted the first-time screen of public matches (WQ_MMW_CONSENT) */
+#define WQ_RM_R_RELAYREQ    50        /* a player wants the relay (WQ_MMW_HIDEIP) and the room cannot have it: never direct instead */
+#define WQ_RM_R_INVGONE     51        /* an accept: the invitation is no longer there (cancelled, expired, taken, its room closed) */
+#define WQ_RM_R_INVEXISTS   52        /* an invitation: one between the two, or one for that account, is alive already */
+#define WQ_RM_R_INVISIBLE   53        /* this account is Invisible: no public match (the state is changed in the friends' screen) */
+#define WQ_RM_R_PEERSKIP    54        /* the quick match: the other player cancelled the match found in its countdown (back to looking) */
+#define WQ_RM_R_LAST        54
 #define WQ_RM_R_UNKNOWN     WQ_GBL_R_UNKNOWN   /* 255: a reason the host has no code for */
 _Static_assert(WQ_REQ_GBL_CODE + WQ_GBL_CODE_LEN <= WQ_REQ_RM_KIND && WQ_REQ_RM_POLICY < WQ_REQ_RM_CRC
                && WQ_REQ_RM_CRC + WQ_RM_CRC_LEN <= WQ_REQ_RM_FLAGS && WQ_REQ_RM_FLAGS < WQ_REQ_PASS,
@@ -2402,12 +2794,21 @@ _Static_assert(WQ_A_GBL_CODE + WQ_GBL_CODE_LEN <= WQ_A_RM_KIND && WQ_A_RM_KINDS 
 _Static_assert(WQ_RM_R_BUSY == WQ_GBL_R_LAST + 1 && WQ_RM_ST_STARTING == WQ_GBL_ST_ERROR + 1,
                "the room's reasons and states go on where the link cable's end");
 _Static_assert(WQ_GBL_MODE_RSTART == WQ_GBL_MODE_LAST + 1 && WQ_GBL_MODE_RGAME == WQ_GBL_MODE_RSTART + 1
-               && WQ_RM_MODE_LAST == WQ_GBL_MODE_RGAME && WQ_A_RM_GSEATS > WQ_A_RM_KINDS && WQ_A_RM_GSEATS < WQ_A_GBL_HOST
+               && WQ_A_RM_GSEATS > WQ_A_RM_KINDS && WQ_A_RM_GSEATS < WQ_A_GBL_HOST
                && !(WQ_RM_RF_LOBBY & (WQ_RM_RF_PATH | WQ_RM_RF_BYCRC | WQ_RM_RF_INVITE | WQ_RM_RF_NMENU))
                && !(WQ_RM_RF_NMENU & (WQ_RM_RF_PATH | WQ_RM_RF_BYCRC | WQ_RM_RF_INVITE))
-               && WQ_RM_R_FR_RSV38 == WQ_RM_R_POLICY + 1 && WQ_RM_R_MASTERLEFT == WQ_RM_R_FR_RSV41 + 1
-               && WQ_RM_R_TIMEOUT == WQ_RM_R_LATE + 1 && WQ_RM_R_TIMEOUT == WQ_RM_R_LAST,
+               && WQ_RM_R_INVNOROM == WQ_RM_R_POLICY + 1 && WQ_RM_R_MASTERLEFT == WQ_RM_R_INVEXPIRED + 1
+               && WQ_RM_R_TIMEOUT == WQ_RM_R_LATE + 1,
                "the lobby's mode, flag and reasons follow the room's");
+_Static_assert(WQ_GBL_MODE_RSEARCH == WQ_GBL_MODE_RGAME + 1 && WQ_RM_MODE_LAST == WQ_GBL_MODE_RSEARCH
+               && WQ_RM_ST_SEARCH == WQ_RM_ST_ENDED + 1 && WQ_RM_ST_MATCHED == WQ_RM_ST_LAST
+               && WQ_RM_R_PUBCLOSED == WQ_RM_R_TIMEOUT + 1 && WQ_RM_R_INVISIBLE == WQ_RM_R_INVEXISTS + 1
+               && WQ_RM_R_PEERSKIP == WQ_RM_R_INVISIBLE + 1 && WQ_RM_R_PEERSKIP == WQ_RM_R_LAST
+               && !(WQ_RM_RF_PUBLIC & (WQ_RM_RF_PATH | WQ_RM_RF_BYCRC | WQ_RM_RF_INVITE | WQ_RM_RF_NMENU | WQ_RM_RF_LOBBY))
+               && WQ_REQ_RM_FLAGS + 1 == WQ_REQ_RM_ID && WQ_REQ_RM_ID + 4 == WQ_REQ_RM_SACT && WQ_REQ_RM_SACT < WQ_REQ_PASS
+               && !(WQ_GBLF_INVITE & (WQ_GBLF_PAIRED | WQ_GBLF_NOGAME | WQ_GBLF_ALTERN | WQ_GBLF_RIXPATH))
+               && !(WQ_GBLF_PUBLIC & (WQ_GBLF_PAIRED | WQ_GBLF_NOGAME | WQ_GBLF_ALTERN | WQ_GBLF_RIXPATH | WQ_GBLF_INVITE)),
+               "the friends' and finding players' mode, states, reasons, flags and fields follow the room's, below the password field");
 /* WIFI_OP_LP_GAMES: the request's fields are offsets in the block (the BSX_SCHED's), the answer's in its payload */
 #define WQ_REQ_LPG_PAGE     2         /* the page asked */
 #define WQ_REQ_LPG_FETCH    3         /* 1 = fetch the list from the GameDB first */
@@ -2431,7 +2832,189 @@ _Static_assert(WQ_GBL_MODE_RSTART == WQ_GBL_MODE_LAST + 1 && WQ_GBL_MODE_RGAME =
 #define WQ_A_LPG_CARD       51        /* WQ_LPG_CARD_ON << i, WQ_LPG_CARD_CHK << i: entry i of the page (with WQ_LPGF_CARD) */
 #define WQ_LPG_CARD_ON      0x01      /* ... is on the card */
 #define WQ_LPG_CARD_CHK     0x10      /* ... is still being looked for */
+#define WQ_LPGF_COUNTS      0x08      /* WQ_A_LPG_FLAGS: the entries carry the counts (LR_HC2_MATCH, to NB_CAP3_MATCH): */
+#define WQ_LPG_NAME_LEN_C   58        /* ... the name then, with its NUL */
+#define WQ_LPG_E_NROOMS     66        /* ... the game's open rooms this console could enter, 255 = 255 or more */
+#define WQ_LPG_E_NAVAIL     67        /* ... the players available for it, 255 = 255 or more */
+_Static_assert(WQ_LPG_E_NAME + WQ_LPG_NAME_LEN_C == WQ_LPG_E_NROOMS && WQ_LPG_E_NAVAIL + 1 == WQ_LPG_ENT
+               && WQ_LPG_E_NAME + WQ_LPG_NAME_LEN == WQ_LPG_ENT && !(WQ_LPGF_COUNTS & (WQ_LPGF_PARTIAL | WQ_LPGF_CARD | WQ_LPGF_CHECKING)),
+               "the counts take the last two bytes of a Link Play list entry's name");
+/* Friends and finding players (a host with LR_HC2_FRIENDS / LR_HC2_MATCH; netblk.h "Friends and finding players").
+   The request's fields are offsets in the block, the answer's in its payload. */
+#define WIFI_OP_FR_LIST     40        /* a page of the friends, the players available or the recent ones (WQ_REQ_FR_SRC) */
+#define WIFI_OP_FR_FIND     41        /* an account by its nickname (WQ_REQ_FR_NICK) */
+#define WIFI_OP_FR_ACT      42        /* add, accept, refuse, remove, block, unblock; refuse or cancel an invitation (WQ_FRA_*) */
+#define WIFI_OP_FR_ME       43        /* this account's state and options (WQ_FRW_*) */
+#define WIFI_OP_MM_ROOMS    45        /* a page of the open rooms this console could enter */
+#define WIFI_OP_MM_ME       46        /* the choices for finding players: available, the games marked and their order, ... (WQ_MMW_*) */
+#define WQ_REQ_FRL_PAGE     2         /* the lists (40, 45): the page; 46's list: WQ_REQ_MM_VAL */
+#define WQ_REQ_FRL_FETCH    3         /* the lists (40, 45): 1 = from the cloud first; 46: WQ_REQ_MM_FETCH */
+#define WQ_A_FRL_MAGIC      52        /* every answer: the op's magic, in an OK and in a FAIL */
+#define WQ_A_FRL_REASON     53        /* 0, or with FAIL a WQ_GBL_R_* / WQ_RM_R_* / WQ_FR_R_* */
+#define WQ_A_FRL_N          54        /* the lists: the entries of the whole list (op 40: of the window) */
+#define WQ_A_FRL_PAGE       55        /* ... the page these are */
+#define WQ_A_FRL_GEN        56        /* ... the copy's generation, 1..255 */
+#define WQ_A_FRL_FLAGS      57        /* ... WQ_LPGF_PARTIAL; op 40: WQ_LPGF_MORE, WQ_LPGF_WIN */
+#define WQ_A_FRL_LIST       58        /* ... WQ_LPG_PER entries of WQ_LPG_ENT B */
+#define WQ_REQ_FRL_WIN      14        /* op 40: the window, 0 = the first (THE WINDOWS); nothing of ops 26, 45, 46 */
+#define WQ_FRL_WIN_N        150       /* op 40: the entries of a window, at most (WQ_LPG_PER x 50) */
+#define WQ_A_FRL_TOTLO      51        /* op 40, with WQ_LPGF_WIN: the entries of the whole list, low byte */
+#define WQ_A_FRL_TOTHI      53        /* ... high byte, in an OK only (65535 = 65535 or more) */
+#define WQ_LPGF_MORE        0x10      /* WQ_A_FRL_FLAGS, op 40: the next window has entries */
+#define WQ_LPGF_WIN         0x20      /* ... the host reads WQ_REQ_FRL_WIN and says the total (every OK of op 40) */
+#define WQ_A_FR_MAGIC_V     'A'       /* ops 40..43 */
+#define WQ_A_MMR_MAGIC_V    'O'       /* op 45 */
+#define WQ_A_MM_MAGIC_V     'M'       /* op 46 */
+/* op 40 */
+#define WQ_REQ_FR_SRC       4         /* WQ_FR_SRC_* */
+#define WQ_FR_SRC_FRIENDS   0
+#define WQ_FR_SRC_AVAIL     1         /* players available now with a game in common (LR_HC2_MATCH) */
+#define WQ_FR_SRC_RECENT    2         /* the last opponents of public matches (LR_HC2_MATCH) */
+#define WQ_FR_SRC_BLOCKED   3         /* the accounts this one blocked (WQ_FRA_UNBLOCK) */
+#define WQ_FRE_ID           0         /* u32 LE */
+#define WQ_FRE_PRES         4         /* WQ_FRP_* | bars << WQ_FRP_BARS_SHIFT */
+#define WQ_FRE_FLAGS        5         /* WQ_FREF_* */
+#define WQ_FRE_NICK         6         /* char[WQ_FR_NICK_LEN] */
+#define WQ_FRE_CRC          31        /* 8 hex digits in capitals, no NUL; zeroes = none */
+#define WQ_FRE_GAME         39        /* char[WQ_FRE_GAME_LEN] */
+#define WQ_FR_NICK_LEN      25        /* a nickname (24 characters at most) and its NUL */
+#define WQ_FRE_GAME_LEN     29
+#define WQ_FRP_MASK         0x0F
+#define WQ_FRP_OFFLINE      0         /* WQ_FRE_PRES & WQ_FRP_MASK; also "nothing to say" (RECENT) */
+#define WQ_FRP_ONLINE       1
+#define WQ_FRP_BUSY         2
+#define WQ_FRP_PLAYING      3         /* a game runs */
+#define WQ_FRP_INMATCH      4         /* a seat in a live room */
+#define WQ_FRP_AVAIL        5         /* available (AVAIL, RECENT) */
+#define WQ_FRP_BARS_SHIFT   4         /* bits 4-5: the quality, 1..3 bars, 0 = not known (AVAIL) */
+#define WQ_FREF_REQIN       0x01      /* WQ_FRE_FLAGS: this account asked to be a friend */
+#define WQ_FREF_REQOUT      0x02      /* ... it was asked by this one */
+#define WQ_FREF_INVIN       0x04      /* ... its invitation waits for this console (LFRIEND) */
+#define WQ_FREF_INVOUT      0x08      /* ... this console's invitation waits for it */
+#define WQ_FREF_FRIEND      0x10      /* ... a friend (AVAIL, RECENT: no "add a friend") */
+#define WQ_FREF_BLOCKED     0x20      /* ... this account blocked it (RECENT) */
+#define WQ_FREF_RELAY       0x40      /* ... a match with it goes through the relay (AVAIL) */
+/* op 41 */
+#define WQ_REQ_FR_NICK      2         /* char[WQ_FR_NICK_LEN] NUL, ASCII: A-Z a-z 0-9 _ . - */
+#define WQ_A_FR_ID          54        /* u32 LE (41, 42) */
+#define WQ_A_FR_REL         58        /* WQ_FRREL_* (41, 42) */
+#define WQ_A_FR_NICK        59        /* char[WQ_FR_NICK_LEN] (41) */
+#define WQ_FRREL_NONE       0
+#define WQ_FRREL_FRIEND     1
+#define WQ_FRREL_REQOUT     2         /* this account asked it */
+#define WQ_FRREL_REQIN      3         /* it asked this account */
+#define WQ_FRREL_CLOSED     4         /* it takes no requests */
+#define WQ_FRREL_SELF       5         /* this account */
+#define WQ_FRREL_BLOCKED    6         /* this account blocked it */
+/* op 42 */
+#define WQ_REQ_FR_ACT       2         /* WQ_FRA_* */
+#define WQ_REQ_FR_ID        3         /* u32 LE */
+#define WQ_FRA_ADD          1
+#define WQ_FRA_ACCEPT       2
+#define WQ_FRA_REFUSE       3
+#define WQ_FRA_REMOVE       4
+#define WQ_FRA_BLOCK        5
+#define WQ_FRA_UNBLOCK      6
+#define WQ_FRA_INV_REFUSE   7         /* WQ_REQ_FR_ID = LFR_INV_ID */
+#define WQ_FRA_INV_CANCEL   8         /* WQ_REQ_FR_ID = 0: this console's own invitation */
+/* op 43 */
+#define WQ_REQ_FR_WHAT      2         /* WQ_FRW_* */
+#define WQ_REQ_FR_VAL       3
+#define WQ_FRW_READ         0
+#define WQ_FRW_STATE        1         /* WQ_REQ_FR_VAL = WQ_FRST_* */
+#define WQ_FRW_SHOWGAME     2         /* ... 1 = friends see the game this account plays */
+#define WQ_FRW_REQOPEN      3         /* ... 1 = this account takes friend requests */
+#define WQ_A_FR_STATE       54        /* WQ_FRST_* */
+#define WQ_A_FR_MEF         55        /* WQ_FRMF_* */
+#define WQ_A_FR_MENICK      56        /* char[WQ_FR_NICK_LEN] */
+#define WQ_A_FR_NFRIENDS    81
+#define WQ_A_FR_NREQ        82
+#define WQ_A_FR_NFRIENDS16  83        /* u16 LE, 65535 for more (a host with windows; 0 from an older one) */
+#define WQ_A_FR_NREQ16      85        /* u16 LE, 65535 for more (... ) */
+#define WQ_FRST_ONLINE      0
+#define WQ_FRST_BUSY        1         /* invitations kept without an announcement */
+#define WQ_FRST_INVISIBLE   2         /* as offline to everyone, invitations included */
+#define WQ_FRMF_SHOWGAME    0x01
+#define WQ_FRMF_REQOPEN     0x02
+#define WQ_FRMF_NICKPEND    0x04      /* no nickname chosen yet: friends and finding players wait for it (the account's page) */
+/* op 45 */
+#define WQ_REQ_MMR_KIND     4         /* WQ_RM_KIND_*, WQ_MMR_ANYKIND */
+#define WQ_REQ_MMR_CRC      5         /* char[WQ_RM_CRC_LEN], empty = any game */
+#define WQ_MMR_ANYKIND      0xFF
+#define WQ_MMRE_ID          0         /* u32 LE: the cloud's number of the room, for its whole life, never reused */
+#define WQ_MMRE_KIND        4
+#define WQ_MMRE_BARS        5         /* 1..3, 0 = not known */
+#define WQ_MMRE_FLAGS       6         /* WQ_MMRF_* */
+#define WQ_MMRE_SEATS       7         /* taken | seats << 4 */
+#define WQ_MMRE_CRC         8         /* 8 hex digits in capitals, no NUL */
+#define WQ_MMRE_NICK        16        /* char[WQ_FR_NICK_LEN] */
+#define WQ_MMRE_GAME        41        /* char[WQ_MMRE_GAME_LEN] */
+#define WQ_MMRE_GAME_LEN    27
+#define WQ_MMRF_RELAY       0x01      /* the match goes through the relay ("through the server") */
+#define WQ_MMRF_FRIEND      0x02      /* the room's player is a friend */
+#define WQ_MMRF_LOBBY       0x04      /* a lobby of 3 to 5 */
+/* op 46 */
+#define WQ_REQ_MM_WHAT      2         /* WQ_MMW_* */
+#define WQ_REQ_MM_VAL       3
+#define WQ_REQ_MM_CRC       4         /* char[WQ_RM_CRC_LEN] */
+#define WQ_REQ_MM_FETCH     13        /* 1 = from the cloud first (READ, LIST) */
+#define WQ_MMW_READ         0
+#define WQ_MMW_AVAIL        1         /* WQ_REQ_MM_VAL 1 = available */
+#define WQ_MMW_MARK         2         /* ... 1 = mark WQ_REQ_MM_CRC, 0 = unmark it */
+#define WQ_MMW_MOVE         3         /* ... WQ_REQ_MM_CRC's new place among the marked games, 1..n */
+#define WQ_MMW_HIDEIP       4         /* ... 1 = public matches always through the relay */
+#define WQ_MMW_CONSENT      5         /* ... 1 = the first-time screen was accepted, 0 = withdrawn */
+#define WQ_MMW_LIST         6         /* ... the page of the list (a WIFI_OP_LP_GAMES page's layout) */
+#define WQ_A_MM_FLAGS       54        /* WQ_MMF_* */
+#define WQ_A_MM_NMARK       55
+#define WQ_A_MM_NGAMES      56
+#define WQ_A_MM_LGEN        57        /* the list's generation */
+#define WQ_MMF_AVAIL        0x01
+#define WQ_MMF_HIDEIP       0x02
+#define WQ_MMF_CONSENT      0x04
+#define WQ_MMF_NICKPEND     0x08      /* as WQ_FRMF_NICKPEND */
+#define WQ_MMF_AUTOOFF      0x10      /* two challenges in a row expired unanswered: the cloud turned "available" off */
+#define WQ_A_MML_MARK       51        /* the list: bit i = entry i of the page is marked */
+#define WQ_MMLE_POS         66        /* the list's entry: its place in the order, 1..n, 0 = not marked */
+/* the account's reasons (+53 of these answers, and of a room's), past every room reason */
+#define WQ_FR_R_FIRST       64
+#define WQ_FR_R_NICKPEND    64        /* no nickname chosen yet */
+#define WQ_FR_R_NOTFOUND    65        /* no account by that nickname (or one that blocked this one: never told) */
+#define WQ_FR_R_FULL        66        /* a friends list is full (this account's or the other's) */
+#define WQ_FR_R_CLOSED      67        /* the account takes no friend requests */
+#define WQ_FR_R_TOOMANY     68        /* too many requests or searches for now: later */
+#define WQ_FR_R_SELF        69        /* that is this account */
+#define WQ_FR_R_ALREADY     70        /* friends already, or the request is there already */
+#define WQ_FR_R_GONE        71        /* the request or the invitation is no longer there */
+#define WQ_FR_R_LAST        71
+_Static_assert(WQ_A_FRL_LIST == WQ_A_LPG_LIST && WQ_A_FRL_MAGIC == WQ_A_LPG_MAGIC && WQ_A_FRL_GEN == WQ_A_LPG_GEN
+               && WQ_A_FRL_FLAGS == WQ_A_LPG_FLAGS && WQ_A_FRL_N == WQ_A_LPG_N && WQ_A_FRL_PAGE == WQ_A_LPG_PAGE
+               && WQ_A_MML_MARK == WQ_A_LPG_CARD && WQ_REQ_FRL_PAGE == WQ_REQ_LPG_PAGE && WQ_REQ_FRL_FETCH == WQ_REQ_LPG_FETCH,
+               "the lists are paged as the Link Play list");
+_Static_assert(WQ_FRE_NICK == WQ_FRE_FLAGS + 1 && WQ_FRE_NICK + WQ_FR_NICK_LEN == WQ_FRE_CRC && WQ_FRE_CRC + 8 == WQ_FRE_GAME
+               && WQ_FRE_GAME + WQ_FRE_GAME_LEN == WQ_LPG_ENT, "a person's entry fills 68 B");
+_Static_assert(WQ_MMRE_CRC + 8 == WQ_MMRE_NICK && WQ_MMRE_NICK + WQ_FR_NICK_LEN == WQ_MMRE_GAME
+               && WQ_MMRE_GAME + WQ_MMRE_GAME_LEN == WQ_LPG_ENT, "an open room's entry fills 68 B");
+_Static_assert(WQ_MMLE_POS == WQ_LPG_E_NROOMS && WQ_REQ_FR_SRC > WQ_REQ_FRL_FETCH && WQ_REQ_MMR_KIND > WQ_REQ_FRL_FETCH
+               && WQ_REQ_MMR_CRC + WQ_RM_CRC_LEN <= WQ_REQ_PASS && WQ_REQ_FR_NICK + WQ_FR_NICK_LEN <= WQ_REQ_PASS
+               && WQ_REQ_MM_CRC + WQ_RM_CRC_LEN == WQ_REQ_MM_FETCH && WQ_REQ_MM_FETCH < WQ_REQ_PASS
+               && WQ_A_FR_NICK + WQ_FR_NICK_LEN <= WQ_A_LED && WQ_A_FR_NREQ < WQ_A_LED && WQ_A_MM_LGEN < WQ_A_LED
+               && WQ_A_FR_MENICK + WQ_FR_NICK_LEN == WQ_A_FR_NFRIENDS && WQ_A_FR_REL > WQ_A_FR_ID + 3,
+               "the friends' and finding players' fields: requests below the password field, answers before the version text");
+_Static_assert(WQ_FR_R_FIRST > WQ_RM_R_LAST && WQ_FR_R_LAST < WQ_GBL_R_UNKNOWN && WIFI_OP_MM_ROOMS == WIFI_OP_LED_BRIGHT + 1,
+               "the account's reasons sit past the rooms'; op 44 is the LED's");
 _Static_assert(WQ_LPG_PER <= 4 && WQ_A_LPG_CARD < WQ_A_LPG_MAGIC, "the card's bits: one byte for a page");
+_Static_assert(WQ_REQ_FRL_WIN > WQ_REQ_FR_SRC && WQ_REQ_FRL_WIN >= WQ_REQ_MMR_CRC + WQ_RM_CRC_LEN
+               && WQ_REQ_FRL_WIN > WQ_REQ_MM_FETCH && WQ_REQ_FRL_WIN > WQ_REQ_LPG_FETCH && WQ_REQ_FRL_WIN < WQ_REQ_PASS,
+               "the window: past every list's own fields (26, 40, 45, 46), below the password field");
+_Static_assert(WQ_FRL_WIN_N % WQ_LPG_PER == 0 && WQ_FRL_WIN_N / WQ_LPG_PER <= 255 && WQ_FRL_WIN_N <= 255,
+               "a window: whole pages, its count in WQ_A_FRL_N");
+_Static_assert(WQ_A_FRL_TOTLO == WQ_A_LPG_CARD && WQ_A_FRL_TOTHI == WQ_A_FRL_REASON && WQ_A_FRL_TOTLO < WQ_A_FRL_MAGIC
+               && !((WQ_LPGF_MORE | WQ_LPGF_WIN) & (WQ_LPGF_PARTIAL | WQ_LPGF_CARD | WQ_LPGF_CHECKING | WQ_LPGF_COUNTS))
+               && (WQ_LPGF_MORE & WQ_LPGF_WIN) == 0,
+               "the windows' total and flags: +51 (op 40 has no card bits), an OK's reason byte, flags of their own");
+_Static_assert(WQ_A_FR_NFRIENDS16 == WQ_A_FR_NREQ + 1 && WQ_A_FR_NREQ16 == WQ_A_FR_NFRIENDS16 + 2 && WQ_A_FR_NREQ16 + 2 <= WQ_A_LED,
+               "op 43's whole counts, before the LED's byte");
 /* WIFI_OP_ROMIDX: the request's field is an offset in the block, the answer's in its payload */
 #define WQ_REQ_RIX_CMD      2         /* WQ_RIX_CMD_* */
 #define WQ_RIX_CMD_STATUS   0
@@ -2742,6 +3325,8 @@ _Static_assert(CVL_RECS + (long)CV_MAX * CVR_SIZEOF <= CLOUDVER_SIZE, "CLOUDVER 
 #define LR_F_PAIRED         0x01      /* = WQ_GBLF_PAIRED */
 #define LR_F_NOGAME         0x02      /* = WQ_GBLF_NOGAME */
 #define LR_F_ALTERN         0x04      /* = WQ_GBLF_ALTERN */
+#define LR_F_INVITE         0x10      /* = WQ_GBLF_INVITE */
+#define LR_F_PUBLIC         0x20      /* = WQ_GBLF_PUBLIC */
 #define LR_HC_LPGAMES       0x01      /* LR_HCAPS: the host answers WIFI_OP_LP_GAMES */
 #define LR_HC_GBBOOT        0x02      /* ... it starts LR_PATH for a link cable room asked with WQ_RM_RF_PATH */
 #define LR_HC_PATCHES       0x04      /* ... it answers WIFI_OP_PATCH_LIST / _PIC / _GET (cloud patches) */
@@ -2753,7 +3338,8 @@ _Static_assert(CVL_RECS + (long)CV_MAX * CVR_SIZEOF <= CLOUDVER_SIZE, "CLOUDVER 
 #define LR_RIX              85        /* host: LR_RIX_*, its index job and the menu's indexing screen */
 #define LR_HCAPS2           86        /* host: LR_HC2_*, more of what the host does (0 = an older host) */
 #define LR_LEDLVL           87        /* host, with LR_HC2_LEDBRIGHT: the LED's brightness level, 1..WQ_LEDB_LEVELS; 0 = no LED driver */
-#define LR_HC2_FRIENDS      0x01      /* LR_HCAPS2: reserved for the friends list (not yet) */
+#define LR_HC2_FRIENDS      0x01      /* LR_HCAPS2: the friends (ops 40..43, LFRIEND, WQ_RM_RF_INVITE: "Friends and finding players") */
+#define LR_HC2_MATCH        0x08      /* ... finding players (ops 45, 46, WQ_RM_RF_PUBLIC, WQ_GBL_MODE_RSEARCH, LR_S_*, WQ_LPGF_COUNTS) */
 #define LR_HC2_LEDBRIGHT    0x02      /* ... it answers WIFI_OP_LED_BRIGHT and keeps LR_LEDLVL */
 #define LR_HC2_SEATS        0x04      /* ... it keeps lobbies of 3 to 5 players (LR_N*, WQ_GBL_MODE_RSTART) */
 #define LR_NSEATS           88        /* host: the lobby's seats (3..5); 0 = a room of two, or none */
@@ -2772,6 +3358,16 @@ _Static_assert(CVL_RECS + (long)CV_MAX * CVR_SIZEOF <= CLOUDVER_SIZE, "CLOUDVER 
 #define LR_NN_NAME          1         /* char[LR_NN_NAME_LEN], as LR_PEER */
 #define LR_NN_NAME_LEN      15        /* 14 characters and the NUL */
 #define LR_NN_EMPTY         0xFF
+/* LROOM's +384 in LR_STATE WQ_RM_ST_SEARCH / _FOUNDAV / _MATCHED (LR_NSEATS 0): the search's fields, in LR_NNAMES' place */
+#define LR_S_FLAGS          384       /* host: LR_SF_* */
+#define LR_S_BARS           385       /* host: 1..3 bars, 0 = not known */
+#define LR_S_SECS           386       /* host: u16, SEARCH: the seconds since it started */
+#define LR_S_PID            388       /* host: u32, FOUNDAV: the account to challenge (WQ_REQ_RM_ID) */
+#define LR_S_CRC            392       /* host: FOUNDAV / MATCHED: the game's CRC32, 8 hex digits in capitals, no NUL */
+#define LR_S_GAME           400       /* host: char[LR_S_GAME_LEN], its name, coded as LR_PEER */
+#define LR_S_GAME_LEN       37        /* with its NUL */
+#define LR_SF_RELAY         0x01      /* LR_S_FLAGS: the match goes through the relay */
+#define LR_SF_PLAYING       0x02      /* ... the player found is playing: the challenge may wait */
 #define LR_RIX_WANT         1         /* a walk asked for by the web page / the API waits for the menu's screen */
 #define LR_RIX_RUN          2         /* the walk (or its CRC32 reads) runs, the screen up */
 #define LR_G_OK             1
@@ -2795,8 +3391,13 @@ _Static_assert(LR_LEDLVL + 1 == LR_NSEATS && LR_NSEATS + 1 == LR_NSEATED && LR_N
                && LR_NNAMES == LR_PATH + LR_PATH_LEN && LR_NNAMES + LR_NN_MAX * LR_NN_ENT == LROOM_SIZE
                && LR_NN_NAME + LR_NN_NAME_LEN == LR_NN_ENT && !(LR_HC2_SEATS & (LR_HC2_FRIENDS | LR_HC2_LEDBRIGHT)),
                "LROOM's lobby fields fill the host part's zeroes and the block's tail");
-_Static_assert(LR_F_PAIRED == WQ_GBLF_PAIRED && LR_F_NOGAME == WQ_GBLF_NOGAME && LR_F_ALTERN == WQ_GBLF_ALTERN,
+_Static_assert(LR_F_PAIRED == WQ_GBLF_PAIRED && LR_F_NOGAME == WQ_GBLF_NOGAME && LR_F_ALTERN == WQ_GBLF_ALTERN
+               && LR_F_INVITE == WQ_GBLF_INVITE && LR_F_PUBLIC == WQ_GBLF_PUBLIC,
                "LROOM's flags are the answer's");
+_Static_assert(LR_S_FLAGS == LR_NNAMES && LR_S_BARS == LR_S_FLAGS + 1 && LR_S_SECS == LR_S_BARS + 1 && LR_S_PID == LR_S_SECS + 2
+               && LR_S_CRC == LR_S_PID + 4 && LR_S_GAME == LR_S_CRC + 8 && LR_S_GAME + LR_S_GAME_LEN <= LROOM_SIZE
+               && !(LR_HC2_MATCH & (LR_HC2_FRIENDS | LR_HC2_LEDBRIGHT | LR_HC2_SEATS)),
+               "the search's fields take LR_NNAMES' place");
 _Static_assert(LR_G_FLAGS < LR_FP_RES && LR_FP_RES + 1 == LR_FP_CLASS && LR_FP_CLASS + 1 == LR_FP_HDRS
                && LR_FP_HDRS + 1 == LR_FP_SIZE && LR_FP_SIZE + 4 == LR_FP_BYTES && LR_FP_BYTES + 12 == LR_FP_RES + LR_FP_LEN
                && LR_FP_RES + LR_FP_LEN <= LR_G_RES + LR_G_LEN, "SNES_CMD_LINK_FP's answer sits in LROOM's firmware part, before LR_PATH");

@@ -80,6 +80,16 @@
 #define MENU_CAP_FEAT_SDKASK         (0x80) /* the menu asks the game SDK's question (EXP_KIND_SDK, snes/sdkask.a65): the
                                                     firmware asks for the user's answer only when it is set (memory.c
                                                     load_sdk_consent). Lockstep with memmap.i65 */
+/* The marker's SECOND feature byte, $C0FF14 (right after the game options' pointers at $C0FF09-13): valid only
+   when the marker's version byte ($C0FF04) is MENU_CAP_VER_FEAT2 or more -- an older menu has RESET's first
+   opcode there.  Version 2 keeps every meaning of version 1 (sysinfo.c takes ">= 1").  The firmware reads it
+   at every menu load (netblk.c menu_cap_feat2).  Lockstep with MENU_CAP_FEAT2 in snes/memmap.i65. */
+#define MENU_ADDR_FEAT2              (0xFF14)
+#define MENU_CAP_VER_FEAT2           (2)
+#define MENU_CAP_FEAT2_FRIENDS       (0x01) /* the menu has the friends' screens and follows LFRIEND: netblk_menu publishes it as
+                                                    NB_CAP3_FRIENDS. Lockstep with memmap.i65 */
+#define MENU_CAP_FEAT2_MATCH         (0x02) /* the menu has the screens of finding players (open rooms, available, the quick
+                                                    match): netblk_menu publishes it as NB_CAP3_MATCH. Lockstep with memmap.i65 */
 #define MENU_ADDR_HXPAD              (0xFF06)
 #define MENU_HXPAD_BANK              (0xC1) /* bank byte the menu stamps at MENU_ADDR_HXPAD+2; a literal on that side too (IPS output cannot carry a segment-type extern). Only read here to sanity-check the pointer. Lockstep with MENU_HXPAD_BANK in snes/memmap.i65. */
 
@@ -341,6 +351,25 @@
    the same idle bank above the Link Play list.  Lockstep with CVMENU in snes/memmap.i65. */
 #define SRAM_CVMENU_ADDR             (0xFB8000L)
 #define CVMENU_BYTES                 (0x1000L)
+/* RESERVATION ONLY -- the firmware never reads or writes it.  The menu's lists of friends and finding players
+   (netblk.h "Friends and finding players"), each a show_menu table and its records like the Link Play list's
+   (SRAM_LPGAMES_ADDR), in two rooms of their own: the friends' list stays open UNDER the Link Play list (picking
+   the game of an invitation), and its sister screens open OVER it, never two of them together (Players, the open
+   rooms, the marked games), so neither can share LPG_TAB's room nor the other's.  Menu time these banks are idle
+   (the trainer's, a game's time only), and they are in $F0-$FF, where the menu writes.  Two banks ($FB, $FC): the
+   menu's list reader takes the bank as a parameter.
+     FRLIST   the friends (Main menu > Link > Friends), $FB9000, above the saves screen's CVMENU: the table of
+              FRLIST_ROWS rows at +0 (4 + 160 x 23 + 1 B, in $1000), records of 128 B from +$1000 (the fixed rows, a
+              window of the list: netblk.h WQ_FRL_WIN_N entries at most, and the window's rows "more" and "back to
+              the start")
+     MMLIST   Players, the open rooms and the marked games, $FC8000, above PXMENU: the Link Play list's layout (120
+              rows, records of 192 B: LPGAMES_BYTES)
+   Lockstep with FRLIST / MMLIST in snes/memmap.i65. */
+#define SRAM_FRLIST_ADDR             (0xFB9000L)
+#define FRLIST_BYTES                 (0x6000L)
+#define FRLIST_ROWS                  (160)
+#define SRAM_MMLIST_ADDR             (0xFC8000L)
+#define MMLIST_BYTES                 (0x6A00L)
 /* RESERVATION ONLY -- the firmware never reads or writes it.  Menu time the trainer's snapshot of WRAM $7F is
    idle as well, so the MENU keeps the state of its "Cloud patches" screens there (snes/patches.a65: the rows of
    the filter shown, the lines it composes, and the copy of WRAM $7E9000-$7EBFFF and $7ED200-$7EE7FF the picture
@@ -498,6 +527,10 @@
    it and writes its ack (+10); the firmware reads it at game load (ra_snap_reset) and only zeroes its
    magic, where it zeroes the host area.  Lockstep with LPOLICY in snes/memmap.i65. */
 /* SRAM_LPOLICY_ADDR: link_abi.h */
+/* LFRIEND (netblk.h): the friend requests and the invitation waiting for this console, 128 B right after LPOLICY,
+   in the same free part of the IPS list's page.  Host-written (+0..+95); the menu reads it and writes its own
+   bytes (+96..+127); the firmware only zeroes its magic, where it zeroes LPOLICY's.  Lockstep with LFRIEND in
+   snes/memmap.i65.  SRAM_LFRIEND_ADDR: link_abi.h. */
 /* The read-only half of the same list: +IPS_NAME_BASE(0) display slots
    (254*IPS_NAME_LEN=12192; each slot is a 42-byte name plus an "IPS"/"BPS" badge at
    +IPS_NAME_BADGE), +IPS_PATH_BASE(0x3000) full SD paths (254*IPS_PATH_LEN=48768 -> ends
@@ -773,6 +806,8 @@ _Static_assert(SRAM_NSF_BK_SIZE >= 0x2800L + 256L * 4096,
                "the NSF backing store holds RAM + 256 banks (nsf.h)");
 _Static_assert(SRAM_LPOLICY_ADDR >= SRAM_IPS_LIST_ADDR + 16 + 254 && SRAM_LPOLICY_ADDR + 256 <= SRAM_GIFILE_ADDR,
                "LPOLICY (256 B) must sit past the IPS list's flags and below GIFILE");
+_Static_assert(SRAM_LFRIEND_ADDR >= SRAM_LPOLICY_ADDR + 256 && SRAM_LFRIEND_ADDR + 128 <= SRAM_GIFILE_ADDR,
+               "LFRIEND (128 B) must sit past LPOLICY and below GIFILE");
 _Static_assert(SRAM_GIFILE_ADDR >= SRAM_IPS_LIST_ADDR + 16 + 254 && SRAM_GIFILE_ADDR + 272 <= SRAM_FAVORITEGAMES_ADDR,
                "GIFILE (272 B) must sit past the IPS list's flags and below the favorites mirror");
 _Static_assert(SRAM_GAMEINFO_CRC_ADDR + 12 <= SRAM_GAMEINFO_DESCEXT_ADDR
@@ -832,6 +867,14 @@ _Static_assert(SRAM_CLOUDVER_ADDR >= SRAM_PATCHPIC_ADDR + 0x2000L && SRAM_CLOUDV
 _Static_assert(SRAM_CVMENU_ADDR >= SRAM_LPGAMES_ADDR + LPGAMES_BYTES
                && SRAM_CVMENU_ADDR + CVMENU_BYTES <= SRAM_TRAINER_SNAP_HI_ADDR,
                "the saves screen's list of the cloud's copies must sit above the Link Play list, in the snapshot bank");
+_Static_assert(SRAM_FRLIST_ADDR >= SRAM_CVMENU_ADDR + CVMENU_BYTES
+               && SRAM_FRLIST_ADDR + FRLIST_BYTES <= SRAM_TRAINER_SNAP_HI_ADDR,
+               "the friends' list sits above the saves screen's list, in the $7E snapshot bank");
+_Static_assert(4 + FRLIST_ROWS * 23 + 1 <= 0x1000 && 0x1000 + FRLIST_ROWS * 128L == FRLIST_BYTES,
+               "the friends' list: its table in $1000, then 160 records of 128 B");
+_Static_assert(SRAM_MMLIST_ADDR >= SRAM_PXMENU_ADDR + PXMENU_BYTES && MMLIST_BYTES == LPGAMES_BYTES
+               && SRAM_MMLIST_ADDR + MMLIST_BYTES <= SRAM_TRAINER_SNAP_HI_ADDR + 0x10000L,
+               "the finding players' list sits above the cloud patches' screens, in the $7F snapshot bank");
 _Static_assert(SRAM_PATCHPIC_ADDR >= SRAM_CLOUDIDX_ADDR + 0x8000L && SRAM_PATCHPIC_ADDR + 0x2000L <= SRAM_PATCHLIST_ADDR
                && SRAM_PATCHLIST_ADDR + 0x10000L <= SRAM_RALOOK_ADDR,
                "PATCHPIC and PATCHLIST must sit between CLOUDIDX and RALOOK");

@@ -232,7 +232,11 @@
 #define C4X_STRT                    $7ED3EC    /* word: c4_str's own scratch (link.a65) */
 #define C4_SCR                      $7ED3F0    /* scratch of bank $C4's code, up to $7ED6FF (link.a65 uses +0..+507 and +640..+783, LK_NATD; +512..+639 are RM_COPY, RM_KD, RM_CODE and RM_CRC, below) */
 #define LINK_TAB                    $7ED700    /* 512 B: the Link submenu (4 + 11 x 23 + 1 = 258 B: Wi-Fi, RetroAchievements, the LED (or the LED submenu, with the legend), the cloud account, Radio, Satellaview, Link Play, the clock, the firmware updates, Restart the Link: 10 today; fwdl.a65 fwr_end stops at 11 rows) */
-#define RM_TAB                      $7ED900    /* 114 B: the online room's submenu (room.a65: 4 + 3 x 23 + 1 = 74 B: Create, Join, Connection) and, at +74, the Connection row's value table (3 x 5 + 2 = 17 B); a game with seats' (roomn.a65 rn_rows: 4 + 4 x 23 + 1 = 97 B: Create for 2, Create for up to S, Join, Connection) with that value table at +97; $7ED972-$7ED97E is free */
+#define RM_TAB                      $7ED900    /* 114 B: the online room's submenu (room.a65: 4 + 3 x 23 + 1 = 74 B: Create, Join, Connection) and, at +74, the Connection row's value table (3 x 5 + 2 = 17 B); a game with seats' (roomn.a65 rn_rows: 4 + 4 x 23 + 1 = 97 B: Create for 2, Create for up to S, Join, Connection) with that value table at +97 */
+#define RM_TABP                     $7ED972    /* word: the submenu's table room.a65 rm_menu opens: RM_TAB, or match.a65's mm_rmtab with the rows of finding players on top (roomn.a65 rn_rows sets it every time) */
+#define MM_GAME                     $7ED974    /* $A5 = the room submenu is for a game of the Link Play list with the rows of finding players (match.a65 mm_bycrc) */
+#define MM_ON                       $7ED975    /* $A5 = the Link Play list has the four rows of finding players on top (match.a65) */
+/* $7ED976-$7ED97E: free */
 #define NET_ICON                    $7ED97F    /* 1 = the internet icon is on the statusbar (wifi.a65 net_icon); it sat at $7ED800 until LINK_TAB took 11 rows */
 /* Settings > Link > Satellaview (link.a65): its table, the source list, the rows' texts and the schedule */
 #define SV_TAB                      $7ED980    /* 160 B: the submenu (4 + 6 x 23 + 1 = 143 B) */
@@ -264,7 +268,20 @@
 #define RN_QUIET                    $7EDAE8    /* RN_VARS+14: 1 = room.a65 rm_game says nothing of a failure (rn_prep), and writes 2 when it failed */
 #define RN_RIXP                     $7EDAE9    /* RN_VARS+15: 1 = the look of a list entry said LR_PATH is its file (WQ_GBLF_RIXPATH): Create / Join have the firmware look at that file's load first (roomn.a65 rn_rixchk) */
 #define RN_GOTID                    $7EDAEA    /* 10 B: the game RN_GOT is for: RM_BYCRC, RM_WHERE and RM_PBAK as rn_prep took them (roomn.a65 rn_gotok) */
-/* $7EDAF4-$7EDAFF: free */
+/* $7EDAF4-$7EDAFC: the friends (friends.a65, friendsres.a65; roomn.a65 rn_rflags reads RM_INV*).  setup_gfx zeroes them at
+   every boot: an invitation's request is never left over, and the icon starts as the fan */
+#define RM_INV                      $7EDAF4    /* RM_INV_HOST / RM_INV_ACCEPT: the next ROOM_SET is an invitation's (WQ_RM_RF_INVITE); anything else: not */
+#define RM_INV_HOST                 $a4
+#define RM_INV_ACCEPT               $a5
+#define RM_INV_PUBLIC               $a6        /* an open room's: WQ_RM_RF_PUBLIC, RM_INVID the room's id (0 to open one) */
+#define RM_INVK                     $7EDAF5    /* its kind, WQ_RM_KIND_* */
+#define RM_INVID                    $7EDAF6    /* 4 B: its WQ_REQ_RM_ID: the account invited, or the invitation accepted (LFR_INV_ID) */
+#define FR_NIMODE                   $7EDAFA    /* the statusbar's icon: 0 the Wi-Fi fan, 1 an invitation (blinks), 2 friend requests (friends.a65 fr_idle) */
+#define FR_GSEEN                    $7EDAFB    /* LFRIEND's generation fr_idle took last (friendsres.a65 fr_idle_gate) */
+#define FR_BLINK                    $7EDAFC    /* frames, for the invitation's blinking (friendsres.a65 fr_nicon) */
+#define MM_YON                      $7EDAFD    /* show_menu takes Y as A on a row of the table in this bank (0: none): $FB the Link Play list, $FC My games (matchres.a65 mm_ykey) */
+#define MM_YROW                     $7EDAFE    /* ... on this row, $FF any */
+/* $7EDAFF: free */
 /* bank $FC (the trainer's snapshot of WRAM $7F, idle in the menu: within SRAM_PXMENU_ADDR's reservation in src/memmap.h,
    beside PXM_* and below RDK_BUF; none of those screens is open with an online room's): the lobby of 3 to 5 */
 #define RN_NAMES                    $FC0400    /* 64 B: the names of the publication the lobby drew (roomn.a65 rn_commit, when LR_GEN moved) */
@@ -274,7 +291,9 @@
 #define SV_SRCKV                    $7EDBE0    /* 52 B: the Source row's values: one a transmission, the card's, maybe "?" (10 x 5 + 2) */
 #define SV_STKV                     $7EDC14    /* 12 B: the Status row's values, Offline / Online */
 #define SV_QMARK                    $7EDC20    /* 2 B: "?", the value of a transmission the list does not have */
-/* $7EDC22-$7EDC2F: free */
+#define FR_NIBUF                    $7EDC22    /* 6 B: the icon wifi.a65 net_icon prints, two glyphs and a NUL, then two blanks and a NUL
+                                                  (friendsres.a65 fr_nicon writes them every frame the clock is drawn) */
+/* $7EDC28-$7EDC2F: free */
 #define SV_SPKV                     $7EDC30    /* 12 B: the download speed row's values (a Link that writes it in parts) */
 #define SV_SPNAME                   $7EDC3C    /* 26 B: their names, WQ_A_BSX_FAST and WQ_A_BSX_ORIG as the answer brought them */
 /* $7EDC56-$7EDC5F: free */
@@ -1066,6 +1085,10 @@
 #define MENU_CAP_FEAT_VIDEO         $40 /* bit 6 of MENU_CAP_FEAT: the menu writes the console's video standard ($213F bit 4) to ST_IS_PAL at every boot (main.a65 detect_satellaview): the firmware publishes NB_CAP2_PAL, which a Link Play room compares. Lockstep with MENU_CAP_FEAT_VIDEO in src/memmap.h. */
 #define MENU_CAP_FEAT_SDKASK        $80 /* bit 7 of MENU_CAP_FEAT: the menu asks the game SDK's question (EXP_KIND_SDK, sdkask.a65): the firmware asks for the user's answer only then. Lockstep with MENU_CAP_FEAT_SDKASK in src/memmap.h. */
 #define MENU_CAP_FEAT               MENU_CAP_FEAT_HXPAD|MENU_CAP_FEAT_EXPWARN|MENU_CAP_FEAT_GOPT|MENU_CAP_FEAT_RA|MENU_CAP_FEAT_FWCHAN|MENU_CAP_FEAT_FONTTXT|MENU_CAP_FEAT_VIDEO|MENU_CAP_FEAT_SDKASK /* the feature bitmask the header stamps at $C0FF05 (the marker's old reserved byte). Add new bits here; never reuse one. */
+#define MENU_CAP_FEAT2              $C0FF14 /* DOCUMENTAL: the marker's second feature byte (MENU_CAP_FEAT2_*), right after the game options' words; valid only with the marker's version byte ($C0FF04) at MENU_CAP_VER_FEAT2 or more (an older menu has RESET's first opcode there). snes/header.a65 stamps the version and this byte (the version byte goes from $01 to MENU_CAP_VER_FEAT2 with it). Lockstep with MENU_ADDR_FEAT2 in src/memmap.h. */
+#define MENU_CAP_VER_FEAT2          2
+#define MENU_CAP_FEAT2_FRIENDS      $01 /* bit 0 of MENU_CAP_FEAT2: the menu has the friends' screens and follows LFRIEND: the firmware publishes NB_CAP3_FRIENDS, and the Link sends invitations and RS_KIND only then. Lockstep with src/memmap.h. */
+#define MENU_CAP_FEAT2_MATCH        $02 /* bit 1 of MENU_CAP_FEAT2: the menu has the screens of finding players (open rooms, available, the quick match): the firmware publishes NB_CAP3_MATCH (the Link's counts, challenges and ops 45/46 only then). Lockstep with src/memmap.h. */
 #define MENU_GOPT_PTRS              $C0FF09 /* MENU_CAP_FEAT_GOPT: one bank byte ($C1, all five live there; utils/hdrcheck.py checks it at build), then the words of menu_enttab_cfg, strtab_lo, strtab_hi, strpool_bank, strtab_nlang_latin (snes/header.a65). */
 #define MENU_ADDR_HXPAD             $C0FF06 /* DOCUMENTAL: 3-byte far address of hx_pad, valid only when MENU_CAP_FEAT bit 0 is set. Lockstep with MENU_ADDR_HXPAD in src/memmap.h. */
 #define MENU_HXPAD_BANK             $C1 /* the bank hookxlate.a65 is linked into, stamped as a LITERAL into the far address at MENU_ADDR_HXPAD because header.a65 assembles to IPS and snescom refuses a segment-type extern (`^label`) there. If hookxlate.a65 ever changes banks this literal must change with it -- the link would stay silent, and the firmware would `jsl` into the wrong bank. Lockstep with MENU_HXPAD_BANK in src/memmap.h and with the `.link page` in snes/hookxlate.a65. */
@@ -1358,6 +1381,7 @@
 #define WQ_GBL_MODE_RJOIN           4
 #define WQ_GBL_MODE_RSTART          5    /* Link Play kind only: the master starts the lobby in force (a Link with LR_HC2_SEATS) */
 #define WQ_GBL_MODE_RGAME           6    /* Link Play kind only: the seats of the game of WQ_REQ_RM_CRC (WQ_A_RM_GSEATS; a Link with LR_HC2_SEATS) */
+#define WQ_GBL_MODE_RSEARCH         7    /* Link Play kind only: the quick match, WQ_REQ_RM_SACT (a Link with LR_HC2_MATCH) */
 #define WQ_GBL_ST_OFF               0
 #define WQ_GBL_ST_IDLE              1
 #define WQ_GBL_ST_WAIT              2
@@ -1537,6 +1561,8 @@
 #define NB_CAP_RA_CFG               $01  /* the RetroAchievements mode comes from CFG_RA_* (this menu has MENU_CAP_FEAT_RA) */
 #define NB_H_CAPS3                  28   /* NB_CAP3_*: 0 from a firmware before it */
 #define NB_CAP3_LGPATH              $20  /* this firmware's CMD_LINK_GAME takes LR_WHERE_PATH and answers LR_G_MISSING (src/netblk.h "Rooms") */
+#define NB_CAP3_FRIENDS             $40  /* the menu loaded last has MENU_CAP_FEAT2_FRIENDS (the firmware mirrors it) */
+#define NB_CAP3_MATCH               $80  /* the menu loaded last has MENU_CAP_FEAT2_MATCH */
 #define NB_GF_RA_OFF                $10  /* game flag (+6): RetroAchievements off for this game */
 #define NB_HS_F_RA                  $10  /* host flag: the Link's RetroAchievements module is on, its account connected */
 #define NB_HS_F_PAIRED              $02  /* host flag: paired with a cloud account */
@@ -1606,7 +1632,8 @@
 #define LR_RIX_RUN                  2    /* the walk runs, the screen up */
 #define LR_HCAPS2                   86   /* LR_HC2_*: more of what the Link does (0 = an older Link) (src/netblk.h) */
 #define LR_LEDLVL                   87   /* with LR_HC2_LEDBRIGHT: the LED brightness level, 1..WQ_LEDB_LEVELS; 0 = no LED driver */
-#define LR_HC2_FRIENDS              $01  /* LR_HCAPS2: reserved for the friends list (not yet) */
+#define LR_HC2_FRIENDS              $01  /* LR_HCAPS2: the Link has the friends (ops 40..43, LFRIEND, WQ_RM_RF_INVITE; src/netblk.h "Friends and finding players") */
+#define LR_HC2_MATCH                $08  /* LR_HCAPS2: ... finding players (ops 45, 46, WQ_RM_RF_PUBLIC, WQ_GBL_MODE_RSEARCH, LR_S_*, WQ_LPGF_COUNTS) */
 #define LR_HC2_LEDBRIGHT            $02  /* LR_HCAPS2: the Link answers WIFI_OP_LED_BRIGHT and keeps LR_LEDLVL */
 #define LR_HC2_SEATS                $04  /* LR_HCAPS2: the Link keeps lobbies of 3 to 5 players (LR_N*, WQ_GBL_MODE_RSTART) */
 #define LR_NSEATS                   88   /* the lobby's seats (3..5); 0 = a room of two, or none (src/netblk.h "Rooms of 3 to 5 players") */
@@ -1624,6 +1651,15 @@
 #define LR_NN_PLACE                 0    /* the entry's place, 0..4; LR_NN_EMPTY = no entry */
 #define LR_NN_NAME                  1    /* char[15] NUL, as LR_PEER */
 #define LR_NN_EMPTY                 $ff
+/* LROOM +384 in LR_STATE WQ_RM_ST_SEARCH / _FOUNDAV / _MATCHED (LR_NSEATS 0): the search's fields in LR_NNAMES' place */
+#define LR_S_FLAGS                  384  /* LR_SF_* */
+#define LR_S_BARS                   385  /* 1..3 bars, 0 = not known */
+#define LR_S_SECS                   386  /* u16, SEARCH: the seconds since it started */
+#define LR_S_PID                    388  /* u32, FOUNDAV: the account to challenge (WQ_REQ_RM_ID) */
+#define LR_S_CRC                    392  /* FOUNDAV / MATCHED: the game's CRC32, 8 hex digits in capitals, no NUL */
+#define LR_S_GAME                   400  /* char[37] NUL, its name, coded as LR_PEER */
+#define LR_SF_RELAY                 $01  /* LR_S_FLAGS: the match goes through the relay ("through the server") */
+#define LR_SF_PLAYING               $02  /* ... the player found is playing: the challenge may wait */
 #define LR_RIXSEEN                  98   /* MENU: the LR_GEN of the last LR_RIX_WANT the browser opened the indexing screen for (fmres.a65 rx_idle_gate) */
 #define RM_BYCRC                    $7EDAE6 /* RN_VARS+12, room.a65: 1 = the room is for the Link Play list's entry in RM_CRC (WQ_RM_RF_BYCRC, rm_h_bycrc); any other value = a file of the browser (it sat at $7ED960 until RM_TAB took 4 rows) */
 #define LR_HOST_LEN                 96   /* +0..+95: the Link's */
@@ -1642,6 +1678,8 @@
 #define LR_F_PAIRED                 $01
 #define LR_F_NOGAME                 $02  /* no Game Boy game runs */
 #define LR_F_ALTERN                 $04  /* the link cable: the game's two sides take turns as the link's master (a delay shows) */
+#define LR_F_INVITE                 $10  /* = WQ_GBLF_INVITE: the room is an invitation waiting for LR_PEER's answer (LR_EXPIRES) */
+#define LR_F_PUBLIC                 $20  /* = WQ_GBLF_PUBLIC: an open room, no code */
 #define LR_HC_LPGAMES               $01  /* LR_HCAPS: the Link answers WIFI_OP_LP_GAMES (Settings > Link > Link Play) */
 #define LR_HC_RADIOLIST             $08  /* ... it answers WIFI_OP_RADIO_LIST (Main menu > Link > Radio: A opens the list of stations) */
 #define LR_HC_TZ                    $40  /* ... it answers WIFI_OP_TZ_LIST / WIFI_OP_TZ_SET (Main menu > Link > Clock) */
@@ -1738,6 +1776,37 @@
    own (the list's state, table and rows).  Lockstep with SRAM_CLOUDVER_ADDR / SRAM_CVMENU_ADDR in src/memmap.h. */
 #define CLOUDVER                    $ECA000
 #define CVMENU                      $FB8000    /* 4 KB, above the Link Play list (LPG_TAB) */
+/* The lists of friends and finding players (src/netblk.h "Friends and finding players"), each a show_menu table and
+   its records like LPG_TAB / LPG_REC, in two rooms: the friends' list stays open UNDER the Link Play list (the game
+   of an invitation); its sister screens (Players, the open rooms, the marked games) open OVER it and never two of
+   them together, so they share MMLIST.  Two banks: the list reader takes the bank as a parameter.  Menu time only
+   (the trainer's banks in a game).  Lockstep with SRAM_FRLIST_ADDR / SRAM_MMLIST_ADDR in src/memmap.h. */
+#define FRLIST                      $FB9000    /* $6000 B: the friends: the table (FRLIST_ROWS rows) at +0, records of 128 B from +$1000 */
+#define FRLIST_ROWS                 160        /* the fixed rows, a window of WQ_FRL_WIN_N entries at most and its two rows (more, back to the start) */
+#define MMLIST                      $FC8000    /* $6A00 B: Players / the open rooms / the marked games, the Link Play list's layout (120 x 192 B) */
+/* A list's descriptor (bank $C6, lpglist.a65 lpg_fetch; the menu's own, no lockstep with src/): what lpg_fetch asks for and where it puts the rows.  The Link
+   Play list's is lpg_d_games; friends.a65 has the friends' (and the other lists of players can have
+   theirs): the same paging, generations, wait box and failures, another op, magic and bank. */
+#define LPGD_OP     0           /* the WIFI_OP_* of a page */
+#define LPGD_MAG    1           /* the magic its answer carries in WQ_A_LPG_MAGIC */
+#define LPGD_MAX    2           /* rows the list takes at the most */
+#define LPGD_FL     3           /* LPGF_* */
+#define LPGD_BK     4           /* the bank of the table and its records ($F0-$FF: the menu writes them) */
+#define LPGD_ARG    5           /* the request's +4 of the block (WQ_REQ_FR_SRC), after the page and the fetch */
+#define LPGD_HDR    6           /* word: the table's header */
+#define LPGD_TAB    8           /* word: its first row of the list (rows of the caller's own may come first) */
+#define LPGD_REC    10          /* word: the list's first record */
+#define LPGD_RSZ    12          /* word: a record's size */
+#define LPGD_ENT    14          /* word: the entry's composer (LPG_EP the entry in WF_ANS, LPG_J its place in
+                                   the page; a record at LPG_RP and a row at LPG_TP, in the list's bank) */
+#define LPGD_TTL    16          /* word: the title (print_src / print_bank out) */
+#define LPGF_EMPTY  $01         /* no entry is a list too (the caller says what it says), not a popup */
+#define LPGF_RATE   $02         /* WQ_GBL_R_RATE is the server being full (the rooms' text of it) */
+#define LPGF_CRC    $04         /* the request's WQ_REQ_MMR_CRC (+5) is the game in match.a65's mm_fcrc (op 45) */
+#define LPGF_MMLIST $08         /* op 46's LIST: +2 WQ_MMW_LIST, +3 the page, +13 the fetch */
+#define MM_RNR      186         /* LPG_REC: the game's open rooms (WQ_LPG_E_NROOMS), with WQ_LPGF_COUNTS (match.a65) */
+#define MM_RNA      187         /* ... its players available (WQ_LPG_E_NAVAIL) */
+#define MM_LPTXT    LPG_TAB+$0C00   /* 144 B past the Link Play list's table: the texts of its rows "Open rooms (n)", "I am available" and the divider */
 #define LR_HC_CLOUDVER              $10  /* LR_HCAPS: the Link answers WIFI_OP_CLOUD_VERS / _GET */
 #define LR_HC_CLOUDDEL              $20  /* ... WIFI_OP_CLOUD_VDEL / _GDEL (savescv.a65: a copy of the list, a game's files) */
 #define WIFI_OP_CLOUD_VERS          34
@@ -1943,15 +2012,151 @@
 #define WQ_LPG_CRC_LEN              8
 #define WQ_LPG_E_NAME               8    /* char[60] NUL, ASCII */
 #define WQ_LPG_NAME_LEN             60
+#define WQ_LPGF_COUNTS              $08  /* WQ_A_LPG_FLAGS: the entries carry the counts (to a menu with NB_CAP3_MATCH): the name is char[58] */
+#define WQ_LPG_E_NROOMS             66   /* ... the game's open rooms this console could enter (255 = 255 or more) */
+#define WQ_LPG_E_NAVAIL             67   /* ... the players available for it (255 = 255 or more) */
+/* Friends and finding players (src/netblk.h "Friends and finding players"): ops 40..43 (a Link with LR_HC2_FRIENDS),
+   45 and 46 (LR_HC2_MATCH).  The lists are paged and answered as WIFI_OP_LP_GAMES (WQ_REQ_LPG_PAGE / _FETCH,
+   WQ_A_LPG_MAGIC.._LIST), with their own magics. */
+#define WIFI_OP_FR_LIST             40   /* a page of the friends / available / recent players (WQ_REQ_FR_SRC) */
+#define WIFI_OP_FR_FIND             41   /* an account by its nickname */
+#define WIFI_OP_FR_ACT              42   /* WQ_FRA_* */
+#define WIFI_OP_FR_ME               43   /* WQ_FRW_* */
+#define WIFI_OP_MM_ROOMS            45   /* a page of the open rooms */
+#define WIFI_OP_MM_ME               46   /* WQ_MMW_* */
+#define WQ_A_FR_MAGIC_V             $41 /* 'A', ops 40..43 */
+#define WQ_A_MMR_MAGIC_V            $4f /* 'O', op 45 */
+#define WQ_A_MM_MAGIC_V             $4d /* 'M', op 46 */
+#define WQ_REQ_FR_SRC               4    /* WQ_FR_SRC_* */
+#define WQ_REQ_FRL_WIN              14   /* op 40: the window, 0 = the first (src/netblk.h THE WINDOWS); ops 26, 45, 46 have nothing here */
+#define WQ_FRL_WIN_N                150  /* op 40: a window's entries, at most */
+#define WQ_A_FRL_TOTLO              51   /* op 40, with WQ_LPGF_WIN: the whole list's entries, low byte */
+#define WQ_A_FRL_TOTHI              53   /* ... high byte, in an OK only (a FAIL's +53 is its reason); 65535 for more */
+#define WQ_LPGF_MORE                $10  /* WQ_A_LPG_FLAGS, op 40: the next window has entries ("more" only with it) */
+#define WQ_LPGF_WIN                 $20  /* ... the Link reads WQ_REQ_FRL_WIN and says the total (every OK of op 40) */
+#define WQ_FR_SRC_FRIENDS           0
+#define WQ_FR_SRC_AVAIL             1
+#define WQ_FR_SRC_RECENT            2
+#define WQ_FR_SRC_BLOCKED           3    /* the accounts this one blocked (WQ_FRA_UNBLOCK) */
+#define WQ_FRE_ID                   0    /* u32 */
+#define WQ_FRE_PRES                 4    /* WQ_FRP_* in bits 0-3, bars in bits 4-5 */
+#define WQ_FRE_FLAGS                5    /* WQ_FREF_* */
+#define WQ_FRE_NICK                 6    /* char[25] NUL */
+#define WQ_FRE_CRC                  31   /* 8 hex digits, no NUL; zeroes = none */
+#define WQ_FRE_GAME                 39   /* char[29] NUL */
+#define WQ_FRP_MASK                 $0f
+#define WQ_FRP_OFFLINE              0
+#define WQ_FRP_ONLINE               1
+#define WQ_FRP_BUSY                 2
+#define WQ_FRP_PLAYING              3
+#define WQ_FRP_INMATCH              4
+#define WQ_FRP_AVAIL                5
+#define WQ_FREF_REQIN               $01
+#define WQ_FREF_REQOUT              $02
+#define WQ_FREF_INVIN               $04
+#define WQ_FREF_INVOUT              $08
+#define WQ_FREF_FRIEND              $10
+#define WQ_FREF_BLOCKED             $20
+#define WQ_FREF_RELAY               $40
+#define WQ_REQ_FR_NICK              2    /* op 41: char[25] NUL, ASCII A-Z a-z 0-9 _ . - */
+#define WQ_A_FR_ID                  54   /* u32 (41, 42) */
+#define WQ_A_FR_REL                 58   /* WQ_FRREL_* (41, 42) */
+#define WQ_A_FR_NICK                59   /* char[25] (41) */
+#define WQ_FRREL_NONE               0
+#define WQ_FRREL_FRIEND             1
+#define WQ_FRREL_REQOUT             2
+#define WQ_FRREL_REQIN              3
+#define WQ_FRREL_CLOSED             4
+#define WQ_FRREL_SELF               5
+#define WQ_FRREL_BLOCKED            6
+#define WQ_REQ_FR_ACT               2    /* op 42: WQ_FRA_* */
+#define WQ_REQ_FR_ID                3    /* op 42: u32 */
+#define WQ_FRA_ADD                  1
+#define WQ_FRA_ACCEPT               2
+#define WQ_FRA_REFUSE               3
+#define WQ_FRA_REMOVE               4
+#define WQ_FRA_BLOCK                5
+#define WQ_FRA_UNBLOCK              6
+#define WQ_FRA_INV_REFUSE           7    /* WQ_REQ_FR_ID = LFR_INV_ID */
+#define WQ_FRA_INV_CANCEL           8    /* WQ_REQ_FR_ID = 0 */
+#define WQ_REQ_FR_WHAT              2    /* op 43: WQ_FRW_* */
+#define WQ_REQ_FR_VAL               3
+#define WQ_FRW_READ                 0
+#define WQ_FRW_STATE                1
+#define WQ_FRW_SHOWGAME             2
+#define WQ_FRW_REQOPEN              3
+#define WQ_A_FR_STATE               54   /* WQ_FRST_* */
+#define WQ_A_FR_MEF                 55   /* WQ_FRMF_* */
+#define WQ_A_FR_MENICK              56   /* char[25] */
+#define WQ_A_FR_NFRIENDS            81
+#define WQ_A_FR_NREQ                82
+#define WQ_A_FR_NFRIENDS16          83   /* op 43: u16, 65535 for more (0 from an older Link: then +81) */
+#define WQ_A_FR_NREQ16              85   /* op 43: u16, 65535 for more (0 from an older Link: then +82) */
+#define WQ_FRST_ONLINE              0
+#define WQ_FRST_BUSY                1
+#define WQ_FRST_INVISIBLE           2
+#define WQ_FRMF_SHOWGAME            $01
+#define WQ_FRMF_REQOPEN             $02
+#define WQ_FRMF_NICKPEND            $04
+#define WQ_REQ_MMR_KIND             4    /* op 45: WQ_RM_KIND_*, WQ_MMR_ANYKIND */
+#define WQ_REQ_MMR_CRC              5    /* op 45: char[9], empty = any game */
+#define WQ_MMR_ANYKIND              $ff
+#define WQ_MMRE_ID                  0    /* u32: the cloud's number of the room, for its whole life, never reused (keep it across lists) */
+#define WQ_MMRE_KIND                4
+#define WQ_MMRE_BARS                5
+#define WQ_MMRE_FLAGS               6    /* WQ_MMRF_* */
+#define WQ_MMRE_SEATS               7    /* taken | seats << 4 */
+#define WQ_MMRE_CRC                 8    /* 8 hex digits, no NUL */
+#define WQ_MMRE_NICK                16   /* char[25] */
+#define WQ_MMRE_GAME                41   /* char[27] */
+#define WQ_MMRF_RELAY               $01
+#define WQ_MMRF_FRIEND              $02
+#define WQ_MMRF_LOBBY               $04
+#define WQ_REQ_MM_WHAT              2    /* op 46: WQ_MMW_* */
+#define WQ_REQ_MM_VAL               3
+#define WQ_REQ_MM_CRC               4    /* char[9] */
+#define WQ_REQ_MM_FETCH             13
+#define WQ_MMW_READ                 0
+#define WQ_MMW_AVAIL                1
+#define WQ_MMW_MARK                 2
+#define WQ_MMW_MOVE                 3
+#define WQ_MMW_HIDEIP               4
+#define WQ_MMW_CONSENT              5
+#define WQ_MMW_LIST                 6
+#define WQ_A_MM_FLAGS               54   /* WQ_MMF_* */
+#define WQ_A_MM_NMARK               55
+#define WQ_A_MM_NGAMES              56
+#define WQ_A_MM_LGEN                57
+#define WQ_MMF_AVAIL                $01
+#define WQ_MMF_HIDEIP               $02
+#define WQ_MMF_CONSENT              $04
+#define WQ_MMF_NICKPEND             $08
+#define WQ_MMF_AUTOOFF              $10
+#define WQ_A_MML_MARK               51   /* the list: bit i = entry i marked */
+#define WQ_MMLE_POS                 66   /* the list's entry: 1..n, 0 = not marked */
+#define WQ_FR_R_NICKPEND            64   /* the account's reasons, past every room reason */
+#define WQ_FR_R_NOTFOUND            65
+#define WQ_FR_R_FULL                66
+#define WQ_FR_R_CLOSED              67
+#define WQ_FR_R_TOOMANY             68
+#define WQ_FR_R_SELF                69
+#define WQ_FR_R_ALREADY             70
+#define WQ_FR_R_GONE                71
+#define WQ_FR_R_LAST                71
 #define WQ_REQ_RM_KIND              10   /* WQ_RM_KIND_* */
 #define WQ_REQ_RM_POLICY            11   /* WQ_RM_POL_* */
 #define WQ_REQ_RM_CRC               12   /* Link Play: char[9] NUL, GI_CRC's 8 digits */
 #define WQ_REQ_RM_FLAGS             21   /* WQ_RM_RF_* */
 #define WQ_RM_RF_PATH               $01  /* LR_PATH names the file to start (Link Play; the link cable: a Game Boy file, LR_HC_GBBOOT) */
-#define WQ_RM_RF_BYCRC              $02  /* Link Play: the Link starts the file its ROM index has for WQ_REQ_RM_CRC (WQ_LPGF_CARD) */
-#define WQ_RM_RF_INVITE             $04  /* reserved: the friends' invitations (not yet) */
+#define WQ_RM_RF_BYCRC              $02  /* the Link starts the file its ROM index has for WQ_REQ_RM_CRC: Link Play (WQ_LPGF_CARD); the link cable's invitations and open rooms with LR_HC2_FRIENDS / _MATCH (a .gb / .gbc) */
+#define WQ_RM_RF_INVITE             $04  /* an invitation (RHOST: WQ_REQ_RM_ID = the account) or its accept (RJOIN: = LFR_INV_ID), both kinds */
 #define WQ_RM_RF_NMENU              $08  /* Link Play: this menu shows the lobby of 3 to 5 players (set in every request) */
 #define WQ_RM_RF_LOBBY              $10  /* ... with WQ_RM_RF_NMENU, a create of a game with seats is a lobby (without it: a room of two) */
+#define WQ_RM_RF_PUBLIC             $20  /* an open room (LR_HC2_MATCH), both kinds: RHOST opens one without a code, RJOIN enters WQ_REQ_RM_ID (no countdown) */
+#define WQ_REQ_RM_ID                22   /* u32, with WQ_RM_RF_INVITE / WQ_RM_RF_PUBLIC: an account, an invitation, a room */
+#define WQ_REQ_RM_SACT              26   /* WQ_GBL_MODE_RSEARCH: WQ_RM_SACT_* */
+#define WQ_RM_SACT_START            0
+#define WQ_RM_SACT_SKIP             1    /* not this one: the search goes on without that account (LR_MODE RSEARCH only; else BADARG) */
 #define WQ_A_RM_GSEATS              76   /* WQ_GBL_MODE_RGAME's answer: the game's seats (3..5), 0 = a game of two */
 #define WQ_RM_KIND_GBLINK           0
 #define WQ_RM_KIND_LINKPLAY         1
@@ -1978,8 +2183,14 @@
 #define WQ_GBLF_NOGAME              $02  /* WQ_A_GBL_FLAGS: no Game Boy game runs */
 #define WQ_GBLF_ALTERN              $04  /* WQ_A_GBL_FLAGS: = LR_F_ALTERN */
 #define WQ_GBLF_RIXPATH             $08  /* WQ_A_GBL_FLAGS, a BYCRC look's answer: LR_PATH names the card's file for its CRC32 (CMD_LINK_GAME with LR_WHERE_PATH) */
+#define WQ_GBLF_INVITE              $10  /* WQ_A_GBL_FLAGS: = LR_F_INVITE */
+#define WQ_GBLF_PUBLIC              $20  /* WQ_A_GBL_FLAGS: = LR_F_PUBLIC */
 #define WQ_RM_ST_STARTING           5    /* agreed, the game is about to start (Link Play, and a link cable room asked with WQ_RM_RF_PATH) */
 #define WQ_RM_ST_ENDED              6    /* the Link Play kind only: the session is over */
+#define WQ_RM_ST_SEARCH             7    /* WQ_GBL_MODE_RSEARCH: looking (LR_S_SECS; LR_REASON = why the last match found failed, or 0) */
+#define WQ_RM_ST_FOUNDAV            8    /* ... a player available to challenge (LR_PEER, LR_S_PID, LR_S_CRC, LR_S_GAME) */
+#define WQ_RM_ST_MATCHED            9    /* ... the quick match found one: starts by itself at LR_EXPIRES 0 (LR_MODE RSEARCH: B = SKIP; RHOST, the open room's owner: only OFF) */
+#define WQ_MM_COUNTDOWN             10   /* WQ_RM_ST_MATCHED's seconds at first */
 #define WQ_RM_R_BUSY                15   /* the transport is taken by the other kind's room */
 #define WQ_RM_R_UNSUPPORTED         16
 #define WQ_RM_R_MISMATCH            17
@@ -2003,13 +2214,24 @@
 #define WQ_RM_R_CARTFW              35   /* the cartridge's firmware (or a core file on its card) is too old for this game */
 #define WQ_RM_R_VIDEO               36   /* the two consoles have different video standards (PAL and NTSC) */
 #define WQ_RM_R_POLICY              37   /* the Link's policy turned the feature off, or wants an update (LPOLICY's text says which) */
-#define WQ_RM_R_FR_RSV38            38   /* 38..41 reserved: the friends' invitations (not yet) */
+#define WQ_RM_R_INVNOROM            38   /* an invitation: no console of the account invited has the game */
+#define WQ_RM_R_INVREFUSED          39   /* ... the player invited said no */
+#define WQ_RM_R_INVUNAVAIL          40   /* ... the player cannot be invited now (one answer for offline, Invisible, not available) */
+#define WQ_RM_R_INVEXPIRED          41   /* ... nobody answered in time */
 #define WQ_RM_R_MASTERLEFT          42   /* a lobby: the player who created the room left, the session ended */
 #define WQ_RM_R_DROPPED             43   /* ... this console lost the connection and was cut from the session */
 #define WQ_RM_R_FEW                 44   /* ... a start with fewer than two players */
 #define WQ_RM_R_LATE                45   /* ... the session started without this console */
 #define WQ_RM_R_TIMEOUT             46   /* Link Play: the room did not open (or was not entered) in time, nothing failed */
-#define WQ_RM_R_LAST                46
+#define WQ_RM_R_PUBCLOSED           47   /* an open room: gone, full, or no longer one this console may enter */
+#define WQ_RM_R_NOCOMMON            48   /* no game in common, or none marked on this card (the search) */
+#define WQ_RM_R_CONSENT             49   /* the first-time screen of public matches was not accepted (WQ_MMW_CONSENT) */
+#define WQ_RM_R_RELAYREQ            50   /* a player wants the relay (WQ_MMW_HIDEIP) and the room cannot have it */
+#define WQ_RM_R_INVGONE             51   /* an accept: the invitation is no longer there */
+#define WQ_RM_R_INVEXISTS           52   /* an invitation between the two (or one for that account) is alive already */
+#define WQ_RM_R_INVISIBLE           53   /* this account is Invisible: no public match (open rooms, the quick match, available, a challenge) */
+#define WQ_RM_R_PEERSKIP            54   /* the quick match: the other player cancelled the match found in its countdown */
+#define WQ_RM_R_LAST                54
 #define WQ_RM_R_UNKNOWN             255  /* = WQ_GBL_R_UNKNOWN: a reason the Link has no code for */
 /* $FF43F8..$FF43FF: RA_SFX (src/netblk.h), the RetroAchievements unlock sound's mailbox between the Link and
    the firmware; the menu never touches it.  Lockstep with SRAM_RA_SFX_ADDR in src/memmap.h (a reservation). */
@@ -2158,6 +2380,44 @@
 #define LPOL_F_BSX                  $0040
 #define LPOL_F_PATCHES              $0080
 #define LPOL_F_PRESENCE             $0100
+#define LPOL_F_FRIENDS              $0400  /* the friends: their rows grey, their ops refused (WQ_RM_R_POLICY) */
+#define LPOL_F_MATCH                $0800  /* finding players: open rooms, available, challenges, the quick match */
+/* $FF5300..$FF537F: LFRIEND, 128 B (src/netblk.h, the contract; SRAM_LFRIEND_ADDR in src/link_abi.h): the friend
+   requests and the invitation waiting for this console.  The Link writes +0..+95 (LFR_GEN last); the menu reads it
+   (valid only with the host area's 'H','S', the magic 'F','R' and the same LFR_GEN before and after its copy) and
+   writes only LFR_SEEN_INV / LFR_SEEN_NREQ */
+#define LFRIEND                     $FF5300
+#define LFR_O_MAGIC                 0    /* LFR_MAGIC0, LFR_MAGIC1 */
+#define LFR_MAGIC0                  $46  /* 'F' */
+#define LFR_MAGIC1                  $52  /* 'R' */
+#define LFR_O_VERSION               2    /* LFRIEND_VERSION */
+#define LFRIEND_VERSION             1
+#define LFR_GEN                     3    /* +1 at every publication, written last */
+#define LFR_NREQ                    4    /* friend requests waiting */
+#define LFR_INV                     5    /* 0 none, LFR_INV_PENDING */
+#define LFR_INV_KIND                6    /* WQ_RM_KIND_* */
+#define LFR_INV_ORIGIN              7    /* LFR_ORG_FRIEND / LFR_ORG_PUBLIC (a challenge) */
+#define LFR_INV_ID                  8    /* u32: the accept's WQ_REQ_RM_ID, the refusal's WQ_REQ_FR_ID */
+#define LFR_INV_CRC                 12   /* 8 hex digits in capitals, no NUL */
+#define LFR_INV_SECS                20   /* u16: the seconds left when published */
+#define LFR_FLAGS                   22   /* LFR_F_* */
+#define LFR_INV_BARS                23   /* 1..3, 0 = not known */
+#define LFR_INV_NICK                24   /* char[25] NUL, coded as LR_PEER */
+#define LFR_INV_GAME                49   /* char[37] NUL */
+#define LFR_LREV                    86   /* moves when the friends list or a relation changed: op 40 again (fetch 1) with the screen open */
+#define LFR_HOST_LEN                96
+#define LFR_SEEN_INV                96   /* the menu's: u32, the LFR_INV_ID it announced last */
+#define LFR_SEEN_NREQ               100  /* the menu's: the LFR_NREQ it announced last */
+#define LFR_SCREEN                  101  /* the menu's: LFR_SCR_*, written when a screen opens, zeroed when it closes and at the menu's boot */
+#define LFR_SCR_NONE                0
+#define LFR_SCR_FRIENDS             1
+#define LFR_SCR_LISTS               2    /* the Link Play list, Players, the open rooms, the marked games */
+#define LFR_SCR_SEARCH              3    /* the quick match */
+#define LFR_INV_PENDING             1
+#define LFR_ORG_FRIEND              0
+#define LFR_ORG_PUBLIC              1
+#define LFR_F_QUIET                 $01  /* the account is Busy: no icon, no sound */
+#define LFR_F_RELAY                 $02  /* the match would go through the relay */
 /* $FF5E00-$FF5F0F: GIFILE, the firmware's and the Link's (SRAM_GIFILE_ADDR, src/memmap.h): the menu never touches it */
 #define IPS_TEXT                    $D90000  /* names + paths, SNES read-only */
 #define IPS_FLAGS_BASE              16       /* offset of the per-patch flag bytes in IPS_LIST */

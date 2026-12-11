@@ -783,10 +783,6 @@ uint8_t menu_main_loop() {
            a racing SYSINFO command). Value = effect+1; anything else (e.g.
            power-on garbage) is consumed and ignored. Missing .pcm files just
            stay silent (menu_sfx_play). */
-        static const char *menu_sfx_files[4] = {
-          "/sd2snes/sfx_cursor.pcm", "/sd2snes/sfx_confirm.pcm",
-          "/sd2snes/sfx_back.pcm",   "/sd2snes/sfx_error.pcm"
-        };
         uint8_t fx;
         fpga_set_snescmd_addr(SNESCMD_SFX_MAILBOX);
         fx = fpga_read_snescmd();
