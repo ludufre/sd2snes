@@ -66,8 +66,10 @@ extern const uint8_t fpga_file_cx4[], fpga_file_obc1[], fpga_file_col20[], fpga_
                      fpga_file_nesmk2_c6[], fpga_file_nesmk2_m1k[], fpga_file_nesmk2_ck[],
                      fpga_file_nesmk2_m3k[], fpga_file_nesmk2_m3r[], fpga_file_nesmk2_k1a[],
                      fpga_file_nesmk2_k1b[], fpga_file_nesmk2_k1c[], fpga_file_nesmk2_k1e[],
-                     fpga_file_nesmk2_k2b[], fpga_file_nesmk2_m3v[], fpga_file_fds[],
-                     fpga_file_nes_fds[];
+                     fpga_file_nesmk2_k2b[], fpga_file_nesmk2_m3v[], fpga_file_nesmk2_k1d[],
+                     fpga_file_nesmk2_m5[], fpga_file_nesmk2_m1x[], fpga_file_nesmk2_k1f[],
+                     fpga_file_nesmk2_k1g[], fpga_file_nesmk2_ck2[], fpga_file_nesmk2_m3x[],
+                     fpga_file_nesmk2_m1w[], fpga_file_fds[], fpga_file_nes_fds[];
 #define FPGA_CX4 FPGA_FILE(cx4)
 #define FPGA_OBC1 FPGA_FILE(obc1)
 #define FPGA_COL20 FPGA_FILE(col20)
@@ -130,6 +132,14 @@ extern const uint8_t fpga_file_cx4[], fpga_file_obc1[], fpga_file_col20[], fpga_
 #define FPGA_NESMK2_K1E FPGA_FILE(nesmk2_k1e)
 #define FPGA_NESMK2_K2B FPGA_FILE(nesmk2_k2b)
 #define FPGA_NESMK2_M3V FPGA_FILE(nesmk2_m3v)
+#define FPGA_NESMK2_K1D FPGA_FILE(nesmk2_k1d)
+#define FPGA_NESMK2_M5  FPGA_FILE(nesmk2_m5)
+#define FPGA_NESMK2_M1X FPGA_FILE(nesmk2_m1x)
+#define FPGA_NESMK2_K1F FPGA_FILE(nesmk2_k1f)
+#define FPGA_NESMK2_K1G FPGA_FILE(nesmk2_k1g)
+#define FPGA_NESMK2_CK2 FPGA_FILE(nesmk2_ck2)
+#define FPGA_NESMK2_M3X FPGA_FILE(nesmk2_m3x)
+#define FPGA_NESMK2_M1W FPGA_FILE(nesmk2_m1w)
 /* Famicom Disk System on the mk2 (the STormNes NES core with the Disk System for mappers, fdsmk2.h) */
 #define FPGA_FDS        FPGA_FILE(fds)
 /* Game Boy Color core (verilog/sd2snes_gbc, the SGB core promoted to CGB) -- mk3-only:

@@ -339,7 +339,9 @@ FPGA_FILE_DEF(xc)    FPGA_FILE_DEF(bootleg)  FPGA_FILE_DEF(mini)     FPGA_FILE_D
 FPGA_FILE_DEF(nesmk2_d)   FPGA_FILE_DEF(nesmk2_m1)  FPGA_FILE_DEF(nesmk2_c6)  FPGA_FILE_DEF(nesmk2_m1k)
 FPGA_FILE_DEF(nesmk2_ck)  FPGA_FILE_DEF(nesmk2_m3k) FPGA_FILE_DEF(nesmk2_m3r) FPGA_FILE_DEF(nesmk2_k1a)
 FPGA_FILE_DEF(nesmk2_k1b) FPGA_FILE_DEF(nesmk2_k1c) FPGA_FILE_DEF(nesmk2_k1e) FPGA_FILE_DEF(nesmk2_k2b)
-FPGA_FILE_DEF(nesmk2_m3v) FPGA_FILE_DEF(gsulp)    FPGA_FILE_DEF(fds)
+FPGA_FILE_DEF(nesmk2_m3v) FPGA_FILE_DEF(nesmk2_k1d) FPGA_FILE_DEF(nesmk2_m5)  FPGA_FILE_DEF(nesmk2_m1x)
+FPGA_FILE_DEF(nesmk2_k1f) FPGA_FILE_DEF(nesmk2_k1g) FPGA_FILE_DEF(nesmk2_ck2) FPGA_FILE_DEF(nesmk2_m3x)
+FPGA_FILE_DEF(nesmk2_m1w) FPGA_FILE_DEF(gsulp)      FPGA_FILE_DEF(fds)
 FPGA_FILE_DEF(nes_fds)
 
 /* Does a file exist on the SD card? (lfname=NULL like main.c:stage_patch_from_entry) */
