@@ -97,11 +97,12 @@ extern const module_fns_t fdsmod_fns;
 #else
 #define FDSMOD_FNS 0               /* the FDS is the Mk.II's: no host build links it */
 #endif
+#define NESPAL_FNS 0               /* the NES palette is the Mk.II's (nespal.h): no host build links it */
 static int module_load(uint8_t id)
 {
   /* rmdir.bin is fopmod.c too: the host build links one module with both */
   static const module_fns_t *const fns[MODULE_COUNT] = { &nsfmod_fns, &mtmod_fns, &pcmmod_fns, &rtcmod_fns, &fopmod_fns,
-                                                         &fopmod_fns, &rixmod_fns, FDSMOD_FNS };
+                                                         &fopmod_fns, &rixmod_fns, FDSMOD_FNS, NESPAL_FNS };
   if(!id || id > MODULE_COUNT || !fns[id - 1]) return 0;
   mod = *fns[id - 1];
   return 1;
@@ -113,14 +114,17 @@ static int module_load(uint8_t id)
     "/sd2snes/nsfplay.bin", "/sd2snes/memtest.bin", "/sd2snes/pcmplay.bin",
     "/sd2snes/rtc7110.bin", "/sd2snes/fileops.bin", "/sd2snes/rmdir.bin", "/sd2snes/romidx.bin",
 #ifdef CONFIG_FDS
-    "/sd2snes/fdsdisk.bin"
+    [MODULE_ID_FDS - 1] = "/sd2snes/fdsdisk.bin",
+#endif
+#ifdef CONFIG_MK2
+    [MODULE_ID_NESPAL - 1] = "/sd2snes/nespal.bin",
 #endif
   };
   uint8_t *img = (uint8_t *)ptrcache;
   const module_hdr_t *h = (const module_hdr_t *)img;
   uint32_t crc = crc32_init(), size, i;
   UINT br = 0;
-  if(!id || id > MODULE_COUNT) return 0;   /* (id 8 only exists with CONFIG_FDS) */
+  if(!id || id > MODULE_COUNT || !file[id - 1]) return 0;   /* (id 8 only exists with CONFIG_FDS, 9 on the Mk.II) */
   ovl_forget();                     /* the image goes over any card overlay */
   if(f_open(&file_handle, file[id - 1], FA_READ) != FR_OK) return 0;
   size = f_size(&file_handle);

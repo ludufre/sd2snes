@@ -17,7 +17,7 @@ VHSRC =
 VSRC_LOCAL = fds_drive.v fds_regs.v nes_mem.v nes_sys.v nes_top.v nes_xl_chr.v nes_xlat.v \
              $(addprefix $(NESMK2_DIR)/, \
                c6502.v clk_test_nes.v m6502n.v nes_apu.v nes_apu_mux.v nes_ce.v nes_eep.v \
-               nes_mmc3.v nes_phase.v nes_ppu_mirror.v nes_rbk.v nes_vrc6snd.v nes_xl_frame.v \
+               nes_mmc3.v nes_phase.v nes_ppu_mirror.v nes_rbk.v nes_vrc6snd.v fds/nes_xl_frame.v \
                nes_xl_jrn.v nes_xl_tmap.v) \
              $(addprefix ../sd2snes_atari/, \
                a26_i2s.v stub_bsx.v stub_cheat.v stub_ctx.v stub_msu.v stub_rtc.v stub_sfxdma.v \
@@ -36,8 +36,12 @@ include ../settings.mk
 include ../common.mk
 
 # The tables the RTL reads with $readmemh: XST looks them up in the directory it runs in,
-# so the core gets a copy (gitignored) of the ones in $(NESMK2_DIR).
-NESMK2_HEX = c6502_dec.hex apu_pulse.hex apu_tnd.hex nes_pal.hex nes_aux.hex
-main.ngc: $(NESMK2_HEX)
+# so the core gets a copy (gitignored) of the ones in $(NESMK2_DIR).  The frame translator
+# and its aux table are the NES's of before the palette moved into the NES cores
+# ($(NESMK2_DIR)/fds/): the FDS core and its player still use the one palette.
+NESMK2_HEX = c6502_dec.hex apu_pulse.hex apu_tnd.hex nes_pal.hex
+main.ngc: $(NESMK2_HEX) nes_aux.hex
 $(NESMK2_HEX): %.hex: $(NESMK2_DIR)/%.hex
+	cp -f $< $@
+nes_aux.hex: $(NESMK2_DIR)/fds/nes_aux.hex
 	cp -f $< $@

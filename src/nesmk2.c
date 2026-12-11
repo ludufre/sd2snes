@@ -185,9 +185,11 @@ static const char *nm_check(nes_romprops_t *props, uint32_t filesize) {
   body = 16 + ((h->flags6 & 4) ? 512 : 0);
   if(filesize < body + prg_bytes + chr_bytes) return "file size";
   if(mapper == 5) {
+    /* its own index: i is the row of nm_maps[] the record takes below (the core's mapper code) */
     uint32_t crc = nm_crc_prg(body, prg_bytes);
-    for(i = 0; i < sizeof(nm_m5_ok) / sizeof(nm_m5_ok[0]); i++) if(nm_m5_ok[i] == crc) break;
-    if(i == sizeof(nm_m5_ok) / sizeof(nm_m5_ok[0])) return "mapper 5 game";
+    uint8_t k;
+    for(k = 0; k < sizeof(nm_m5_ok) / sizeof(nm_m5_ok[0]); k++) if(nm_m5_ok[k] == crc) break;
+    if(k == sizeof(nm_m5_ok) / sizeof(nm_m5_ok[0])) return "mapper 5 game";
   }
   /* what nes_load_prg needs once overlay 5 has had the block: the record (resident) */
   props->mapper_id       = nm_maps[i].core;
@@ -225,6 +227,29 @@ static const char nm_pal_text[8][32] = {
   "PAL game: runs at 60 Hz speed", "PAL-spel: draait op 60 Hz"
 };
 
+static const char nm_pal_word[8][9] = {
+  "PALETTE", "PALETA", "PALETA", "PALETTE", "PALETTE", "PALETTE", "PALETTE", "PALET"
+};
+static const char nm_pal_std[8][10] = {
+  "STANDARD", "PADRAO", "ESTANDAR", "STANDARD", "STANDARD", "STANDARD", "STANDARD", "STANDAARD"
+};
+
+static void nm_palnames(void) {
+  static const char *const name[3] = { 0, "TV", "RGB" };
+  uint8_t b[NESMK2_PALNAMES_LEN], l = CFG.language < 8 ? CFG.language : 0, k;
+  uint8_t *d;
+  const char *t;
+  memset(b, 0, sizeof(b));
+  b[0] = 'P'; b[1] = 'N'; b[2] = 'M'; b[3] = '1';
+  for(k = 0; k < 3; k++) {
+    d = b + 4 + k * NESMK2_PALNAME_LEN;
+    for(t = nm_pal_word[l]; *t; ) *d++ = (uint8_t)*t++;
+    *d++ = ':'; *d++ = ' ';
+    for(t = k ? name[k] : nm_pal_std[l]; *t; ) *d++ = (uint8_t)*t++;
+  }
+  sram_writeblock(b, NESMK2_PALNAMES_ADDR, sizeof(b));
+}
+
 /* Streams `bytes` from the file at `ofs` into PSRAM at `addr`, repeated until `unit` bytes are written (a PRG/CHR smaller than one
    core unit is mirrored, like the cartridge does). */
 static uint8_t nm_stream(uint32_t ofs, uint32_t addr, uint32_t bytes, uint32_t unit) {
@@ -245,7 +270,7 @@ uint32_t nes_load_prg(uint8_t *nes_filename) {
   uint32_t prg = nes_romprops.prgsize_bytes, chr = nes_romprops.chrsize_bytes;
   /* the core's units: one 16 KB PRG bank / 8 KB CHR bank at least (nm_check let only a power of two below that through) */
   uint32_t prg_unit = prg < 16384UL ? 16384UL : prg, chr_unit = (chr && chr < 8192UL) ? 8192UL : chr;
-  if(!nes_romprops.has_nes) return 0;
+  if(!nes_romprops.has_nes || !prg) return 0;
   file_open(nes_filename, FA_READ);
   if(file_res) return 0;
   if(!nm_stream(body, NESMK2_ROM_BASE, prg, prg_unit)
@@ -268,6 +293,7 @@ uint32_t nes_load_prg(uint8_t *nes_filename) {
     while(i < NESMK2_MSG_LEN) msg[i++] = 0;
     sram_writeblock(msg, NESMK2_MSG_ADDR, NESMK2_MSG_LEN);
   }
+  nm_palnames();
   sram_writeblock(cfg, NESMK2_CFG_ADDR, sizeof(cfg));
   return prg_unit + chr_unit;
 }

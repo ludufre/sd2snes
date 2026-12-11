@@ -793,8 +793,13 @@ a26_top snes_a26 (
 // from: the RAM_* pins, whose LOCs the variant's ucf.extra adds).  The $2020-$202F window
 // (dma_enable) and the MCU_DMA_* path are its register window, the DMA_* slot carries the
 // image copy from PSRAM and the frame-buffer writes.  NESMK2_FAM (a Verilog macro of the
-// variant's project) is the mapper family of the core.
+// variant's project) is the mapper family of the core.  NESMK2_M5_NOFX (the m5 core only)
+// turns off the mid-frame palette and the per-line grey/emphasis of its MMC5 build.
+`ifdef NESMK2_M5_NOFX
+nes_top #(.FAM(`NESMK2_FAM), .M5_FX(0), .CPU_SEL(1), .ILLEGAL(1)) snes_nes (
+`else
 nes_top #(.FAM(`NESMK2_FAM), .CPU_SEL(1), .ILLEGAL(1)) snes_nes (
+`endif
   .clkin(CLK2),
   .snes_sysclk(SNES_SYSCLK),
   .reset(SNES_reset_strobe),

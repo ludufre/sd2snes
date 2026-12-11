@@ -2,7 +2,7 @@
 // Projeto: AndinhoNFS - STormNes (GPL-2.0-only)
 // nes_ce.v -- clock enable da CPU do NES a partir do clock de 96 MHz do Mk.II (CLK2 do sd2snes_base).
 //
-// FONTE: NESdev wiki, "Cycle reference chart" (ref/web/nes_Cycle_reference_chart.html): NTSC master clock = 236.25 MHz / 11 =
+// FONTE: NESdev wiki, "Cycle reference chart": NTSC master clock = 236.25 MHz / 11 =
 //   21.477272... MHz "by definition"; CPU = master / 12 = 1.789773 MHz (2A03).
 // Razao exata CPU/clk = (236.25/11/12) / 96 = 945 / 50688 = 105 / 5632 (mdc = 9).  Acumulador de fase: acc += 105 a cada clk;
 // quando acc >= 5632, subtrai 5632 e gera ce.  Media exata de 105 pulsos a cada 5632 clk; espacamento 53 ou 54 clk

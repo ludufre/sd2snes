@@ -101,7 +101,7 @@ module nes_xl_frame #(parameter [23:0] FB0 = 24'h380000, parameter PAL_HEX = "ne
   // BRAM AUXILIAR (uma RAMB16 1024x18, duas portas; no lugar de ~150 LUT de RAM distribuida): $000-$0FF por linha do NES {linha B (bit 5), paridade (4), sprites
   // contados (3:0)}; $100-$11F copia da paleta; $120-$13F lista (2 palavras por troca: {linha, indice}, {antiga, nova}).  Porta A: so' o motor (emissao).  Porta B:
   // sequenciador da paleta (copia + lista, durante a imagem) e a marca de linha B pedida pelo motor (SC4).
-  // (pc) $240-$27F: paleta TV, $280-$2BF: RGB, $2C0-$2FF: a calculada de novo (a do psel; nes_aux.hex, roteiros/mk_aux_hex.py)
+  // (pc) $240-$27F: paleta TV, $280-$2BF: RGB, $2C0-$2FF: a calculada de novo (a do psel; nes_aux.hex, tools/mk_aux_hex.py)
   // $200-$23F: paleta do NES em BGR555 (ROM, carregada do PAL_HEX); $300-$3FF: copia da OAM do fim do quadro (antes 2 BRAMs proprias: libera BRAM para a OAM do espelho do PPU)
   (* ram_style = "block" *) reg [17:0] ax [0:1023];
   initial $readmemh(AUX_HEX, ax);   // INTEIRA (1024 entradas: tools/mk_aux_hex.py); o XST ignora $readmemh com faixa (WARNING:Xst:2319) -> paleta zerada = tela preta na previa pv

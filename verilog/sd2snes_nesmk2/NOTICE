@@ -8,7 +8,8 @@ Licensed under the GNU General Public License, version 2 only
 text as LICENSE at the top of this repository).  Every source file keeps its
 SPDX header and its "Projeto: AndinhoNFS - STormNes" credit line.
 
-Experimental core (beta 1, "pv6c"): the menu warns before it starts a game.
+Experimental core (beta 1, "pv6c", and the 09/12/2026 delivery: the palette in the core,
+the row map layout and eight more mapper cores): the menu warns before it starts a game.
 
 What comes from STormNes, written for that project from the public NESdev and
 SNESdev documentation (each rule carries a "FONTE:" comment naming its page):
@@ -17,14 +18,18 @@ SNESdev documentation (each rule carries a "FONTE:" comment naming its page):
                                  (system, mappers, APU, PPU mirror, the NES ->
                                  SNES translator), clk_test_nes.v, and the tables
                                  apu_pulse.hex, apu_tnd.hex, nes_pal.hex,
-                                 nes_aux.hex
+                                 nes_aux.hex; lpl/ and bandai/ (the row map
+                                 layout translator and the Bandai EEPROM, shared
+                                 by some cores)
   - verilog/sd2snes_nesmk2/tools/ the generators of those tables (gen_dec.py,
                                  gen_apu_tables.py, gen_nes_palette.py,
                                  mk_aux_hex.py); each one rebuilds its table
                                  byte for byte
   - verilog/sd2snes_nesmk2_*/    per mapper family: the timing constraints
-                                 (ucf.extra) and the ISE project with the placer
-                                 cost table of the validated fit
+                                 (ucf.extra), the ISE project with the placer
+                                 cost table of the validated fit, and the NES
+                                 sources only that core has (nes_top.v, nes_sys.v,
+                                 nes_rbk.v, the MMC5 of m5: nes_mmc5.v ...)
   - snes/nesmk2/                 the SNES-side player (nes_player_r6.asm,
                                  cache.asm, asar) and its generated tables
                                  (font.inc, pal_emph.inc) with their generators
@@ -38,8 +43,13 @@ this core takes from verilog/sd2snes_atari.
 
 The shell is sd2snes_base/main.v (sd2snes, GPL-2.0) built with the NESMK2 and
 BOOTLEG macros: nes_top where the FPGA copier was, a26_i2s where the DAC was, and
-the LoROM-only address decoder.  Built this way, the 13 cores come out with the
-same configuration data as the bitstreams the author validated.
+the LoROM-only address decoder (the m5 core adds NESMK2_M5_NOFX).  Each of the 21
+cores is built from the same NES sources the author validated it with (nesmk2.mk
+resolves the set), and the preprocessed shell equals the author's main.v of that core.
+nes_aux.hex now holds the three palettes: tools/mk_aux_hex.py rebuilds it from the
+pal_calc/pal_tv/pal_rgb tables that the player's palette generator writes.  fds/ keeps
+the frame translator and aux table of before the palette moved into the NES cores, for
+the FDS core (verilog/sd2snes_fds).
 
 Some comments name an emulator used as a behavioural reference (traces compared
 against it); no code of another project was copied.

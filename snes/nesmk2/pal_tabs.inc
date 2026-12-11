@@ -1,4 +1,4 @@
-; pal_tabs.inc -- GERADO por roteiros/gera_paletas.py (nao editar).  SPDX-License-Identifier: GPL-2.0-only
+; pal_tabs.inc -- GERADO por snes/nesmk2/gera_paletas.py (nao editar).  SPDX-License-Identifier: GPL-2.0-only
 ; Projeto: AndinhoNFS - STormNes (GPL-2.0-only)
 ; PalTV e PalRGB (a calculada e' a PalEmph do pal_emph.inc), cada uma 8 enfases x 64 cores BGR555 (1 KB): Pal + (enfase*64 + indice)*2
 PalTV:

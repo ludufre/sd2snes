@@ -9,7 +9,7 @@ Gera em SAIDA_DIR:
   pal_tabs.inc                              tabelas novas do player: PalTV e PalRGB, cada uma 8 enfases x 64 cores (1 KB); a calculada continua no
                                             pal_emph.inc de sempre (PalEmph), que este roteiro confere (--confere CAMINHO)
 
-1) CALCULADA: a de hoje, refeita aqui com as MESMAS contas do pv6c/.../ferramentas/gen_nes_palette.py (confere byte a byte com o rtl/nes_pal.hex).
+1) CALCULADA: a de hoje, refeita aqui com as MESMAS contas do gerador da paleta do core (confere byte a byte com o verilog/sd2snes_nesmk2/nes_pal.hex).
    FONTE: NESdev wiki "NTSC video" (Brightness Levels, Color Phases, Composite decoding, Normalizing signals).
 2) TV: as mesmas contas, com duas mudancas, ambas da mesma pagina (NESdev wiki "NTSC video", edicao de 10/09/2026):
    - setup de 7,5 IRE ("Normalizing signals"): preto = nivel do $0F + 7.5/140, branco = nivel do $0F + 100/140 (a pagina: "most TVs");
@@ -19,7 +19,7 @@ Gera em SAIDA_DIR:
    (edicao de 13/09/2026), com a conversao da pagina C = 255 * DAC / 7.  Enfase nos PPU RGB (mesma pagina): o canal enfatizado vai ao MAXIMO
    (em vez de escurecer os outros, como no 2C02).
 Nada copiado de emulador.
-Enfase das paletas 1 e 2 (2C02): os canais NAO enfatizados caem para 13/16, a mesma regra do player_lpl/mk_pal_emph.py (FONTE NESdev PPUMASK/NTSC_video).
+Enfase das paletas 1 e 2 (2C02): os canais NAO enfatizados caem para 13/16, a mesma regra do mk_pal_emph.py (FONTE NESdev PPUMASK/NTSC_video).
 """
 import math
 import sys
@@ -103,7 +103,7 @@ def emph_rows(pal, modo):
 def main():
     out = Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True)
     pals = [('calc', 'PalEmph', calc(), '2c02'), ('tv', 'PalTV', tv(), '2c02'), ('rgb', 'PalRGB', rgb(), 'rgb')]
-    inc = ['; pal_tabs.inc -- GERADO por roteiros/gera_paletas.py (nao editar).  SPDX-License-Identifier: GPL-2.0-only',
+    inc = ['; pal_tabs.inc -- GERADO por snes/nesmk2/gera_paletas.py (nao editar).  SPDX-License-Identifier: GPL-2.0-only',
            '; Projeto: AndinhoNFS - STormNes (GPL-2.0-only)',
            '; PalTV e PalRGB (a calculada e\' a PalEmph do pal_emph.inc), cada uma 8 enfases x 64 cores BGR555 (1 KB): Pal + (enfase*64 + indice)*2']
     for nome, rot, pal, modo in pals:

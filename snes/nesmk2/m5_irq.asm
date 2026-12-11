@@ -851,7 +851,7 @@ endif
 if !PADTST != 0
         jsr PadTst              ; (player_pc) so' no teste
 endif
-        ; ---- combos (regra do Mk.III 2.18.1, fw/base_2.18.1/snes/nes/nes_transport_device.a65: nes_dev_igr_check): comparacao EXATA da palavra {$4219,$4218}; dispara so' na
+        ; ---- combos (regra do Mk.III 2.18.1, snes/nes/nes_transport_device.a65: nes_dev_igr_check): comparacao EXATA da palavra {$4219,$4218}; dispara so' na
         ;      transicao solto -> combo (latch IGR, que nasce armado).  L+R+Select+X = menu, L+R+Start+Select = reinicia o jogo, L+R+Start+Up = liga/desliga o HUD ----
         stz.b CMB
         lda.b JL

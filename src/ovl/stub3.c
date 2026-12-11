@@ -5,6 +5,8 @@
 #include "stub.h"
 #include "filetypes.h"
 #include "memory.h"
+#include "module.h"
+#include "netblk.h"
 #include "nes.h"
 #include "snes.h"
 #include "util.h"
@@ -26,10 +28,14 @@ NI void nes_id(nes_romprops_t *p, uint8_t *f)
   p->error_param = (const uint8_t *)path_leaf(ovl_file(3));
 }
 /* Every load comes here too (load_setup_masks): only a .nes enters the overlay.  No overlay:
-   nothing staged (the load goes on as for a failed read, like the Mk.III's). */
+   nothing staged (the load goes on as for a failed read, like the Mk.III's).  A staged game
+   gets its session module, the palette chosen on the console (nespal.h); not in Link Play,
+   where nothing is written to the card.  No module: the player starts in RGB. */
 NI uint32_t nes_load_prg(uint8_t *f)
 {
-  uint32_t r;
+  uint32_t r = 0;
   if(!nes_romprops.has_nes) return 0;
-  R(M3, 1, uint32_t (*)(uint8_t *), 0, f);
+  if(ovl_enter(M3)) { r = ((uint32_t (*)(uint8_t *))E(1))(f); ovl_depth--; }
+  if(r && !linkplay_on) module_session(MODULE_ID_NESPAL, (const char *)f);
+  return r;
 }

@@ -1,15 +1,19 @@
 ; pal_sel.asm -- GERADO por roteiros/gera_player_pc.py (nao editar).  SPDX-License-Identifier: GPL-2.0-only
 ; Projeto: AndinhoNFS - STormNes (GPL-2.0-only)
 ; PALETA NO CORE (0 calculada, 1 TV, 2 RGB): registro 2 do core + tabela da WRAM; L+R+Esquerda+Y ($4230) troca.  Ver o cabecalho do gerador.
+; The palette notice in the menu language (PALNAMES block written by the firmware, OsdBuild) is an edit made here, after the generator.
 ; FONTE: SNESdev wiki (DMA registers; WMADD $2181-$2183 / WMDATA $2180; CGADD/CGDATA).
 PSEL    = $4E               ; (pagina direta) paleta: 0 calculada, 1 TV, 2 RGB
 OSDK    = $0F96             ; aviso da paleta: 0..3 = limpando o mapa (7 linhas por quadro), 4 = escrever o texto, 5 = na tela
 OSDMAP  = $3800             ; VRAM (palavras): mapa do BG3 so' do aviso, 32x32 ($3800-$3BFF: ninguem mais escreve ai)
 OSDROW  = 24                ; linha de tiles do texto (linhas 192-199 da tela)
+OSDLN   = $3400             ; WRAM $7E:3400-$34BF: as 3 linhas do aviso (32 palavras do mapa cada, paleta 0/1/2), montadas no boot (OsdBuild)
+PNM     = $00FEA0
 
 PalPtr: dw PalEmph, PalTV, PalRGB
 
 PcBoot:                     ; boot, logo depois do 'run' (dentro da espera do core pronto): a paleta que o firmware deixou ($00:FF09 = $C0 + paleta) ou RGB
+        jsr OsdBuild
         lda.l $00FF09
         and.b #$FC
         cmp.b #$C0
@@ -108,12 +112,13 @@ OsdIrq: lda.w OSDK
         lsr
         lsr                     ; * 64
         clc
-        adc.w #OsdTx
+        adc.w #OSDLN
         sta.w $4302
         lda.w #64
         sta.w $4305
         sep #$20
-        jsr .dma
+        lda.b #$7E
+        jsr .dmab
         lda.b #OSDMAP>>8
         sta.w $2109             ; BG3: o mapa do aviso, 32x32
         lda.b #$04
@@ -140,17 +145,114 @@ OsdIrq: lda.w OSDK
         sta.w $2109
         stz.b NOTE
         rts
-.dma:   lda.b #$80
+.dma:   lda.b #OsdClr>>16
+.dmab:  sta.w $4304
+        lda.b #$80
         sta.w $2115             ; incrementa depois do byte alto (o valor de sempre)
         lda.b #$01
         sta.w $4300             ; 2 registros ($2118/$2119)
         lda.b #$18
         sta.w $4301
-        lda.b #OsdClr>>16
-        sta.w $4304
         lda.b #$01
         sta.w $420B
         rts
 OsdOff: dw 0*224, 1*224, 2*224, 3*224
+
+OsdBuild:
+        phb
+        phk
+        plb
+        lda.l PNM
+        cmp.b #'P'
+        bne .emb
+        lda.l PNM+1
+        cmp.b #'N'
+        bne .emb
+        lda.l PNM+2
+        cmp.b #'M'
+        bne .emb
+        lda.l PNM+3
+        cmp.b #'1'
+        bne .emb
+        rep #$20
+        ldx.w #$0000
+        lda.w #$0100
+.fill:  sta.l $7E0000+OSDLN,x
+        inx
+        inx
+        cpx.w #192
+        bne .fill
+        sep #$20
+        ldx.w #0
+        ldy.w #0
+        jsr OsdLine
+        ldx.w #28
+        ldy.w #64
+        jsr OsdLine
+        ldx.w #56
+        ldy.w #128
+        jsr OsdLine
+        plb
+        rts
+.emb:   ldx.w #$0000
+.cp:    lda.l OsdTx,x
+        sta.l $7E0000+OSDLN,x
+        inx
+        cpx.w #192
+        bne .cp
+        plb
+        rts
+
+; OsdLine: X = texto (offset a partir de PNM+4), Y = linha (offset em bytes a partir de OSDLN).  A 8 bits, X/Y 16 bits.
+OsdLine:
+        phy
+        phx
+        ldy.w #$0000
+.len:   lda.l PNM+4,x
+        beq .lend
+        iny
+        inx
+        cpy.w #27
+        bne .len
+.lend:  phy
+        rep #$20
+        lda.w #32
+        sec
+        sbc $01,s
+        and.w #$FFFE
+        clc
+        adc $05,s
+        tax
+        lda $03,s
+        tay
+        sep #$20
+.put:   lda $01,s
+        beq .done
+        dec
+        sta $01,s
+        lda.w PNM+4,y
+        cmp.b #$61
+        bcc .nolc
+        cmp.b #$7B
+        bcs .nolc
+        sbc.b #$1F
+.nolc:  cmp.b #$20
+        bcc .sp
+        cmp.b #$60
+        bcc .ok
+.sp:    lda.b #$20
+.ok:    sec
+        sbc.b #$20
+        sta.l $7E0000+OSDLN,x
+        lda.b #$01
+        sta.l $7E0000+OSDLN+1,x
+        inx
+        inx
+        iny
+        bra .put
+.done:  ply
+        plx
+        ply
+        rts
         incsrc "pal_osd.inc"
         incsrc "pal_tabs.inc"

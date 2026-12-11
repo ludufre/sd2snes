@@ -4,8 +4,8 @@
 """
 gen_nes_palette.py -- generate the 64-colour NES (2C02, NTSC) palette from the public description of the NTSC signal.
 
-FONTE (only): NESdev wiki, "NTSC video" (ref/web/nes_NTSC_video.html), sections "Brightness Levels", "Color Phases",
-"Composite decoding" and "Normalizing signals", and "PPU palettes" (ref/web/nes_PPU_palettes.html) for the meaning of $xY.
+FONTE (only): NESdev wiki, "NTSC video", sections "Brightness Levels", "Color Phases",
+"Composite decoding" and "Normalizing signals", and "PPU palettes" for the meaning of $xY.
 No emulator, no palette file and no code of another project was read or used.
 
 What it does, step by step (the formulas are the ones of the page):

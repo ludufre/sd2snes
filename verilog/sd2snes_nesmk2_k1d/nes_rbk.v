@@ -3,7 +3,7 @@
 //
 // nes_rbk.v -- familia "k1" de mappers com bancos por REGISTRADOR (PRG em janelas de 8 KB, CHR em 8 bancos de 1 KB pelo cache CK, espelhamento de 4 modos e um
 // contador de IRQ de 16 bits): VRC2/VRC4 (21, 22, 23, 25), Jaleco SS88006 (18), Sunsoft FME-7 (69), Namco 175/340 (210), Bandai FCG/LZ93D50 (16, 159; sem a EEPROM).
-// Escrito do zero.  FONTE: NESdev wiki (resumos em ref/web/nota_familia_k1.md): VRC2_and_VRC4, VRC_IRQ, INES_Mapper_018, Sunsoft_FME-7, INES_Mapper_210, INES_Mapper_016.
+// Escrito do zero.  FONTE: NESdev wiki: VRC2_and_VRC4, VRC_IRQ, INES_Mapper_018, Sunsoft_FME-7, INES_Mapper_210, INES_Mapper_016.
 `timescale 1ns / 1ps
 module nes_rbk #(parameter [14:0] MSK = 15'h1FFF) (   // MSK: mappers presentes neste core (bit 0 VRC2/4, 1 Jaleco 18, 2 FME-7, 3 Namco 210, 4 Bandai, 5 Taito X1, 6 Irem G-101, 7 Irem H3001, 8 Sunsoft-3, 9 Sunsoft-1, 10 Sunsoft-2, 11 VRC1, 12 Namco 163, 13 VRC6, 14 MMC2/MMC4)
   input             clk, input rst, input cpu_ce_i,

@@ -69,6 +69,9 @@
 /* when the PAL flag is set the player shows the 32-byte ASCII text at NESMK2_MSG_ADDR */
 #define NESMK2_MSG_ADDR    0x007E80L
 #define NESMK2_MSG_LEN     32
+#define NESMK2_PALNAMES_ADDR 0x007EA0L
+#define NESMK2_PALNAME_LEN   28
+#define NESMK2_PALNAMES_LEN  (4 + 3 * NESMK2_PALNAME_LEN)
 /* PRG + CHR must end below the PRG-RAM window in PSRAM (nesave.h: ROM_BASE + $C2000) */
 #define NESMK2_IMG_MAX     0xC2000UL
 #endif

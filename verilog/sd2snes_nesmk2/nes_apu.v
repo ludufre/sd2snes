@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Projeto: AndinhoNFS - STormNes (GPL-2.0-only)
 //
-// nes_apu.v -- APU do NES (2A03) escrita do zero para este projeto a partir da NESdev wiki (copias em ref/web/).  Nenhum codigo de terceiros.
+// nes_apu.v -- APU do NES (2A03) escrita do zero para este projeto a partir da NESdev wiki.  Nenhum codigo de terceiros.
 // Canais: 2 pulsos (envelope, sweep, comprimento), triangulo (contador linear, comprimento), ruido (LFSR de 15 bits), DMC (leitura por DMA, IRQ),
 // contador de quadros (modo 4/5 passos, IRQ) e mixer nao linear por tabelas.  Unidade de tempo: `ce` = 1 ciclo de CPU (NTSC).
 //
@@ -73,7 +73,7 @@ module nes_apu #(parameter PULSE_HEX = "apu_pulse.hex", TND_HEX = "apu_tnd.hex")
   reg       phase;              // 0/1 por ciclo de CPU: o APU cycle = 2 ciclos de CPU (os timers de pulso andam em phase==1)
   always @(posedge clk) if (rst) phase <= 1'b0; else if (ce) phase <= ~phase;
 
-  // ---- contador de quadros.  FONTE: APU_Frame_Counter (ref/web/nes_APU_Frame_Counter.html) -----------------------------------------------------------------
+  // ---- contador de quadros.  FONTE: APU_Frame_Counter -----------------------------------------------------------------
   // passos em ciclos de CPU (3728,5 APU = 7457 CPU): modo 0: 7457 Q, 14913 Q+H, 22371 Q, 29828/29829/29830 IRQ (29829 Q+H), recomeca em 29830;
   //                                                  modo 1: 7457 Q, 14913 Q+H, 22371 Q, 37281 Q+H, recomeca em 37282.
   // Escrita em $4017: "effects occur 3 CPU cycles after the write (APU cycle) or 4 (between APU cycles)"; bit 7 gera Q+H ao aplicar; bit 6 inibe/zera o IRQ.

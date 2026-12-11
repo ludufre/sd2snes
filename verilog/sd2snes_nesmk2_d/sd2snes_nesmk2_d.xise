@@ -103,7 +103,7 @@
       <association xil_pn:name="BehavioralSimulation" xil_pn:seqID="21"/>
       <association xil_pn:name="Implementation" xil_pn:seqID="21"/>
     </file>
-    <file xil_pn:name="../sd2snes_nesmk2/nes_xl_frame.v" xil_pn:type="FILE_VERILOG">
+    <file xil_pn:name="../sd2snes_nesmk2/lpl/nes_xl_frame.v" xil_pn:type="FILE_VERILOG">
       <association xil_pn:name="BehavioralSimulation" xil_pn:seqID="22"/>
       <association xil_pn:name="Implementation" xil_pn:seqID="22"/>
     </file>

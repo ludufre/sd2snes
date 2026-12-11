@@ -42,7 +42,8 @@
 #define MODULE_ID_RMDIR    6          /* rmdir.bin: its "Delete folder" (FM_OP_RMDIR) */
 #define MODULE_ID_ROMIDX   7          /* romidx.bin: the search on the card's ROM index (romsrch.h, SNES_CMD_MOD_OPEN) */
 #define MODULE_ID_FDS      8          /* fdsdisk.bin: the FDS disk save (session, Mk.II with CONFIG_FDS: fdsmk2.h) */
-#define MODULE_COUNT       8
+#define MODULE_ID_NESPAL   9          /* nespal.bin: the palette of the Mk.II NES, chosen on the console (session, nespal.h) */
+#define MODULE_COUNT       9
 
 /* ctl() of a SESSION module from prepare_reset (snes.c): the SNES is held for a reset, write what the game left
    (the FDS disk save).  Outside every menu module's own range of params: none is alive in a game. */
