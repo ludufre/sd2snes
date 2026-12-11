@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Projeto: AndinhoNFS - STormNes (GPL-2.0-only)
 //
-// nes_top.v -- NES atras da lista de portas do `dma` da casca (interface de a26_top do STorm2600, mesmo autor, verilog/sd2snes_atari/a26_top.v) + a SRAM U511.
+// nes_top.v -- NES atras da lista de portas do `dma` da casca (interface de a26_top do STorm2600, mesmo autor, ref/storm2600/fpga/a26_top.v) + a SRAM U511.
 //   * janela $2020-$202F (enable/reg_*).  ESCRITA: 0 = controle 1 (A B Sel Start Up Dn Lf Rt); 3 bit0 = run; 4 = PRG em unidades de 16 KB; 5 = CHR em unidades de 8 KB;
 //     8 = mapper (0 NROM, 1 MMC1).  LEITURA: 0/1 quadro; 2 ctrl; 3 mask; 4..6 "NES"; 7 versao; 8 assinatura; 9/10 v; 11/12 t; 13 x; 14 bit0 = ready (imagem na SRAM); 15 stall (x256 clk)
 //   * PRG/CHR: o firmware deixa a imagem (PRG depois CHR) em ROM_BASE da PSRAM (como o .a26 do STorm2600); depois de `run`, nes_mem copia PRG+CHR para a SRAM e
@@ -42,6 +42,7 @@ module nes_top #(parameter FAM = 0,     // familia do core: 0 = 'd' (NROM + UxRO
   assign aud_mix = 5'd0;
 
   reg [7:0] r_pad, r_pad2; reg r_run; reg [2:0] r_lock, r_lock2; reg r_ntsc; reg [7:0] r_prg16, r_chr8; reg [7:0] r_map; reg [7:0] r_mir; reg wq_we; reg [3:0] wq_a; reg [7:0] wq_d; reg [7:0] data_out_r; reg [7:0] sig;
+  reg [1:0] r_psel; initial r_psel = 2'd0;   // (pc) paleta escolhida pelo player (reg 2): 0 calculada, 1 TV, 2 RGB; o core converte com ela
   initial begin r_lock = 3'd0; r_lock2 = 3'd0; r_ntsc = 1'b0; r_pad = 8'h00; r_pad2 = 8'h00; r_run = 1'b0; r_prg16 = 8'd2; r_chr8 = 8'd1; r_map = 8'd0; r_mir = 8'd0; wq_we = 1'b0; data_out_r = 8'h00; sig = 8'h00; end
   assign reg_data_out = data_out_r;
 
@@ -85,7 +86,7 @@ module nes_top #(parameter FAM = 0,     // familia do core: 0 = 'd' (NROM + UxRO
   wire [8:0] ln, dt; wire [15:0] fr; wire [14:0] v, t; wire [2:0] fx; wire [7:0] ctrl, mask; wire anc, sy, stn; wire [15:0] ab;
   wire [15:0] mix_u16;
   wire [15:0] dg_pc; wire [7:0] dg_nmi, dg_s0, dg_p16, dg_p16n, dg_p02;
-  nes_sys #(.MAPPER(0), .DISC(1), .DIAG(DIAG), .UX_EN(FAM == 0), .AX_EN(FAM == 0), .M1_EN(FAM == 1 || FAM == 3), .CH_EN(FAM == 2 || FAM == 4), .M3_EN(FAM == 5 || FAM == 6 || FAM == 14), .M3V((FAM == 14) ? 2 : 0), .RB_EN((FAM == 7) ? 13'h0801 : (FAM == 8) ? 13'h0106 : (FAM == 9) ? 13'h0668 : (FAM == 10) ? 13'h0090 : (FAM == 11) ? 15'h1000 : (FAM == 12) ? 15'h2000 : (FAM == 13) ? 15'h4000 : 15'h0000), .CK_EN(CK), .CPU_SEL(CPU_SEL), .WRAM_ADDR(ROM_BASE + 24'h0C2000), .APU_EN(APU_EN), .ILLEGAL(ILLEGAL), .EXT(1), .PRG_AW(18), .MIRROR_VERT(0), .CHR_RAM(0), .CHR_SIM(0)) sys (.ck_n8k(r_chr8[5:0]),
+  nes_sys #(.MAPPER(0), .DISC(1), .DIAG(DIAG), .UX_EN(FAM == 0), .AX_EN(FAM == 0), .M1_EN(FAM == 1 || FAM == 3), .CH_EN(FAM == 2 || FAM == 4), .M3_EN(FAM == 5 || FAM == 6 || FAM == 14), .M3V((FAM == 14) ? 2 : 0), .RB_EN((FAM == 7) ? 13'h0801 : (FAM == 8) ? 13'h0106 : (FAM == 9) ? 13'h0668 : (FAM == 10) ? 13'h0090 : (FAM == 11) ? 15'h1000 : (FAM == 12) ? 15'h2000 : (FAM == 13) ? 15'h4000 : 15'h0000), .CK_EN(CK), .CPU_SEL(CPU_SEL), .WRAM_ADDR(ROM_BASE + 24'h0C2000), .APU_EN(APU_EN), .ILLEGAL(ILLEGAL), .EXT(1), .PRG_AW(18), .MIRROR_VERT(0), .CHR_RAM(0), .CHR_SIM(0)) sys (.psel(r_psel), .ck_n8k(r_chr8[5:0]),
     .wr_seq(wr_seq_w), .wr_done(wr_done_w), .jrn_pop(jpop_q), .jrn_clr(jclr_q), .map_clr(mclr_q), .map_dirty(map_dirty_w), .jrn_cnt(jrn_cnt), .jrn_lo(jrn_lo), .jrn_hi(jrn_hi), .jrn_tl(jrn_tl), .ee_pl_rst(wq_we && wq_a == 4'd14), .ee_pl_we(wq_we && wq_a == 4'd13), .ee_pl_d(wq_d), .map_sel(r_map), .chr_bank(chr_bank_w), .chr_bank_eff(chr_bank_eff), .prg_last(r_prg16[5:0] - 6'd1), .prg_inv(prg_inv_w), .chr_ram_rt(r_chr8 == 8'd0),
     .mir_dyn(~r_mir[0]), .clk(clkin), .rst(sys_rst), .ce_raw(ce_ph), .pad1(r_pad), .pad2(r_pad2),
     .cap_we(cap_we), .cap_addr(cap_addr), .cap_data(cap_data), .cap_cyc(cap_cyc),
@@ -107,6 +108,7 @@ module nes_top #(parameter FAM = 0,     // familia do core: 0 = 'd' (NROM + UxRO
       case (wq_a)
         4'd0: r_pad <= wq_d;
         4'd1: r_pad2 <= wq_d;
+        4'd2: r_psel <= wq_d[1:0];               // (pc) paleta (o player escreve no boot e no combo)
         4'd3: r_run <= wq_d[0];
         4'd4: r_prg16 <= wq_d;
         4'd5: r_chr8 <= wq_d;
@@ -124,7 +126,7 @@ module nes_top #(parameter FAM = 0,     // familia do core: 0 = 'd' (NROM + UxRO
 
   // (pv6) TRAVA DE FASE (so' NTSC, ce pelo SNES_SYSCLK): com os clocks amarrados a linha do SNES em que o core publica cada quadro fica FIXA, mas sorteada a cada
   // partida.  Publicando entre ~100 e ~215 o preparo do cache do player (110-150 linhas) nunca termina antes do IRQ: o laco principal nao fica ocioso, a pre-carga
-  // nao roda e o player segura 40-85% dos quadros (laco fechado com o player real).  Aqui: mede o tempo da publicacao ate' a escrita da trava pelo
+  // nao roda e o player segura 40-85% dos quadros (laco fechado com o player real, out/regr/closed).  Aqui: mede o tempo da publicacao ate' a escrita da trava pelo
   // player (no IRQ do SNES, linha ~227); fora da janela boa, PAUSA o NES uma vez (como um quadro de atraso) para a publicacao cair ~15 linhas depois do IRQ.
   nes_phase u_ph (.clk(clkin), .ce_in(ce), .line(ln), .lock_we(wq_we && wq_a == 4'd7 && wq_d[6]), .ce_out(ce_ph));
 

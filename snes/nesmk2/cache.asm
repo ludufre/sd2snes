@@ -2136,7 +2136,7 @@ Cv1:    and.w CVM
         adc.w CVO
         phx
         tax
-        lda.l PalEmph,x
+        lda.l $7E3000,x         ; (player_pc) a tabela da paleta escolhida, copiada para a WRAM no boot (mesmos ciclos da ROM do banco 0)
         plx
         rts
 

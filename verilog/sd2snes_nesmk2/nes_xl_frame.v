@@ -5,6 +5,7 @@
 // formato do SNES, paletas (CGRAM, BGR555), cabecalho, e publica o buffer.  Escrito do zero; fontes das regras no cabecalho de nes_xlat.v.
 `timescale 1ns / 1ps
 module nes_xl_frame #(parameter [23:0] FB0 = 24'h380000, parameter PAL_HEX = "nes_pal.hex", parameter AUX_HEX = "nes_aux.hex", parameter RC_EN = 0, parameter HX_EN = 0, parameter CK_EN = 0, parameter SL_EN = 1, parameter PL_EN = 1, parameter AB_EN = 1, parameter RS_EN = 1) (   // PL_EN: lista de trocas de paleta; AB_EN: paletas A/B + faixa B (cinza/enfase por linha); RS_EN: 2a amostra da rolagem
+  input      [1:0]  psel,           // (pc) paleta escolhida: a tabela da BRAM auxiliar ($200 calculada, $240 TV, $280 RGB)
   input      [63:0] ck_sb,          // CK_EN: bancos de 1 KB das 8 janelas da tabela de padroes (janela k nos bits 8k+7:8k)
   input             ck_chg,         // CK_EN: pulso: registrador de banco de CHR escrito com valor novo
   output     [1:0]  mbuf,           // buffer em construcao (mapa versionado: nes_xl_tmap)
@@ -95,6 +96,7 @@ module nes_xl_frame #(parameter [23:0] FB0 = 24'h380000, parameter PAL_HEX = "ne
   // BRAM AUXILIAR (uma RAMB16 1024x18, duas portas; no lugar de ~150 LUT de RAM distribuida): $000-$0FF por linha do NES {linha B (bit 5), paridade (4), sprites
   // contados (3:0)}; $100-$11F copia da paleta; $120-$13F lista (2 palavras por troca: {linha, indice}, {antiga, nova}).  Porta A: so' o motor (emissao).  Porta B:
   // sequenciador da paleta (copia + lista, durante a imagem) e a marca de linha B pedida pelo motor (SC4).
+  // (pc) $240-$27F: paleta TV, $280-$2BF: RGB, $2C0-$2FF: a calculada de novo (a do psel; nes_aux.hex, roteiros/mk_aux_hex.py)
   // $200-$23F: paleta do NES em BGR555 (ROM, carregada do PAL_HEX); $300-$3FF: copia da OAM do fim do quadro (antes 2 BRAMs proprias: libera BRAM para a OAM do espelho do PPU)
   (* ram_style = "block" *) reg [17:0] ax [0:1023];
   initial $readmemh(AUX_HEX, ax);   // INTEIRA (1024 entradas: tools/mk_aux_hex.py); o XST ignora $readmemh com faixa (WARNING:Xst:2319) -> paleta zerada = tela preta na previa pv
@@ -313,14 +315,14 @@ module nes_xl_frame #(parameter [23:0] FB0 = 24'h380000, parameter PAL_HEX = "ne
       HTN: begin if (pi == 5'd15) begin pi <= 5'd0; st <= CG0; end else begin pi <= pi + 5'd1; st <= HT1; end end
       // paleta BG: 16 palavras; indice NES = (k==0) ? 0 : 4p+k
       CG0: begin pal_q <= pal_sh[(pi[1:0] == 2'b00) ? 5'd0 : {1'b0, pi[3:2], pi[1:0]}]; st <= CG1; end
-      CG1: begin aA <= {4'b1000, cidx}; st <= CGW; end
+      CG1: begin aA <= {2'b10, psel, cidx}; st <= CGW; end
       CGW: st <= CG2;
       CG2: begin rq_a <= fb | (24'h1320 | {19'd0, pi[3:0], 1'b0}); rq_d <= pal_c;  st <= (AB_EN != 0) ? CG3 : CGN; rs <= 2'd1; end
       CG3: begin rq_a <= fb | (24'h1360 | {19'd0, pi[3:0], 1'b0}); rq_d <= {10'd0, pal_q};  st <= CGN; rs <= 2'd1; end   // indice cru (player: enfase/paleta B)
       CGN: begin if (pi == 5'd15) begin pi <= 5'd0; st <= CO0; end else begin pi <= pi + 5'd1; st <= CG0; end end
       // paleta OBJ: 4 paletas x 4 cores; indice NES = (k==0) ? 0 : 16+4p+k
       CO0: begin pal_q <= pal_sh[(pi[1:0] == 2'b00) ? 5'd0 : {1'b1, pi[3:2], pi[1:0]}]; st <= CO1; end
-      CO1: begin aA <= {4'b1000, cidx}; st <= COW; end
+      CO1: begin aA <= {2'b10, psel, cidx}; st <= COW; end
       COW: st <= CO2;
       CO2: begin rq_a <= fb | (24'h1340 | {19'd0, pi[3:0], 1'b0}); rq_d <= pal_c;  st <= (AB_EN != 0) ? CO3 : CON; rs <= 2'd1; end
       CO3: begin rq_a <= fb | (24'h1380 | {19'd0, pi[3:0], 1'b0}); rq_d <= {10'd0, pal_q};  st <= CON; rs <= 2'd1; end
@@ -339,7 +341,7 @@ module nes_xl_frame #(parameter [23:0] FB0 = 24'h380000, parameter PAL_HEX = "ne
         if (hw == 4'd11) rq_d <= {4'd0, mask_l[7:5], mask_l[0], 4'd0, stA[2:0], stA[3]};        // palavra 11: estados {enfase, cinza} B (fim do quadro) e A (linha 8)
         else if (hw == 4'd10) rq_d <= {bb_l, bf_l};                                         // palavra 10: faixa B (1a linha B, 1a linha que volta a A; 0 = nenhuma)
         else if (hw == 4'd9) rq_d <= {10'd0, pl_l};                                         // palavra 9: trocas de paleta na lista (+$1D00), bit 5 = estouro
-        else if (hw == 4'd12) rq_d <= {mk_l[7:0], 8'h00};                                           // (pv5) palavra 12: marcas da tela 0 {faixas de linhas, faixas de colunas}
+        else if (hw == 4'd12) rq_d <= {mk_l[7:0], 6'b101001, psel};                                           // (pv5) palavra 12: marcas da tela 0 {faixas de linhas, faixas de colunas}; (pc) byte baixo = $A4 + paleta (o firmware salva a escolha)
         else if (hw == 4'd13) rq_d <= {mk_l[15:8], 8'h00};                                          // (pv5) palavra 13: marcas da tela 1
         else if (hw == 4'd14) rq_d <= {1'b1, 14'd0, mk_l[16]};                              // (pv5) palavra 14: bit 15 = marcas validas, bit 0 = copiar o mapa inteiro
         else if (hw[3]) rq_d <= {8'h00, mver_l};                                                 // palavra 8: versao do mapa (copia em +$2000 deste buffer)

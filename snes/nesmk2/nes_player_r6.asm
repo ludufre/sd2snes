@@ -28,6 +28,7 @@ lorom
 !NOHOBJ ?= 1                    ; OBJSEL ($2101) NUNCA por HDMA (canal 4 desligado; escrito uma vez no vblank).  PADRAO desde 2026-11-11 (variante C aprovada no console:
                                 ; o OBJSEL escrito durante a imagem causava os riscos nos sprites).  Exige os cores com o bit de nome da OAM pela tabela da linha (nes_xl_frame).
 !NOHTM ?= 0
+!PADTST ?= 0                    ; (player_pc) so' para teste (asar -DPADTST=1): simula L+R+Esquerda+Y nos 2 primeiros de cada 256 IRQs (o replay nao tem controle do SNES)
 !NOFBK ?= 1                    ; (pv6b) 1 = sem o blank de seguranca: IRQ atrasado pula a OAM e as paletas do quadro (0 = blank antigo da pv5/pv6)
 !DIAGRIT ?= 0                   ; player de DIAGNOSTICO do ritmo (2026-11-11): HUD ligado na partida com contadores por quadro do SNES (ver DiagIrq/BuildHud)
 !FDS ?= 0                       ; 1 = the Famicom Disk System player (fds_snes.bin, the FDS of the Mk.II by AndinhoNFS - STorm FDS, GPL-2.0-only): this player + the side change on L (FdsLado)
@@ -315,6 +316,7 @@ endif
 .noeep:
         lda.b #$01
         sta.w WIN+3             ; run: o FPGA copia PRG+CHR da PSRAM para a SRAM, converte o CHR e solta o console
+        jsr PcBoot              ; (player_pc) paleta: registro 2 do core + tabela na WRAM (dentro da espera do core pronto, logo abaixo)
 
         ; ---- espera o core ficar pronto (reg 14: bit0 imagem na SRAM, bit1 conversao do CHR concluida) ----
         ldx.w #$FFFF
@@ -3066,6 +3068,9 @@ SpcProg:
 FontInc:
         incsrc "pal_emph.inc"
         incsrc "font.inc"
+        incsrc "m5_irq.asm"     ; (player_mmc5) AREA NOVA: tudo o que o MMC5 acrescenta fica daqui para frente
+        incsrc "pal_sel.asm"    ; (player_pc) AREA NOVA: paleta no core
+        incsrc "lpl_irq.asm"    ; (player_lpl) AREA NOVA: o $2107 por linha fora do MMC5
 org $00FFC0
 if !FDS == 1
         db "FDS VIDEO PLAYER V2  "   ; 21 bytes (FDS: nome proprio)
@@ -3090,6 +3095,6 @@ org $00FFE4
         dw Dummy, Dummy, Dummy, Dummy
 org $00FFEC
         db $00,$00
-        dw Irq                  ; IRQ nativo
+        dw IrqSel               ; IRQ nativo (player_mmc5: despacho pelo mapper, m5_irq.asm; o Irq original continua no mesmo endereco)
         db $00,$00,$00,$00      ; $FFF0/$FFF1: o firmware do Atari grava aqui (mapper, $A2); nao usados
         dw Dummy, $0000, Dummy, Dummy, Reset, Dummy

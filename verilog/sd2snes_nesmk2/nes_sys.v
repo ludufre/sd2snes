@@ -3,18 +3,18 @@
 //
 // nes_sys.v -- sistema minimo do NES em simulacao/sintese: m6502n + RAM de 2 KB + PRG (mapper 0/NROM) + espelho do PPU +
 // OAM DMA + captura de escritas no APU/E-S + controle 1.  Esqueleto da Fase 1 (opcao A/B): sem APU de verdade, sem mappers,
-// sem CHR.  Escrito do zero a partir da NESdev wiki; cada regra com "FONTE:".
+// sem CHR.  Escrito do zero a partir da NESdev wiki (copias em ref/web/); cada regra com "FONTE:".
 //
-// Mapa de memoria da CPU.  FONTE: CPU_memory_map:
+// Mapa de memoria da CPU.  FONTE: CPU_memory_map (ref/web/nes_CPU_memory_map.html):
 //   $0000-$07FF RAM de 2 KB, espelhada ate $1FFF;  $2000-$2007 registradores do PPU, espelhados de 8 em 8 ate $3FFF;
 //   $4000-$4017 APU e E/S;  $4018-$5FFF aberto (barramento aberto);  $6000-$7FFF nao ha' RAM no NROM;  $8000-$FFFF PRG.
 //   PRG de 16 KB (PRG_AW=14) aparece duas vezes ($8000 e $C000); de 32 KB (PRG_AW=15) ocupa tudo.
 //
-// OAM DMA.  FONTE: DMA: "OAM DMA halts the CPU, performs an optional alignment cycle, and then gets and
+// OAM DMA.  FONTE: DMA (ref/web/nes_DMA.html): "OAM DMA halts the CPU, performs an optional alignment cycle, and then gets and
 //   puts 256 times, taking 513 or 514 cycles. It attempts to halt on the first CPU cycle after the $4014 write"; "DMA can only
 //   halt on CPU read cycles."  Aqui: o halt acontece no primeiro ce em que o ciclo apresentado pela CPU e' de leitura; ha' um
-//   ciclo de alinhamento se a contagem de ciclos de CPU nesse instante e' PAR (paridade MEDIDA contra o Mesen: um halt no ciclo
-//   861337 (impar) levou 513 ciclos).  A CPU nao avanca durante o DMA (ce da CPU parado); o PPU e a contagem de ciclos seguem.
+//   ciclo de alinhamento se a contagem de ciclos de CPU nesse instante e' PAR (paridade MEDIDA contra um emulador de referencia: um halt no ciclo
+//   861337 (impar) levou 513 ciclos; ver out/nes_fase0b.txt).  A CPU nao avanca durante o DMA (ce da CPU parado); o PPU e a contagem de ciclos seguem.
 //
 // Controle 1 ($4016).  FONTE: Standard_controller: escrita de bit0 = strobe; enquanto 1 recarrega o registrador de deslocamento;
 //   cada leitura devolve o proximo botao (A, B, Select, Start, Up, Down, Left, Right) e depois 1.  Bits 7..5 = barramento aberto
@@ -64,6 +64,7 @@ module nes_sys #(
   parameter M3_EN       = 0,              // mapper 4 (MMC3) e derivados: PRG de 8 KB (ate' 512 KB), CHR em janelas de 1 KB (exige CK_EN), IRQ pelo A12 deduzido do PPU sombra
   parameter CK_EN       = 0               // 1 = cache de bancos de CHR (CHR-ROM inteiro convertido no boot; enderecos de CHR externos de 18 bits pelos bancos de 1 KB)
 ) (
+  input      [1:0]  psel,                 // (pc) paleta escolhida (reg 2 da janela): 0 calculada, 1 TV, 2 RGB
   input      [5:0]  ck_n8k,           // CK_EN: tamanho do CHR-ROM em unidades de 8 KB (potencia de 2)
   input             clk,
   input             rst,
@@ -272,12 +273,12 @@ module nes_sys #(
     if (!EXT) $readmemh(PRG_FILE, prg);
     for (ri = 0; ri < 2048; ri = ri + 1) ram[ri] = 8'h00;     // so' simulacao: o hardware real liga com RAM indefinida (FONTE: CPU_power_up_state)
   end
-  // ---- mapper 1 (MMC1).  FONTE: NESdev MMC1: porta serial de 5 bits em $8000-$FFFF; bit 7 = reset (SR=0x10, controle |= 0x0C);
+  // ---- mapper 1 (MMC1).  FONTE: NESdev MMC1 (ref/web/nes_MMC1.html): porta serial de 5 bits em $8000-$FFFF; bit 7 = reset (SR=0x10, controle |= 0x0C);
   //      na 5a escrita o registrador e' escolhido por A14:A13 ($8000 controle, $A000 CHR0, $C000 CHR1, $E000 PRG); "ignores every write after the first on
   //      consecutive cycles" (RMW); controle: bits 1:0 espelhamento (0/1 uma tela, 2 vertical, 3 horizontal), 3:2 modo PRG (0/1 32 KB; 2 primeiro 16 KB fixo
   //      em $8000; 3 ultimo 16 KB fixo em $C000), bit 4 modo CHR.  PRG bank: bits 3:0 (SUROM: bit 4 do CHR0 escolhe 256 KB).  Aqui so' PRG ate' 256 KB e CHR-RAM.
   reg [4:0] mm_sh, mm_ctrl, mm_chr0, mm_chr1, mm_prg; reg [2:0] mm_n; reg prev_wr;
-  // ---- mapper 2 (UxROM).  FONTE: NESdev UxROM: registrador de banco em $8000-$FFFF (4 bits bastam ate' 256 KB); $8000-$BFFF = banco
+  // ---- mapper 2 (UxROM).  FONTE: NESdev UxROM (ref/web/nes_UxROM.html): registrador de banco em $8000-$FFFF (4 bits bastam ate' 256 KB); $8000-$BFFF = banco
   //      selecionado de 16 KB, $C000-$FFFF = ultimo banco, fixo.  NROM (mapper 0) com 16 KB repete o mesmo banco em $C000 (plast = 0).
   // ---- mapper 7 (AxROM).  FONTE: NESdev AxROM: registrador em $8000-$FFFF; bits 2:0 = banco de 32 KB em $8000-$FFFF, bit 4 = pagina de nametable da tela unica (0/1).
   // ---- mapper 1 (MMC1).  FONTE: NESdev MMC1 (acima): modos de PRG 0/1 = 32 KB (bit 0 do banco ignorado), 2 = primeiro banco fixo em $8000 e $C000 comutavel, 3 = $8000 comutavel e
@@ -522,7 +523,7 @@ module nes_sys #(
   generate if (XLAT) begin : g_xlat
     // espelhamento para o tradutor: copia REGISTRADA (timing: mapper -> mir_mode -> mapa de tiles nao cabia em 1 clk; a troca e' vista 1 clk depois)
     reg [1:0] mir_x; always @(posedge clk) mir_x <= mir_mode;
-    nes_xlat #(.RC_EN((CH_EN != 0) && (CK_EN == 0)), .CK_EN(CK_EN), .FX(RB_EN == 0), .AB(M3V != 2)) xlat (.ck_n8k(ck_n8k), .chr_ah(xl_chr_ah), .ck_sb(ck_sb), .ck_chg(ck_chg), .wr_seq(wr_seq), .wr_done(wr_done), .jrn_pop(jrn_pop), .jrn_clr(jrn_clr), .map_clr(map_clr), .map_dirty(map_dirty), .jrn_cnt(jrn_cnt), .jrn_lo(jrn_lo), .jrn_hi(jrn_hi), .jrn_tl(jrn_tl), .chr_present(~cram), .rc_bank(chr_bank_eff), .chr_busy(chr_busy_w), .clk(clk), .rst(rst), .ce(ce), .line(ppu_line), .dot(ppu_dot), .ctrl(ppu_ctrl), .mask(ppu_mask), .v(ppu_v), .fx(ppu_x), .mir_mode(mir_x),
+    nes_xlat #(.RC_EN((CH_EN != 0) && (CK_EN == 0)), .CK_EN(CK_EN), .FX(RB_EN == 0), .AB(M3V != 2)) xlat (.psel(psel), .ck_n8k(ck_n8k), .chr_ah(xl_chr_ah), .ck_sb(ck_sb), .ck_chg(ck_chg), .wr_seq(wr_seq), .wr_done(wr_done), .jrn_pop(jrn_pop), .jrn_clr(jrn_clr), .map_clr(map_clr), .map_dirty(map_dirty), .jrn_cnt(jrn_cnt), .jrn_lo(jrn_lo), .jrn_hi(jrn_hi), .jrn_tl(jrn_tl), .chr_present(~cram), .rc_bank(chr_bank_eff), .chr_busy(chr_busy_w), .clk(clk), .rst(rst), .ce(ce), .line(ppu_line), .dot(ppu_dot), .ctrl(ppu_ctrl), .mask(ppu_mask), .v(ppu_v), .fx(ppu_x), .mir_mode(mir_x),
       .anchor_pulse(anchor_pulse), .ev_we(ev_ppu_we), .ev_v6(ev_v6), .ev_x5(ev_x5), .ev_same(ev_nt_same), .ev_addr(ev_ppu_addr), .ev_data(ev_ppu_data),
       .nt_a(xl_nt_a), .nt_d(xl_nt_d), .nt_free(xl_nt_free), .oam_a(xl_oam_a), .oam_d(xl_oam_d), .pal_a(xl_pal_a), .pal_d(xl_pal_d),
       .chr_en(xl_chr_en), .chr_a(xl_chr_a), .chr_d(chr_d1), .chr_ok(chr_ok1),

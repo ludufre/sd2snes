@@ -19,10 +19,11 @@ module nes_xlat #(
   parameter [23:0] STATIC = 24'h398000,
   parameter PAL_HEX       = "nes_pal.hex",
   parameter RC_EN         = 0,             // 1 = banco de CHR-ROM comutavel (reconversao + descarte do quadro sem tiles novos)
-  parameter AB            = 1,             // (pv5) cinza/enfase por linha (faixa B); a m3v desliga (nenhum dos 39 jogos usa)
-  parameter FX            = 1,             // 1 = paleta no meio do quadro e cinza/enfase por linha (desligados nas familias k1/k2: decisao do usuario, pelo censo dos jogos)
+  parameter AB            = 1,             // (pv5) cinza/enfase por linha (faixa B); a m3v desliga (nenhum dos 39 jogos usa: out/triagem/censo_efeitos.csv)
+  parameter FX            = 1,             // 1 = paleta no meio do quadro e cinza/enfase por linha (desligados nas familias k1/k2: decisao do usuario, censo out/triagem/censo_efeitos.csv)
   parameter CK_EN         = 0              // 1 = cache de bancos de CHR: CHR-ROM inteiro convertido no boot + lista de trechos de bancos por quadro (sem CHR-RAM, sem diario)
 ) (
+  input      [1:0]  psel,                 // (pc) paleta escolhida (reg 2 da janela): 0 calculada, 1 TV, 2 RGB
   input      [5:0]  ck_n8k,               // CK_EN: CHR-ROM em unidades de 8 KB
   output     [4:0]  chr_ah,               // CK_EN: bits 17:13 do endereco linear do CHR-ROM durante a conversao
   input      [63:0] ck_sb,                // CK_EN: banco de 1 KB de cada janela $0000/$0400/.../$1C00 (8 x 8 bits, janela 0 nos bits 7:0)
@@ -96,7 +97,7 @@ module nes_xlat #(
     .chr_en(chr_en), .chr_a(chr_a), .chr_d(chr_d), .chr_ok(chr_ok), .rq(rqc), .rq_a(ac), .rq_d(dc), .rq_w(wc), .ack(ackc), .done(conv_done));
   nes_xl_tmap #(.STATIC(STATIC), .FB0(FB0)) xt (.mbuf(mbuf), .fsync(fsync), .vb(vb_), .mver(mver), .mk_take(mk_take), .mk_l(mk_l), .clk(clk), .rst(rst), .go(conv_done), .ev_we(ev_we & ~ev_same), .ev_addr(ev_addr), .ev_data(ev_data), .bgt(ctrl[4]), .mir_mode(mir_mode),
     .nt_a(nt_a), .nt_d(nt_d), .nt_free(nt_free), .rq(rqt), .rq_a(at), .rq_d(dt), .ack(ackt), .idle());
-  nes_xl_frame #(.FB0(FB0), .PAL_HEX(PAL_HEX), .RC_EN(RC_EN), .CK_EN(CK_EN), .PL_EN(FX), .AB_EN(FX && (AB != 0))) xf (.ck_sb(ck_sb), .ck_chg(ck_chg), .mbuf(mbuf), .fsync(fsync), .vb(vb_), .mver(mver), .mk_take(mk_take), .mk_l(mk_l), .clk(clk), .rst(rst), .ce(ce), .go(conv_done), .line(line), .dot(dot), .anchor_pulse(anchor_pulse), .ctrl(ctrl), .mask(mask), .v(v), .fx(fx),
+  nes_xl_frame #(.FB0(FB0), .PAL_HEX(PAL_HEX), .RC_EN(RC_EN), .CK_EN(CK_EN), .PL_EN(FX), .AB_EN(FX && (AB != 0))) xf (.psel(psel), .ck_sb(ck_sb), .ck_chg(ck_chg), .mbuf(mbuf), .fsync(fsync), .vb(vb_), .mver(mver), .mk_take(mk_take), .mk_l(mk_l), .clk(clk), .rst(rst), .ce(ce), .go(conv_done), .line(line), .dot(dot), .anchor_pulse(anchor_pulse), .ctrl(ctrl), .mask(mask), .v(v), .fx(fx),
     .mir_mode(mir_mode), .oam_a(oam_a), .oam_d(oam_d), .pal_a(pal_a), .pal_d(pal_d), .rq(rqf), .rq_a(af), .rq_d(df), .rq_w(wf), .ack(ackf), .newest(newest), .frames(frames), .lock_v(lock_v), .lock_i(lock_i), .lock2_v(lock2_v), .lock2_i(lock2_i), .ev_we(ev_we), .ev_addr(ev_addr), .ev_data(ev_data), .ev_v6(ev_v6), .ev_x5(ev_x5), .jh(jrn_hp));
   // mapa alterado: o player so' copia os 4 KB do mapa (1,5 ms do vblank) se algum tile do mapa foi escrito; assim sobra tempo de vblank para os tiles de CHR-RAM.  O aviso so' fica
   // visivel depois que a ultima escrita do mapa chegou a' PSRAM (wr_seq/wr_done, como o diario).  Nasce alterado (a 1a copia vai sempre).
