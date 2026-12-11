@@ -1056,6 +1056,7 @@ int usbint_handler_cmd(void) {
             if (netblk_current_mode() == NB_MODE_GAME) prepare_reset();
             usbint_boot_refused = 0;
             strncpy ((char *)file_lfn, (char *)stringParam, 256);
+            load_picks_reset(file_lfn);
             cfg_add_listed_game(LAST_FILE, file_lfn, true);
             // assert reset before loading
             assert_reset();

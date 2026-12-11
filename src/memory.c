@@ -93,6 +93,14 @@ uint8_t current_ips_srm_source[256];
    have to be re-staged before patch_apply reads them back. */
 uint8_t current_ips_flags = 0;
 
+void load_picks_reset(const uint8_t *rom) {
+  ips_pending_index = 0;
+  current_ips_srm_source[0] = '\0';
+  current_ips_flags = 0;
+  msu_pack_key = 0;
+  if(rom) sufami_stage_slotb(rom, SUFAMI_SEL_SIDECAR);
+}
+
 /* CMD_EXPORT_PATCHED_ROM: hold the SNES in reset when load_rom() finishes, and
    the exact (un-rounded) byte length of the patched image to write out. */
 uint8_t  rom_export_active = 0;

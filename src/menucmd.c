@@ -429,9 +429,7 @@ uint32_t menucmd_launch_rom(uint8_t cmd) {
   /* Start from "no patch" on every path: autoboot relies on it when the stored entry
      is empty; the other three overwrite it below.  Same for the MSU-1 pack: the one next
      to the ROM unless this launch picks (or its list entry carries) another. */
-  ips_pending_index = 0;
-  current_ips_srm_source[0] = '\0';
-  msu_pack_key = 0;
+  load_picks_reset(NULL);
 
   if(cmd == SNES_CMD_LOADROM) {
     /* Read the IPS patch index BEFORE get_selected_name so that the

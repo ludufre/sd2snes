@@ -184,6 +184,7 @@ void saveinfo_stage(uint8_t *filename);
 const char *game_sidecar_src(uint8_t *filename);
 extern uint8_t current_ips_srm_source[256];
 extern uint8_t current_ips_flags;
+void load_picks_reset(const uint8_t *rom);
 extern uint8_t rom_export_active;
 extern uint32_t patch_export_size;
 extern uint8_t patch_last_ok;
