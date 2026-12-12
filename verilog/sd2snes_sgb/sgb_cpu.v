@@ -845,6 +845,9 @@ reg         ifd_exe_cb_r;
 reg         ifd_exe_new_r;
 reg         ifd_exe_int_r;
 reg [7:0]   ifd_reg_ic_r;
+// Late interrupt vector selection.
+reg         ifd_int_live_r;
+reg [1:0]   ifd_int_live_ctr_r;
 
 // decoder
 wire [7:0]  dec_addr = ifd_op_r;
@@ -889,7 +892,7 @@ assign IFD_REG_ic = ifd_reg_ic_r;
 // - at instruction boundary
 // - not taking an interrupt
 // - no in-progress ICD transfers
-assign HLT_IFD_rsp = HLT_REQ_sync & ~|ifd_size_r & ~ifd_int_r & IDL_ICD;
+assign HLT_IFD_rsp = HLT_REQ_sync & ~|ifd_size_r & ~ifd_int_r & ~ifd_int_live_r & IDL_ICD; // never halt (save state) in the middle of a dispatch: its IF ack is still pending
 
 always @(posedge CLK) begin
   if (cpu_ireset_r) begin
@@ -901,6 +904,8 @@ always @(posedge CLK) begin
     ifd_exe_new_r <= 0;
 
     ifd_int_ic_r <= 0;
+    ifd_int_live_r <= 0;
+    ifd_int_live_ctr_r <= 0;
   end
   else begin
     ifd_exe_new_r <= 0;
@@ -919,7 +924,10 @@ always @(posedge CLK) begin
         // Adjust current instrucion size
         ifd_size_r      <= ifd_complete_r ? 0 : ifd_size_r + 1;
 
-        if (ifd_complete_r & ifd_int_r) ifd_reg_ic_r <= ifd_int_ic_r;
+        if (ifd_complete_r & ifd_int_r) begin
+          ifd_int_live_r     <= 1;
+          ifd_int_live_ctr_r <= 0;
+        end
       end
       else begin
         // force bypassed PC to be accounted for in state
@@ -932,7 +940,18 @@ always @(posedge CLK) begin
     end
 
     ifd_req_r <= CLK_BUS_EDGE;
+
+    if (CLK_BUS_EDGE & ifd_int_live_r) begin
+      ifd_int_live_ctr_r <= ifd_int_live_ctr_r + 1;
+      if (ifd_int_live_ctr_r == 2'd2) begin
+        // 3rd bus cycle after the hand-off: the vector is final, ack its IF bit
+        ifd_int_live_r <= 0;
+        ifd_reg_ic_r   <= ifd_int_ic_r;
+      end
+    end
   end
+
+  if (ifd_int_live_r & IFD_EXE_int & (ifd_int_tgt_r != 3'h7)) ifd_exe_op_r[5:3] <= ifd_int_tgt_r;
 
   if (CLK_BUS_EDGE & EXE_IFD_ready) begin
     case (ifd_size_r)
@@ -1741,6 +1760,10 @@ reg  [7:0]  ppu_stat_match_r;
 reg         ppu_dot_start_r;
 reg         ppu_stat_write_r;
 
+reg  [2:0]  ppu_m0_scx_r;
+reg         ppu_m0_dly1_r;   // ppu_m0_pre one dot later: the dot STAT shows mode 0
+wire        ppu_m0_pre = ppu_fifo_data & (ppu_pix_ctr_r == {5'b10011, ppu_m0_scx_r});
+
 // OAM LUT lookup operation
 reg         ppu_oam_lut_found;
 reg  [3:0]  ppu_oam_lut_match;
@@ -2173,6 +2196,7 @@ always @(posedge CLK) begin
           ppu_pix_win_active_r <= 0;
 
           REG_STAT_r[`STAT_MODE] <= `MODE_D;
+          ppu_m0_scx_r <= REG_SCX_r[2:0];
 
           ppu_state_r <= ST_PPU_PIX_MAP;
         end
@@ -2281,13 +2305,6 @@ always @(posedge CLK) begin
             ppu_tile_ctr_r <= 0;
             ppu_pix_ctr_r  <= 0;
 
-            // TODO: late timer interrupt causes us to miss MODE_D during stat interrupt in PBF.  Check if dot clock count is larger than some amount
-            // Need to look at potential problems:
-            // PBD wanted it pushed another bus clock (260->264).
-            // 1) timer interrupt starting at the very last cycle is not supposed to happen
-            // 2) draw mode needs to be extended by a few clocks
-            // 3) interrupts are supposed to be faster.  e.g. is taking interrupt actually 4 bus clocks like RST (should solve the problem)
-            if (ppu_dot_ctr_r >= 264) REG_STAT_r[`STAT_MODE] <= `MODE_H; // H-Blank mode starts when the fifos have been consumed
           end
 
           ppu_vblank_seen_r <= 0;
@@ -2341,6 +2358,9 @@ always @(posedge CLK) begin
         ppu_stat_match_r[`STAT_INT_O_EN] <= (REG_STAT_r[`STAT_INT_O_EN] | ppu_stat_write_r) & ((|ppu_scanline_r ? |(ppu_state_r & ST_PPU_OAM_NEW) : |(ppu_state_r & ST_PPU_FRM_NEW)) | (|(ppu_state_r & ST_PPU_VBL) & ~ppu_vblank_seen_r & ppu_dot_ctr_r[0]));  // pulse
         ppu_stat_match_r[`STAT_INT_M_EN] <= (REG_STAT_r[`STAT_INT_M_EN] | ppu_stat_write_r) & REG_STAT_r[`STAT_LYC_MATCH];
       end
+
+      ppu_m0_dly1_r <= ppu_m0_pre & ~|(ppu_state_r & ST_PPU_OFF);
+      if (ppu_m0_dly1_r & ~|(ppu_state_r & ST_PPU_OFF)) REG_STAT_r[`STAT_MODE] <= `MODE_H;
 
       // 1->0 display disable happens imediately.  it's only possible to go from 0->1 during vblank
       if (~REG_LCDC_r[`LCDC_DS_EN]) ppu_state_r <= ST_PPU_OFF;
