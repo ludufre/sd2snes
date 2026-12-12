@@ -57,6 +57,7 @@
 #include "manual.h"
 #include "sufami.h"
 #include "nesave.h"
+#include "nes.h"
 #include "netblk.h"
 #include "radio.h"
 #include "bgaudio.h"
@@ -212,6 +213,7 @@ void prepare_reset() {
   sufami_slotb_flush_inreset();
   /* NES battery PRG-RAM, same reason: the core is held with the SNES, read it raw */
   nesave_flush_inreset(file_lfn);
+  nes_pal_persist();
 #ifdef CONFIG_FDS
   /* the game's session module, same reason (MODULE_CTL_HELD): the FDS disk save (fdsdisk.bin) writes now if the
      stamp moved, with every read bounded (no fpga_test first); the SPC7110 RTC ignores it */
@@ -266,6 +268,7 @@ void snes_reset_held(void) {
   if(romprops.has_xc && lp) xc_session_reset();
   linkplay_reset();            /* Link Play: the session's save RAM, from the host's window (netblk.h, LP_APPLY) */
   if(lp) msu_dac_release();
+  nes_pal_persist();
 }
 
 void snes_reset_pulse() {

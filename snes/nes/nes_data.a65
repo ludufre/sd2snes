@@ -1505,3 +1505,37 @@ nes_vg_tabb       .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
 *= $7F4F70
 nes_tb_ctr        .byt 0
 nes_tb_mask       .byt 0
+
+*= $7F5A00
+nes_pal_row       .byt 0
+*= $7F5A80
+nes_pal_raw       .byt 0
+*= $7F5AE0
+nes_pal_sel       .byt 0
+nes_pal_cur       .byt 0
+nes_pal_mask      .byt 0
+nes_pb_gm         .byt 0
+nes_pb_e          .word 0
+nes_pb_rgb        .word 0
+nes_pb_src        .word 0
+nes_pb_w          .word 0
+nes_pb_r          .word 0
+nes_pb_g          .word 0
+nes_pb_b          .word 0
+
+; ------------------------------------------------------------
+; The palette notice of the combo (nes_pn_service, nes_snes.a65), in the same
+; free block.
+; ------------------------------------------------------------
+*= $7F5AA0
+nes_pn_buf        .byt 0
+*= $7F5B00
+nes_pn_req        .byt 0   ; != 0: the combo asked for the notice (NMI writes, MAIN clears)
+nes_pn_st         .byt 0
+nes_pn_font       .byt 0
+nes_pn_len        .byt 0
+nes_pn_t0         .word 0
+nes_pn_txt        .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+nes_pn_step       .byt 0
+nes_pn_dbg        .byt 0
+nes_pn_vtmp       .byt 0   ; scratch of nes_pn_nmi (the NMI never touches MAIN's nes_pb_*)

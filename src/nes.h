@@ -139,7 +139,14 @@
                          in Excitebike): on a caught leftover, compare this
                          counter against the trace's expected writes over
                          the same window
-     +26..+27 reserved   always 0
+     +26 pn_dbg          the renderer's palette notice (snescmd $2BE9, NES_PN_DBG of
+                         snes/nes/nes_equates.i65): high nibble = presses of the
+                         L+R+Left+Y combo (mod 16), low nibble = last outcome:
+                         0 none, 1 armed (upload in progress), 2 shown, 3 ended
+                         (~2 s), 4 dropped (not up 60 frames after the press),
+                         5 dropped/off (the tertiary CHR region owns the BG3 gap)
+     +27 pn_v            V[7:0] of the notice's last upload step (snescmd $2BEA;
+                         225-255, or 0-2 for lines 256-258)
      +28 pal_sum         (v3+++) config-bus idx 22: palette fingerprint
                          (sum mod 256 of the bridge's pal array) --
                          bad-palette-boot trap: compare clean vs dirty boot
@@ -166,6 +173,8 @@
                                     (idx 18); v3+++ acrescenta pal_sum/pal_wr_ctr @
                                     +28/+29 (idx 22/23); v3++++ acrescenta nt_wr_ctr
                                     @ +25 (idx 19; +26..+27 reservados = 0);
+                                    lote 2 do Mk.III: +26/+27 = o aviso de paleta
+                                    do renderer ($2BE9/$2BEA do snescmd);
                                     Lote 2 acrescenta +30 status da bridge (idx
                                     24), +31 byte de debug do RENDERER via $2BDF
                                     (idx 25: applies de CGRAM, bit 7 = DMA fora
@@ -255,5 +264,11 @@ void nes_dbg_post_pgm(const uint8_t *conf);
    bounded: config-bus reads only wait on the LPC's own SPI FIFO (never the
    MCU_RDY pin) and the PSRAM write goes through the timeout-latched wrapper. */
 void nes_dbg_publish(void);
+
+#ifdef CONFIG_MK2
+#define nes_pal_persist() do { } while(0)
+#else
+void nes_pal_persist(void);
+#endif
 
 #endif

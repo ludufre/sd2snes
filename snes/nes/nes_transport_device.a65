@@ -672,6 +672,7 @@ nes_dev_send_pad:
 ; EXATO com as mesmas mascaras do cheat.v dos outros cores:
 ;   $3030 = L+R+Start+Select -> $80 (SNES_CMD_RESET, reinicia o jogo)
 ;   $2070 = L+R+Select+X     -> $81 (SNES_CMD_RESET_TO_MENU)
+;   $4230 = L+R+Left+Y       -> the next palette (nes_igr_pal, no MCU command)
 ; Match exato de proposito (cheat.v usa case() do word inteiro; botao
 ; extra segurado quebra o combo) -- e X/Y/L/R nem chegam ao core NES
 ; (nes_dev_map_pad1 os descarta), zero colisao com gameplay.
@@ -691,6 +692,8 @@ nes_dev_igr_check:
         beq nes_igr_m_menu
         cmp #$1830                ; L+R+Start+Up: repinta a paleta a partir
         beq nes_igr_palrf         ; do snapshot do renderer (combo de servico)
+        cmp #$4230
+        beq nes_igr_pal
         lda #$0000                ; nenhum combo -> re-arma a borda
         sta @nes_dev_pad1_state
         sep #$20 : .as
@@ -705,6 +708,30 @@ nes_igr_palrf:
         sep #$20 : .as
         lda #$01
         sta @nes_fb_pd_acc
+        rts
+nes_igr_pal:
+        sep #$20 : .as
+        jsr nes_dev_map_pad1
+        and #$fd
+        sta NES_CTRL_P1
+        lda @nes_dev_pad1_state
+        bne nes_igr_pal_held
+        lda #$01
+        sta @nes_dev_pad1_state
+        lda @nes_pal_sel
+        inc
+        cmp #$03
+        bcc nes_igr_pal_set
+        lda #$00
+        .as
+nes_igr_pal_set:
+        sta @nes_pal_sel
+        ora #$c0
+        sta NES_PAL_PUB
+        lda #$01
+        sta @nes_pn_req
+        .as
+nes_igr_pal_held:
         rts
 nes_igr_m_reset:
         sep #$20 : .as

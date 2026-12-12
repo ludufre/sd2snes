@@ -428,7 +428,22 @@ nhr_bgsel_same:
         ldy #$0007
         lda [nes_parse_ptr],y
         sta @nes_regs_ntselect
+        lda @nes_regs_ppumask
+        and #$e1
+        cmp @nes_pal_mask
+        bne nhr_pal_key
+        lda @nes_pal_sel
+        cmp @nes_pal_cur
+        bne nhr_pal_key
         rts
+        .as : .xl
+nhr_pal_key:
+        lda @nes_regs_ppumask
+        and #$e1
+        sta @nes_pal_mask
+        lda @nes_pal_sel
+        sta @nes_pal_cur
+        jmp nes_pal_refresh
 
 ; ============================================================
 ; nes_handle_splits -- CMD_SPLITS (v1.3 multi-scroll): hdr em Y=1 (bit7=
@@ -1957,30 +1972,53 @@ nhp_end:
 ; ============================================================
 ; nes_handle_palette_full -- CMD_PALETTE_FULL (32 cores cruas a partir de
 ; Y=1, idx implicito 0..31). Tamanho fixo (33), quem chama ja sabe.
+; An entry whose colour index equals nes_pal_raw is skipped: its shadow already
+; holds nes_pal_row[raw] (every writer of the shadows keeps that: the boot,
+; nes_apply_palette_entry, nes_pal_refresh on a new key), and a game that sends
+; the whole palette every frame (RoboCop 3) pays ~26 cycles per entry instead
+; of the conversion.  X = the entry while nothing changes.
 ; ============================================================
 nes_handle_palette_full:
         sep #$20 : .as             ; declaracao explicita (gotcha .as/.al)
         rep #$10 : .xl
         lda #$01
         sta @nes_pal_dirty
-        lda #$00                 ; "stz @long" nao existe -- LDA#0+STA long
-        sta @nes_ape_idx_tmp
+        ldx #$0000
         ldy #$0001
+        .as : .xl
 nhpf_loop:
         lda [nes_parse_ptr],y
         and #$3f
-        jsr nes_apply_palette_entry
-        lda @nes_ape_idx_tmp      ; "inc @long" nao existe
-        inc
-        sta @nes_ape_idx_tmp
+        cmp @nes_pal_raw,x
+        bne nhpf_apply
+        .as : .xl
+nhpf_next:
+        inx
         iny
         cpy #$0021
         bne nhpf_loop
         rts
+        .as : .xl
+nhpf_apply:
+        pha
+        txa
+        sta @nes_ape_idx_tmp
+        pla
+        jsr nes_apply_palette_entry
+        rep #$20 : .al
+        lda @nes_ape_idx_tmp
+        and #$00ff
+        tax
+        sep #$20 : .as
+        bra nhpf_next
 
 ; ------------------------------------------------------------
 ; nes_apply_palette_entry -- A(8b)=nescol(0-63), @nes_ape_idx_tmp=idx
-; NES(0-31). Aplica a LUT NES->BGR555 e escreve no shadow de CGRAM certo
+; NES(0-31). Records nescol in nes_pal_raw (what nes_pal_refresh converts
+; again when the palette, the emphasis or the greyscale changes) and looks it
+; up in nes_pal_row, the 64 colours of the current key (nes_pal_build): the
+; same lookup, at the same cost, as the single LUT it replaced.
+; Aplica a LUT NES->BGR555 e escreve no shadow de CGRAM certo
 ; (BG idx0-15, OBJ idx16-31 -- cor de indice 0 dentro de um grupo OBJ e'
 ; sempre transparente no NES, escrita mesmo assim, nunca e' mostrada).
 ; So usa X (nunca Y) -- os chamadores (nes_handle_palette(_full)) usam Y
@@ -1994,11 +2032,18 @@ nes_apply_palette_entry:
                                      ; ordem textual do arquivo)
         sta @nes_ape_nescol
         rep #$20 : .al
+        lda @nes_ape_idx_tmp
+        and #$001f            ; the entry (0-31), never past the 32 B of raw
+        tax
+        sep #$20 : .as
+        lda @nes_ape_nescol
+        sta @nes_pal_raw,x
+        rep #$20 : .al
         lda @nes_ape_nescol
         and #$00ff
         asl                   ; nescol*2 = indice de word na LUT
         tax
-        lda @nes_palette_lut,x
+        lda @nes_pal_row,x
         sta @nes_ape_bgr
         sep #$20 : .as
 
@@ -2009,7 +2054,7 @@ nes_apply_palette_entry:
         ; BUG REAL PEGO AQUI (achado no gate offline: 13 de 14 pares de um
         ; CMD_PALETTE real ficavam com o shadow intocado, so' o par cujo
         ; BGR555 calhava de ter o byte alto $00 "funcionava"). A LUT lookup
-        ; logo acima (linha ~280, "lda @nes_palette_lut,x") roda com A de
+        ; logo acima ("lda @nes_pal_row,x", ex-LUT unica) roda com A de
         ; 16 bits e deixa o byte alto ESCONDIDO da acumuladora = byte alto
         ; do BGR555 (nao-zero na maioria das cores) quando volta pra 8-bit
         ; (sep #$20:.as, linha ~282). TAX com X de 16 bits copia o
@@ -2062,6 +2107,208 @@ nape_obj:
         lda @nes_ape_bgr
         sta @nes_cgram_obj_shadow,x
         sep #$20 : .as
+        rts
+
+; ------------------------------------------------------------
+; nes_pal_build -- (.as/.xl in and out; MAIN or boot) fills nes_pal_row with
+; the 64 colours of the key (nes_pal_cur = palette 0..2, nes_pal_mask =
+; PPUMASK & $E1), after the STormNes player of the Mk.II (AndinhoNFS):
+;   greyscale (bit 0): the index keeps its column only (& $30);
+;   emphasis (bits 5-7 = R, G, B): on the 2C02 palettes (0, 1) the channels
+;   NOT emphasised drop to 13/16 (nes_pal_att); on the RGB PPU (2) the
+;   emphasised channels go to the maximum.
+; The rule and the base colours are those of tools/gera_paletas.py, checked
+; word for word against its 8 x 64 rows by gen_palette.py.  64 colours, about
+; 10k cycles with emphasis: it only runs when the key changes.
+; ------------------------------------------------------------
+nes_pal_build:
+        sep #$20 : .as
+        rep #$10 : .xl
+        lda @nes_pal_mask
+        lsr
+        lsr
+        lsr
+        lsr
+        lsr
+        sta @nes_pb_e
+        lda #$00
+        sta @nes_pb_e+1
+        sta @nes_pb_rgb+1
+        lda @nes_pal_cur
+        cmp #$02
+        beq npb_isrgb
+        lda #$00
+        bra npb_rgbset
+        .as : .xl
+npb_isrgb:
+        lda #$01
+        .as : .xl
+npb_rgbset:
+        sta @nes_pb_rgb
+        lda @nes_pal_mask
+        and #$01
+        beq npb_color
+        lda #$30                  ; greyscale: the column of the index only
+        bra npb_gmset
+        .as : .xl
+npb_color:
+        lda #$3f
+        .as : .xl
+npb_gmset:
+        sta @nes_pb_gm
+        rep #$20 : .al
+        lda @nes_pal_cur
+        and #$0003
+        xba
+        lsr
+        sta @nes_pb_src
+        ldx #$0000
+        .al : .xl
+npb_loop:
+        txa
+        lsr
+        sep #$20 : .as
+        and @nes_pb_gm
+        rep #$20 : .al
+        and #$00ff
+        asl
+        clc
+        adc @nes_pb_src
+        phx
+        tax
+        lda @nes_pal_base,x
+        plx
+        sta @nes_pb_w
+        lda @nes_pb_e
+        bne npb_emph
+        brl npb_put
+        .al : .xl
+npb_emph:
+        lda @nes_pb_w
+        and #$001f
+        sta @nes_pb_r
+        lda @nes_pb_w
+        lsr
+        lsr
+        lsr
+        lsr
+        lsr
+        and #$001f
+        sta @nes_pb_g
+        lda @nes_pb_w
+        xba
+        lsr
+        lsr
+        and #$001f
+        sta @nes_pb_b
+        lda @nes_pb_rgb
+        beq npb_2c02
+        lda @nes_pb_e
+        and #$0001
+        beq npb_rg
+        lda #$001f
+        sta @nes_pb_r
+        .al : .xl
+npb_rg:
+        lda @nes_pb_e
+        and #$0002
+        beq npb_rb
+        lda #$001f
+        sta @nes_pb_g
+        .al : .xl
+npb_rb:
+        lda @nes_pb_e
+        and #$0004
+        beq npb_join
+        lda #$001f
+        sta @nes_pb_b
+        bra npb_join
+        .al : .xl
+npb_2c02:
+        phx
+        lda @nes_pb_e
+        and #$0001
+        bne npb_ag
+        lda @nes_pb_r
+        tax
+        lda @nes_pal_att,x
+        and #$00ff
+        sta @nes_pb_r
+        .al : .xl
+npb_ag:
+        lda @nes_pb_e
+        and #$0002
+        bne npb_ab
+        lda @nes_pb_g
+        tax
+        lda @nes_pal_att,x
+        and #$00ff
+        sta @nes_pb_g
+        .al : .xl
+npb_ab:
+        lda @nes_pb_e
+        and #$0004
+        bne npb_aend
+        lda @nes_pb_b
+        tax
+        lda @nes_pal_att,x
+        and #$00ff
+        sta @nes_pb_b
+        .al : .xl
+npb_aend:
+        plx
+        .al : .xl
+npb_join:
+        lda @nes_pb_b
+        xba
+        asl
+        asl
+        sta @nes_pb_w
+        lda @nes_pb_g
+        asl
+        asl
+        asl
+        asl
+        asl
+        ora @nes_pb_w
+        ora @nes_pb_r
+        sta @nes_pb_w
+        .al : .xl
+npb_put:
+        lda @nes_pb_w
+        sta @nes_pal_row,x
+        inx
+        inx
+        cpx #$0080
+        beq npb_done
+        brl npb_loop
+        .al : .xl
+npb_done:
+        sep #$20 : .as
+        rts
+
+nes_pal_refresh:
+        sep #$20 : .as
+        rep #$10 : .xl
+        jsr nes_pal_build
+        lda #$00
+        sta @nes_ape_idx_tmp
+        .as : .xl
+npr_loop:
+        rep #$20 : .al
+        lda @nes_ape_idx_tmp
+        and #$00ff
+        tax
+        sep #$20 : .as
+        lda @nes_pal_raw,x
+        jsr nes_apply_palette_entry
+        lda @nes_ape_idx_tmp
+        inc
+        sta @nes_ape_idx_tmp
+        cmp #32
+        bcc npr_loop
+        lda #$01
+        sta @nes_pal_dirty
         rts
 
 ; ============================================================

@@ -554,6 +554,7 @@ nbz_hiz_loop:
         jsr nes_boot_zero_tilemap_shadow
         jsr nes_convert_nametable   ; nametable zerado -> tilemap todo tile 0
         jsr nes_boot_zero_cgram_shadows
+        jsr nes_boot_palette
         jsr nes_boot_clear_oam_shadow
 
         ; --- v1.5.3 (BUG DESDE A FASE 1, so visivel em jogo com OBJ tile 0
@@ -752,6 +753,24 @@ nbz_cg2_loop:
         cpx #128
         bne nbz_cg2_loop
         rts
+
+nes_boot_palette:
+        sep #$20 : .as
+        rep #$10 : .xl
+        lda #$02
+        sta @nes_pal_sel
+        sta @nes_pal_cur
+        lda #$00
+        sta @nes_pal_mask
+        ldx #$0000
+        lda #$0f
+        .as : .xl
+nbp_raw:
+        sta @nes_pal_raw,x
+        inx
+        cpx #32
+        bne nbp_raw
+        jmp nes_pal_build
 
 ; ------------------------------------------------------------
 ; nes_boot_clear_oam -- zera as 544B da OAM de verdade (low table 512B +

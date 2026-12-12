@@ -146,6 +146,12 @@ nmi_wait_pad:
         lda #NES_DBG_VIS_HI
         sta $2122
 nmi_no_vis:
+        lda @nes_pn_st
+        cmp #$01
+        bne nmi_no_pn
+        jsr nes_pn_nmi
+        .as
+nmi_no_pn:
 #ifdef NES_PERF
         jsr nes_pf_nmi_end       ; telemetria: fim da NMI + passo do canal $2BDF
 #endif
@@ -226,6 +232,10 @@ nes_snes_start:
         lda #$ff
         sta @nes_tb_ctr
         lda #$00
+        sta @nes_pn_req
+        sta @nes_pn_st
+        sta @nes_pn_font
+        sta @nes_pn_dbg          ; the notice's debug byte for the MCU (NES_PN_DBG)
         ; (v1.5.1: o estado do frame buffer ping-pong -- fb_pending/active/
         ;  target -- e' zerado no nes_boot_init, COMPARTILHADO com o harness)
 
@@ -252,6 +262,22 @@ nes_snes_start:
         jsr nes_pf_init          ; telemetria: zera o bloco (WRAM nasce $55) e semeia os deltas
                                  ; com os contadores que o boot acabou de zerar; antes da 1a NMI
 #endif
+
+        sep #$20 : .as
+        rep #$10 : .xl
+        lda @nes_pal_cfg
+        and #$fc
+        cmp #$c0
+        bne nss_pal_kept
+        lda @nes_pal_cfg
+        and #$03
+        cmp #$03
+        bcs nss_pal_kept
+        sta @nes_pal_sel
+        sta @nes_pal_cur
+        jsr nes_pal_build
+        .as : .xl
+nss_pal_kept:
 
         ; --- carrega CHR (BG 2bpp de 0x500000, OBJ 4bpp de 0x600000 --
         ;     janelas PSRAM provisorias, ver nes_equates.i65). Tamanho de
@@ -306,8 +332,14 @@ nes_snes_start:
         lda #$01
         sta NES_CTRL_GO
 
+        .as : .xl
 nes_main_loop:
         jsr nes_dev_poll_frame
+        sep #$20 : .as
+        lda @nes_pn_st
+        ora @nes_pn_req
+        beq nes_main_loop
+        jsr nes_pn_service
         bra nes_main_loop
 
 #define NES_GO_LINE 255
@@ -340,6 +372,369 @@ ngw_vlo:
         lda $2137
         lda $213d
         rts
+
+; ============================================================
+; nes_pn_service -- the palette notice of the combo (nes_igr_pal): the line
+; "PALETTE: RGB" etc.
+; ============================================================
+#define NES_PN_FRAMES  120          /* ~2 s on screen, like the Mk.II */
+#define NES_PN_WAIT    60           /* frames for the upload to finish */
+#define NES_PN_VMAX9   258          /* last V (9 bits) to start an upload step */
+#define NES_PN_ROW     24           /* BG3 row of the text (lines 192-199) */
+#define NES_PN_MAP     $0800        /* BG3 map, VRAM word address */
+#define NES_PN_ROWADDR $0B00        /* NES_PN_MAP + NES_PN_ROW * 32 */
+#define NES_PN_FONT    $0C00        /* tile 384 of BG3 (char base $0000) */
+#define NES_PN_TILE0   $0560        /* map word of ASCII 0: palette 1, tile 384 - $20 */
+#define NES_PN_FONTLEN 760          /* 95 glyphs x 8 rows (nes_notice_font.i65) */
+#define NES_PN_CHUNK   190          /* font bytes per step: 4 steps, ~1.2 lines each */
+#define NES_PN_ROWSTEP 4            /* nes_pn_step of the row/CGRAM/registers step */
+#define NPN_SEP        21           /* ": " in npn_strs */
+#define NPN_TV         59           /* "TV" */
+#define NPN_RGB        62           /* "RGB" */
+nes_pn_service:
+        sep #$20 : .as
+        rep #$10 : .xl
+        lda @nes_pn_req
+        beq npn_state
+        lda #$00
+        sta @nes_pn_req
+        rep #$20 : .al
+        lda @nes_chrw_t3arm
+        sep #$20 : .as
+        beq npn_arm
+        lda #NES_PN_OUT_T3
+        bra npn_off_why
+        .as : .xl
+npn_arm:
+        lda #$00
+        sta @nes_pn_st
+        jsr npn_text
+        rep #$20 : .al
+        lda @nes_dbg_nmi
+        sta @nes_pn_t0
+        sep #$20 : .as
+        lda @nes_pn_font
+        beq npn_fontnow
+        lda #NES_PN_ROWSTEP
+        bra npn_step0
+        .as : .xl
+npn_fontnow:
+        lda #$00
+        .as : .xl
+npn_step0:
+        sta @nes_pn_step
+        lda @nes_pn_dbg
+        clc
+        adc #$10
+        and #$f0
+        ora #NES_PN_OUT_WAIT
+        sta @nes_pn_dbg
+        sta NES_PN_DBG
+        lda #$01
+        sta @nes_pn_st
+        rts
+        .as : .xl
+npn_state:
+        lda @nes_pn_st
+        beq npn_idle
+        rep #$20 : .al
+        lda @nes_chrw_t3arm
+        sep #$20 : .as
+        beq npn_t3ok
+        lda #NES_PN_OUT_T3
+        bra npn_off_why
+        .as : .xl
+npn_t3ok:
+        rep #$20 : .al
+        lda @nes_dbg_nmi
+        sec
+        sbc @nes_pn_t0
+        sta @nes_pb_src
+        sep #$20 : .as
+        lda @nes_pn_st
+        cmp #$02
+        beq npn_shown
+        rep #$20 : .al
+        lda @nes_pb_src
+        cmp #NES_PN_WAIT
+        sep #$20 : .as
+        bcc npn_idle
+        lda #NES_PN_OUT_NOWIN
+        bra npn_off_why
+        .as : .xl
+npn_shown:
+        rep #$20 : .al
+        lda @nes_pb_src
+        cmp #NES_PN_FRAMES
+        sep #$20 : .as
+        bcc npn_idle
+        lda #NES_PN_OUT_ENDED
+        .as : .xl
+npn_off_why:
+        sta @nes_pb_w
+        lda #$00
+        sta @nes_pn_st
+        sta $212d
+        sta $2131
+        lda #$30
+        sta $2130
+        lda @nes_pn_dbg
+        and #$f0
+        ora @nes_pb_w
+        sta @nes_pn_dbg
+        sta NES_PN_DBG
+        .as : .xl
+npn_idle:
+        rts
+
+nes_pn_nmi:
+        sep #$20 : .as
+        rep #$10 : .xl
+        lda $213f
+        lda $2137
+        lda $213d
+        sta @nes_pn_vtmp
+        lda $213d
+        and #$01
+        beq npm_v8
+        lda @nes_pn_vtmp
+        cmp #NES_PN_VMAX9-256+1
+        bcs npm_out
+        bra npm_go
+        .as : .xl
+npm_v8:
+        lda @nes_pn_vtmp
+        cmp #225
+        bcs npm_go
+        .as : .xl
+npm_out:
+        rts
+        .as : .xl
+npm_go:
+        lda @nes_pn_vtmp
+        sta NES_PN_DBGV
+        lda @nes_pn_step
+        cmp #NES_PN_ROWSTEP
+        bcs npm_row
+        ; --- a quarter of the font: plane 0 only (VMAIN +1 after $2118) ---
+        rep #$20 : .al
+        and #$0003
+        asl
+        tax
+        lda @npm_foff,x
+        tax
+        clc
+        adc #NES_PN_FONT
+        sta $2116
+        txa
+        clc
+        adc #!nes_ntc_font
+        sta $4372
+        sep #$20 : .as
+        stz $2115
+        stz $4370
+        lda #$18
+        sta $4371
+        lda #^nes_ntc_font
+        sta $4374
+        ldx #NES_PN_CHUNK
+        stx $4375
+        lda #$80
+        sta $420b
+        sta $2115
+        lda @nes_pn_step
+        inc
+        sta @nes_pn_step
+        cmp #NES_PN_ROWSTEP
+        bcc npm_out
+        lda #$01
+        sta @nes_pn_font
+        rts
+        .as : .xl
+npm_row:
+        lda #$80
+        sta $2115
+        ldx #NES_PN_ROWADDR
+        stx $2116
+        lda #$01
+        sta $4370
+        lda #$18
+        sta $4371
+        ldx #!nes_pn_buf
+        stx $4372
+        lda #^nes_pn_buf
+        sta $4374
+        ldx #64
+        stx $4375
+        lda #$80
+        sta $420b
+        lda #68
+        sta $2121
+        ldx #$0000
+        .as : .xl
+npm_cg:
+        lda @npn_cgram,x
+        sta $2122
+        inx
+        cpx #8
+        bcc npm_cg
+        lda #NES_PN_MAP>>8
+        sta $2109
+        stz $210c
+        lda #$04
+        sta $212d
+        lda #$02
+        sta $2130
+        lda #$21
+        sta $2131
+        rep #$20 : .al
+        lda @nes_dbg_nmi
+        sta @nes_pn_t0
+        sep #$20 : .as
+        lda #$02
+        sta @nes_pn_st
+        lda @nes_pn_dbg
+        and #$f0
+        ora #NES_PN_OUT_SHOWN
+        sta @nes_pn_dbg
+        sta NES_PN_DBG
+        rts
+
+npm_foff:
+        .word 0, NES_PN_CHUNK, NES_PN_CHUNK*2, NES_PN_CHUNK*3
+
+npn_text:
+        sep #$20 : .as
+        rep #$10 : .xl
+        lda @nes_pal_lang
+        cmp #10
+        bcc npt_lang
+        lda #$00
+        .as : .xl
+npt_lang:
+        rep #$20 : .al
+        and #$00ff
+        tax
+        sep #$20 : .as
+        lda @npn_lw,x
+        sta @nes_pb_w
+        lda @npn_ls,x
+        sta @nes_pb_w+1
+        ldy #$0000
+        lda @nes_pb_w
+        jsr npt_copy
+        lda #NPN_SEP
+        jsr npt_copy
+        lda @nes_pal_sel
+        beq npt_std
+        cmp #$01
+        beq npt_tv
+        lda #NPN_RGB
+        bra npt_name
+        .as : .xl
+npt_tv:
+        lda #NPN_TV
+        bra npt_name
+        .as : .xl
+npt_std:
+        lda @nes_pb_w+1
+        .as : .xl
+npt_name:
+        jsr npt_copy
+        tya
+        sta @nes_pn_len
+        rep #$20 : .al
+        lda #$0000
+        ldx #$0000
+        .al : .xl
+npt_clr:
+        sta @nes_pn_buf,x
+        inx
+        inx
+        cpx #64
+        bcc npt_clr
+        lda @nes_pn_len
+        and #$00ff
+        eor #$ffff
+        inc
+        clc
+        adc #32
+        and #$fffe
+        tax
+        ldy #$0000
+        .al : .xl
+npt_put:
+        tya
+        sep #$20 : .as
+        cmp @nes_pn_len
+        bcs npt_done
+        phx
+        rep #$20 : .al
+        tya
+        and #$00ff
+        tax
+        lda @nes_pn_txt,x
+        and #$00ff
+        clc
+        adc #NES_PN_TILE0
+        plx
+        sta @nes_pn_buf,x
+        inx
+        inx
+        iny
+        bra npt_put
+        .as : .xl
+npt_done:
+        rts
+
+; npt_copy -- (.as/.xl) A = offset of a NUL-terminated string in npn_strs:
+; appended to nes_pn_txt at Y (at most 31 characters in all)
+npt_copy:
+        rep #$20 : .al
+        and #$00ff
+        sta @nes_pb_src
+        sep #$20 : .as
+        .as : .xl
+npc_loop:
+        cpy #31
+        bcs npc_done
+        rep #$20 : .al
+        lda @nes_pb_src
+        tax
+        inc
+        sta @nes_pb_src
+        sep #$20 : .as
+        lda @npn_strs,x
+        beq npc_done
+        phx
+        tyx
+        sta @nes_pn_txt,x
+        plx
+        iny
+        bra npc_loop
+        .as : .xl
+npc_done:
+        rts
+
+; the texts of the palette notice of the Mk.II (src/nesmk2.c, nm_palnames),
+; offsets into npn_strs by language (CFG.language 0..9)
+npn_strs:
+        .byt "PALETTE", 0
+        .byt "PALETA", 0
+        .byt "PALET", 0
+        .byt ": ", 0
+        .byt "STANDARD", 0
+        .byt "PADRAO", 0
+        .byt "ESTANDAR", 0
+        .byt "STANDAARD", 0
+        .byt "TV", 0
+        .byt "RGB", 0
+npn_lw:
+        .byt 0, 8, 8, 0, 0, 0, 0, 15, 0, 0
+npn_ls:
+        .byt 24, 33, 40, 24, 24, 24, 24, 49, 24, 24
+npn_cgram:
+        .byt $00, $00, $ff, $7f, $00, $00, $ff, $7f
 
 #define NES_NTC_FRAMES 120          /* ~2 s at 60 Hz */
 #define NES_NTC_ROW    13           /* tilemap row of the text (of 28 shown) */

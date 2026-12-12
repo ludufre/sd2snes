@@ -55,6 +55,14 @@
  * de pad ($80=reset, $81=menu; nes_dev_igr_check). A MCU faz poll no game
  * loop e zera apos servir. So' o transporte DEVICE escreve. */
 #define NES_MCU_CMD        $2A00
+#define NES_PAL_PUB        $2BE8
+#define NES_PN_DBG         $2BE9
+#define NES_PN_DBGV        $2BEA
+#define NES_PN_OUT_WAIT    1        /* armed, the upload in progress */
+#define NES_PN_OUT_SHOWN   2        /* on screen */
+#define NES_PN_OUT_ENDED   3        /* went away after NES_PN_FRAMES */
+#define NES_PN_OUT_NOWIN   4        /* dropped: not up NES_PN_WAIT frames after the press */
+#define NES_PN_OUT_T3      5        /* dropped/off: the tertiary CHR region owns the gap */
 
 /* Mailbox (bridge real): janela SNES $6000-$7FFF, banco 0, 8 KiB, double-
  * buffer selecionado por NES_BUF_SEL. Leitura

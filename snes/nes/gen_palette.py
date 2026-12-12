@@ -1,104 +1,141 @@
 #!/usr/bin/env python3
-"""gen_palette.py -- gera a LUT NES->BGR555 canonica, fonte UNICA para o renderer
-65816 (nes_palette.i65) e o verificador Python do harness (nes_palette.py).
+"""gen_palette.py -- the colour tables of the NES renderer (nes_palette.i65) and
+of its host-side model (nes_palette_data.py), from the palettes of the STormNes
+player (tools/gera_paletas.py, AndinhoNFS, GPL-2.0-only): the same three
+palettes the Mk.II offers, numbered as there:
 
-Paleta base: a tabela "2C02" classica (64 cores RGB24), amplamente publicada e
-usada como default por varios emuladores (FCEUX, Nestopia, BizHawk) -- NAO e'
-uma medicao de hardware, e' a referencia documentada mais comum (a mesma
-do Mesen/2C02 padrao). O que importa
-para o harness e' CONSISTENCIA interna (mesma tabela nos dois lados), nao
-fidelidade de cor absoluta -- documentado em nes_render.a65.
+    0  STANDARD  the computed one (NESdev wiki "NTSC video")
+    1  TV        the same with the 7.5 IRE setup and the 2C02G phase error
+    2  RGB       the 2C03 (NESdev wiki "PPU palettes"), the default
 
-Conversao RGB24 -> BGR555 (formato CGRAM do SNES, book1 p.6918: bit14-10=Blue,
-bit9-5=Green, bit4-0=Red): trunca cada canal de 8 para 5 bits (>>3).
+Only the 64 base colours of each palette go into the image (nes_pal_base,
+3 x 64 BGR555 words), plus the 13/16 attenuation the 2C02 emphasis uses
+(nes_pal_att, 32 bytes).  The renderer builds the row of the current
+(palette, PPUMASK emphasis, greyscale) into WRAM itself (nes_pal_build,
+nes_render.a65), so the 8 emphasis rows of the three palettes (3 KB) never
+take room in the 32 KB image.  This script checks, before writing anything,
+that the rule the renderer implements gives back the 8 x 64 rows of
+gera_paletas.emph_rows() word for word.
 
-Uso: python3 gen_palette.py --i65 nes_palette.i65 --py nes_palette_data.py
+Usage: python3 gen_palette.py [--i65 nes_palette.i65] [--py nes_palette_data.py]
 """
 import argparse
+import sys
+from pathlib import Path
 
-# Tabela 2C02 classica (R,G,B), indices 0x00-0x3F.
-NES_RGB24 = [
-    (84, 84, 84), (0, 30, 116), (8, 16, 144), (48, 0, 136),
-    (68, 0, 100), (92, 0, 48), (84, 4, 0), (60, 24, 0),
-    (32, 42, 0), (8, 58, 0), (0, 64, 0), (0, 60, 0),
-    (0, 50, 60), (0, 0, 0), (0, 0, 0), (0, 0, 0),
-    (152, 150, 152), (8, 76, 196), (48, 50, 236), (92, 30, 228),
-    (136, 20, 176), (160, 20, 100), (152, 34, 32), (120, 60, 0),
-    (84, 90, 0), (40, 114, 0), (8, 124, 0), (0, 118, 40),
-    (0, 102, 120), (0, 0, 0), (0, 0, 0), (0, 0, 0),
-    (236, 238, 236), (76, 154, 236), (120, 124, 236), (176, 98, 236),
-    (228, 84, 236), (236, 88, 180), (236, 106, 100), (212, 136, 32),
-    (160, 170, 0), (116, 196, 0), (76, 208, 32), (56, 204, 108),
-    (56, 180, 204), (60, 60, 60), (0, 0, 0), (0, 0, 0),
-    (236, 238, 236), (168, 204, 236), (188, 188, 236), (212, 178, 236),
-    (236, 174, 236), (236, 174, 212), (236, 180, 176), (228, 196, 144),
-    (204, 210, 120), (180, 222, 120), (168, 226, 144), (152, 226, 180),
-    (160, 214, 228), (160, 162, 160), (0, 0, 0), (0, 0, 0),
-]
+sys.path.insert(0, str(Path(__file__).resolve().parent / "tools"))
+import gera_paletas as gp  # noqa: E402
 
-assert len(NES_RGB24) == 64
+NAMES = ("STANDARD", "TV", "RGB")
+RGB_MODE = (False, False, True)       # emphasis rule: 2C02 (attenuate) or RGB PPU (channel to max)
+DEFAULT = 2                           # RGB, as on the Mk.II
+BASE = [[gp.bgr555(c) for c in pal] for pal in (gp.calc(), gp.tv(), gp.rgb())]
+ATT = [(c * 13) >> 4 for c in range(32)]
 
 
-def rgb24_to_bgr555(r, g, b):
-    r5 = (r >> 3) & 0x1F
-    g5 = (g >> 3) & 0x1F
-    b5 = (b >> 3) & 0x1F
-    return (b5 << 10) | (g5 << 5) | r5
+def row(sel, mask):
+    e, gm = (mask >> 5) & 7, (0x30 if mask & 1 else 0x3F)
+    out = []
+    for i in range(64):
+        w = BASE[sel][i & gm]
+        if e:
+            r, g, b = w & 31, (w >> 5) & 31, (w >> 10) & 31
+            if RGB_MODE[sel]:
+                r = 31 if e & 1 else r
+                g = 31 if e & 2 else g
+                b = 31 if e & 4 else b
+            else:
+                r = r if e & 1 else ATT[r]
+                g = g if e & 2 else ATT[g]
+                b = b if e & 4 else ATT[b]
+            w = r | (g << 5) | (b << 10)
+        out.append(w)
+    return out
 
 
-BGR555 = [rgb24_to_bgr555(*rgb) for rgb in NES_RGB24]
+def self_check():
+    for sel, (pal, mode) in enumerate(((gp.calc(), "2c02"), (gp.tv(), "2c02"), (gp.rgb(), "rgb"))):
+        want = gp.emph_rows(pal, mode)
+        for e in range(8):
+            assert row(sel, e << 5) == want[e], f"palette {sel} emphasis {e}: rule differs from gera_paletas"
 
 
 def write_i65(path):
-    # Comentario em bloco C (nao ';') -- arquivos .i65 #included tropecam em
-    # comentario ';' logo na 1a linha (gotcha ja documentado em
-    # snes/boot/dma.i65: "#if0'd because it's #included, and those don't
-    # get parsed properly by snescom"). Confirmado empiricamente aqui: um
-    # nes_palette.i65 com ';' na 1a linha dava "Error: What is '; ...'" no
-    # snescom real.
+    # A block comment, never ';' (an #included .i65 drops a .byt line that ends in a ';' comment).
     lines = [
-        "/* nes_palette.i65 -- LUT NES(0-63) -> BGR555, GERADO por gen_palette.py.",
-        " * NAO EDITAR A MAO -- regenerar com: python3 gen_palette.py",
-        " * Fonte: paleta 2C02 classica (ver gen_palette.py); mesma tabela em",
-        " * nes_palette_data.py (gerado com --py, para o verificador do harness).",
-        " * Fragmento puro (sem .link page) -- inclua de um arquivo que ja",
-        " * declarou '.link page $00' (mesma convencao de dma.i65/memmap.i65). */",
-        "nes_palette_lut:",
+        "/* nes_palette.i65 -- GENERATED by gen_palette.py from tools/gera_paletas.py",
+        " * (AndinhoNFS, STormNes, GPL-2.0-only).  Do not edit: run python3 gen_palette.py.",
+        " * nes_pal_base: palettes 0 STANDARD, 1 TV, 2 RGB, 64 BGR555 colours each.",
+        " * nes_pal_att: (c * 13) >> 4 for c = 0..31, the 2C02 emphasis on the other channels.",
+        " * A fragment (no .link page): included by nes_render.a65. */",
+        "nes_pal_base:",
     ]
-    for i in range(0, 64, 4):
-        vals = ", ".join(f"${BGR555[i + j]:04x}" for j in range(4))
-        lines.append(f"  .word {vals}")
+    for pal in BASE:
+        for i in range(0, 64, 8):
+            lines.append("  .word " + ", ".join(f"${w:04x}" for w in pal[i:i + 8]))
+    lines.append("nes_pal_att:")
+    for i in range(0, 32, 16):
+        lines.append("  .byt " + ", ".join(f"${a:02x}" for a in ATT[i:i + 16]))
     lines.append("")
-    with open(path, "w") as f:
-        f.write("\n".join(lines))
+    Path(path).write_text("\n".join(lines))
     print(f"wrote {path}")
 
 
 def write_py(path):
     lines = [
-        '"""nes_palette_data.py -- GERADO por snes/nes/gen_palette.py.',
-        "NAO EDITAR A MAO. Mesma LUT NES->BGR555 usada pelo renderer 65816",
-        '(nes_palette.i65) -- consistencia byte-exata entre os dois lados."""',
+        '"""nes_palette_data.py -- GENERATED by snes/nes/gen_palette.py.  Do not edit.',
+        "The colour tables of the NES renderer (nes_palette.i65) and the rule it builds",
+        'a row with (nes_pal_build): palette 0 STANDARD, 1 TV, 2 RGB (the default)."""',
         "",
-        "NES_TO_BGR555 = [",
+        f"NES_PAL_DEFAULT = {DEFAULT}",
+        f"NES_PAL_RGB_MODE = {RGB_MODE!r}",
+        "NES_PAL_BASE = [",
     ]
-    for i in range(0, 64, 8):
-        vals = ", ".join(f"0x{BGR555[i + j]:04x}" for j in range(8))
-        lines.append(f"    {vals},")
-    lines.append("]")
-    lines.append("")
-    lines.append("assert len(NES_TO_BGR555) == 64")
-    lines.append("")
-    with open(path, "w") as f:
-        f.write("\n".join(lines))
+    for pal in BASE:
+        lines.append("    [")
+        for i in range(0, 64, 8):
+            lines.append("        " + ", ".join(f"0x{w:04x}" for w in pal[i:i + 8]) + ",")
+        lines.append("    ],")
+    lines += [
+        "]",
+        f"NES_PAL_ATT = {ATT!r}",
+        "",
+        "",
+        "def nes_pal_row(sel, mask):",
+        '    """64 BGR555 colours of palette sel under PPUMASK mask (bit 0 grey, bits 5-7 emphasis)."""',
+        "    e, gm = (mask >> 5) & 7, (0x30 if mask & 1 else 0x3F)",
+        "    out = []",
+        "    for i in range(64):",
+        "        w = NES_PAL_BASE[sel][i & gm]",
+        "        if e:",
+        "            r, g, b = w & 31, (w >> 5) & 31, (w >> 10) & 31",
+        "            if NES_PAL_RGB_MODE[sel]:",
+        "                r = 31 if e & 1 else r",
+        "                g = 31 if e & 2 else g",
+        "                b = 31 if e & 4 else b",
+        "            else:",
+        "                r = r if e & 1 else NES_PAL_ATT[r]",
+        "                g = g if e & 2 else NES_PAL_ATT[g]",
+        "                b = b if e & 4 else NES_PAL_ATT[b]",
+        "            w = r | (g << 5) | (b << 10)",
+        "        out.append(w)",
+        "    return out",
+        "",
+        "",
+        "# the default palette without emphasis (the name the older model imports)",
+        "NES_TO_BGR555 = nes_pal_row(NES_PAL_DEFAULT, 0)",
+        "",
+    ]
+    Path(path).write_text("\n".join(lines))
     print(f"wrote {path}")
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--i65", default="nes_palette.i65")
+    ap.add_argument("--i65", default=str(Path(__file__).resolve().parent / "nes_palette.i65"))
     ap.add_argument("--py", default=None)
     args = ap.parse_args()
+    self_check()
     write_i65(args.i65)
     if args.py:
         write_py(args.py)

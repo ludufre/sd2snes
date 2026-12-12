@@ -84,6 +84,9 @@
 #include "crc32.h"
 #include "nesave.h"
 
+#define SNESCMD_NES_PAL    (0x2be8)   /* NES_PAL_PUB of snes/nes/nes_equates.i65 */
+#define SNESCMD_NES_PN_DBG (0x2be9)   /* NES_PN_DBG, NES_PN_DBGV = +1 */
+
 #ifndef CONFIG_MK2
 _Static_assert(NESAVE_WINDOW_ADDR == NES_PSRAM_CARTRAM_ADDR,
                "nesave.c window must be the core's CART-RAM window");
@@ -1265,7 +1268,8 @@ typedef struct __attribute__ ((__packed__)) _nes_ndbg {
                                 nametable em transicoes (leftover "ORLD" no
                                 SMB1 / digito sumido no BEST do Excitebike:
                                 comparar vs o esperado do trace na janela) */
-  uint8_t  reserved[2];      /* +26..+27 sempre 0 (reservado) */
+  uint8_t  pn_dbg;           /* +26 o aviso de paleta do renderer ($2BE9, NES_PN_DBG) */
+  uint8_t  pn_v;             /* +27 V[7:0] do ultimo passo do upload do aviso ($2BEA) */
   uint8_t  pal_sum;          /* +28 (v3+++) idx 22: fingerprint da paleta
                                 (soma mod 256 do array pal da bridge) --
                                 armadilha do boot ruim de paleta */
@@ -1312,7 +1316,8 @@ void nes_dbg_publish(void) {
   d.dac_lrck_ctr    = fpga_read_config(NES_NDBG_GROUP, 17);  /* v3+ */
   d.i2s_dat_max     = fpga_read_config(NES_NDBG_GROUP, 18);  /* v3++ */
   d.nt_wr_ctr       = fpga_read_config(NES_NDBG_GROUP, 19);  /* v3++++ */
-  d.reserved[0] = d.reserved[1] = 0;
+  d.pn_dbg          = snescmd_readbyte(SNESCMD_NES_PN_DBG);
+  d.pn_v            = snescmd_readbyte(SNESCMD_NES_PN_DBG + 1);
   d.pal_sum         = fpga_read_config(NES_NDBG_GROUP, 22);  /* v3+++ */
   d.pal_wr_ctr      = fpga_read_config(NES_NDBG_GROUP, 23);  /* v3+++ */
   d.bridge_status   = fpga_read_config(NES_NDBG_GROUP, 24);
@@ -1498,6 +1503,48 @@ static const char nes_pal_text[8][NES_NTC_TEXT_LEN] = {
   "PAL game: plays at 60 Hz speed", "PAL-spel: snelheid van 60 Hz"
 };
 
+#include "nespal.h"
+#define NES_PALCFG_ADDR  (0x880000L + 0x7FA1L)
+
+extern uint8_t linkplay_on;
+static uint8_t nes_pal_saved;
+
+static void nes_pal_load(void) {
+  uint8_t b[4] = { 0, 0, 0, 0xFF };
+  file_open((const uint8_t*)NESPAL_FILE, FA_READ);
+  if(!file_res) {
+    if(file_readblock(b, 0, sizeof(b)) != sizeof(b)) b[3] = 0xFF;
+    file_close();
+  }
+  file_res = 0;                       /* no file is the first run: RGB */
+  nes_pal_saved = (b[0] == NESPAL_MAGIC0 && b[1] == NESPAL_MAGIC1 && b[2] == NESPAL_MAGIC2
+                   && b[3] < NESPAL_COUNT) ? b[3] : NESPAL_DEFAULT;
+  b[0] = NESPAL_CFG_ON | nes_pal_saved;
+  b[1] = CFG.language;
+  nes_sram_writeblock_to(b, NES_PALCFG_ADDR, 2);
+  snescmd_writebyte(0, SNESCMD_NES_PAL);
+  snescmd_writebyte(0, SNESCMD_NES_PN_DBG);
+  snescmd_writebyte(0, SNESCMD_NES_PN_DBG + 1);
+}
+
+void nes_pal_persist(void) {
+  uint8_t p, b[4];
+  if(!nes_romprops.has_nes || nes_fpga_err) return;
+  p = snescmd_readbyte(SNESCMD_NES_PAL);
+  if((p & 0xFC) != NESPAL_CFG_ON || (p & 3) >= NESPAL_COUNT) return;
+  nes_sram_writeblock_to(&p, NES_PALCFG_ADDR, 1);
+  p &= 3;
+  if(p == nes_pal_saved || linkplay_on) return;
+  b[0] = NESPAL_MAGIC0; b[1] = NESPAL_MAGIC1; b[2] = NESPAL_MAGIC2; b[3] = p;
+  /* in place (FA_OPEN_ALWAYS), like nespal.bin: a cut leaves the old 4 bytes, never an empty file */
+  file_open((const uint8_t*)NESPAL_FILE, FA_OPEN_ALWAYS | FA_WRITE);
+  if(!file_res) {
+    if(file_writeblock(b, 0, sizeof(b)) == sizeof(b) && !file_res) nes_pal_saved = p;
+    file_close();
+  }
+  file_res = 0;
+}
+
 uint32_t nes_load_prg(uint8_t *nes_filename) {
   if (!nes_romprops.has_nes) return 0;
 
@@ -1626,6 +1673,7 @@ uint32_t nes_load_prg(uint8_t *nes_filename) {
     while(i < NES_NTC_TEXT_LEN) ntc[1 + i++] = 0;
     nes_sram_writeblock_to(ntc, NES_NTC_ADDR, sizeof(ntc));
   }
+  nes_pal_load();
   /* bounded: com o FPGA morto (latch setado) vira no-op -- o registro que
      sobrevive nesse caso e' o nesdbg.log no SD, nao a PSRAM */
   nes_sram_writeblock_to(&bc, NES_PSRAM_BREADCRUMB_ADDR, sizeof(bc));

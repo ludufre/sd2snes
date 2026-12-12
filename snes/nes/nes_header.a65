@@ -50,6 +50,10 @@ nes_ntc_flag  .byt 0
 nes_ntc_text  .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
               .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
 
+*= $00FFA1
+nes_pal_cfg   .byt 0
+nes_pal_lang  .byt 0
+
 *= $00FFB0
 .byt "LF"           ; maker (fork)
 .byt "NESR"         ; gamecode -- "NES Renderer" (Fase 0 usava "NESB" no stub)
