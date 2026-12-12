@@ -835,7 +835,7 @@ nes_top #(.FAM(`NESMK2_FAM), .CPU_SEL(1), .ILLEGAL(1)) snes_nes (
 `else
 dma snes_dma (
   .clkin(CLK2),
-  .reset(SNES_reset_strobe),
+  .reset(SNES_reset_strobe & ~DMA_BUSY[0] & ~MCU_DMA_ACTIVE),
   // MCU-driven copier: when MCU_DMA_ACTIVE, the copier reg interface is fed by the
   // MCU (mcu_cmd CMD 0xd4) instead of the SNES bus, so the patcher can drive the
   // copier with the SNES held in reset (full bus bandwidth, any core).
@@ -1698,7 +1698,7 @@ always @(posedge CLK2) begin
 end
 
 always @(posedge CLK2) begin
-  if(SNES_DEADr & SNES_CPU_CLKr[1]) STATE <= ST_IDLE; // interrupt+restart an ongoing MCU access when the SNES comes alive
+  if(SNES_DEADr & SNES_CPU_CLKr[1] & ~(MCU_WE_HIT | DMA_WE_HIT | CTX_WE_HIT)) STATE <= ST_IDLE;
   else
   case(STATE)
     ST_IDLE: begin
