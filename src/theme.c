@@ -508,8 +508,10 @@ void theme_font_file(void) {
   if(embedded || file_handle.fsize >= SFN_HDR_LEN + THEME_FONT_LEN) {
     /* a tile the mask leaves out is skipped (theme_stream with cap 0 seeks past it) */
     for(int t = 0; t < 256; t++) {
-      uint32_t cap = ((mask[t >> 3] >> (t & 7)) & 1) ? SFN_TILE_LEN : 0;
-      if(!theme_stream(font_addr + (uint32_t)t * SFN_TILE_LEN, SFN_TILE_LEN, cap)) break;
+      uint32_t dst = font_addr + (uint32_t)t * SFN_TILE_LEN;
+      if((mask[t >> 3] >> (t & 7)) & 1) {
+        if(!theme_font_tile(t, dst)) break;
+      } else if(!theme_stream(dst, SFN_TILE_LEN, 0)) break;
     }
   }
   file_close();

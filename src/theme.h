@@ -118,6 +118,9 @@ int theme_pick(const char *name);
  * checked against the file's (the number of regions, the file left open, or 0, closed). */
 extern const char THEME_MAGIC[8];
 int theme_open(const char *path, uint8_t *hdr, UINT n, const char *magic, uint8_t ver);
+/* Resident (themereg.c), for theme_font_file: tile `t` of the font in file_handle to `dst`, a blank
+   menu icon left as the menu's. */
+int theme_font_tile(int t, uint32_t dst);
 uint8_t theme_open_toc(const char *path, uint8_t *hdr, uint8_t *toc);
 
 /* theme_select(NULL), or with `font` set font_select(NULL): the two "Restore"

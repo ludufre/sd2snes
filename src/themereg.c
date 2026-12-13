@@ -8,6 +8,7 @@
 #include "fileops.h"
 #include "cfg.h"
 #include "theme.h"
+#include "memory.h"
 
 extern cfg_t CFG;
 
@@ -94,4 +95,14 @@ __attribute__((noinline)) uint8_t theme_open_toc(const char *path, uint8_t *hdr,
   }
   file_close();
   return 0;
+}
+
+int theme_font_tile(int t, uint32_t dst) {
+  uint8_t tile[16], any = 0;
+  UINT got;
+  if(f_read(&file_handle, tile, sizeof(tile), &got) != FR_OK || got != sizeof(tile)) return 0;
+  for(unsigned i = 0; i < sizeof(tile); i++) any |= tile[i];
+  if(any || !((t >= 4 && t <= 15) || t == 31 || (t >= 160 && t <= 176) || t >= 241))
+    sram_writeblock(tile, dst, sizeof(tile));
+  return 1;
 }
