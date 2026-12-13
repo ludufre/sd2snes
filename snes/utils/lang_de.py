@@ -193,6 +193,8 @@ TRANSLATIONS = {
     'mdesc_mm_favorites': 'Zeigt bis zu 20 Favoriten',
     'mdesc_mm_cfg': 'sd2snes konfigurieren',
     'mdesc_mm_sysinfo': 'Info zu FW, SD, SNES, CIC{127}{128}',
+    'mtext_mm_hwtest': 'Hardwaretest{127}{128}',
+    'mdesc_mm_hwtest': 'Speichertest des Moduls und SNES-Test',
     'mdesc_cfg_time': 'Datum und Uhrzeit einstellen',
     'mdesc_cfg_ask_clock': 'Fragt beim Start nach der Zeit, solange die Uhr ungestellt ist',
     'mdesc_cfg_boot_intro': 'Zeigt beim Einschalten der Konsole einen Startbildschirm mit Klang',
@@ -425,8 +427,6 @@ TRANSLATIONS = {
     #     40-column lines; text_mt_* are fragments printed after an untranslated
     #     "U501: " chip prefix and followed by the LINE NUMBER, so each must end
     #     exactly where that number goes.
-    'mtext_mm_memtest': 'Speichertest',
-    'mdesc_mm_memtest': 'Prüft die Verbindungen FPGA-RAM, dann jede Zelle (60 s). Neustart.',
     'text_mtl_prompt': 'A: Test starten  B: Zurück',
     'text_mtl_prompt2': 'Startet neu. Dauert etwa 60s.',
     'text_mtl_run': 'Teste Speicher, bitte warten{127}{128}',
@@ -446,6 +446,10 @@ TRANSLATIONS = {
     'text_mt_ctrl': 'prüfe CE# / OE# / WE#',
     'text_mt_fpgactrl': 'prüfe FPGA CE# / OE# / WE#',
     'text_px_mtl_r1slow': 'U511: langsamer Chip, Leitungen OK',
+    'mtext_px_hwt_title': 'Hardwaretest',
+    'mtext_px_hwt_mem': 'Speichertest des Moduls',
+    'mtext_px_hwt_snes': 'SNES-Test (Voultar)',
+    'mdesc_px_hwt_snes': 'Super System Analyzer von Voultar (wiki.voultar.com). Testet die Konsole selbst, ohne Im-Spiel Hook.',
 
     # --- PCM player screen (snes/pcmplay.a65) ---
     'text_pcm_title': 'PCM-Player',

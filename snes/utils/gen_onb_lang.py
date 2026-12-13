@@ -1306,7 +1306,7 @@ _MENU_LABELS = {"cfg": "mtext_mm_cfg", "mm": "text_mainmenu", "sgbmenu": "mtext_
                 "restoremusic": "mtext_browser_restoremusic", "ingame": "mtext_cfg_ingame",
                 "buscompat": "mtext_scic_buscompat", "askclock": "mtext_cfg_ask_clock",
                 "chipopts": "mtext_cfg_chip", "a26w": "mtext_a26_width",
-                "sysinfo": "mtext_mm_sysinfo", "memtest": "mtext_mm_memtest",
+                "sysinfo": "mtext_mm_sysinfo", "memtest": "mtext_px_hwt_title",
                 "trainer": "text_igm_tab_trainer", "unknown": "text_igm_tr_unknown",
                 "changed": "text_igm_tr_changed", "increased": "text_igm_tr_increased",
                 "decreased": "text_igm_tr_decreased", "savecheat": "text_igm_tr_savecheat",

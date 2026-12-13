@@ -54,6 +54,13 @@ mtg_fail:
   plp
   rtl
 
+hwt_gate:
+  jsl @fr_banks
+  bcc hwg_out
+  jmp @hwt_c5
+hwg_out:
+  rtl
+
 ; The browser calls this after every full repaint, so the cheap test comes first: only a
 ; FRESH result (MT_ST_DONE, or the core failure only the reload can report) asks for the
 ; bank.  Otherwise a repaint after a guide was open would restage $C3 for nothing.

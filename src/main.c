@@ -476,6 +476,7 @@ int main(void) {
         case SNES_CMD_LOADLAST:
         case SNES_CMD_LOADFAVORITE:
         case SNES_CMD_LOAD_AUTOBOOT:
+        case SNES_CMD_HWTEST_BOOT:
           netblk_loading(1);       /* a host sees a game coming, not the menu (netblk.h, STATE) */
           filesize = menucmd_launch_rom(cmd);
           if(!filesize) {          /* aborted: NACK sent, stay in the menu loop */

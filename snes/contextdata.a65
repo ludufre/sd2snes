@@ -232,19 +232,15 @@ menu_enttab_mm:
  .byt  0,0,0
  .byt  0,0,0
 
-; RAM connection test, next to System Information because it is the other half of
-; "what is wrong with my cartridge".  The handler lives in bank $C1 (snes/memtest.a65)
-; and that is fine: MTYPE_FUNC is dispatched through a LONG pointer, so a screen does
-; not have to fit in the nearly-full $C0 page to be reachable from here.
  .byt  MTYPE_FUNC
- .word !mtext_mm_memtest
- .byt  ^mtext_mm_memtest
- .word !show_memtest-1
- .byt  ^show_memtest-1
+ .word !mtext_mm_hwtest
+ .byt  ^mtext_mm_hwtest
+ .word !hwt_gate-1
+ .byt  ^(hwt_gate-1)
  .byt  0
  .byt  0,0,0
- .word !mdesc_mm_memtest
- .byt  ^mdesc_mm_memtest
+ .word !mdesc_mm_hwtest
+ .byt  ^mdesc_mm_hwtest
  .byt  0,0,0
  .byt  0,0,0
  .byt  0,0,0

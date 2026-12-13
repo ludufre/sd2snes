@@ -105,6 +105,11 @@ ui_call_errmsg:
   jsr show_error_msg
   rtl
 
+; the hardware test's SNES test (hwtest.a65, bank $C5) starts its program: A = the launch command
+ui_call_gh:
+  jsr game_handshake
+  rtl
+
 ; msg_popup: the one-line popup of the file manager (fmf_popup) with the text of a text_px_msg_*
 ; label X (bank $C5's pool, patches.a65 px_msg): a theme the firmware refuses, a cheat list the
 ; card did not take.  Nothing when a guide holds banks $C3-$C6 and they cannot come back.  Far,

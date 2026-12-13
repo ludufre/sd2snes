@@ -1149,6 +1149,8 @@
 #define CMD_CLR_THEME               $2d /* clear menu theme to baked default, reload menu */
 #define CMD_THEME_INFO              $53 /* before the box for a .thm: what does it bring? (src/theme.c theme_info) */
 #define CMD_BGAUDIO                 $5b /* background audio (src/bgaudio.h): MCU_PARAM+8 = BGA_OP_*; BGA_OP_SPC: +0..7 as for CMD_LOADSPC, +9..10 = the seconds played.  Wait for the $55.  Lockstep with SNES_CMD_BGAUDIO in src/snes.h */
+#define CMD_HWTEST_CHECK            $5c /* the hardware test submenu's SNES test (hwtest.a65): is /sd2snes/voultar-analyzer.sfc on the card?  Park $FF in MCU_ERR_CODE, send, wait for the $55: MENU_ERR_OK = there, MENU_ERR_SUPPLFILE = missing (MCU_ERR_MSG names it, show_error_msg), $FF still = an older firmware.  Lockstep with SNES_CMD_HWTEST_CHECK in src/snes.h */
+#define CMD_HWTEST_BOOT             $5d /* ...and its launch, through game_handshake like CMD_LOADROM, only after CMD_HWTEST_CHECK said MENU_ERR_OK.  Lockstep with SNES_CMD_HWTEST_BOOT in src/snes.h */
 #define BGA_OP_SPC                  1
 #define BGA_OP_RADIO                2
 #define CMD_RADIO                   $54 /* internet radio (src/radio.h): MCU_PARAM+0 = RADIO_OP_START / RADIO_OP_STOP; the menu has put WIFI_OP_RADIO_* in WIFI_BLK first. Lockstep with SNES_CMD_RADIO in src/snes.h */

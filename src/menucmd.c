@@ -486,6 +486,14 @@ uint32_t menucmd_launch_rom(uint8_t cmd) {
                                 current_ips_srm_source[0]
                                   ? path_leaf((const char*)current_ips_srm_source) : NULL,
                                 (const char*)file_buf, true);
+  } else if(cmd == SNES_CMD_HWTEST_BOOT) {
+    /* the hardware test submenu's SNES test: never in Recents, never patched, bare (memory.h) */
+    strcpy((char*)file_lfn, HWTEST_ROM);
+    if(f_stat((const TCHAR*)file_lfn, NULL) != FR_OK) {
+      load_abort_missing(LOADROM_WAIT_SNES, MENU_ERR_SUPPLFILE, HWTEST_ROM);
+      goto aborted;
+    }
+    load_bare = 1;
   } else {
     if(cmd == SNES_CMD_LOAD_AUTOBOOT) {
       cfg_get_autoboot_rom(file_lfn);
@@ -522,6 +530,7 @@ uint32_t menucmd_launch_rom(uint8_t cmd) {
   sdk_may_ask = cmd != SNES_CMD_LOAD_AUTOBOOT;   /* the game SDK's question: not on an autoboot */
   filesize = load_rom(file_lfn, SRAM_ROM_ADDR, LOADROM_WITH_SRAM | LOADROM_WITH_RESET | LOADROM_WAIT_SNES);
   sdk_may_ask = 0;
+  load_bare = 0;
   if(filesize) {                  /* ROM loaded and SNES reset, leave the menu loop */
     if(exp_warn_dismissed) {      /* "don't warn again" on the experimental-core box */
       exp_warn_dismissed = 0;
@@ -629,6 +638,12 @@ uint8_t menucmd_dispatch(uint8_t cmd, uint8_t *menu_reload) {
       *menu_reload = 1;
       return cmd;
     }
+    case SNES_CMD_HWTEST_CHECK:
+      if(f_stat((const TCHAR*)HWTEST_ROM, NULL) == FR_OK)
+        sram_writebyte(MENU_ERR_OK, SRAM_CMD_ADDR);
+      else
+        snes_menu_errmsg(MENU_ERR_SUPPLFILE, HWTEST_ROM);
+      return 0;
     case SNES_CMD_MSU_PROBE:
       msu_probe();
       return 0;

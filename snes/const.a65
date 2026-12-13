@@ -240,7 +240,7 @@ text_mm_last                      .byt "Recent Games", 0
 text_mm_favorites                 .byt "Favorite Games", 0
 mtext_mm_cfg                      .byt "Configuration", 0
 mtext_mm_sysinfo                  .byt "System Information", 0
-mtext_mm_memtest                  .byt "Memory test", 0
+mtext_mm_hwtest                   .byt "Hardware test", 127, 128, 0
 text_mm_language                  .byt "Language", 0
 text_lang_en                      .byt "English", 0
 text_lang_ptbr                    .byt "Portugu", 135, "s", 0
@@ -490,7 +490,7 @@ mdesc_mm_last                     .byt "Show up to 10 most recently played games
 mdesc_mm_favorites                .byt "Show up to 20 favorite games", 0
 mdesc_mm_cfg                      .byt "Configure the sd2snes", 0
 mdesc_mm_sysinfo                  .byt "Info about FW version, SD Card, SNES, CIC", 127, 128, 0
-mdesc_mm_memtest                  .byt "Checks RAM wiring and every cell (60 s). Resets the console.", 0
+mdesc_mm_hwtest                   .byt "Cartridge memory test and SNES test", 0
 mdesc_mm_language                 .byt "Set the menu/firmware language", 0
 mdesc_cfg_time                    .byt "Set the date and time", 0
 mdesc_cfg_ask_clock               .byt "Ask for the time at startup while the clock is unset", 0
@@ -726,6 +726,14 @@ text_mt_bytesel   .byt "check LB# / UB#", 0
 text_mt_ctrl      .byt "check CE# / OE# / WE#", 0
 text_mt_fpgactrl  .byt "check FPGA CE# / OE# / WE#", 0
 text_px_mtl_r1slow .byt "U511: slow chip, wiring OK", 0
+; The hardware test submenu (hwtest.a65, bank $C5: main menu > Hardware test), in bank $C5's pool
+; for the same reason.  Its title, the cartridge's memory test (snes/memtest.a65) and the SNES
+; test, which runs /sd2snes/voultar-analyzer.sfc (Super System Analyzer, by Voultar).  The memory
+; test's description is its screen's text_mtl_prompt2, in the main pool.
+mtext_px_hwt_title .byt "Hardware test", 0
+mtext_px_hwt_mem   .byt "Cartridge memory test", 0
+mtext_px_hwt_snes  .byt "SNES test (Voultar)", 0
+mdesc_px_hwt_snes  .byt "Super System Analyzer by Voultar (wiki.voultar.com). Tests the console itself, without the in-game hook.", 0
 
 ; --- PCM player screen (snes/pcmplay.a65) ------------------------------------
 ; Whole lines, 40 columns (build_const.py WIDTH_LIMITS "text_pcm_").  The window

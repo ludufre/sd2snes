@@ -192,6 +192,8 @@ TRANSLATIONS = {
     'mdesc_mm_favorites': 'Mostra fino a 20 giochi preferiti',
     'mdesc_mm_cfg': 'Configura il sd2snes',
     'mdesc_mm_sysinfo': 'Info su versione FW, scheda SD, SNES, CIC{127}{128}',
+    'mtext_mm_hwtest': 'Test hardware{127}{128}',
+    'mdesc_mm_hwtest': 'Test memoria della cartuccia e test della SNES',
     'mdesc_cfg_time': 'Imposta data e ora',
     'mdesc_cfg_ask_clock': "Chiede l'ora all'avvio finché l'orologio non è impostato",
     'mdesc_cfg_boot_intro': "Mostra una schermata iniziale, con un suono, all'accensione della console",
@@ -426,8 +428,6 @@ TRANSLATIONS = {
     #     40-column lines; text_mt_* are fragments printed after an untranslated
     #     "U501: " chip prefix and followed by the LINE NUMBER, so each must end
     #     exactly where that number goes.
-    'mtext_mm_memtest': 'Test memoria',
-    'mdesc_mm_memtest': 'Controlla i collegamenti FPGA-RAM e poi ogni cella (60 s). Riavvia la console.',
     'text_mtl_prompt': 'A: Avvia test  B: Chiudi',
     'text_mtl_prompt2': 'Riavvia la console. Dura circa 60s.',
     'text_mtl_run': 'Test della memoria, attendere{127}{128}',
@@ -447,6 +447,10 @@ TRANSLATIONS = {
     'text_mt_ctrl': 'controlla CE# / OE# / WE#',
     'text_mt_fpgactrl': 'controlla CE#/OE#/WE# FPGA',
     'text_px_mtl_r1slow': 'U511: chip lento, cablaggio OK',
+    'mtext_px_hwt_title': 'Test hardware',
+    'mtext_px_hwt_mem': 'Test memoria della cartuccia',
+    'mtext_px_hwt_snes': 'Test della SNES (Voultar)',
+    'mdesc_px_hwt_snes': 'Super System Analyzer di Voultar (wiki.voultar.com). Verifica la console stessa, senza hook in gioco.',
 
     # --- PCM player screen (snes/pcmplay.a65) ---
     'text_pcm_title': 'Lettore PCM',

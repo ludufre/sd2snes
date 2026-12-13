@@ -187,6 +187,8 @@ TRANSLATIONS = {
     'mdesc_mm_favorites': 'Toon tot 20 favoriete spellen',
     'mdesc_mm_cfg': 'Configureer de sd2snes',
     'mdesc_mm_sysinfo': 'Informatie over firmwareversie, SD-kaart, SNES, CIC{127}{128}',
+    'mtext_mm_hwtest': 'Hardwaretest{127}{128}',
+    'mdesc_mm_hwtest': 'Geheugentest van de cartridge en SNES-test',
     'mdesc_cfg_time': 'Datum en tijd instellen',
     'mdesc_cfg_ask_clock': 'Vraag bij het opstarten om de tijd zolang de klok nog niet is ingesteld',
     'mdesc_cfg_boot_intro': 'Toont een openingsscherm, met geluid, bij het inschakelen van de console',
@@ -406,8 +408,6 @@ TRANSLATIONS = {
     #     40-column lines; text_mt_* are fragments printed after an untranslated
     #     "U501: " chip prefix and followed by the LINE NUMBER, so each must end
     #     exactly where that number goes.
-    'mtext_mm_memtest': 'Geheugentest',
-    'mdesc_mm_memtest': 'Test de bedrading FPGA-RAM en daarna elke cel (60 s). Reset de console.',
     'text_mtl_prompt': 'A: Test starten  B: Sluiten',
     'text_mtl_prompt2': 'Reset de console. Duurt ca. 60s.',
     'text_mtl_run': 'Test het geheugen, wacht A.U.B.{127}{128}',
@@ -427,6 +427,10 @@ TRANSLATIONS = {
     'text_mt_ctrl': 'controleer CE# / OE# / WE#',
     'text_mt_fpgactrl': 'controleer FPGA CE# / OE# / WE#',
     'text_px_mtl_r1slow': 'U511: trage chip, bedrading OK',
+    'mtext_px_hwt_title': 'Hardwaretest',
+    'mtext_px_hwt_mem': 'Geheugentest van de cartridge',
+    'mtext_px_hwt_snes': 'SNES-test (Voultar)',
+    'mdesc_px_hwt_snes': 'Super System Analyzer van Voultar (wiki.voultar.com). Test de console zelf, zonder in-spel hook.',
 
     # --- PCM player screen (snes/pcmplay.a65) ---
     'text_pcm_title': 'PCM-speler',

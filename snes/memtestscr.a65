@@ -121,10 +121,15 @@ mt_screen:
   sta bar_yl
   sta bar_wl
 
-  lda #^mtext_mm_memtest
+  lda #^mtext_mm_hwtest
   sta window_tbank
-  ldx #!mtext_mm_memtest
+  ldx #!mtext_mm_hwtest
   stx window_taddr
+  jsr c4_bank_ok
+  bcc mt_s_title
+  jsl @hwt_mt_title
+mt_s_title:
+  .as : .xl
   lda @sysinfo_win_x
   sta window_x
   stz print_x+1

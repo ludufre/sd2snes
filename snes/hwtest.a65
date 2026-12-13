@@ -1,0 +1,212 @@
+; ======================================================================
+;  hwtest.a65 -- Main menu > Hardware test (bank $C5).
+;
+;  A submenu of two rows: the cartridge's memory test (snes/memtest.a65, as it always was) and
+;  the SNES test, which starts /sd2snes/voultar-analyzer.sfc (Super System Analyzer, by Voultar:
+;  wiki.voultar.com) as a game load of its own (src/menucmd.c, SNES_CMD_HWTEST_BOOT).
+.link page $c5
+#include "memmap.i65"
+; memmap.i65 re-asserts '.link page $c0' on include; re-declare $c5 AFTER it.
+.link page $c5
+
+#define HWT_LEN     51          /* 4 + 2 x MENU_ENTRY_SIZE + 1: hwt_tab's size in data.a65 */
+
+; hwt_c5: from hwt_gate.  Any DBR in, DP = the frame of the show_menu whose row was picked; rtl.
+hwt_c5:
+  php
+  phb
+  phd
+  sep #$20 : .as
+  rep #$10 : .xl
+  ldx $08
+  lda $0a
+  pha
+  jsl @fmf_env
+  .as : .xl
+  pla
+  cmp #$7e
+  bne hwc_menu
+  cpx #!hwt_tab
+  bne hwc_menu
+  jsr hwt_snes
+  bra hwc_out
+hwc_menu:
+  .as : .xl
+  jsr hwt_menu
+hwc_out:
+  .as : .xl
+  pld
+  plb
+  plp
+  rtl
+
+hwt_menu:
+  .as : .xl
+  jsr hwt_tab_build
+  lda menu_top
+  pha
+  lda window_x
+  inc
+  inc
+  sta window_x
+  inc window_y
+  phb
+  ldx #!hwt_tab
+  jsl @ui_call_show_menu
+  plb
+  jsl @fmf_env
+  .as : .xl
+  pla
+  sta menu_top
+  rts
+
+; hwt_tab_build: hwt_tpl to hwt_tab, then each of its string pointers (hwt_offs) resolved in the
+; menu language.
+hwt_tab_build:
+  .as : .xl
+  rep #$20 : .al
+  lda #HWT_LEN-1
+  ldx #!hwt_tpl
+  ldy #!hwt_tab
+  mvn $7e, $c5
+  sep #$20 : .as
+  ldx #$0000
+hwb_fix:
+  .as : .xl
+  lda @hwt_offs, x
+  beq hwb_done
+  phx
+  rep #$20 : .al
+  and #$00ff
+  tay
+  lda !hwt_tab, y
+  tax
+  sep #$20 : .as
+  phy
+  jsr px_str
+  ply
+  rep #$20 : .al
+  lda print_src
+  sta !hwt_tab, y
+  sep #$20 : .as
+  lda print_bank
+  sta !hwt_tab+2, y
+  plx
+  inx
+  bra hwb_fix
+hwb_done:
+  .as : .xl
+  rts
+
+; hwt_snes: the SNES test row.  .as/.xl, DB $7E, DP 0.
+hwt_snes:
+  .as : .xl
+  jsl @ui_call_coversync
+  sep #$20 : .as
+  rep #$10 : .xl
+  lda #$ff
+  sta @MCU_ERR_CODE
+  lda #$00
+  sta @SNES_CMD
+  lda #CMD_HWTEST_CHECK
+  sta @MCU_CMD
+  ldy #$0004
+  ldx #$0000
+hws_wait:
+  .as : .xl
+  lda @SNES_CMD
+  cmp #$55
+  beq hws_ack
+  dex
+  bne hws_wait
+  dey
+  bne hws_wait
+hws_ack:
+  .as : .xl
+  lda #$00                  ; #$00, never #$55: the firmware would run a $55 as a command
+  sta @MCU_CMD
+  lda @MCU_ERR_CODE
+  beq hws_go
+  cmp #MENU_ERR_SUPPLFILE
+  php
+  lda #$04
+  sta @SFX_MAILBOX
+  plp
+  bne hws_out
+  lda window_x
+  pha
+  lda window_y
+  pha
+  lda window_w
+  pha
+  lda window_h
+  pha
+  jsl @ui_call_errmsg
+  .as : .xl
+  pla
+  sta window_h
+  pla
+  sta window_w
+  pla
+  sta window_y
+  pla
+  sta window_x
+hws_out:
+  .as : .xl
+  rts
+hws_go:
+  .as : .xl
+  lda #CMD_HWTEST_BOOT
+  jsl @ui_call_gh           ; boots; back here only when the load was refused (its popup shown)
+  jsl @fmf_env
+  .as : .xl
+  jsl @ui_call_listrepaint
+  rts
+
+; hwt_mt_title (memtestscr.a65 show_memtest_c3, after c4_bank_ok): the memory test's window title
+; is its row's text.
+hwt_mt_title:
+  .as : .xl
+  ldx #!mtext_px_hwt_mem
+  jsr px_str
+  lda print_bank
+  sta window_tbank
+  ldx print_src
+  stx window_taddr
+  rtl
+
+hwt_offs:
+  .byt 1, 5, 28, 38, 0
+
+hwt_tpl:
+ .byt  1              ; listsel_step=1
+ .word !mtext_px_hwt_title
+ .byt  ^mtext_px_hwt_title
+
+ .byt  MTYPE_FUNC
+ .word !mtext_px_hwt_mem
+ .byt  ^mtext_px_hwt_mem
+ .word !show_memtest-1
+ .byt  ^(show_memtest-1)
+ .byt  0
+ .byt  0,0,0
+ .word !text_mtl_prompt2
+ .byt  ^text_mtl_prompt2
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+
+ .byt  MTYPE_FUNC
+ .word !mtext_px_hwt_snes
+ .byt  ^mtext_px_hwt_snes
+ .word !hwt_gate-1
+ .byt  ^(hwt_gate-1)
+ .byt  0
+ .byt  0,0,0
+ .word !mdesc_px_hwt_snes
+ .byt  ^mdesc_px_hwt_snes
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+
+ .byt  0

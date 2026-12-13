@@ -1404,6 +1404,7 @@ static int load_confirm_experimental(void) {
    the ROM.  The file through f_gets / f_write (sdkgate.h). */
 #define SDK_CONSENT_TMP "/sd2snes/sdk/consent.tmp"
 uint8_t sdk_may_ask;                  /* menucmd_launch_rom: a load from the menu's lists */
+uint8_t load_bare;                    /* menucmd_launch_rom: SNES_CMD_HWTEST_BOOT (memory.h) */
 static uint8_t sdk_store;             /* 'Y' / 'N' for sdk_consent_commit, 0 = nothing */
 static uint8_t sdk_others;            /* the other games' lines in the file */
 static uint8_t sdk_id[8];             /* the game's app_id */
@@ -1566,6 +1567,7 @@ uint32_t load_rom(uint8_t* filename, uint32_t base_addr, uint8_t flags) {
     if(!c.is_menu) gameopt_apply(game_sidecar_src(filename));
     /* Link Play (netblk.h, LPARM): a host armed the mode for this load; over the game's values */
     linkplay_load(c.is_menu);
+    if(load_bare && !c.is_menu) LOAD_BARE_CFG(&CFG);
   }
 
   if(!load_open(&c)) return 0;
