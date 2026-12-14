@@ -1763,6 +1763,9 @@ text_px_rhdn            .byt "romhacking.net", 0
 text_px_rhp             .byt "Romhack Plaza", 0
 text_px_smwc            .byt "SMW Central", 0
 text_px_min             .byt "min", 0
+text_c7_pxkeys          .byt " A:Details  Y:Search  L/R:Filter  B:Back ", 0
+text_c7_pxprompt        .byt "Words of the patch's name:", 0
+text_c7_pxnone          .byt "No patch has these words", 0
 ; ---- Popups through ui.a65 msg_popup / patches.a65 px_msg (this pool, bank $C5: $C0-$C3 have no room),
 ;      48 columns at most: a picked theme the firmware refuses (theme.c theme_pick: themeask.a65, filesel.a65
 ;      select_theme) -- 2 for a file that reads as an official firmware's .skin -- and a cheat list whose

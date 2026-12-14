@@ -1,0 +1,242 @@
+.link page $c7
+#include "memmap.i65"
+.link page $c7
+
+#define PF_W        PX_VARS+104
+#define PF_W2       PX_VARS+106
+#define PF_FIELD    WIFI_BLK+WQ_REQ_PX_Q
+
+pf_str:
+  .as : .xl
+  jsr c7_str
+  rtl
+
+pf_init:
+  .as : .xl
+  lda #$00
+  sta @PXM_Q
+  sta @PXM_QOLD
+  rtl
+
+pf_req:
+  .as : .xl
+  ldx #$0000
+pfr_l:
+  .as : .xl
+  lda @PXM_Q, x
+  beq pfr_e
+  sta @PF_FIELD, x
+  inx
+  cpx #WQ_PX_Q_LEN-1
+  bcc pfr_l
+pfr_e:
+  .as : .xl
+  rtl
+
+pf_keep:
+  .as : .xl
+  ldx #WQ_PX_Q_LEN-1
+pfkp_l:
+  .as : .xl
+  lda @PXM_Q, x
+  sta @PXM_QOLD, x
+  dex
+  bpl pfkp_l
+  rts
+pf_back:
+  .as : .xl
+  ldx #WQ_PX_Q_LEN-1
+pfbk_l:
+  .as : .xl
+  lda @PXM_QOLD, x
+  sta @PXM_Q, x
+  dex
+  bpl pfbk_l
+  rtl
+
+pf_clear:
+  .as : .xl
+  lda @PXM_Q
+  bne pfc_y
+  clc
+  rtl
+pfc_y:
+  .as : .xl
+  jsr pf_keep
+  lda #$00
+  sta @PXM_Q
+  sec
+  rtl
+
+pf_kbd:
+  .as : .xl
+  ldx #WQ_PX_Q_LEN-1
+pfk_c:
+  .as : .xl
+  lda @PXM_Q, x
+  sta @PF_FIELD, x
+  dex
+  bpl pfk_c
+  lda #$00
+  sta @PF_FIELD+WQ_PX_Q_LEN-1
+  ldx #!text_c7_pxprompt
+  jsr c7_str
+  rep #$20 : .al
+  lda print_src
+  sta !FMX_PRE
+  sep #$20 : .as
+  lda print_bank
+  sta !FMX_PRE+2
+  lda #WQ_PX_Q_LEN-1
+  ldx #!PF_FIELD
+  jsl @wf_kbd_far
+  .as : .xl
+  bcs pfk_typed
+  rtl
+pfk_typed:
+  .as : .xl
+  jsr pf_trim
+  ldx #$0000
+pfk_cmp:
+  .as : .xl
+  lda @PF_FIELD, x
+  cmp @PXM_Q, x
+  bne pfk_new
+  cmp #$00
+  beq pfk_same
+  inx
+  cpx #WQ_PX_Q_LEN
+  bcc pfk_cmp
+pfk_same:
+  .as : .xl
+  clc
+  rtl
+pfk_new:
+  .as : .xl
+  jsr pf_keep
+  ldx #WQ_PX_Q_LEN-1
+pfk_cp:
+  .as : .xl
+  lda @PF_FIELD, x
+  sta @PXM_Q, x
+  dex
+  bpl pfk_cp
+  sec
+  rtl
+
+pf_trim:
+  .as : .xl
+  ldx #$0000
+pftr_s:
+  .as : .xl
+  lda @PF_FIELD, x
+  cmp #$20
+  bne pftr_f
+  inx
+  bra pftr_s
+pftr_f:
+  .as : .xl
+  ldy #$0000
+pftr_c:
+  .as : .xl
+  lda @PF_FIELD, x
+  phx
+  tyx
+  sta @PF_FIELD, x
+  plx
+  cmp #$00
+  beq pftr_t
+  inx
+  iny
+  bra pftr_c
+pftr_t:
+  .as : .xl
+  tyx
+pftr_b:
+  .as : .xl
+  cpx #$0000
+  beq pftr_e
+  dex
+  lda @PF_FIELD, x
+  cmp #$20
+  bne pftr_e
+  lda #$00
+  sta @PF_FIELD, x
+  bra pftr_b
+pftr_e:
+  .as : .xl
+  rts
+
+pf_title:
+  .as : .xl
+  lda @PXM_Q
+  bne pft_q
+  rtl
+pft_q:
+  .as : .xl
+  ldx #$0000
+pft_ql:
+  .as : .xl
+  lda @PXM_Q, x
+  beq pft_qe
+  inx
+  bra pft_ql
+pft_qe:
+  .as : .xl
+  stx !PF_W
+  rep #$20 : .al
+  lda #43
+  sec
+  sbc !PF_W
+  sta !PF_W2
+  sep #$20 : .as
+  ldx #$0000
+pft_nl:
+  .as : .xl
+  lda @PXM_TITLE, x
+  beq pft_ne
+  inx
+  bra pft_nl
+pft_ne:
+  .as : .xl
+  cpx !PF_W2
+  bcc pft_app
+  beq pft_app
+  ldx !PF_W2
+  dex
+  dex
+  lda #$7f
+  sta @PXM_TITLE, x
+  inx
+  lda #$80
+  sta @PXM_TITLE, x
+  inx
+pft_app:
+  .as : .xl
+  lda #$20
+  sta @PXM_TITLE, x
+  inx
+  lda #$22
+  sta @PXM_TITLE, x
+  inx
+  ldy #$0000
+pft_cl:
+  .as : .xl
+  phx
+  tyx
+  lda @PXM_Q, x
+  plx
+  cmp #$00
+  beq pft_ce
+  sta @PXM_TITLE, x
+  inx
+  iny
+  bra pft_cl
+pft_ce:
+  .as : .xl
+  lda #$22
+  sta @PXM_TITLE, x
+  inx
+  lda #$00
+  sta @PXM_TITLE, x
+  rtl

@@ -514,6 +514,7 @@ def main():
     # a side bank whose pool is another file's: tag -> (the pool's bank, its file's suffix, the
     # label and the text of the magic that file starts with)
     SIDE_POOL = {"c4": ("$c6", "_c6", "c6_bank_magic", "LNK6")}
+    SIDE_CJK_OWN = {"c7"}
     side = {tag: {"neutral": [], "tabledefs": [], "plaindefs": [], "pool": {}, "pool_order": []}
             for tag, *_ in SIDE}
 
@@ -772,7 +773,7 @@ def main():
                 side[tag]["plaindefs"].append((label, en))
             else:
                 side[tag]["tabledefs"].append(
-                    (label, [intern_ext(col_code[c], args) if col_code[c] in ext
+                    (label, [intern_ext(col_code[c], args) if col_code[c] in ext and tag not in SIDE_CJK_OWN
                              else "!" + intern_side(tag, args)
                              for c, args in enumerate(strings)]))
             continue
@@ -896,7 +897,7 @@ def main():
                 f"; ==== {comment} ====",
                 f"{tag}tab_nlang .byt {nlang}",
                 f"{tag}pool_bank .byt " + ", ".join(
-                    "$7f" if col_code[c] in ext else f"^{tag}pool_lo" for c in range(nlang)),
+                    "$7f" if col_code[c] in ext and tag not in SIDE_CJK_OWN else f"^{tag}pool_lo" for c in range(nlang)),
                 f"{tag}tab_lo"]
         for label, labels in sd["tabledefs"]:
             sout.append(f"{label} " + " : ".join(f".word {c}" for c in labels[:nlang]))

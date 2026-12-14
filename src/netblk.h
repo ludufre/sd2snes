@@ -1437,7 +1437,19 @@
                          (WQ_REQ_PX_LANG) WQ_LANG_MARK | the menu's language, as STATUS; +12
                          (WQ_REQ_PX_CAPS) the sources the menu shows besides Romhack Plaza and
                          romhacking.net: WQ_PX_CAP_SMWC = SMW Central (a menu from before the field
-                         sends 0, and the host leaves those entries out of its list).  Before an
+                         sends 0, and the host leaves those entries out of its list);
+                         WQ_PX_CAP_FIND = the menu searches and names entries short (to a host
+                         that says LR_HC2_PXFIND in LROOM's LR_HCAPS2): +100 (WQ_REQ_PX_Q) is the
+                         search, printable ASCII, NUL-terminated within WQ_PX_Q_LEN ("" = the
+                         whole list), and every record's PXR_TITLE is the entry's title for a list
+                         of this one game (the cloud's "short": no game's name in front, a
+                         translation by its language and version) while PXR_VER keeps the
+                         version.  With a search the list holds only the entries the cloud finds
+                         for it (a cloud that does not search: the ones whose title holds each
+                         word), PXL_FLAGS / WQ_A_PX_FLAGS say WQ_PXF_L_FIND, and N = 0 is an
+                         OK too (nothing found).  The host's copy (FETCH = 0) is of one search.
+                         Without the bit +100 is not read and the titles are the sites' own.
+                         Before an
                          OK the host writes the list as the PATCHLIST block (below) with this seq;
                          the answer then has +54 WQ_A_PX_N (u16, entries in the block), +56
                          WQ_A_PX_GEN (the block's), +57 WQ_A_PX_FLAGS (WQ_PXF_L_*), +58 WQ_A_PX_TOTAL
@@ -3069,6 +3081,9 @@ _Static_assert(WQ_REQ_LPG_FETCH + 1 <= WQ_REQ_PASS, "the games' request sits bel
 #define WQ_REQ_PX_LANG      11        /* LIST: WQ_LANG_MARK | the menu's language */
 #define WQ_REQ_PX_CAPS      12        /* LIST: WQ_PX_CAP_*, the sources the menu shows besides RHP and RHDN */
 #define WQ_PX_CAP_SMWC      0x01      /* WQ_REQ_PX_CAPS: SMW Central entries (WQ_PX_SRC_SMWC) */
+#define WQ_PX_CAP_FIND      0x02      /* WQ_REQ_PX_CAPS: WQ_REQ_PX_Q is a search, PXR_TITLE the short title (LR_HC2_PXFIND) */
+#define WQ_REQ_PX_Q         100       /* LIST with WQ_PX_CAP_FIND: char[WQ_PX_Q_LEN], printable ASCII, NUL-terminated */
+#define WQ_PX_Q_LEN         33        /* 32 characters and the NUL */
 #define WQ_REQ_PX_SRC       2         /* PIC, GET: WQ_PX_SRC_*; GET with 0 = cancel */
 #define WQ_REQ_PX_ID        3         /* PIC, GET: u32 */
 #define WQ_REQ_PX_N         7         /* PIC: the picture */
@@ -3124,6 +3139,7 @@ _Static_assert(WQ_REQ_LPG_FETCH + 1 <= WQ_REQ_PASS, "the games' request sits bel
 #define WQ_PX_PH_DONE       5
 #define WQ_PXF_L_PARTIAL    0x01      /* the cloud had more entries than WQ_PX_MAX */
 #define WQ_PXF_L_PAIRED     0x02      /* the host is paired with an account */
+#define WQ_PXF_L_FIND       0x04      /* the list is a search's (WQ_PX_CAP_FIND with a WQ_REQ_PX_Q) */
 #define WQ_PXF_R_PAIR       0x01      /* PXR_FLAGS: only a paired Link can install it now (a Romhack Plaza entry not cached) */
 #define WQ_PXF_R_LANG       0x02      /* a translation into the menu's language */
 #define WQ_PX_SRC_RHP       1
@@ -3184,6 +3200,8 @@ _Static_assert(WQ_REQ_PX_LANG < WQ_REQ_PASS && WQ_REQ_PX_CAPS < WQ_REQ_PASS && W
                && WQ_REQ_PX_CAPS > WQ_REQ_PX_LANG && WQ_REQ_PX_CRC + WQ_PX_CRC_LEN <= WQ_REQ_PX_FETCH
                && WQ_REQ_PX_PCRC + WQ_PX_CRC_LEN <= WQ_REQ_PX_GLANG,
                "the patch requests sit below the password field, which the menu wipes");
+_Static_assert(WQ_REQ_PX_Q >= WQ_REQ_PASS + 64 && WQ_REQ_PX_Q + WQ_PX_Q_LEN <= WQ_REQ + WQ_REQ_LEN,
+               "the search sits past the password field, in the request");
 _Static_assert(WQ_A_PX_NAME + WQ_PX_NAME_LEN <= WQ_A_PX_RETRY && WQ_A_PX_PAIRHELPS < WQ_A_VER,
                "the patch answers end before the version text");
 _Static_assert(PXR_SUM + PXR_SUM_LEN == PX_REC && PXR_AUTH + PXR_AUTH_LEN == PXR_SUM
@@ -3342,6 +3360,7 @@ _Static_assert(CVL_RECS + (long)CV_MAX * CVR_SIZEOF <= CLOUDVER_SIZE, "CLOUDVER 
 #define LR_HC2_MATCH        0x08      /* ... finding players (ops 45, 46, WQ_RM_RF_PUBLIC, WQ_GBL_MODE_RSEARCH, LR_S_*, WQ_LPGF_COUNTS) */
 #define LR_HC2_LEDBRIGHT    0x02      /* ... it answers WIFI_OP_LED_BRIGHT and keeps LR_LEDLVL */
 #define LR_HC2_SEATS        0x04      /* ... it keeps lobbies of 3 to 5 players (LR_N*, WQ_GBL_MODE_RSTART) */
+#define LR_HC2_PXFIND       0x10      /* ... its WIFI_OP_PATCH_LIST takes WQ_PX_CAP_FIND (a search, short titles) */
 #define LR_NSEATS           88        /* host: the lobby's seats (3..5); 0 = a room of two, or none */
 #define LR_NSEATED          89        /* host: the places taken, bit k = place k */
 #define LR_NPRES            90        /* host: the session's players as the master fixed them; 0 before the start */

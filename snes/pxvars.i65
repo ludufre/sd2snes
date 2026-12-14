@@ -1,0 +1,58 @@
+/* the state (PX_VARS, memmap.i65: WRAM, which the details screen's setup_gfx zeroes and px_dt_off
+   copies back) */
+#define PX_SEQ      PX_VARS+0   /* the PATCH_LIST request's seq */
+#define PX_N        PX_VARS+1   /* records in PATCHLIST (255 at the most) */
+#define PX_TAB      PX_VARS+2   /* the filter: 0 all, 1 translations, 2 hacks */
+#define PX_CNT      PX_VARS+3   /* rows of the filter */
+#define PX_SEL      PX_VARS+4   /* the row under the bar */
+#define PX_TOP      PX_VARS+5   /* the first row on the screen */
+#define PX_REC      PX_VARS+6   /* the record under the bar */
+#define PX_T        PX_VARS+7   /* scratch */
+#define PX_TO       PX_VARS+8   /* word: frames left */
+#define PX_NA       PX_VARS+10  /* records of each filter */
+#define PX_NT       PX_VARS+11
+#define PX_NH       PX_VARS+12
+#define PX_OUT      PX_VARS+13  /* how the row ends: 0 back, 1 play the game, 2 read the folder again */
+#define PX_PBAK     PX_VARS+14  /* 8 B: MCU_PARAM as the context menu had it (the game) */
+#define PX_CRC      PX_VARS+22  /* 8 B: GI_CRC's digits */
+#define PX_PIC      PX_VARS+30  /* the picture shown */
+#define PX_GSEQ     PX_VARS+31  /* the PATCH_GET / PATCH_PIC request's seq */
+#define PX_PH       PX_VARS+32  /* the phase the install window shows (0 = none yet) */
+#define PX_PCT      PX_VARS+33  /* ... its percentage */
+#define PX_TICK     PX_VARS+34  /* ... the answer's tick */
+#define PX_CXL      PX_VARS+35  /* 1 = a cancel was sent */
+#define PX_SAVE     PX_VARS+36  /* 14 B: lk_keep / lk_back of the row's handler */
+#define PX_W        PX_VARS+50  /* word scratch */
+#define PX_W2       PX_VARS+52  /* word scratch */
+#define PX_COL      PX_VARS+54  /* px_print's column, row and palette */
+#define PX_ROW      PX_VARS+55
+#define PX_PAL      PX_VARS+56
+#define PX_I        PX_VARS+57
+#define PX_K        PX_VARS+58
+#define PX_LEN      PX_VARS+59
+#define PX_NUM      PX_VARS+60  /* 4 B: a number being written */
+#define PX_STRT     PX_VARS+64  /* word: px_str's scratch */
+#define PX_L        PX_VARS+66
+#define PX_GREY     PX_VARS+67  /* the row being drawn needs pairing */
+#define PX_POPN     PX_VARS+68  /* px_pop: its lines */
+#define PX_PL       PX_VARS+69  /* 9 B: their texts (word, bank) */
+#define PX_STALE    PX_VARS+78  /* word: frames since the install's last answer */
+#define PX_MODE     PX_VARS+80  /* the sizes' unit: 0 KB, 1 MB */
+#define PX_REASON   PX_VARS+81
+#define PX_IMG      PX_VARS+82  /* pictures of the entry shown */
+#define PX_SK       PX_VARS+83  /* px_wrap: the last blank's column ($ff none) */
+#define PX_ST       PX_VARS+84  /* word: px_wrap's start */
+#define PX_PSTAT    PX_VARS+86  /* the details' picture: 0 asked, 1 up, 2 none */
+#define PX_DLEN     PX_VARS+87
+#define PX_FIND     PX_VARS+88
+#define PX_CSEQ     PX_VARS+89  /* the install's cancel: its seq (PX_CXL = 1) */
+#define PX_WR       PX_VARS+90  /* the install: 1 = an answer showed WRITE or CHECK (B no longer cancels) */
+#define PX_SHOWN    PX_VARS+91  /* the details: 1 = a picture is up (its sprites) */
+#define PX_OPAL     PX_VARS+96  /* word: the .cov's palettes in PATCHPIC (bank $EC) */
+#define PX_OPLEN    PX_VARS+98  /* word: their bytes */
+#define PX_OBM      PX_VARS+100 /* word: its BLOCKMAP */
+#define PX_OTIL     PX_VARS+102 /* word: its tiles */
+#define PXD_PX      7           /* the picture's place: text columns 7..30, rows 11..20 (96 x 80 px): a row */
+#define PXD_PY      11          /*   under the title's border, a column off the window's left border */
+#define PXO_X       PXD_PX*4    /* the sprites: the picture's place in OBJ pixels (a text column = 4) */
+#define PXO_Y       PXD_PY*8-16 /* (a text row = 8 lines, the menu's text 15 lines up the screen, OBJ Y + 1) */

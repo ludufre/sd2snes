@@ -72,60 +72,7 @@
                                    install of a moment before may hold the cloud ~22 s more) */
 #define PX_PICMAX   2700        /* frames PATCH_PIC may take: 45 s (the Link's ~20 s a step, and that same wait) */
 
-/* the state (PX_VARS, memmap.i65: WRAM, which the details screen's setup_gfx zeroes and px_dt_off
-   copies back) */
-#define PX_SEQ      PX_VARS+0   /* the PATCH_LIST request's seq */
-#define PX_N        PX_VARS+1   /* records in PATCHLIST (255 at the most) */
-#define PX_TAB      PX_VARS+2   /* the filter: 0 all, 1 translations, 2 hacks */
-#define PX_CNT      PX_VARS+3   /* rows of the filter */
-#define PX_SEL      PX_VARS+4   /* the row under the bar */
-#define PX_TOP      PX_VARS+5   /* the first row on the screen */
-#define PX_REC      PX_VARS+6   /* the record under the bar */
-#define PX_T        PX_VARS+7   /* scratch */
-#define PX_TO       PX_VARS+8   /* word: frames left */
-#define PX_NA       PX_VARS+10  /* records of each filter */
-#define PX_NT       PX_VARS+11
-#define PX_NH       PX_VARS+12
-#define PX_OUT      PX_VARS+13  /* how the row ends: 0 back, 1 play the game, 2 read the folder again */
-#define PX_PBAK     PX_VARS+14  /* 8 B: MCU_PARAM as the context menu had it (the game) */
-#define PX_CRC      PX_VARS+22  /* 8 B: GI_CRC's digits */
-#define PX_PIC      PX_VARS+30  /* the picture shown */
-#define PX_GSEQ     PX_VARS+31  /* the PATCH_GET / PATCH_PIC request's seq */
-#define PX_PH       PX_VARS+32  /* the phase the install window shows (0 = none yet) */
-#define PX_PCT      PX_VARS+33  /* ... its percentage */
-#define PX_TICK     PX_VARS+34  /* ... the answer's tick */
-#define PX_CXL      PX_VARS+35  /* 1 = a cancel was sent */
-#define PX_SAVE     PX_VARS+36  /* 14 B: lk_keep / lk_back of the row's handler */
-#define PX_W        PX_VARS+50  /* word scratch */
-#define PX_W2       PX_VARS+52  /* word scratch */
-#define PX_COL      PX_VARS+54  /* px_print's column, row and palette */
-#define PX_ROW      PX_VARS+55
-#define PX_PAL      PX_VARS+56
-#define PX_I        PX_VARS+57
-#define PX_K        PX_VARS+58
-#define PX_LEN      PX_VARS+59
-#define PX_NUM      PX_VARS+60  /* 4 B: a number being written */
-#define PX_STRT     PX_VARS+64  /* word: px_str's scratch */
-#define PX_L        PX_VARS+66
-#define PX_GREY     PX_VARS+67  /* the row being drawn needs pairing */
-#define PX_POPN     PX_VARS+68  /* px_pop: its lines */
-#define PX_PL       PX_VARS+69  /* 9 B: their texts (word, bank) */
-#define PX_STALE    PX_VARS+78  /* word: frames since the install's last answer */
-#define PX_MODE     PX_VARS+80  /* the sizes' unit: 0 KB, 1 MB */
-#define PX_REASON   PX_VARS+81
-#define PX_IMG      PX_VARS+82  /* pictures of the entry shown */
-#define PX_SK       PX_VARS+83  /* px_wrap: the last blank's column ($ff none) */
-#define PX_ST       PX_VARS+84  /* word: px_wrap's start */
-#define PX_PSTAT    PX_VARS+86  /* the details' picture: 0 asked, 1 up, 2 none */
-#define PX_DLEN     PX_VARS+87
-/* PX_VARS+88: free */
-#define PX_CSEQ     PX_VARS+89  /* the install's cancel: its seq (PX_CXL = 1) */
-#define PX_WR       PX_VARS+90  /* the install: 1 = an answer showed WRITE or CHECK (B no longer cancels) */
-#define PX_SHOWN    PX_VARS+91  /* the details: 1 = a picture is up (its sprites) */
-#define PX_OPAL     PX_VARS+96  /* word: the .cov's palettes in PATCHPIC (bank $EC) */
-#define PX_OPLEN    PX_VARS+98  /* word: their bytes */
-#define PX_OBM      PX_VARS+100 /* word: its BLOCKMAP */
-#define PX_OTIL     PX_VARS+102 /* word: its tiles */
+#include "pxvars.i65"
 
 ; ======================================================================
 ;  px_str: the string label X (this bank) in the menu language -> print_src / print_bank.  A label in
@@ -421,8 +368,18 @@ pho_p:
   dex
   bpl pho_p
   stz !PX_OUT
+  stz !PX_FIND
+  lda @LROOM+LR_HCAPS2
+  and #LR_HC2_PXFIND
+  beq pho_nf
+  inc !PX_FIND
+pho_nf:
+  .as : .xl
+  jsl @pf_init
+  .as : .xl
   jsr px_game
   bcc pho_back
+  lda #$01
   jsr px_fetch
   bcc pho_back
   jsr px_list
@@ -991,8 +948,10 @@ px_keys:
   .as : .xl
   pha
   jsr px_str
-  stz !PX_PAL
   pla
+px_keysr:
+  .as : .xl
+  stz !PX_PAL
   jsr px_centre_b
   jsl @hint_keys
   jsl @fmf_env
@@ -1524,11 +1483,13 @@ pgm_d:
   rts
 
 ; ======================================================================
-;  px_fetch: PATCH_LIST for PX_CRC, under the wait box.  Carry SET = PATCHLIST holds PX_N records
-;  (one or more) for this request; CLEAR = a popup said why (or that there is none), or B.
+;  px_fetch: PATCH_LIST for PX_CRC (A = WQ_REQ_PX_FETCH; with PX_FIND the search PXM_Q), under the
+;  wait box.  Carry SET = PATCHLIST holds PX_N records (one or more; none for a search that found
+;  nothing) for this request; CLEAR = a popup said why (or that there is none), or B.
 ; ======================================================================
 px_fetch:
   .as : .xl
+  pha
   jsr px_wipe
   ldx #$0007
 pft_c:
@@ -1537,12 +1498,19 @@ pft_c:
   sta @WIFI_BLK+WQ_REQ_PX_CRC, x
   dex
   bpl pft_c
-  lda #$01                  ; the cloud first
+  pla
   sta @WIFI_BLK+WQ_REQ_PX_FETCH
   lda cur_lang
   ora #WQ_LANG_MARK
   sta @WIFI_BLK+WQ_REQ_PX_LANG
-  lda #WQ_PX_CAP_SMWC       ; the sources this menu shows besides RHP and RHDN
+  lda !PX_FIND
+  beq pft_cs
+  jsl @pf_req
+  .as : .xl
+  lda #WQ_PX_CAP_FIND
+pft_cs:
+  .as : .xl
+  ora #WQ_PX_CAP_SMWC       ; the sources this menu shows besides RHP and RHDN
   sta @WIFI_BLK+WQ_REQ_PX_CAPS
   ldx #!text_ra_asking      ; "Asking the Link..."
   jsl @px4_str
@@ -1585,6 +1553,13 @@ pft_ok:
   bne pft_255
   lda @WIFI_BLK+WQ_ANS+WQ_A_PX_N
   bne pft_some
+  lda @PXM_Q
+  beq pft_none
+  stz !PX_N
+  sec
+  rts
+pft_none:
+  .as : .xl
   ldx #!text_px_empty       ; none: said so, with no error blip (nothing failed)
   jsr px_poplbl
   clc
@@ -1806,6 +1781,8 @@ px_list:
   stz !PX_TAB
   jsr px_filter
   jsr px_title
+  jsl @pf_title
+  .as : .xl
   ldx #!PXM_TITLE
   stx print_src
   lda #^PXM_TITLE
@@ -1830,8 +1807,17 @@ pli_loop:
   bne pli_r
   lda pad_a
   bne pli_a
+  lda pad_y
+  bne pli_y
   lda pad_b
   beq pli_loop
+  lda !PX_FIND
+  beq pli_bk
+  jsl @pf_clear
+  .as : .xl
+  bcs pli_new
+pli_bk:
+  .as : .xl
   lda #$03                  ; back blip
   sta @SFX_MAILBOX
 pli_out:
@@ -1840,6 +1826,28 @@ pli_out:
   jsr px_wclose
   lda #PXG_LIST
   jmp px_wclose
+pli_y:
+  .as : .xl
+  lda !PX_FIND
+  beq pli_loop
+  jsl @pf_kbd
+  .as : .xl
+  bcc pli_loop
+pli_new:
+  .as : .xl
+  lda #$00
+  jsr px_fetch
+  bcs pli_go
+  jsl @pf_back
+  .as : .xl
+  lda #$00
+  jsr px_fetch
+  bcs pli_go
+  jmp pli_out
+pli_go:
+  .as : .xl
+  jsr pli_out
+  jmp px_list
 pli_up:
   .as : .xl
   lda !PX_SEL
@@ -1934,9 +1942,21 @@ px_lall:
   jsr px_ltabs
   jsr px_lrows
   jsr px_lsb
+  lda !PX_FIND
+  beq pla_k
+  ldx #!text_c7_pxkeys
+  jsl @pf_str
+  .as : .xl
+  lda #PXL_KEYROW
+  jsr px_keysr
+  bra pla_kd
+pla_k:
+  .as : .xl
   lda #PXL_KEYROW
   ldx #!text_px_keys
   jsr px_keys
+pla_kd:
+  .as : .xl
   lda #PXG_LIST
   jsr px_geom
   jsr px_lbar
@@ -2089,8 +2109,15 @@ plw_h:
 plw_c:
   .as : .xl
   sta !PX_PAL
-  ldx #$0003                ; the title: 28 columns
+  ldx #$0003                ; the title: 28 columns (41, the short one, with PX_FIND)
   ldy #PXR_TITLE
+  lda !PX_FIND
+  beq plw_t28
+  lda #41
+  jsr px_lrece
+  bra plw_src
+plw_t28:
+  .as : .xl
   lda #28
   jsr px_lrece
   ldy #PXR_VER              ; the version, its end on byte 42
@@ -2107,6 +2134,8 @@ plw_c:
   ldy #PXR_VER
   lda #11
   jsr px_lrec
+plw_src:
+  .as : .xl
   ldy #PXR_SRC              ; the source, bytes 45..48
   lda [longptr], y
   ldx #$0000                ; romhacking.net (and a source this menu does not know)
@@ -2285,6 +2314,17 @@ px_ldesc:
   lda !PX_CNT
   bne pld_rec
   jsr px_lfill
+  lda !PX_N
+  bne pld_flt
+  ldx #!text_c7_pxnone
+  jsl @pf_str
+  .as : .xl
+  ldx #$0000
+  lda #PXD_W
+  jsr px_lstr
+  bra pld_p0
+pld_flt:
+  .as : .xl
   ldy #$0000
   ldx #!text_px_none
   lda #PXD_W
@@ -2491,8 +2531,6 @@ pwr_e:
 ;  A installs (the sprites go first: the install's windows draw over this one; after a failure or a
 ;  cancel the picture comes back), B goes back to the list.  PX_OUT set = the install is over.
 ; ======================================================================
-#define PXD_PX      7           /* the picture's place: text columns 7..30, rows 11..20 (96 x 80 px): a row */
-#define PXD_PY      11          /*   under the title's border, a column off the window's left border */
 #define PXD_LX      33          /* the fields: labels from column 33, values from 44 (15 columns) */
 #define PXD_VX      44
 #define PXD_LW      10
@@ -2503,8 +2541,6 @@ pwr_e:
 #define PXD_SW      52
 #define PXD_PAIR    25
 #define PXD_KEYS    26          /* the window's bottom border */
-#define PXO_X       PXD_PX*4    /* the sprites: the picture's place in OBJ pixels (a text column = 4) */
-#define PXO_Y       PXD_PY*8-16 /* (a text row = 8 lines, the menu's text 15 lines up the screen, OBJ Y + 1) */
 px_detail:
   .as : .xl
   lda !PX_REC
@@ -2587,14 +2623,14 @@ pdt_b:
   .as : .xl
   lda #$03
   sta @SFX_MAILBOX
-  jsr px_obj_off
+  jsl @px_obj_off
   lda #PXG_DET
   jmp px_wclose
 pdt_a:
   .as : .xl
   lda #$02
   sta @SFX_MAILBOX
-  jsr px_obj_off            ; the install's windows go over this one
+  jsl @px_obj_off           ; the install's windows go over this one
   jsr px_get
   lda !PX_OUT
   bne pdt_out
@@ -2602,7 +2638,7 @@ pdt_a:
   jsr px_geom
   lda !PX_SHOWN
   beq pdt_ag
-  jsr px_obj_up
+  jsl @px_obj_up
 pdt_ag:
   .as : .xl
   jmp pdt_loop
@@ -2939,7 +2975,7 @@ pdq_up:
   lda #$01
   sta !PX_PSTAT
   sta !PX_SHOWN
-  jsr px_obj_up
+  jsl @px_obj_up
   jmp px_dt_line
 pdq_out:
   .as : .xl
@@ -3779,252 +3815,3 @@ pdn_line:
   ldx #$0000
   lda #44
   jmp px_pline
-
-; ---- the details' picture: OBJ sprites, as the browser's cover art (cover.a65) ----
-; px_obj_up: the .cov in PATCHPIC up: its OAM built here (PXM_OAM), then two VBlanks (cover_blank_begin /
-; end: NMI off, VBlank, forced blank; each upload within the VBlank's budget, as cover_show splits its
-; own): the sprites hidden, the palettes to CGRAM 128.., the first half of the tiles to VRAM $2000 (the
-; CJK glyphs lent there moved out first); then the second half and the OAM that shows them.
-; px_obj_off: the sprites hidden (one VBlank), $2000 lent to the CJK glyphs again; the browser's cover
-; comes back by itself (cover_last_sel, as when the context menu opened).
-px_obj_up:
-  .as : .xl
-  rep #$20 : .al            ; where the .cov's parts are: palettes, BLOCKMAP, tiles
-  lda #!PATCHPIC+PXP_FILE+12
-  sta !PX_OPAL
-  lda @PATCHPIC+PXP_FILE+6
-  and #$00ff
-  asl
-  asl
-  asl
-  asl
-  asl
-  sta !PX_OPLEN             ; n_palettes x 32
-  clc
-  adc !PX_OPAL
-  sta !PX_OBM
-  clc
-  adc #WQ_PX_COV_W*WQ_PX_COV_H
-  sta !PX_OTIL
-  sep #$20 : .as
-  jsr px_obj_oam
-  jsl @cjk_evict_b_live     ; CJK glyphs lent the sprites' VRAM move out, screen on
-  jsl @fmf_env
-  .as : .xl
-  phb
-  lda #$00
-  pha
-  plb
-  jsl @ui_call_cbb
-  jsr pob_hide
-  lda #$80                  ; the palettes: CGRAM 128
-  sta $2121
-  jsr pob_dma_pal
-  jsl @cjk_evict_b
-  lda #$80
-  sta $2115
-  ldx #$2000
-  stx $2116
-  lda #$00                  ; the tiles' first half
-  jsr pob_dma_til
-  jsl @ui_call_cbe
-  jsl @ui_call_cbb
-  ldx #$2000+WQ_PX_COV_H*256
-  stx $2116
-  lda #$01                  ; the second half
-  jsr pob_dma_til
-  lda #COVER_OBSEL
-  sta $2101
-  stz $2102
-  stz $2103
-  lda #$00                  ; the OAM: the picture's sprites, then their size bits (16x16)
-  sta $4370
-  lda #$04
-  sta $4371
-  ldx #!PXM_OAM
-  stx $4372
-  lda #^PXM_OAM
-  sta $4374
-  ldx #256
-  stx $4375
-  lda #$80
-  sta $420b
-  ldx #$0100
-  stx $2102
-  lda #$08
-  sta $4370
-  ldx #!oamlarge
-  stx $4372
-  lda #^oamlarge
-  sta $4374
-  ldx #16
-  stx $4375
-  lda #$80
-  sta $420b
-  jsl @ui_call_cbe
-  plb
-  jsl @fmf_env
-  .as : .xl
-  rts
-px_obj_off:
-  .as : .xl
-  lda !PX_SHOWN
-  beq poo_o
-  phb
-  lda #$00
-  pha
-  plb
-  jsl @ui_call_cbb
-  jsr pob_hide
-  jsl @ui_call_cbe
-  jsl @cjk_allow_b          ; $2000 lends itself to CJK glyphs again (cover_menu_off does the same)
-  plb
-  jsl @fmf_env
-  .as : .xl
-  rep #$20 : .al
-  lda #$ffff                ; the browser's cover loads again when it shows
-  sta cover_last_sel
-  sep #$20 : .as
-poo_o:
-  .as : .xl
-  rts
-; pob_hide (DB 0, blank): every sprite of the low table off the screen (Y = $f0), as cover_hide
-pob_hide:
-  .as : .xl
-  stz $2102
-  stz $2103
-  lda #$08
-  sta $4370
-  lda #$04
-  sta $4371
-  ldx #!oamhide
-  stx $4372
-  lda #^oamhide
-  sta $4374
-  ldx #256
-  stx $4375
-  lda #$80
-  sta $420b
-  rts
-; pob_dma_pal (DB 0, blank): PX_OPLEN bytes of palettes from PATCHPIC to CGRAM ($2121 set)
-pob_dma_pal:
-  .as : .xl
-  stz $4370
-  lda #$22
-  sta $4371
-  rep #$20 : .al
-  lda @PX_OPAL
-  sta $4372
-  lda @PX_OPLEN
-  sta $4375
-  sep #$20 : .as
-  lda #^PATCHPIC
-  sta $4374
-  lda #$80
-  sta $420b
-  rts
-; pob_dma_til (DB 0, blank): half A (0 the first, 1 the second) of the tiles (WQ_PX_COV_H x 512 B) to VRAM
-pob_dma_til:
-  .as : .xl
-  pha
-  lda #$01
-  sta $4370
-  lda #$18
-  sta $4371
-  rep #$20 : .al
-  lda @PX_OTIL
-  sta $4372
-  sep #$20 : .as
-  pla
-  beq pdt_h0
-  rep #$20 : .al
-  lda @PX_OTIL
-  clc
-  adc #WQ_PX_COV_H*512
-  sta $4372
-  sep #$20 : .as
-pdt_h0:
-  .as : .xl
-  ldx #WQ_PX_COV_H*512
-  stx $4375
-  lda #^PATCHPIC
-  sta $4374
-  lda #$80
-  sta $420b
-  rts
-; px_obj_oam: PXM_OAM = the low table: the WQ_PX_COV_W x WQ_PX_COV_H grid of 16x16 sprites from
-; PXO_X / PXO_Y, tile = 32 x row + 2 x column (the 16-wide name grid), attribute = priority 3 | the
-; BLOCKMAP's palette x 2 (cover_build_oam's); the other slots off the screen
-px_obj_oam:
-  .as : .xl
-  rep #$20 : .al
-  lda !PX_OBM
-  sta longptr
-  sep #$20 : .as
-  lda #^PATCHPIC
-  sta longptr+2
-  ldx #$0000
-  ldy #$0000
-  stz !PX_K                 ; the row
-poa_r:
-  .as : .xl
-  stz !PX_L                 ; the column
-poa_c:
-  .as : .xl
-  lda !PX_L
-  asl
-  asl
-  asl
-  asl
-  clc
-  adc #PXO_X
-  sta @PXM_OAM, x
-  inx
-  lda !PX_K
-  asl
-  asl
-  asl
-  asl
-  clc
-  adc #PXO_Y
-  sta @PXM_OAM, x
-  inx
-  lda !PX_K
-  asl
-  asl
-  asl
-  asl
-  asl
-  sta !PX_T
-  lda !PX_L
-  asl
-  clc
-  adc !PX_T
-  sta @PXM_OAM, x
-  inx
-  lda [longptr], y
-  and #$07
-  asl
-  ora #COVER_OBJ_ATTR
-  sta @PXM_OAM, x
-  inx
-  iny
-  inc !PX_L
-  lda !PX_L
-  cmp #WQ_PX_COV_W
-  bcc poa_c
-  inc !PX_K
-  lda !PX_K
-  cmp #WQ_PX_COV_H
-  bcc poa_r
-poa_h:
-  .as : .xl
-  cpx #256
-  bcs poa_o
-  lda #$f0
-  sta @PXM_OAM, x
-  inx
-  bra poa_h
-poa_o:
-  .as : .xl
-  rts

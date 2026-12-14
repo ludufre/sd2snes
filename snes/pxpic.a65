@@ -1,0 +1,253 @@
+.link page $c7
+#include "memmap.i65"
+.link page $c7
+#include "pxvars.i65"
+
+; ---- the details' picture: OBJ sprites, as the browser's cover art (cover.a65) ----
+; px_obj_up: the .cov in PATCHPIC up: its OAM built here (PXM_OAM), then two VBlanks (cover_blank_begin /
+; end: NMI off, VBlank, forced blank; each upload within the VBlank's budget, as cover_show splits its
+; own): the sprites hidden, the palettes to CGRAM 128.., the first half of the tiles to VRAM $2000 (the
+; CJK glyphs lent there moved out first); then the second half and the OAM that shows them.
+; px_obj_off: the sprites hidden (one VBlank), $2000 lent to the CJK glyphs again; the browser's cover
+; comes back by itself (cover_last_sel, as when the context menu opened).
+px_obj_up:
+  .as : .xl
+  rep #$20 : .al            ; where the .cov's parts are: palettes, BLOCKMAP, tiles
+  lda #!PATCHPIC+PXP_FILE+12
+  sta !PX_OPAL
+  lda @PATCHPIC+PXP_FILE+6
+  and #$00ff
+  asl
+  asl
+  asl
+  asl
+  asl
+  sta !PX_OPLEN
+  clc
+  adc !PX_OPAL
+  sta !PX_OBM
+  clc
+  adc #WQ_PX_COV_W*WQ_PX_COV_H
+  sta !PX_OTIL
+  sep #$20 : .as
+  jsr px_obj_oam
+  jsl @cjk_evict_b_live     ; CJK glyphs lent the sprites' VRAM move out, screen on
+  jsl @fmf_env
+  .as : .xl
+  phb
+  lda #$00
+  pha
+  plb
+  jsl @ui_call_cbb
+  jsr pob_hide
+  lda #$80
+  sta $2121
+  jsr pob_dma_pal
+  jsl @cjk_evict_b
+  lda #$80
+  sta $2115
+  ldx #$2000
+  stx $2116
+  lda #$00
+  jsr pob_dma_til
+  jsl @ui_call_cbe
+  jsl @ui_call_cbb
+  ldx #$2000+WQ_PX_COV_H*256
+  stx $2116
+  lda #$01
+  jsr pob_dma_til
+  lda #COVER_OBSEL
+  sta $2101
+  stz $2102
+  stz $2103
+  lda #$00                  ; the OAM: the picture's sprites, then their size bits (16x16)
+  sta $4370
+  lda #$04
+  sta $4371
+  ldx #!PXM_OAM
+  stx $4372
+  lda #^PXM_OAM
+  sta $4374
+  ldx #256
+  stx $4375
+  lda #$80
+  sta $420b
+  ldx #$0100
+  stx $2102
+  lda #$08
+  sta $4370
+  ldx #!oamlarge
+  stx $4372
+  lda #^oamlarge
+  sta $4374
+  ldx #16
+  stx $4375
+  lda #$80
+  sta $420b
+  jsl @ui_call_cbe
+  plb
+  jsl @fmf_env
+  .as : .xl
+  rtl
+px_obj_off:
+  .as : .xl
+  lda !PX_SHOWN
+  beq poo_o
+  phb
+  lda #$00
+  pha
+  plb
+  jsl @ui_call_cbb
+  jsr pob_hide
+  jsl @ui_call_cbe
+  jsl @cjk_allow_b          ; $2000 lends itself to CJK glyphs again (cover_menu_off does the same)
+  plb
+  jsl @fmf_env
+  .as : .xl
+  rep #$20 : .al
+  lda #$ffff                ; the browser's cover loads again when it shows
+  sta cover_last_sel
+  sep #$20 : .as
+poo_o:
+  .as : .xl
+  rtl
+; pob_hide (DB 0, blank): every sprite of the low table off the screen (Y = $f0), as cover_hide
+pob_hide:
+  .as : .xl
+  stz $2102
+  stz $2103
+  lda #$08
+  sta $4370
+  lda #$04
+  sta $4371
+  ldx #!oamhide
+  stx $4372
+  lda #^oamhide
+  sta $4374
+  ldx #256
+  stx $4375
+  lda #$80
+  sta $420b
+  rts
+; pob_dma_pal (DB 0, blank): PX_OPLEN bytes of palettes from PATCHPIC to CGRAM ($2121 set)
+pob_dma_pal:
+  .as : .xl
+  stz $4370
+  lda #$22
+  sta $4371
+  rep #$20 : .al
+  lda @PX_OPAL
+  sta $4372
+  lda @PX_OPLEN
+  sta $4375
+  sep #$20 : .as
+  lda #^PATCHPIC
+  sta $4374
+  lda #$80
+  sta $420b
+  rts
+; pob_dma_til (DB 0, blank): half A (0 the first, 1 the second) of the tiles (WQ_PX_COV_H x 512 B) to VRAM
+pob_dma_til:
+  .as : .xl
+  pha
+  lda #$01
+  sta $4370
+  lda #$18
+  sta $4371
+  rep #$20 : .al
+  lda @PX_OTIL
+  sta $4372
+  sep #$20 : .as
+  pla
+  beq pdt_h0
+  rep #$20 : .al
+  lda @PX_OTIL
+  clc
+  adc #WQ_PX_COV_H*512
+  sta $4372
+  sep #$20 : .as
+pdt_h0:
+  .as : .xl
+  ldx #WQ_PX_COV_H*512
+  stx $4375
+  lda #^PATCHPIC
+  sta $4374
+  lda #$80
+  sta $420b
+  rts
+; px_obj_oam: PXM_OAM = the low table: the WQ_PX_COV_W x WQ_PX_COV_H grid of 16x16 sprites from
+; PXO_X / PXO_Y, tile = 32 x row + 2 x column (the 16-wide name grid), attribute = priority 3 | the
+; BLOCKMAP's palette x 2 (cover_build_oam's); the other slots off the screen
+px_obj_oam:
+  .as : .xl
+  rep #$20 : .al
+  lda !PX_OBM
+  sta longptr
+  sep #$20 : .as
+  lda #^PATCHPIC
+  sta longptr+2
+  ldx #$0000
+  ldy #$0000
+  stz !PX_K
+poa_r:
+  .as : .xl
+  stz !PX_L
+poa_c:
+  .as : .xl
+  lda !PX_L
+  asl
+  asl
+  asl
+  asl
+  clc
+  adc #PXO_X
+  sta @PXM_OAM, x
+  inx
+  lda !PX_K
+  asl
+  asl
+  asl
+  asl
+  clc
+  adc #PXO_Y
+  sta @PXM_OAM, x
+  inx
+  lda !PX_K
+  asl
+  asl
+  asl
+  asl
+  asl
+  sta !PX_T
+  lda !PX_L
+  asl
+  clc
+  adc !PX_T
+  sta @PXM_OAM, x
+  inx
+  lda [longptr], y
+  and #$07
+  asl
+  ora #COVER_OBJ_ATTR
+  sta @PXM_OAM, x
+  inx
+  iny
+  inc !PX_L
+  lda !PX_L
+  cmp #WQ_PX_COV_W
+  bcc poa_c
+  inc !PX_K
+  lda !PX_K
+  cmp #WQ_PX_COV_H
+  bcc poa_r
+poa_h:
+  .as : .xl
+  cpx #256
+  bcs poa_o
+  lda #$f0
+  sta @PXM_OAM, x
+  inx
+  bra poa_h
+poa_o:
+  .as : .xl
+  rts
