@@ -12,6 +12,7 @@
 #include "patch.h"
 #include "netblk.h"
 #include "cloudidx.h"
+#include "savestate.h"
 
 extern cfg_t CFG;
 
@@ -98,6 +99,7 @@ static __attribute__((noinline)) void saves_cloud(const char *src) {
 
 void saves_command(const char *src, uint8_t op, uint8_t kind, uint8_t slot, uint8_t dst) {
   uint8_t res = op == SAVES_OP_INFO ? SAVES_RES_OK : saves_do(src, op, kind, slot, dst);
+  ssthumb_stage(src);
   saves_stage(src, 1, res);
   saves_lp(src);
   saves_cloud(src);

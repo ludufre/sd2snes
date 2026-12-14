@@ -116,6 +116,7 @@ _Static_assert(offsetof(cfg_t, bsx_auto_translate) == 0x268, "cfg_t.bsx_auto_tra
 _Static_assert(offsetof(cfg_t, launch_iris) == 0x269, "cfg_t.launch_iris must stay at CFG_ADDR+$269");
 _Static_assert(offsetof(cfg_t, cc_time_seconds) == 0x26a, "cfg_t.cc_time_seconds must stay at CFG_ADDR+$26A");
 _Static_assert(offsetof(cfg_t, console_turbo) == 0x26b, "cfg_t.console_turbo must stay at CFG_ADDR+$26B");
+_Static_assert(offsetof(cfg_t, enable_ss_thumbs) == 0x26c, "cfg_t.enable_ss_thumbs must stay at CFG_ADDR+$26C");
 /* The whole struct is blitted to the BSRAM: its end must stay below the next region. */
 _Static_assert(SRAM_MENU_CFG_ADDR + sizeof(cfg_t) <= SRAM_CHEAT_FLAGS_ADDR,
                "cfg_t runs into SRAM_CHEAT_FLAGS_ADDR (memmap.h)");
@@ -190,6 +191,7 @@ void cfg_defaults(cfg_t *c) {
   c->bsx_auto_translate = 1;      /* the BS-X BIOS in the menu's language, when the card has the patch */
   c->launch_iris = 1;             /* the iris over the menu when a game starts */
   c->console_turbo = 1;
+  c->enable_ss_thumbs = 1;
 }
 
 cfg_t CFG;
@@ -312,7 +314,8 @@ const cfg_item_t cfg_items[] = {
   CFGI(CFG_BSX_AUTO_TRANSLATE,          bsx_auto_translate,         CK_BOOL,    0),
   CFGI(CFG_LAUNCH_IRIS,                 launch_iris,                CK_BOOL,    0),
   CFGI(CFG_CC_TIME_SECONDS,             cc_time_seconds,            CK_MAX,     59),
-  CFGI(CFG_CONSOLE_TURBO,               console_turbo,              CK_BOOL,    0)
+  CFGI(CFG_CONSOLE_TURBO,               console_turbo,              CK_BOOL,    0),
+  CFGI(CFG_ENABLE_SS_THUMBS,            enable_ss_thumbs,           CK_BOOL,    0)
 };
 #undef CFGI
 

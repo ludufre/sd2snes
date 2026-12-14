@@ -990,6 +990,8 @@ TRANSLATIONS = {
     'mdesc_c7_as_rom': 'Jaquette, description et codes, ou le manuel et le clip, depuis le cloud',
     'mdesc_c7_as_dir': 'Jaquette, description et codes de tous les jeux ici et dans les sous-dossiers',
     'text_c7_as_title': 'Télécharger du cloud',
+    'mtext_c7_ss_thumbs': 'Miniatures',
+    'mdesc_c7_ss_thumbs': 'Une image du jeu pour chaque emplacement de savestate, dans le menu en jeu et sur l\'écran Saves. La sauvegarde est un peu plus lente',
     'mtext_c7_as_basic': 'Jaquette, description et codes',
     'mdesc_c7_as_basic': 'Quelques Ko par jeu : rapide',
     'mtext_c7_as_manual': 'Manuel',

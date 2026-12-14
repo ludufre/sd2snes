@@ -237,6 +237,7 @@ saves_screen:
   sta listsel_sel
   jsr sv_bar
   jsr sv_loop
+  jsl @svt_hide
   lda #$ff                                   ; the bar goes with the list: the info screen is
   sta bar_xl                                 ;   rebuilt after this with the NMI on, and the
   sta bar_yl                                 ;   bar showed over it for a few frames
@@ -368,6 +369,7 @@ sv_bar:
   clc
   adc listsel_sel
   sta bar_yl
+  jsl @svt_update
   rts
 
 ; sv_draw: every line of the window.  Rows print their text from SV_LBL; the headers and

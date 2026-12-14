@@ -34,6 +34,8 @@ igmenu_header:
 	jmp igmenu_main                ; $C80008 in-bank jump past the shared routines to igmenu_main
 	                               ;  (3 bytes; PBR is $C8 after the $C0 `jsl $c80008`). snescom
 	                               ;  has no `jml`; a near jmp is right since both are in bank $C8.
+	.byt "STR1"
+	jmp ss_thumb_render
 
 #include "cheatlist.i65"           ; shared cheat-list layout defines + render/input routines
                                    ; (OWN copy in $C8; SEPARATE link -> no symbol collision)
@@ -78,12 +80,10 @@ igmenu_header:
 #define sst_scr_slot    $F48170    ; transient: slot 1..4 being drawn/recoloured (locates the row)
 #define sst_scr_coff    $F48172    ; transient: generic 2nd arg (i18n token index / SAVEINFO offset)
 #define sst_scr_entry   $F48174    ; transient: generic 3rd arg (end column / guide count)
-#define sst_idx         $F48176    ; FREE. Was the string-index scratch the old `*5` row
-                                   ; arithmetic needed; the power-of-two stride indexes
-                                   ; with shifts alone, so nothing writes here anymore.
-                                   ; (all within the reserved $F48160-7F gap, ends $F48177)
+#define sst_lcol        $F48176
+#define sst_tpend       $F4817E
 
-; --- tab bar i18n scratch (same reserved gap, AFTER sst_idx; transient, only live during
+; --- tab bar i18n scratch (same reserved gap, AFTER sst_lcol; transient, only live during
 ;     igmenu_draw_tabbar, which never overlaps STATES/HELP -- the bar redraws BEFORE the
 ;     destination tab's enter runs, and enter re-derives its own lang). Words. ---
 #define igm_tab_lang    $F48178    ; CFG.language clamped 0..IGM_LANG_COUNT-1
@@ -231,6 +231,8 @@ igmenu_header:
                                    ;   and a GREEN label marks the committed slot (see ig_bar_sync)
 #define SST_LABEL_COL   24         ; "SLOT" word column
 #define SST_STATUS_COL  36         ; occupied/empty status column
+#define SST_THUMB_LCOL  12
+#define SST_STATUS_OFS  12
 
 ; SAVES i18n string indices -- lockstep with SAVES_LABELS order in gen_igmenu_lang.py.
 #define IGM_SV_TITLE    0
@@ -590,6 +592,7 @@ igm_pad2_id:
 	lda #$00 : sta @ovl_dma_pending
 ig_no_dma:
 	jsr tr_row_dma                          ; TRAINER: the value row staged by the last keypress
+	jsr sst_thumb_tick
 	; --- reposition the selection BAR for the CURRENT state, still inside the vblank window:
 	;     the ch5 HDMA re-reads its table pointer at V=0, so rewriting the two count bytes and
 	;     the window regs here is atomic from the PPU's point of view. Unconditional (the
@@ -1522,6 +1525,7 @@ se_slot_ok:
 	lda #IGM_ST_TITLE : ldx #SST_HDR_ROW
 	jsr sst_draw_centered
 	lda #$2000 : sta @ovl_pal
+	jsr sst_thumb_cols
 	; --- 4 slot rows (slot 1..4) ---
 	lda #$0001 : sta @sst_scr_slot
 se_row_loop:
@@ -1545,8 +1549,9 @@ sst_draw_slot_row:
 	; selection BAR (ig_bar_sync) marks the CURSOR, which frees colour to mean "committed
 	; slot": the green label recolour at the tail of this routine.
 	; "SLOT" label; sst_copy returns Y = end column
+	lda @sst_lcol
+	tay
 	lda #IGM_ST_SLOT
-	ldy #SST_LABEL_COL
 	jsr sst_copy
 	; digit right after the label (a space, then '0'+slot)
 	iny
@@ -1581,9 +1586,14 @@ sd_status_empty:
 	lda #$2400 : sta @ig_rc_pal                ; EMPTY -> dim (palette 1 grey)
 	lda #IGM_ST_EMPTY
 sd_status_copy:
-	ldy #SST_STATUS_COL
+	pha
+	lda @sst_lcol
+	clc
+	adc #SST_STATUS_OFS
+	sta @ig_rc_col
+	tay
+	pla
 	jsr sst_copy                               ; Y = end column of the status token
-	lda #SST_STATUS_COL : sta @ig_rc_col        ; Slice 2: capture the token span for recolor
 	tya : sta @ig_rc_end
 	; flush to absolute row = SST_SLOT_ROW0 + (slot-1)*SST_SLOT_STEP
 	lda @sst_scr_slot : dec
@@ -1599,8 +1609,8 @@ sd_status_copy:
 	lda @sst_scr_slot
 	cmp @sst_active
 	bne sd_no_hl
-	lda #SST_LABEL_COL : sta @ig_rc_col
-	lda #(SST_LABEL_COL+10) : sta @ig_rc_end    ; +10, not +8: the digit sits at 24+len+1 and the
+	lda @sst_lcol : sta @ig_rc_col
+	clc : adc #$000a : sta @ig_rc_end           ; +10, not +8: the digit sits at 24+len+1 and the
 	                                            ;   i18n cap allows 8-char labels (gen_igmenu_lang
 	                                            ;   STATES_LABEL_MAX) -> digit up to col 33
 	lda #$2800 : sta @ig_rc_pal
@@ -1703,6 +1713,7 @@ si_active:
 	cmp #$0002
 	bcc si_no_up                               ; cursor <= 1 -> top
 	jsr sst_cursor_up                          ; variable only -- the BAR follows it next frame
+	jsr sst_thumb_moved
 si_no_up:
 	lda @ovl_edge : bit #$0400                 ; Down
 	beq si_no_dn
@@ -1710,6 +1721,7 @@ si_no_up:
 	cmp #$0004
 	bcs si_no_dn                               ; cursor >= 4 -> bottom
 	jsr sst_cursor_down
+	jsr sst_thumb_moved
 si_no_dn:
 	lda @ovl_edge : bit #$0080                 ; A -> confirm
 	beq si_no_a
@@ -1749,17 +1761,21 @@ sst_label_recolor:
 	lda @active_tab : and #$00ff
 	cmp #$0002
 	beq slr_saves
-	lda #IGM_ST_SLOT : ldy #SST_LABEL_COL : jsr sst_copy    ; "SLOT" (States i18n) at col 24
+	lda @sst_lcol : sta @ig_rc_col : tay
+	lda #IGM_ST_SLOT : jsr sst_copy                         ; "SLOT" (States i18n) at col 24
 	bra slr_digit
 slr_saves:
-	lda #IGM_SV_SLOT : ldy #SST_LABEL_COL : jsr svs_copy    ; "SLOT" (Saves i18n)
+	.al : .xl
+	lda #SST_LABEL_COL : sta @ig_rc_col : tay
+	lda #IGM_SV_SLOT : jsr svs_copy                         ; "SLOT" (Saves i18n)
 slr_digit:
+	.al : .xl
 	iny
 	sep #$20 : .as
 	lda @sst_scr_slot : clc : adc #$30 : sta OVL_RB, y      ; '0' + slot digit
 	rep #$30 : .al : .xl
-	lda #SST_LABEL_COL : sta @ig_rc_col
-	lda #(SST_LABEL_COL+10) : sta @ig_rc_end    ; +10, not +8: the digit sits at 24+len+1 and the
+	lda @ig_rc_col
+	clc : adc #$000a : sta @ig_rc_end           ; +10, not +8: the digit sits at 24+len+1 and the
 	                                            ;   i18n cap allows 8-char labels (gen_igmenu_lang
 	                                            ;   STATES_LABEL_MAX) -> digit up to col 33
 	lda @sst_scr_slot : dec
@@ -3620,6 +3636,7 @@ igb_t_states:
 	jmp igb_place                                ; slots off -> just a message, no cursor
 igb_s_row:
 	jsr igb_slot_row
+	jsr sst_thumb_bar
 	jmp igb_place
 
 igb_t_saves:
@@ -4139,6 +4156,7 @@ iot_hi:
 	sta @$002104                                   ; tile = active tab index -> that tab's icon
 	lda #$30 : sta @$002104                         ; attr: pal0 (bright cyan), priority 3
 iot_done:
+	jsr sst_thumb_show
 	plp
 	rts
 
@@ -4152,6 +4170,7 @@ iot_done:
 #include "ighelp.i65"              ; HELP screen (SELECT at the bar) + the pad-combo renderer
 #include "igopt.i65"               ; GAME OPTIONS screen (Y at the bar): the per-game options
 #include "igra.i65"                ; ACHIEVEMENTS screen (X at the bar): the Link's RetroAchievements list
+#include "ssthumb.i65"
 
 ; ======================================================================
 ;  Data (bank $C8; never executed).

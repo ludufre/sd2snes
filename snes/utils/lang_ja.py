@@ -973,6 +973,8 @@ TRANSLATIONS = {
     'mdesc_c7_as_rom': 'カバー、説明、チート、または説明書とクリップをクラウドから',
     'mdesc_c7_as_dir': 'ここと下のフォルダの全ゲームのカバー、説明、チート',
     'text_c7_as_title': 'クラウドから入手',
+    'mtext_c7_ss_thumbs': 'サムネイル',
+    'mdesc_c7_ss_thumbs': '各スロットのゲーム画面を表示します。セーブに少し時間がかかります',
     'mtext_c7_as_basic': 'カバー、説明、チート',
     'mdesc_c7_as_basic': '1本あたり数KB:すぐ終わります',
     'mtext_c7_as_manual': '説明書',

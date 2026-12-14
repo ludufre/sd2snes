@@ -196,12 +196,13 @@
 #define SRAM_OVL_TIMING_BYTES        (16)
 #define SRAM_NUM_CHEATS              (0xFF0700L)
 #define SS_SCENE_GATE_ADDR           (0xFF0702L) /* 1 byte armed on EVERY game load (savestate.c, before the core gate, so it is never stale) = "this game needs the overlay probe gated on scene liveness". Keyed by core+checksum; today only Super Mario RPG (US) on the SA-1 core. When 1, the probe in snes/savestate.a65 additionally requires the FPGA's scene_fresh bit at $F90720 (cheat.v: the S-CPU wrote the pad to SA-1 IRAM $3010/$3011 or polled $4218/$4219 in the last ~49-73ms) before it opens the overlay -- the NMI hook also fires during scene transitions where the frame loop is parked mid-RPC, and opening there hangs the game on resume (proven in hardware on Mk.II). Takes the first byte of the $FF0702..$FF0707 gap (NUM_CHEATS is a short at $FF0700-01; CHEAT_WIN_BASE follows at $FF0708); $FF0704..$FF0707 now hold the in-game menu combo pair, so the gap is FULL. Lockstep with SS_SCENE_GATE in snes/memmap.i65. */
-#define SS_OVL_APUFIX_GATE_ADDR      (0xFF0703L) /* 1 byte armed on EVERY game load (savestate.c) = "re-run this game's savestate_fixes.yml code when the in-game overlay CLOSES". Keyed by header checksum only, like the yml itself; today only Star Ocean (13B8). The fix blobs re-sync a WRAM shadow of the APU handshake with the live $214x port, but until now they only ran on savestate save/load (audio_fix in snes/savestate.a65). Star Ocean spins on that shadow with an UNBOUNDED loop inside its V-IRQ handler (LDA $2140 : CMP $2140 : BNE : EOR $4A : BPL, three sites reached from $C0:0221), so any drift across an overlay open/close deadlocks the handler on resume -- the picture stays exactly as the overlay restored it and the game never repopulates OAM (its sprites vanish), which is the reported field-scene freeze. Running the blob once more on close makes the spin pass. Opt-in per game on purpose: a blob is free-form code (some entries write immediates, one writes $2140 itself), so firing it on every overlay close for the whole library would be a far wider behaviour change. MERGE HAZARD: the v2.16 branch uses 0xFF0703 as the savestate-thumbnail validity mask -- whichever side merges second must move one of the two. Lockstep with SS_OVL_APUFIX_GATE in snes/memmap.i65. */
+#define SS_OVL_APUFIX_GATE_ADDR      (0xFF0703L) /* 1 byte armed on EVERY game load (savestate.c) = "re-run this game's savestate_fixes.yml code when the in-game overlay CLOSES". Keyed by header checksum only, like the yml itself; today only Star Ocean (13B8). The fix blobs re-sync a WRAM shadow of the APU handshake with the live $214x port, but until now they only ran on savestate save/load (audio_fix in snes/savestate.a65). Star Ocean spins on that shadow with an UNBOUNDED loop inside its V-IRQ handler (LDA $2140 : CMP $2140 : BNE : EOR $4A : BPL, three sites reached from $C0:0221), so any drift across an overlay open/close deadlocks the handler on resume -- the picture stays exactly as the overlay restored it and the game never repopulates OAM (its sprites vanish), which is the reported field-scene freeze. Running the blob once more on close makes the spin pass. Opt-in per game on purpose: a blob is free-form code (some entries write immediates, one writes $2140 itself), so firing it on every overlay close for the whole library would be a far wider behaviour change. Lockstep with SS_OVL_APUFIX_GATE in snes/memmap.i65. */
 #define SRAM_MENU_COMBO_ADDR         (0xFF0704L) /* 2 bytes armed on every game load (cheat.c) = the pad combo that opens the in-game menu (CFG.ingame_buttons_menu, default $4230). ss_init patches it into the two probe operands; the mid-frame IRQ pre-check reads this address directly, since it can run before ss_init does. Never 0 (cfg_load rejects it): a zero mask matches every entry and kills the anti-freeze fast exit. Lockstep with MENU_COMBO in snes/memmap.i65. */
 #define SRAM_MENU_COMBO_INV_ADDR     (0xFF0706L) /* 2 bytes = ~SRAM_MENU_COMBO_ADDR. Stale-publication check: a new m3nu.bin can run against an old MCU that never writes here, and this region survives resets, so a nonzero word alone proves nothing. ss_init requires (combo ^ inv) == $FFFF and uses $4230 otherwise. Fills the $FF0704..$FF0707 gap -- $FF0718..$FF071F are NOT free (the OBC1/S-DD1/CX4 gates, CHEAT_MASTER, SS_STAGED_SLOT, PATCH_HDR_SEL, LOAD_NACK and the export result, defined further down): the next allocation goes after SRAM_ONB_START_ADDR, at $FF07EA or above. Lockstep with MENU_COMBO_INV in snes/memmap.i65. */
 #define SRAM_CHEAT_WIN_BASE_ADDR     (0xFF0708L) /* in-game cheat overlay: absolute base index of the 64-name window RESIDENT in SRAM_CHEAT_NAMES_ADDR ($FF8000). The MCU is the sole writer (base 0 at game load, the requested base on each CMD_CHEAT_NAMES_WINDOW); the overlay reads it to map an absolute cheat index to its window slot ((idx - base)*CHEAT_NAME_LEN). In the $FF0702..$FF070F gap (SS_SCENE_GATE takes $FF0702, SS_OVL_APUFIX_GATE $FF0703, the in-game menu combo pair $FF0704..$FF0707 -- that gap is now full). Lockstep with CHEAT_WIN_BASE in snes/memmap.i65. */
 #define SRAM_CHEAT_OVL_GATE_ADDR     (0xFF0710L) /* 1 byte the firmware arms at game load = CFG.enable_cheat_overlay (user toggle only -- the per-core gate is core_has_snapshot in savestate.c, which decides whether the handler is installed at all). The in-game overlay probe (snes/savestate.a65) reads it; 0 => don't open. Lives in the free $FF0701..$FF07FF gap between NUM_CHEATS and CHEAT_NAMES. */
-#define SRAM_FLAGROW_FREE_ADDR       (0xFF0711L) /* FREE. Was the pre-boot PPU-clear gate; the menu now clears VRAM/CGRAM/OAM on every launch (game_handshake), so nothing reads or writes this byte. Named only so the flag-row assert below keeps one entry per byte. */
+#define SRAM_SS_THUMB_GATE_ADDR      (0xFF0711L) /* 1 byte: SS_THUMB_ON = savestate thumbnails on (CFG.enable_ss_thumbs), written at every game load (savestate_program) and with every Saves screen answer (saves_command). The save path renders the STHM block only then (snes/ssthumb.a65), and the in-game STATES tab and the Saves screen only show SRAM_SS_THUMBS_ADDR then. Lockstep with SS_THUMB_GATE in snes/memmap.i65. */
+#define SS_THUMB_ON                  (0xA5)
 #define SS_DSP_GATE_ADDR             (0xFF0712L) /* 1 byte armed at game load = (fpga_conf==FPGA_DSP && !has_st0010). The savestate handler reads it to decide whether to capture/restore the DSP1-4 internal state. Lockstep with SS_DSP_GATE in snes/memmap.i65; same free $FF0701..$FF07FF gap. */
 #define SS_SA1_GATE_ADDR             (0xFF0713L) /* 1 byte armed at game load = (Mk.III && fpga_conf==FPGA_SA1). The savestate handler reads it to decide whether to capture/restore the SA-1 internal state (IRAM/BW-RAM/register-file). 0 on Mk.II (the SA-1 FPGA savestate window constant-folds away there). Lockstep with SS_SA1_GATE in snes/memmap.i65; same free $FF0701..$FF07FF gap. */
 #define SS_GSU_GATE_ADDR             (0xFF0714L) /* 1 byte armed at game load = (fpga_conf==FPGA_GSU), on Mk.II AND Mk.III -- the GSU savestate window is un-gated from ifdef MK3, unlike SA-1. Lockstep with SS_GSU_GATE in snes/memmap.i65; same free $FF0701..$FF07FF gap. */
@@ -390,6 +391,17 @@
    game-time state and this is menu-time state. Re-captured on every menu load,
    because theme_apply() clears the "captured" flag along with theme_font_flags. */
 #define SRAM_FONT_ORIG_ADDR          (0xFA8000L)
+/* The savestate thumbnails of the 4 slots (ssthumb.c), SS_THUMB_STRIDE apart: the STHM block
+   (utils/ssthumb.py) a .state carries at SS_THUMB_BLOCK_OFF, valid when it starts with "STHM"
+   and SS_THUMB_VERSION.  Staged at every game load and for the Saves screen, the magic last;
+   the save path copies the block it renders into the saved slot.  Read by the in-game STATES
+   tab and the Saves screen.  Past the trainer's row buffer, below the font copy; both modes.
+   Lockstep with SS_THUMBS in snes/memmap.i65. */
+#define SRAM_SS_THUMBS_ADDR          (0xFA5000L)
+#define SS_THUMB_STRIDE              (0x800L)
+#define SS_THUMB_BYTES               (1992)
+#define SS_THUMB_VERSION             (1)
+#define SS_THUMB_BLOCK_OFF           (0x41100L)
 #define FONT_ORIG_BYTES              (0x1000)
 
 /* A theme's animated background (.thm v2, slots 9-12), written by theme_apply on every menu
@@ -749,7 +761,7 @@ _Static_assert(SRAM_HX_PAD_SRC_ADDR + 2 <= SRAM_HX_PAD2_ADDR && SRAM_HX_PAD2_ADD
                "HX_PAD_SRC and HX_PAD2 (2 B each, written as words by the hook stub) must stay inside the free $FF0701..$FF07FF gap");
 /* The one-byte flags packed at $FF0710..$FF071F. The port-2 words above once sat on top of
    four of them, so every byte of the row is spelled out here. */
-_Static_assert(SRAM_CHEAT_OVL_GATE_ADDR == 0xFF0710L && SRAM_FLAGROW_FREE_ADDR == 0xFF0711L
+_Static_assert(SRAM_CHEAT_OVL_GATE_ADDR == 0xFF0710L && SRAM_SS_THUMB_GATE_ADDR == 0xFF0711L
                && SS_DSP_GATE_ADDR == 0xFF0712L && SS_SA1_GATE_ADDR == 0xFF0713L
                && SS_GSU_GATE_ADDR == 0xFF0714L && SRAM_IGMENU_GATE_ADDR == 0xFF0715L
                && SRAM_SS_SLOT_STATUS_ADDR == 0xFF0716L && SRAM_SRM_SLOT_STATUS_ADDR == 0xFF0717L
@@ -850,6 +862,12 @@ _Static_assert(SRAM_TRAINER_PINS_ADDR >= SRAM_TRAINER_META_ADDR + 0x100L
                "the trainer pin table must sit past the tab scratch and below the font copy");
 _Static_assert(SRAM_TRAINER_SNAP_LO_ADDR + 0x10000L == SRAM_TRAINER_SNAP_HI_ADDR,
                "the two trainer snapshot banks must be adjacent and bank-aligned");
+_Static_assert(SRAM_SS_THUMBS_ADDR >= SRAM_TRAINER_PINS_ADDR + 0x200L
+               && SRAM_SS_THUMBS_ADDR + 4 * SS_THUMB_STRIDE <= SRAM_FONT_ORIG_ADDR
+               && SS_THUMB_BYTES <= SS_THUMB_STRIDE,
+               "the savestate thumbnails sit between the trainer's row buffer and the font copy");
+_Static_assert(0xF00000L + SS_THUMB_BLOCK_OFF + SS_THUMB_BYTES <= 0xF41900L,
+               "the STHM block stays below the renderer's scratch ($F41900..$F44FFF, snes/ssthumb.i65)");
 _Static_assert(SRAM_FONT_ORIG_ADDR >= SRAM_TRAINER_META_ADDR + TRAINER_META_BYTES
                && SRAM_FONT_ORIG_ADDR + FONT_ORIG_BYTES <= SRAM_TRAINER_SNAP_LO_ADDR,
                "the pristine font copy must fit in the spare tail of the trainer bank");

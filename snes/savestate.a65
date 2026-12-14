@@ -1437,12 +1437,16 @@ ss_obc1_cap_done:
 	plb
 
 	lda @SS_SHADOW_PEND
-	beq saveinputloop
+	beq ss_thumb_go
 	lda #$00
 	sta @SS_SHADOW_PEND
 	sta @SS_STAGED_SLOT
 	sta @CS_STATE
 	jmp @ss_ovl_dmasave_done
+
+ss_thumb_go:
+	.as : .xl
+	jsl @ss_thumb_entry
 
 	; wait until release save input
 saveinputloop

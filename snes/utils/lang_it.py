@@ -990,6 +990,8 @@ TRANSLATIONS = {
     'mdesc_c7_as_rom': 'Copertina, descrizione e trucchi, o il manuale e il clip, dal cloud',
     'mdesc_c7_as_dir': 'Copertina, descrizione e trucchi di tutti i giochi qui e nelle sottocartelle',
     'text_c7_as_title': 'Scarica dal cloud',
+    'mtext_c7_ss_thumbs': 'Miniature',
+    'mdesc_c7_ss_thumbs': 'Un\'immagine del gioco per ogni slot di savestate, nel menu in gioco e nella schermata Saves. Il salvataggio è un po\' più lento',
     'mtext_c7_as_basic': 'Copertina, descrizione e trucchi',
     'mdesc_c7_as_basic': 'Pochi KB per gioco: veloce',
     'mtext_c7_as_manual': 'Manuale',

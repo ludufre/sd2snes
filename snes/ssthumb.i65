@@ -1,0 +1,2995 @@
+// ssthumb.i65 -- the savestate thumbnail renderer (bank $C8, part of igmenu.bin).
+//
+// Entry $C8000F (jmp ss_thumb_render), behind the "STR1" tag at $C8000B, reached with jsl from
+// ss_thumb_entry ($C1, ssthumb.a65) inside the save path of the savestate handler, after the
+// capture: VRAM in $F20000, CGRAM in $F40000, OAM in $F40200, the PPU register shadow in $F45000.
+// Writes the STHM block (utils/ssthumb.py is the reference, byte for byte) at $F41100, the
+// unused hole of the image, magic last, and copies it to the slot's place in SS_THUMBS.
+// Scratch: $F41900..$F44FFF, up to the register shadow.  DBR = $F4 throughout, every scratch
+// access is !abs.  Runs with $420D = 1 and puts back the captured value.
+
+#define STHM_SIZE  1992
+#define STR_OUT    $1100
+#define STR_PAL    $1110
+#define STR_SEL    $1190
+#define STR_TILES  $11C8
+#define STR_IDX    $1900
+#define STR_DEP    $2700
+#define STR_PID    $2700
+#define STR_PCNT   $3500
+#define STR_HIST   $4300
+#define STR_TCNT   $4300
+#define STR_MAP    $4500
+#define STR_ERR    $4900
+#define STR_TLIST  $4900
+#define STR_CID    $4A00
+#define STR_CCOL   $4B00
+#define STR_BEST   $4D00
+#define STR_TSTART $4D80
+#define STR_MARK   $4E00
+#define STR_PRC    $4E40
+#define STR_PRES   $4500
+#define STR_HHEAD  $4300
+#define STR_HNEXT  $4900
+#define STR_PGC    $4E50
+#define STR_PBC    $4E60
+#define SV_DT      $4E70
+#define SV_MODE    $4E80
+#define SV_TM      $4E82
+#define SV_OBASE   $4E84
+#define SV_OGAP    $4E86
+#define SV_SZ      $4E88
+#define SV_L       $4E8A
+#define SV_BPP     $4E8C
+#define SV_MAP     $4E8E
+#define SV_CHR     $4E90
+#define SV_TSH     $4E92
+#define SV_FXM     $4E94
+#define SV_GXM     $4E96
+#define SV_GYM     $4E98
+#define SV_WMASK   $4E9A
+#define SV_HMASK   $4E9C
+#define SV_VSTEP   $4E9E
+#define SV_HOFS    $4EA0
+#define SV_VOFS    $4EA2
+#define SV_DL      $4EA4
+#define SV_DH      $4EA6
+#define SV_TWSH    $4EA8
+#define SV_NPAIR   $4EAA
+#define SV_CGB     $4EAC
+#define SV_PSH     $4EAE
+#define SV_HIRES   $4EB0
+#define SV_J       $4EB2
+#define SV_I       $4EB4
+#define SV_P       $4EB6
+#define SV_ROWA    $4EB8
+#define SV_FY      $4EBA
+#define SV_PX      $4EBC
+#define SV_LTX     $4EBE
+#define SV_E       $4EC0
+#define SV_D       $4EC2
+#define SV_GY      $4EC4
+#define SV_CHR0    $4EC6
+#define SV_PALB    $4EC8
+#define SV_CI      $4ECA
+#define SV_M       $4ECC
+#define SV_A       $4ECE
+#define SV_TMP     $4ED0
+#define SV_TMP2    $4ED2
+#define SV_S       $4ED4
+#define SV_X9B     $4ED6
+#define SV_TOP     $4ED8
+#define SV_W       $4EDA
+#define SV_H       $4EDC
+#define SV_T9      $4EDE
+#define SV_ATTR    $4EE0
+#define SV_I0      $4EE2
+#define SV_I1      $4EE4
+#define SV_DY      $4EE6
+#define SV_DX      $4EE8
+#define SV_SD      $4EEA
+#define SV_SPB     $4EEC
+#define SV_ROWB    $4EEE
+#define SV_NU      $4EF0
+#define SV_K       $4EF2
+#define SV_BEST    $4EF4
+#define SV_BI      $4EF6
+#define SV_C       $4EF8
+#define SV_PALO    $4EFA
+#define SV_N       $4EFC
+#define SV_MAPA    $4EFE
+#define SV_U       $4F00
+#define SV_R       $4F02
+#define SV_G       $4F04
+#define SV_B       $4F06
+#define SV_BD      $4F08
+#define SV_BK      $4F0A
+#define SV_T       $4F0C
+#define SV_ACC     $4F0E
+#define SV_PL0     $4F10
+#define SV_PL1     $4F12
+#define SV_PL2     $4F14
+#define SV_PL3     $4F16
+#define SV_OUTP    $4F18
+#define SV_RC      $4F1A
+#define SV_CC      $4F1C
+#define SV_GN      $4F1E
+#define SV_PXM     $4F20
+#define SV_ROFF    $4F22
+#define SV_GX      $4F24
+#define SV_SC      $4F26
+#define SV_VSH     $4F28
+#define SV_MAXV    $4F2A
+#define SV_BT      $4F2C
+#define SV_SELN    $4F2E
+#define SV_BIG     $4F30
+#define SV_TXM     $4F32
+#define SV_RN      $4F34
+#define SV_RF      $4F36
+#define SV_TX      $4F38
+#define SV_NEEDM   $4F3A
+#define SV_NEED    $4F3C
+#define SV_PA      $4F3E
+#define SV_PB      $4F40
+#define SV_MNA     $4F42
+#define SV_MNB     $4F44
+#define SV_MFA     $4F46
+#define SV_MFB     $4F48
+#define SV_MA      $4F4A
+#define SV_MB      $4F4C
+#define SV_CIA     $4F4E
+#define SV_CIB     $4F50
+#define SV_J0      $4F52
+#define SV_J1      $4F54
+#define SV_NC      $4F56
+#define SV_NC2     $4F58
+#define SV_NP      $4F5A
+#define SV_NL      $4F5C
+#define SV_PEND    $4F5E
+
+#define SV_NROWS   $4F60
+#define SV_CAND    $4F62
+#define SV_ADB     $4F64
+#define SV_PALT    $4F66
+
+#define SV_LIM     $4F6E
+
+ss_thumb_render:
+	php
+	phb
+	rep #$30 : .al : .xl
+	pea $f4f4
+	plb
+	plb
+	sep #$20 : .as
+	lda #$01
+	sta @$00420d
+	rep #$30 : .al : .xl
+	jsr str_setup
+	jsr str_clear
+	jsr str_obj
+	jsr str_bgs
+	jsr str_quant
+	jsr str_pack
+	jsr str_stage
+	sep #$20 : .as
+	lda !$508d
+	sta @$00420d
+	plb
+	plp
+	rtl
+
+str_setup:
+	.al : .xl
+	lda !$500b
+	and #$0007
+	sta !SV_MODE
+	lda !$5059
+	and #$00ff
+	sta !SV_TM
+	ldx #$0000
+	lda !SV_MODE
+	beq sts_dt
+	ldx #$0030
+	cmp #$0007
+	beq sts_dt
+	ldx #$0024
+	cmp #$0001
+	bne sts_dt
+	ldx #$000c
+	lda !$500b
+	and #$0008
+	beq sts_dt
+	ldx #$0018
+sts_dt:
+	.al : .xl
+	ldy #$0000
+sts_dtl:
+	.al : .xl
+	lda @str_dtab,x
+	sta !SV_DT,y
+	inx
+	inx
+	iny
+	iny
+	cpy #$000c
+	bne sts_dtl
+	lda !$5003
+	and #$00ff
+	sta !SV_TMP
+	and #$0007
+	xba
+	asl
+	asl
+	asl
+	asl
+	asl
+	asl
+	sta !SV_OBASE
+	lda !SV_TMP
+	lsr
+	lsr
+	lsr
+	and #$0003
+	inc
+	xba
+	asl
+	asl
+	asl
+	asl
+	asl
+	sta !SV_OGAP
+	lda !SV_TMP
+	lsr
+	lsr
+	lsr
+	lsr
+	lsr
+	asl
+	asl
+	tax
+	lda @str_osz,x
+	sta !SV_SZ
+	lda @str_osz+2,x
+	sta !SV_SZ+2
+	rts
+
+str_clear:
+	.al : .xl
+	lda #$ffff
+	ldx #$0000
+stc_d:
+	.al : .xl
+	sta !STR_DEP,x
+	inx
+	inx
+	cpx #$0e00
+	bne stc_d
+	lda #$0000
+	ldx #$0000
+stc_i:
+	.al : .xl
+	sta !STR_IDX,x
+	inx
+	inx
+	cpx #$0e00
+	bne stc_i
+	ldx #$0000
+stc_o:
+	.al : .xl
+	sta !STR_OUT,x
+	inx
+	inx
+	cpx #STHM_SIZE
+	bne stc_o
+	rts
+
+str_pix:
+	.al : .xl
+	sep #$20 : .as
+	stz !SV_CI
+	rep #$20 : .al
+	lda !SV_NPAIR
+	cmp #$0004
+	bne stp_2
+	lda !SV_A
+	clc
+	adc #$0030
+	tax
+	jsr str_pair
+	lda !SV_A
+	clc
+	adc #$0020
+	tax
+	jsr str_pair
+stp_2:
+	.al : .xl
+	lda !SV_NPAIR
+	cmp #$0001
+	beq stp_1
+	lda !SV_A
+	clc
+	adc #$0010
+	tax
+	jsr str_pair
+stp_1:
+	.al : .xl
+	ldx !SV_A
+	jsr str_pair
+	lda !SV_CI
+	and #$00ff
+	rts
+
+str_pair:
+	.al : .xl
+	sep #$20 : .as
+	lda @$f20001,x
+	and !SV_M
+	cmp #$01
+	rol !SV_CI
+	lda @$f20000,x
+	and !SV_M
+	cmp #$01
+	rol !SV_CI
+	rep #$20 : .al
+	rts
+
+str_obj:
+	.al : .xl
+	lda !SV_TM
+	and #$0010
+	bne sto_go
+	rts
+sto_go:
+	.al : .xl
+	lda #$0002
+	sta !SV_NPAIR
+	stz !SV_S
+sto_spr:
+	.al : .xl
+	lda !SV_S
+	lsr
+	lsr
+	tax
+	lda !$0400,x
+	and #$00ff
+	sta !SV_TMP
+	lda !SV_S
+	and #$0003
+	beq sto_hb
+	tay
+sto_hsh:
+	.al : .xl
+	lsr !SV_TMP
+	lsr !SV_TMP
+	dey
+	bne sto_hsh
+sto_hb:
+	.al : .xl
+	lda !SV_S
+	asl
+	asl
+	tax
+	lda !SV_TMP
+	and #$0002
+	beq sto_small
+	lda !SV_SZ+2
+	bra sto_size
+sto_small:
+	.al : .xl
+	lda !SV_SZ
+sto_size:
+	.al : .xl
+	pha
+	and #$00ff
+	sta !SV_W
+	pla
+	xba
+	and #$00ff
+	sta !SV_H
+	lda !SV_TMP
+	and #$0001
+	xba
+	sta !SV_TMP2
+	lda !$0200,x
+	and #$00ff
+	ora !SV_TMP2
+	eor #$0100
+	sta !SV_X9B
+	lda !$0201,x
+	inc
+	and #$00ff
+	sta !SV_TOP
+	lda !$0203,x
+	and #$00ff
+	sta !SV_ATTR
+	and #$0001
+	xba
+	sta !SV_TMP2
+	lda !$0202,x
+	and #$00ff
+	ora !SV_TMP2
+	sta !SV_T9
+	lda !SV_ATTR
+	lsr
+	lsr
+	lsr
+	lsr
+	and #$0003
+	tay
+	lda !SV_DT+8,y
+	and #$00ff
+	sta !SV_SD
+	lda !SV_ATTR
+	and #$000e
+	asl
+	asl
+	asl
+	ora #$0080
+	sta !SV_SPB
+	lda !SV_X9B
+	inc
+	lsr
+	lsr
+	sec
+	sbc #$0040
+	bpl sto_i0
+	lda #$0000
+sto_i0:
+	.al : .xl
+	sta !SV_I0
+	lda !SV_X9B
+	clc
+	adc !SV_W
+	sec
+	sbc #$0003
+	lsr
+	lsr
+	sec
+	sbc #$0040
+	bpl sto_i1
+	jmp sto_next
+sto_i1:
+	.al : .xl
+	cmp #$0040
+	bcc sto_i1ok
+	lda #$003f
+sto_i1ok:
+	.al : .xl
+	sta !SV_I1
+	cmp !SV_I0
+	bcs sto_rows
+	jmp sto_next
+sto_rows:
+	.al : .xl
+	lda !SV_TOP
+	cmp #$00df
+	bcs sto_seg2
+	inc
+	lsr
+	lsr
+	sta !SV_J0
+	lda !SV_TOP
+	clc
+	adc !SV_H
+	sec
+	sbc #$0003
+	lsr
+	lsr
+	cmp #$0038
+	bcc sto_s1j
+	lda #$0037
+sto_s1j:
+	.al : .xl
+	sta !SV_J1
+	jsr sto_span
+sto_seg2:
+	.al : .xl
+	lda !SV_TOP
+	clc
+	adc !SV_H
+	cmp #$0103
+	bcs sto_s2
+	jmp sto_next
+sto_s2:
+	.al : .xl
+	sec
+	sbc #$0103
+	lsr
+	lsr
+	cmp #$0038
+	bcc sto_s2j
+	lda #$0037
+sto_s2j:
+	.al : .xl
+	sta !SV_J1
+	stz !SV_J0
+	jsr sto_span
+	jmp sto_next
+sto_span:
+	.al : .xl
+	lda !SV_J0
+	sta !SV_J
+	xba
+	lsr
+	lsr
+	sta !SV_ROWB
+sto_row:
+	.al : .xl
+	lda !SV_J
+	asl
+	asl
+	clc
+	adc #$0002
+	sec
+	sbc !SV_TOP
+	and #$00ff
+	cmp !SV_H
+	bcc sto_rin
+	jmp sto_rnext
+sto_rin:
+	.al : .xl
+	sta !SV_DY
+	lda !SV_ATTR
+	and #$0080
+	beq sto_nvf
+	lda !SV_H
+	dec
+	sec
+	sbc !SV_DY
+	sta !SV_DY
+sto_nvf:
+	.al : .xl
+	lda !SV_T9
+	and #$0100
+	beq sto_nog
+	lda !SV_OGAP
+sto_nog:
+	.al : .xl
+	clc
+	adc !SV_OBASE
+	sta !SV_TMP
+	lda !SV_DY
+	lsr
+	lsr
+	lsr
+	sta !SV_TMP2
+	lda !SV_T9
+	lsr
+	lsr
+	lsr
+	lsr
+	clc
+	adc !SV_TMP2
+	and #$000f
+	xba
+	asl
+	clc
+	adc !SV_TMP
+	sta !SV_TMP
+	lda !SV_DY
+	and #$0007
+	asl
+	clc
+	adc !SV_TMP
+	sta !SV_ROWA
+	lda !SV_I0
+	sta !SV_I
+sto_col:
+	.al : .xl
+	lda !SV_ROWB
+	clc
+	adc !SV_I
+	tax
+	sep #$20 : .as
+	lda !STR_DEP,x
+	cmp #$ff
+	rep #$20 : .al
+	bne sto_cnext
+	stx !SV_P
+	lda !SV_I
+	asl
+	asl
+	clc
+	adc #$0102
+	sec
+	sbc !SV_X9B
+	sta !SV_DX
+	lda !SV_ATTR
+	and #$0040
+	beq sto_nhf
+	lda !SV_W
+	dec
+	sec
+	sbc !SV_DX
+	sta !SV_DX
+sto_nhf:
+	.al : .xl
+	lda !SV_DX
+	lsr
+	lsr
+	lsr
+	clc
+	adc !SV_T9
+	and #$000f
+	asl
+	asl
+	asl
+	asl
+	asl
+	clc
+	adc !SV_ROWA
+	sta !SV_A
+	lda !SV_DX
+	and #$0007
+	tax
+	lda @str_bitm,x
+	and #$00ff
+	sta !SV_M
+	jsr str_pix
+	beq sto_cnext
+	clc
+	adc !SV_SPB
+	ldx !SV_P
+	sep #$20 : .as
+	sta !STR_IDX,x
+	lda !SV_SD
+	sta !STR_DEP,x
+	rep #$20 : .al
+sto_cnext:
+	.al : .xl
+	lda !SV_I
+	inc
+	sta !SV_I
+	cmp !SV_I1
+	beq sto_cagain
+	bcs sto_rnext
+sto_cagain:
+	.al : .xl
+	jmp sto_col
+sto_rnext:
+	.al : .xl
+	lda !SV_ROWB
+	clc
+	adc #$0040
+	sta !SV_ROWB
+	lda !SV_J
+	inc
+	sta !SV_J
+	cmp !SV_J1
+	beq sto_rowj
+	bcs sto_spx
+sto_rowj:
+	.al : .xl
+	jmp sto_row
+sto_spx:
+	.al : .xl
+	rts
+sto_next:
+	.al : .xl
+	lda !SV_S
+	inc
+	sta !SV_S
+	cmp #$0080
+	bcs sto_done
+	jmp sto_spr
+sto_done:
+	.al : .xl
+	rts
+
+str_bgs:
+	.al : .xl
+	lda !SV_MODE
+	cmp #$0007
+	bne stb_go
+	rts
+stb_go:
+	.al : .xl
+	stz !SV_L
+stb_layer:
+	.al : .xl
+	jsr str_bg
+	lda !SV_L
+	inc
+	sta !SV_L
+	cmp #$0004
+	bcc stb_layer
+	rts
+
+str_bg:
+	.al : .xl
+	lda !SV_MODE
+	asl
+	asl
+	clc
+	adc !SV_L
+	tax
+	lda @str_bpp,x
+	and #$00ff
+	bne stg_has
+	rts
+stg_has:
+	.al : .xl
+	sta !SV_BPP
+	ldx !SV_L
+	lda @str_bitm+8,x
+	and !SV_TM
+	and #$00ff
+	bne stg_on
+	rts
+stg_on:
+	.al : .xl
+	lda !SV_BPP
+	lsr
+	sta !SV_NPAIR
+	ldy #$0004
+stg_tw:
+	.al : .xl
+	lsr
+	beq stg_twd
+	iny
+	bra stg_tw
+stg_twd:
+	.al : .xl
+	sty !SV_TWSH
+	lda !SV_L
+	asl
+	tax
+	lda !$500f,x
+	and #$00ff
+	sta !SV_SC
+	and #$00fc
+	xba
+	asl
+	sta !SV_MAP
+	lda !SV_L
+	asl
+	asl
+	tax
+	lda !$501a,x
+	and #$03ff
+	sta !SV_HOFS
+	lda !$501c,x
+	and #$03ff
+	sta !SV_VOFS
+	sep #$20 : .as
+	lda !$5019
+	xba
+	lda !$5017
+	rep #$20 : .al
+	ldy !SV_L
+	beq stg_nba
+stg_nbs:
+	.al : .xl
+	lsr
+	lsr
+	lsr
+	lsr
+	dey
+	bne stg_nbs
+stg_nba:
+	.al : .xl
+	and #$000f
+	xba
+	asl
+	asl
+	asl
+	asl
+	asl
+	sta !SV_CHR
+	lda !SV_L
+	asl
+	tax
+	lda !SV_DT,x
+	sta !SV_DL
+	lda !SV_MODE
+	cmp #$0005
+	bcc stg_lo
+	cmp #$0007
+	bcs stg_lo
+	lda #$0001
+	bra stg_hr
+stg_lo:
+	.al : .xl
+	lda #$0000
+stg_hr:
+	.al : .xl
+	sta !SV_HIRES
+	lda !$500b
+	and #$00ff
+	lsr
+	lsr
+	lsr
+	lsr
+	ldy !SV_L
+	beq stg_bgd
+stg_bgs:
+	.al : .xl
+	lsr
+	dey
+	bne stg_bgs
+stg_bgd:
+	.al : .xl
+	and #$0001
+	sta !SV_TMP
+	sta !SV_BIG
+	lda #$0003
+	sta !SV_TSH
+	sta !SV_VSH
+	lda #$0007
+	sta !SV_FXM
+	sta !SV_GXM
+	sta !SV_GYM
+	lda !SV_SC
+	and #$0001
+	beq stg_w32
+	lda #$01ff
+	bra stg_wm
+stg_w32:
+	.al : .xl
+	lda #$00ff
+stg_wm:
+	.al : .xl
+	sta !SV_WMASK
+	lda !SV_SC
+	and #$0002
+	beq stg_h32
+	lda #$01ff
+	bra stg_hm
+stg_h32:
+	.al : .xl
+	lda #$00ff
+stg_hm:
+	.al : .xl
+	sta !SV_HMASK
+	lda !SV_HIRES
+	beq stg_nhr
+	lda #$000f
+	sta !SV_GXM
+stg_nhr:
+	.al : .xl
+	lda !SV_TMP
+	beq stg_small
+	lda #$000f
+	sta !SV_GYM
+	sta !SV_GXM
+	lda #$0004
+	sta !SV_VSH
+	lda !SV_HMASK
+	sec
+	rol
+	sta !SV_HMASK
+	lda !SV_HIRES
+	bne stg_small
+	lda #$0004
+	sta !SV_TSH
+	lda #$000f
+	sta !SV_FXM
+	lda !SV_WMASK
+	sec
+	rol
+	sta !SV_WMASK
+stg_small:
+	.al : .xl
+	lda !SV_SC
+	and #$0003
+	cmp #$0003
+	beq stg_v64
+	lda #$0800
+	bra stg_vs
+stg_v64:
+	.al : .xl
+	lda #$1000
+stg_vs:
+	.al : .xl
+	sta !SV_VSTEP
+	stz !SV_CGB
+	lda #$0002
+	sta !SV_PSH
+	lda !SV_MODE
+	bne stg_pn0
+	lda !SV_L
+	xba
+	lsr
+	lsr
+	lsr
+	sta !SV_CGB
+	bra stg_pd
+stg_pn0:
+	.al : .xl
+	lda !SV_BPP
+	cmp #$0002
+	beq stg_pd
+	lda #$0004
+	sta !SV_PSH
+	lda !SV_BPP
+	cmp #$0004
+	beq stg_pd
+	stz !SV_PSH
+stg_pd:
+	.al : .xl
+	lda !SV_BIG
+	ora !SV_HIRES
+	bne stg_gen
+	jmp str_bgf
+stg_gen:
+	.al : .xl
+	stz !SV_J
+	stz !SV_ROWB
+stg_row:
+	.al : .xl
+	lda !SV_J
+	asl
+	asl
+	clc
+	adc #$0002
+	clc
+	adc !SV_VOFS
+	and !SV_HMASK
+	pha
+	and !SV_GYM
+	sta !SV_FY
+	pla
+	ldy !SV_VSH
+stg_tys:
+	.al : .xl
+	lsr
+	dey
+	bne stg_tys
+	sta !SV_TMP
+	and #$001f
+	xba
+	lsr
+	lsr
+	clc
+	adc !SV_MAP
+	sta !SV_ROWA
+	lda !SV_TMP
+	and #$0020
+	beq stg_ty32
+	lda !SV_ROWA
+	clc
+	adc !SV_VSTEP
+	sta !SV_ROWA
+stg_ty32:
+	.al : .xl
+	lda #$ffff
+	sta !SV_LTX
+	lda !SV_HOFS
+	clc
+	adc #$0002
+	sta !SV_PX
+	stz !SV_I
+stg_col:
+	.al : .xl
+	lda !SV_ROWB
+	clc
+	adc !SV_I
+	tax
+	stx !SV_P
+	sep #$20 : .as
+	lda !STR_DEP,x
+	cmp !SV_DH
+	rep #$20 : .al
+	bcs stg_c1
+	jmp stg_cnext
+stg_c1:
+	.al : .xl
+	lda !SV_PX
+	and !SV_WMASK
+	sta !SV_PXM
+	ldy !SV_TSH
+stg_txs:
+	.al : .xl
+	lsr
+	dey
+	bne stg_txs
+	cmp !SV_LTX
+	bne stg_cell
+	jmp stg_cached
+stg_cell:
+	.al : .xl
+	sta !SV_LTX
+	pha
+	and #$001f
+	asl
+	clc
+	adc !SV_ROWA
+	sta !SV_TMP2
+	pla
+	and #$0020
+	beq stg_tx32
+	lda !SV_TMP2
+	clc
+	adc #$0800
+	sta !SV_TMP2
+stg_tx32:
+	.al : .xl
+	ldx !SV_TMP2
+	lda @$f20000,x
+	sta !SV_E
+	and #$2000
+	beq stg_plo
+	lda !SV_DH
+	bra stg_pd2
+stg_plo:
+	.al : .xl
+	lda !SV_DL
+stg_pd2:
+	.al : .xl
+	and #$00ff
+	sta !SV_D
+	lda !SV_E
+	bpl stg_nvf
+	lda !SV_GYM
+	sec
+	sbc !SV_FY
+	bra stg_gy
+stg_nvf:
+	.al : .xl
+	lda !SV_FY
+stg_gy:
+	.al : .xl
+	sta !SV_GY
+	and #$0007
+	asl
+	sta !SV_ROFF
+	lda !SV_GY
+	lsr
+	lsr
+	lsr
+	asl
+	asl
+	asl
+	asl
+	sta !SV_TMP2
+	lda !SV_E
+	and #$03ff
+	clc
+	adc !SV_TMP2
+	sta !SV_CHR0
+	lda !SV_PSH
+	beq stg_p8
+	tay
+	lda !SV_E
+	xba
+	lsr
+	lsr
+	and #$0007
+stg_pls:
+	.al : .xl
+	asl
+	dey
+	bne stg_pls
+	clc
+	adc !SV_CGB
+	bra stg_pst
+stg_p8:
+	.al : .xl
+	lda #$0000
+stg_pst:
+	.al : .xl
+	sta !SV_PALB
+stg_cached:
+	.al : .xl
+	ldx !SV_P
+	sep #$20 : .as
+	lda !STR_DEP,x
+	cmp !SV_D
+	rep #$20 : .al
+	beq stg_cn2
+	bcc stg_cn2
+	lda !SV_PXM
+	and !SV_FXM
+	ldy !SV_HIRES
+	beq stg_fx
+	asl
+stg_fx:
+	.al : .xl
+	sta !SV_GX
+	lda !SV_E
+	and #$4000
+	beq stg_nhf
+	lda !SV_GXM
+	sec
+	sbc !SV_GX
+	sta !SV_GX
+stg_nhf:
+	.al : .xl
+	lda !SV_GX
+	lsr
+	lsr
+	lsr
+	clc
+	adc !SV_CHR0
+	and #$03ff
+	ldy !SV_TWSH
+stg_chs:
+	.al : .xl
+	asl
+	dey
+	bne stg_chs
+	clc
+	adc !SV_CHR
+	clc
+	adc !SV_ROFF
+	sta !SV_A
+	lda !SV_GX
+	and #$0007
+	tax
+	lda @str_bitm,x
+	and #$00ff
+	sta !SV_M
+	jsr str_pix
+	beq stg_cn2
+	clc
+	adc !SV_PALB
+	ldx !SV_P
+	sep #$20 : .as
+	sta !STR_IDX,x
+	lda !SV_D
+	sta !STR_DEP,x
+	rep #$20 : .al
+stg_cn2:
+	.al : .xl
+stg_cnext:
+	.al : .xl
+	lda !SV_PX
+	clc
+	adc #$0004
+	sta !SV_PX
+	lda !SV_I
+	inc
+	sta !SV_I
+	cmp #$0040
+	bcs stg_rnext
+	jmp stg_col
+stg_rnext:
+	.al : .xl
+	lda !SV_ROWB
+	clc
+	adc #$0040
+	sta !SV_ROWB
+	lda !SV_J
+	inc
+	sta !SV_J
+	cmp #$0038
+	bcs stg_done
+	jmp stg_row
+stg_done:
+	.al : .xl
+	rts
+
+str_bgf:
+	.al : .xl
+	lda !SV_HOFS
+	clc
+	adc #$0002
+	and #$0003
+	tax
+	sep #$20 : .as
+	lda @str_bitm,x
+	sta !SV_MNA
+	lda @str_bitm+4,x
+	sta !SV_MNB
+	rep #$20 : .al
+	txa
+	eor #$0007
+	tax
+	sep #$20 : .as
+	lda @str_bitm,x
+	sta !SV_MFA
+	rep #$20 : .al
+	txa
+	sec
+	sbc #$0004
+	tax
+	sep #$20 : .as
+	lda @str_bitm,x
+	sta !SV_MFB
+	rep #$20 : .al
+	lda !SV_SC
+	and #$0001
+	beq sbf_t32
+	lda #$003f
+	bra sbf_tm
+sbf_t32:
+	.al : .xl
+	lda #$001f
+sbf_tm:
+	.al : .xl
+	sta !SV_TXM
+	ldx #$0000
+sbf_pt:
+	.al : .xl
+	lda !SV_PSH
+	beq sbf_pz
+	tay
+	txa
+sbf_ps:
+	.al : .xl
+	asl
+	dey
+	bne sbf_ps
+	clc
+	adc !SV_CGB
+	bra sbf_pw
+sbf_pz:
+	.al : .xl
+	lda #$0000
+sbf_pw:
+	.al : .xl
+	sep #$20 : .as
+	sta !SV_PALT,x
+	rep #$20 : .al
+	inx
+	cpx #$0008
+	bne sbf_pt
+	stz !SV_J
+	stz !SV_ROWB
+sbf_row:
+	.al : .xl
+	lda !SV_J
+	asl
+	asl
+	clc
+	adc #$0002
+	clc
+	adc !SV_VOFS
+	and !SV_HMASK
+	pha
+	and #$0007
+	sta !SV_TMP2
+	asl
+	sta !SV_RN
+	eor #$000e
+	sta !SV_RF
+	lda #$0001
+	sta !SV_NROWS
+	lda !SV_TMP2
+	cmp #$0004
+	bcs sbf_one
+	lda !SV_J
+	cmp #$0037
+	bcs sbf_one
+	inc !SV_NROWS
+sbf_one:
+	.al : .xl
+	pla
+	lsr
+	lsr
+	lsr
+	sta !SV_TMP
+	and #$001f
+	xba
+	lsr
+	lsr
+	clc
+	adc !SV_MAP
+	sta !SV_ROWA
+	lda !SV_TMP
+	and #$0020
+	beq sbf_ty32
+	lda !SV_ROWA
+	clc
+	adc !SV_VSTEP
+	sta !SV_ROWA
+sbf_ty32:
+	.al : .xl
+	lda !SV_HOFS
+	clc
+	adc #$0002
+	and !SV_WMASK
+	pha
+	lsr
+	lsr
+	lsr
+	sta !SV_TX
+	stz !SV_I
+	pla
+	and #$0004
+	beq sbf_pair
+	lda #$0002
+	sta !SV_NEEDM
+	lda !SV_ROWB
+	sta !SV_PB
+	jsr sbf_cell
+	jsr sbf_txinc
+	lda #$0001
+	sta !SV_I
+sbf_pair:
+	.al : .xl
+	lda !SV_I
+	cmp #$003f
+	bcc sbf_two
+	bne sbf_rdone
+	lda #$0001
+	sta !SV_NEEDM
+	lda !SV_ROWB
+	clc
+	adc #$0040
+	sta !SV_PB
+	jsr sbf_cell
+	bra sbf_rdone
+sbf_two:
+	.al : .xl
+	lda #$0003
+	sta !SV_NEEDM
+	lda !SV_ROWB
+	clc
+	adc !SV_I
+	inc
+	sta !SV_PB
+	jsr sbf_cell
+	jsr sbf_txinc
+	lda !SV_I
+	inc
+	inc
+	sta !SV_I
+	bra sbf_pair
+sbf_rdone:
+	.al : .xl
+	lda !SV_NROWS
+	xba
+	lsr
+	lsr
+	clc
+	adc !SV_ROWB
+	sta !SV_ROWB
+	lda !SV_J
+	clc
+	adc !SV_NROWS
+	sta !SV_J
+	cmp #$0038
+	bcs sbf_done
+	jmp sbf_row
+sbf_done:
+	.al : .xl
+	rts
+
+sbf_txinc:
+	.al : .xl
+	lda !SV_TX
+	inc
+	and !SV_TXM
+	sta !SV_TX
+	rts
+
+sbf_cell:
+	.al : .xl
+	sep #$20 : .as
+	lda !SV_NEEDM
+	ldy !SV_NROWS
+	cpy #$0002
+	bne sbc_c1
+	asl
+	asl
+	ora !SV_NEEDM
+sbc_c1:
+	.as : .xl
+	sta !SV_CAND
+	stz !SV_NEED
+	ldx !SV_PB
+	lda !SV_CAND
+	and #$01
+	beq sbc_n0
+	lda !STR_DEP-1,x
+	cmp !SV_DH
+	bcc sbc_n0
+	lda !SV_NEED
+	ora #$01
+	sta !SV_NEED
+sbc_n0:
+	.as : .xl
+	lda !SV_CAND
+	and #$02
+	beq sbc_n1
+	lda !STR_DEP,x
+	cmp !SV_DH
+	bcc sbc_n1
+	lda !SV_NEED
+	ora #$02
+	sta !SV_NEED
+sbc_n1:
+	.as : .xl
+	lda !SV_CAND
+	and #$04
+	beq sbc_n2
+	lda !STR_DEP+63,x
+	cmp !SV_DH
+	bcc sbc_n2
+	lda !SV_NEED
+	ora #$04
+	sta !SV_NEED
+sbc_n2:
+	.as : .xl
+	lda !SV_CAND
+	and #$08
+	beq sbc_n3
+	lda !STR_DEP+64,x
+	cmp !SV_DH
+	bcc sbc_n3
+	lda !SV_NEED
+	ora #$08
+	sta !SV_NEED
+sbc_n3:
+	.as : .xl
+	lda !SV_NEED
+	bne sbc_go
+	rep #$20 : .al
+	rts
+sbc_go:
+	.as : .xl
+	rep #$20 : .al
+	lda !SV_TX
+	and #$0020
+	beq sbc_t32
+	lda #$0800
+sbc_t32:
+	.al : .xl
+	sta !SV_TMP
+	lda !SV_TX
+	and #$001f
+	asl
+	clc
+	adc !SV_TMP
+	clc
+	adc !SV_ROWA
+	tax
+	lda @$f20000,x
+	sta !SV_E
+	sep #$20 : .as
+	lda #$20
+	bit !SV_E+1
+	beq sbc_lo
+	lda !SV_DH
+	bra sbc_d
+sbc_lo:
+	.as : .xl
+	lda !SV_DL
+sbc_d:
+	.as : .xl
+	sta !SV_D
+	ldx !SV_PB
+	lda !SV_NEED
+	and #$01
+	beq sbc_r0
+	lda !STR_DEP-1,x
+	cmp !SV_D
+	beq sbc_r0c
+	bcs sbc_r0
+sbc_r0c:
+	.as : .xl
+	lda !SV_NEED
+	and #$fe
+	sta !SV_NEED
+sbc_r0:
+	.as : .xl
+	lda !SV_NEED
+	and #$02
+	beq sbc_r1
+	lda !STR_DEP,x
+	cmp !SV_D
+	beq sbc_r1c
+	bcs sbc_r1
+sbc_r1c:
+	.as : .xl
+	lda !SV_NEED
+	and #$fd
+	sta !SV_NEED
+sbc_r1:
+	.as : .xl
+	lda !SV_NEED
+	and #$04
+	beq sbc_r2
+	lda !STR_DEP+63,x
+	cmp !SV_D
+	beq sbc_r2c
+	bcs sbc_r2
+sbc_r2c:
+	.as : .xl
+	lda !SV_NEED
+	and #$fb
+	sta !SV_NEED
+sbc_r2:
+	.as : .xl
+	lda !SV_NEED
+	and #$08
+	beq sbc_r3
+	lda !STR_DEP+64,x
+	cmp !SV_D
+	beq sbc_r3c
+	bcs sbc_r3
+sbc_r3c:
+	.as : .xl
+	lda !SV_NEED
+	and #$f7
+	sta !SV_NEED
+sbc_r3:
+	.as : .xl
+	lda !SV_NEED
+	bne sbc_go2
+	rep #$20 : .al
+	rts
+sbc_go2:
+	.as : .xl
+	rep #$20 : .al
+	lda !SV_E
+	xba
+	and #$001c
+	lsr
+	lsr
+	tax
+	sep #$20 : .as
+	lda !SV_PALT,x
+	sta !SV_PALB
+	lda !SV_E+1
+	and #$40
+	beq sbc_mn
+	lda !SV_MFA
+	sta !SV_MA
+	lda !SV_MFB
+	sta !SV_MB
+	bra sbc_mk
+sbc_mn:
+	.as : .xl
+	lda !SV_MNA
+	sta !SV_MA
+	lda !SV_MNB
+	sta !SV_MB
+sbc_mk:
+	.as : .xl
+	rep #$20 : .al
+	lda !SV_E
+	and #$03ff
+	asl
+	asl
+	asl
+	asl
+	ldy !SV_TWSH
+	cpy #$0004
+	beq sbc_sh
+	asl
+	cpy #$0005
+	beq sbc_sh
+	asl
+sbc_sh:
+	.al : .xl
+	clc
+	adc !SV_CHR
+	ldy !SV_E
+	bmi sbc_vf
+	clc
+	adc !SV_RN
+	sta !SV_A
+	clc
+	adc #$0008
+	bra sbc_ad
+sbc_vf:
+	.al : .xl
+	clc
+	adc !SV_RF
+	sta !SV_A
+	sec
+	sbc #$0008
+sbc_ad:
+	.al : .xl
+	sta !SV_ADB
+	sep #$20 : .as
+	lda !SV_NEED
+	and #$03
+	beq sbc_rowb
+	ldx !SV_A
+	jsr sbc_ext
+	ldx !SV_PB
+	lda !SV_NEED
+	and #$01
+	beq sbc_s0
+	lda !SV_CIA
+	beq sbc_s0
+	clc
+	adc !SV_PALB
+	sta !STR_IDX-1,x
+	lda !SV_D
+	sta !STR_DEP-1,x
+sbc_s0:
+	.as : .xl
+	lda !SV_NEED
+	and #$02
+	beq sbc_s1
+	lda !SV_CIB
+	beq sbc_s1
+	clc
+	adc !SV_PALB
+	sta !STR_IDX,x
+	lda !SV_D
+	sta !STR_DEP,x
+sbc_s1:
+	.as : .xl
+sbc_rowb:
+	.as : .xl
+	lda !SV_NEED
+	and #$0c
+	beq sbc_end
+	ldx !SV_ADB
+	jsr sbc_ext
+	ldx !SV_PB
+	lda !SV_NEED
+	and #$04
+	beq sbc_s2
+	lda !SV_CIA
+	beq sbc_s2
+	clc
+	adc !SV_PALB
+	sta !STR_IDX+63,x
+	lda !SV_D
+	sta !STR_DEP+63,x
+sbc_s2:
+	.as : .xl
+	lda !SV_NEED
+	and #$08
+	beq sbc_s3
+	lda !SV_CIB
+	beq sbc_s3
+	clc
+	adc !SV_PALB
+	sta !STR_IDX+64,x
+	lda !SV_D
+	sta !STR_DEP+64,x
+sbc_s3:
+	.as : .xl
+sbc_end:
+	.as : .xl
+	rep #$20 : .al
+	rts
+
+sbc_ext:
+	.as : .xl
+	stz !SV_CIA
+	stz !SV_CIB
+	cpx #$ffc0
+	bcc sbc_fast
+	jmp sbc_slow
+sbc_fast:
+	.as : .xl
+	lda !SV_NPAIR
+	cmp #$02
+	bcc sbc_x2
+	beq sbc_x4
+	lda @$f20031,x
+	tay
+	and !SV_MA
+	cmp #$01
+	rol !SV_CIA
+	tya
+	and !SV_MB
+	cmp #$01
+	rol !SV_CIB
+	lda @$f20030,x
+	tay
+	and !SV_MA
+	cmp #$01
+	rol !SV_CIA
+	tya
+	and !SV_MB
+	cmp #$01
+	rol !SV_CIB
+	lda @$f20021,x
+	tay
+	and !SV_MA
+	cmp #$01
+	rol !SV_CIA
+	tya
+	and !SV_MB
+	cmp #$01
+	rol !SV_CIB
+	lda @$f20020,x
+	tay
+	and !SV_MA
+	cmp #$01
+	rol !SV_CIA
+	tya
+	and !SV_MB
+	cmp #$01
+	rol !SV_CIB
+sbc_x4:
+	.as : .xl
+	lda @$f20011,x
+	tay
+	and !SV_MA
+	cmp #$01
+	rol !SV_CIA
+	tya
+	and !SV_MB
+	cmp #$01
+	rol !SV_CIB
+	lda @$f20010,x
+	tay
+	and !SV_MA
+	cmp #$01
+	rol !SV_CIA
+	tya
+	and !SV_MB
+	cmp #$01
+	rol !SV_CIB
+sbc_x2:
+	.as : .xl
+	lda @$f20001,x
+	tay
+	and !SV_MA
+	cmp #$01
+	rol !SV_CIA
+	tya
+	and !SV_MB
+	cmp #$01
+	rol !SV_CIB
+	lda @$f20000,x
+	tay
+	and !SV_MA
+	cmp #$01
+	rol !SV_CIA
+	tya
+	and !SV_MB
+	cmp #$01
+	rol !SV_CIB
+	rts
+sbc_slow:
+	.as : .xl
+	rep #$20 : .al
+	phx
+	lda !SV_A
+	pha
+	stx !SV_A
+	lda !SV_MA
+	and #$00ff
+	sta !SV_M
+	jsr str_pix
+	sep #$20 : .as
+	sta !SV_CIA
+	rep #$20 : .al
+	lda !SV_MB
+	and #$00ff
+	sta !SV_M
+	jsr str_pix
+	sep #$20 : .as
+	sta !SV_CIB
+	rep #$20 : .al
+	pla
+	sta !SV_A
+	plx
+	sep #$20 : .as
+	rts
+
+str_comp:
+	.al : .xl
+	sta !SV_TMP2
+	sep #$20 : .as
+	and #$1f
+	sta !SV_R
+	rep #$20 : .al
+	lda !SV_TMP2
+	lsr
+	lsr
+	lsr
+	lsr
+	lsr
+	sta !SV_TMP2
+	sep #$20 : .as
+	and #$1f
+	sta !SV_G
+	rep #$20 : .al
+	lda !SV_TMP2
+	lsr
+	lsr
+	lsr
+	lsr
+	lsr
+	sep #$20 : .as
+	and #$1f
+	sta !SV_B
+	rep #$20 : .al
+	rts
+
+str_tbase:
+	.al : .xl
+	pha
+	and #$0038
+	xba
+	lsr
+	lsr
+	sta !SV_TMP2
+	pla
+	and #$0007
+	asl
+	asl
+	asl
+	ora !SV_TMP2
+	tax
+	rts
+
+str_quant:
+	.al : .xl
+	lda #$0000
+	ldx #$0000
+sq_tc0:
+	.al : .xl
+	sta !STR_TCNT,x
+	sta !STR_PRES,x
+	inx
+	inx
+	cpx #$0100
+	bne sq_tc0
+	stz !SV_NP
+	stz !SV_T
+sq_pt:
+	.al : .xl
+	lda !SV_T
+	asl
+	tax
+	lda !SV_NP
+	sta !STR_TSTART,x
+	stz !SV_NL
+	lda !SV_T
+	jsr str_tbase
+	lda #$0008
+	sta !SV_RC
+	lda #$0000
+	sep #$20 : .as
+sq_pr:
+	.as : .xl
+	lda !STR_IDX+0,x
+	tay
+	lda !STR_TCNT,y
+	bne sq_pi0
+	jsr sq_padd
+sq_pi0:
+	.as : .xl
+	inc
+	sta !STR_TCNT,y
+	lda !STR_IDX+1,x
+	tay
+	lda !STR_TCNT,y
+	bne sq_pi1
+	jsr sq_padd
+sq_pi1:
+	.as : .xl
+	inc
+	sta !STR_TCNT,y
+	lda !STR_IDX+2,x
+	tay
+	lda !STR_TCNT,y
+	bne sq_pi2
+	jsr sq_padd
+sq_pi2:
+	.as : .xl
+	inc
+	sta !STR_TCNT,y
+	lda !STR_IDX+3,x
+	tay
+	lda !STR_TCNT,y
+	bne sq_pi3
+	jsr sq_padd
+sq_pi3:
+	.as : .xl
+	inc
+	sta !STR_TCNT,y
+	lda !STR_IDX+4,x
+	tay
+	lda !STR_TCNT,y
+	bne sq_pi4
+	jsr sq_padd
+sq_pi4:
+	.as : .xl
+	inc
+	sta !STR_TCNT,y
+	lda !STR_IDX+5,x
+	tay
+	lda !STR_TCNT,y
+	bne sq_pi5
+	jsr sq_padd
+sq_pi5:
+	.as : .xl
+	inc
+	sta !STR_TCNT,y
+	lda !STR_IDX+6,x
+	tay
+	lda !STR_TCNT,y
+	bne sq_pi6
+	jsr sq_padd
+sq_pi6:
+	.as : .xl
+	inc
+	sta !STR_TCNT,y
+	lda !STR_IDX+7,x
+	tay
+	lda !STR_TCNT,y
+	bne sq_pi7
+	jsr sq_padd
+sq_pi7:
+	.as : .xl
+	inc
+	sta !STR_TCNT,y
+	rep #$20 : .al
+	txa
+	clc
+	adc #$0040
+	tax
+	lda #$0000
+	sep #$20 : .as
+	dec !SV_RC
+	beq sq_prd
+	jmp sq_pr
+sq_prd:
+	.as : .xl
+	rep #$20 : .al
+	ldy #$0000
+sq_pe:
+	.al : .xl
+	cpy !SV_NL
+	beq sq_ped
+	lda !STR_TLIST,y
+	and #$00ff
+	tax
+	phy
+	ldy !SV_NP
+	sep #$20 : .as
+	txa
+	sta !STR_PID,y
+	lda !STR_TCNT,x
+	sta !STR_PCNT,y
+	lda #$01
+	sta !STR_PRES,x
+	lda #$00
+	sta !STR_TCNT,x
+	rep #$20 : .al
+	iny
+	sty !SV_NP
+	ply
+	iny
+	bra sq_pe
+sq_ped:
+	.al : .xl
+	lda !SV_T
+	inc
+	sta !SV_T
+	cmp #$0038
+	beq sq_pdone
+	jmp sq_pt
+sq_pdone:
+	.al : .xl
+	lda #$0000
+	ldx #$0000
+sq_hh0:
+	.al : .xl
+	sta !STR_HHEAD,x
+	inx
+	inx
+	cpx #$0100
+	bne sq_hh0
+	stz !SV_NC2
+	ldx #$0000
+sq_cl:
+	.al : .xl
+	sep #$20 : .as
+	lda !STR_PRES,x
+	rep #$20 : .al
+	beq sq_cn
+	txa
+	asl
+	tay
+	lda !$0000,y
+	and #$7fff
+	sta !SV_C
+	xba
+	eor !SV_C
+	and #$00ff
+	sta !SV_TMP
+	tay
+	lda !STR_HHEAD,y
+	and #$00ff
+sq_cs:
+	.al : .xl
+	beq sq_cnew
+	dec
+	asl
+	tay
+	lda !STR_CCOL,y
+	cmp !SV_C
+	beq sq_chit
+	tya
+	lsr
+	tay
+	lda !STR_HNEXT,y
+	and #$00ff
+	bra sq_cs
+sq_cnew:
+	.al : .xl
+	ldy !SV_NC2
+	lda !SV_C
+	sta !STR_CCOL,y
+	tya
+	lsr
+	tay
+	phy
+	ldy !SV_TMP
+	lda !STR_HHEAD,y
+	ply
+	sep #$20 : .as
+	sta !STR_HNEXT,y
+	tya
+	inc
+	ldy !SV_TMP
+	sta !STR_HHEAD,y
+	rep #$20 : .al
+	lda !SV_NC2
+	tay
+	inc
+	inc
+	sta !SV_NC2
+sq_chit:
+	.al : .xl
+	tya
+	lsr
+	sep #$20 : .as
+	sta !STR_CID,x
+	rep #$20 : .al
+sq_cn:
+	.al : .xl
+	inx
+	cpx #$0100
+	bne sq_cl
+	lda !SV_NC2
+	lsr
+	sta !SV_NC
+	ldy #$0000
+sq_cv:
+	.al : .xl
+	cpy !SV_NP
+	beq sq_ptd
+	lda !STR_PID,y
+	and #$00ff
+	tax
+	sep #$20 : .as
+	lda !STR_CID,x
+	sta !STR_PID,y
+	rep #$20 : .al
+	iny
+	bra sq_cv
+sq_ptd:
+	.al : .xl
+	lda !SV_NP
+	sta !STR_TSTART+$70
+	stz !SV_GN
+sq_pal:
+	.al : .xl
+	lda !SV_GN
+	beq sq_mall
+	sep #$20 : .as
+	lda #$00
+	bra sq_mfill
+sq_mall:
+	.al : .xl
+	sep #$20 : .as
+	lda #$01
+sq_mfill:
+	.as : .xl
+	ldx #$0000
+sq_ml:
+	.as : .xl
+	sta !STR_MARK,x
+	inx
+	cpx #$0038
+	bne sq_ml
+	rep #$20 : .al
+	lda !SV_GN
+	beq sq_hist
+	tax
+	lda @str_gn,x
+	and #$00ff
+	sta !SV_SELN
+sq_sel:
+	.al : .xl
+	lda #$ffff
+	sta !SV_MAXV
+	ldx #$0000
+sq_sl:
+	.al : .xl
+	sep #$20 : .as
+	lda !STR_MARK,x
+	rep #$20 : .al
+	bne sq_sn
+	txa
+	asl
+	tay
+	lda !STR_BEST,y
+	ldy !SV_MAXV
+	cpy #$ffff
+	beq sq_st
+	cmp !SV_MAXV
+	beq sq_sn
+	bcc sq_sn
+sq_st:
+	.al : .xl
+	sta !SV_MAXV
+	stx !SV_BT
+sq_sn:
+	.al : .xl
+	inx
+	cpx #$0038
+	bne sq_sl
+	ldx !SV_BT
+	sep #$20 : .as
+	lda #$01
+	sta !STR_MARK,x
+	rep #$20 : .al
+	dec !SV_SELN
+	bne sq_sel
+sq_hist:
+	.al : .xl
+	lda #$0000
+	ldx #$0000
+sq_hc:
+	.al : .xl
+	sta !STR_HIST,x
+	inx
+	inx
+	cpx #$0200
+	bne sq_hc
+	stz !SV_T
+sq_ht:
+	.al : .xl
+	ldx !SV_T
+	sep #$20 : .as
+	lda !STR_MARK,x
+	rep #$20 : .al
+	beq sq_htn
+	lda !SV_T
+	asl
+	tax
+	lda !STR_TSTART+2,x
+	sta !SV_PEND
+	lda !STR_TSTART,x
+	tay
+sq_hp:
+	.al : .xl
+	cpy !SV_PEND
+	beq sq_htn
+	lda !STR_PID,y
+	and #$00ff
+	asl
+	tax
+	lda !STR_PCNT,y
+	and #$00ff
+	clc
+	adc !STR_HIST,x
+	sta !STR_HIST,x
+	iny
+	bra sq_hp
+sq_htn:
+	.al : .xl
+	lda !SV_T
+	inc
+	sta !SV_T
+	cmp #$0038
+	bne sq_ht
+	lda !SV_GN
+	xba
+	lsr
+	lsr
+	lsr
+	clc
+	adc #STR_PAL
+	sta !SV_PALO
+	jsr str_pick
+	lda !SV_GN
+	xba
+	clc
+	adc #STR_MAP
+	sta !SV_MAPA
+	jsr str_near
+	stz !SV_T
+sq_et:
+	.al : .xl
+	stz !SV_ACC
+	lda !SV_T
+	asl
+	tax
+	lda #$ffff
+	ldy !SV_GN
+	beq sq_elim
+	lda !STR_BEST,x
+	bne sq_elim
+	jmp sq_en
+sq_elim:
+	.al : .xl
+	sta !SV_LIM
+	lda !STR_TSTART+2,x
+	sta !SV_PEND
+	lda !STR_TSTART,x
+	tay
+sq_ep:
+	.al : .xl
+	cpy !SV_PEND
+	beq sq_epd
+	lda !STR_PID,y
+	and #$00ff
+	tax
+	sep #$20 : .as
+	lda !STR_PCNT,y
+	sta @$004202
+	lda !STR_ERR,x
+	sta @$004203
+	rep #$20 : .al
+	nop
+	nop
+	lda @$004216
+	clc
+	adc !SV_ACC
+	sta !SV_ACC
+	cmp !SV_LIM
+	bcs sq_en
+	iny
+	bra sq_ep
+sq_epd:
+	.al : .xl
+	lda !SV_T
+	asl
+	tay
+	lda !SV_ACC
+	sta !STR_BEST,y
+	ldx !SV_T
+	sep #$20 : .as
+	lda !SV_GN
+	sta !STR_SEL,x
+	rep #$20 : .al
+sq_en:
+	.al : .xl
+	lda !SV_T
+	inc
+	sta !SV_T
+	cmp #$0038
+	bne sq_et
+	lda !SV_GN
+	inc
+	sta !SV_GN
+	cmp #$0004
+	bcs sq_done
+	jmp sq_pal
+sq_done:
+	.al : .xl
+	rts
+
+sq_padd:
+	.as : .xl
+	phx
+	ldx !SV_NL
+	tya
+	sta !STR_TLIST,x
+	inx
+	stx !SV_NL
+	plx
+	lda #$00
+	rts
+
+str_pick:
+	.al : .xl
+	stz !SV_K
+spk_next:
+	.al : .xl
+	lda !SV_K
+	cmp #$000f
+	bcs spk_done
+	stz !SV_BEST
+	lda #$ffff
+	sta !SV_BI
+	ldx #$0000
+spk_scan:
+	.al : .xl
+	cpx !SV_NC2
+	beq spk_scanned
+	lda !STR_HIST,x
+	cmp !SV_BEST
+	beq spk_sn
+	bcc spk_sn
+	sta !SV_BEST
+	stx !SV_BI
+spk_sn:
+	.al : .xl
+	inx
+	inx
+	bra spk_scan
+spk_scanned:
+	.al : .xl
+	ldx !SV_BI
+	bmi spk_done
+	stz !STR_HIST,x
+	lda !STR_CCOL,x
+	sta !SV_C
+	lda !SV_K
+	inc
+	asl
+	clc
+	adc !SV_PALO
+	tax
+	lda !SV_C
+	sta !$0000,x
+	inc !SV_K
+	bra spk_next
+spk_done:
+	.al : .xl
+	lda !SV_K
+	sta !SV_N
+	rts
+
+str_near:
+	.al : .xl
+	ldy #$0000
+snr_pc:
+	.al : .xl
+	cpy !SV_N
+	beq snr_pcd
+	tya
+	inc
+	asl
+	clc
+	adc !SV_PALO
+	tax
+	lda !$0000,x
+	jsr str_comp
+	sep #$20 : .as
+	lda !SV_R
+	sta !STR_PRC,y
+	lda !SV_G
+	sta !STR_PGC,y
+	lda !SV_B
+	sta !STR_PBC,y
+	rep #$20 : .al
+	iny
+	bra snr_pc
+snr_pcd:
+	.al : .xl
+	stz !SV_U
+snr_u:
+	.al : .xl
+	lda !SV_U
+	cmp !SV_NC
+	bne snr_go
+	rts
+snr_go:
+	.al : .xl
+	asl
+	tax
+	lda !STR_CCOL,x
+	jsr str_comp
+	sep #$20 : .as
+	lda #$ff
+	sta !SV_BD
+	ldy #$0000
+snr_k:
+	.as : .xl
+	cpy !SV_N
+	beq snr_kd
+	lda !SV_R
+	sec
+	sbc !STR_PRC,y
+	bcs snr_r
+	eor #$ff
+	inc
+snr_r:
+	.as : .xl
+	cmp !SV_BD
+	bcs snr_kn
+	sta !SV_TMP
+	lda !SV_G
+	sec
+	sbc !STR_PGC,y
+	bcs snr_g
+	eor #$ff
+	inc
+snr_g:
+	.as : .xl
+	clc
+	adc !SV_TMP
+	cmp !SV_BD
+	bcs snr_kn
+	sta !SV_TMP
+	lda !SV_B
+	sec
+	sbc !STR_PBC,y
+	bcs snr_b
+	eor #$ff
+	inc
+snr_b:
+	.as : .xl
+	clc
+	adc !SV_TMP
+	cmp !SV_BD
+	bcs snr_kn
+	sta !SV_BD
+	sty !SV_BK
+	cmp #$00
+	beq snr_kd
+snr_kn:
+	.as : .xl
+	iny
+	bra snr_k
+snr_kd:
+	.as : .xl
+	rep #$20 : .al
+	lda !SV_U
+	tax
+	sep #$20 : .as
+	lda !SV_BD
+	sta !STR_ERR,x
+	rep #$20 : .al
+	txa
+	clc
+	adc !SV_MAPA
+	tax
+	sep #$20 : .as
+	lda !SV_BK
+	inc
+	sta !$0000,x
+	rep #$20 : .al
+	inc !SV_U
+	jmp snr_u
+
+str_pack:
+	.al : .xl
+	lda #$03ff
+	sta !SV_U
+spm_l:
+	.al : .xl
+	lda !SV_U
+	and #$00ff
+	sta !SV_TMP
+	tax
+	lda !STR_CID,x
+	and #$00ff
+	sta !SV_TMP2
+	lda !SV_U
+	and #$0300
+	clc
+	adc #STR_MAP
+	sta !SV_MAPA
+	clc
+	adc !SV_TMP2
+	tax
+	sep #$20 : .as
+	lda !$0000,x
+	sta !SV_CI
+	rep #$20 : .al
+	lda !SV_MAPA
+	clc
+	adc !SV_TMP
+	tax
+	sep #$20 : .as
+	lda !SV_CI
+	sta !$0000,x
+	rep #$20 : .al
+	dec !SV_U
+	bpl spm_l
+	stz !SV_T
+	lda #STR_TILES
+	sta !SV_OUTP
+spa_t:
+	.al : .xl
+	ldx !SV_T
+	lda !STR_SEL,x
+	and #$0003
+	xba
+	clc
+	adc #STR_MAP
+	sta !SV_MAPA
+	lda !SV_T
+	jsr str_tbase
+	lda #$0008
+	sta !SV_RC
+spa_r:
+	.al : .xl
+	lda !SV_MAPA
+	sep #$20 : .as
+	lda !STR_IDX+0,x
+	tay
+	lda !$0000,y
+	lsr
+	rol !SV_PL0
+	lsr
+	rol !SV_PL1
+	lsr
+	rol !SV_PL2
+	lsr
+	rol !SV_PL3
+	lda !STR_IDX+1,x
+	tay
+	lda !$0000,y
+	lsr
+	rol !SV_PL0
+	lsr
+	rol !SV_PL1
+	lsr
+	rol !SV_PL2
+	lsr
+	rol !SV_PL3
+	lda !STR_IDX+2,x
+	tay
+	lda !$0000,y
+	lsr
+	rol !SV_PL0
+	lsr
+	rol !SV_PL1
+	lsr
+	rol !SV_PL2
+	lsr
+	rol !SV_PL3
+	lda !STR_IDX+3,x
+	tay
+	lda !$0000,y
+	lsr
+	rol !SV_PL0
+	lsr
+	rol !SV_PL1
+	lsr
+	rol !SV_PL2
+	lsr
+	rol !SV_PL3
+	lda !STR_IDX+4,x
+	tay
+	lda !$0000,y
+	lsr
+	rol !SV_PL0
+	lsr
+	rol !SV_PL1
+	lsr
+	rol !SV_PL2
+	lsr
+	rol !SV_PL3
+	lda !STR_IDX+5,x
+	tay
+	lda !$0000,y
+	lsr
+	rol !SV_PL0
+	lsr
+	rol !SV_PL1
+	lsr
+	rol !SV_PL2
+	lsr
+	rol !SV_PL3
+	lda !STR_IDX+6,x
+	tay
+	lda !$0000,y
+	lsr
+	rol !SV_PL0
+	lsr
+	rol !SV_PL1
+	lsr
+	rol !SV_PL2
+	lsr
+	rol !SV_PL3
+	lda !STR_IDX+7,x
+	tay
+	lda !$0000,y
+	lsr
+	rol !SV_PL0
+	lsr
+	rol !SV_PL1
+	lsr
+	rol !SV_PL2
+	lsr
+	rol !SV_PL3
+	phx
+	ldx !SV_OUTP
+	lda !SV_PL0
+	sta !$0000,x
+	lda !SV_PL1
+	sta !$0001,x
+	lda !SV_PL2
+	sta !$0010,x
+	lda !SV_PL3
+	sta !$0011,x
+	rep #$20 : .al
+	inx
+	inx
+	stx !SV_OUTP
+	plx
+	txa
+	clc
+	adc #$0040
+	tax
+	dec !SV_RC
+	beq spa_rd
+	jmp spa_r
+spa_rd:
+	.al : .xl
+	lda !SV_OUTP
+	clc
+	adc #$0010
+	sta !SV_OUTP
+	lda !SV_T
+	inc
+	sta !SV_T
+	cmp #$0038
+	beq spa_done
+	jmp spa_t
+spa_done:
+	.al : .xl
+	rts
+
+str_stage:
+	.al : .xl
+	sep #$20 : .as
+	lda #$01
+	sta !STR_OUT+4
+	lda #$08
+	sta !STR_OUT+5
+	lda #$07
+	sta !STR_OUT+6
+	lda #$04
+	sta !STR_OUT+7
+	lda !$500b
+	sta !STR_OUT+8
+	lda !$5059
+	sta !STR_OUT+9
+	lda #$53
+	sta !STR_OUT
+	lda #$54
+	sta !STR_OUT+1
+	lda #$48
+	sta !STR_OUT+2
+	lda #$4d
+	sta !STR_OUT+3
+	lda @CS_SLOT
+	and #$7f
+	bne sts_sl
+	lda #$01
+sts_sl:
+	.as : .xl
+	cmp #$05
+	bcs sts_x
+	dec
+	rep #$20 : .al
+	and #$00ff
+	xba
+	asl
+	asl
+	asl
+	tax
+	ldy #$0000
+sts_cp:
+	.al : .xl
+	lda !STR_OUT,y
+	sta @SS_THUMBS,x
+	inx
+	inx
+	iny
+	iny
+	cpy #STHM_SIZE
+	bne sts_cp
+sts_x:
+	.as : .xl
+	rep #$20 : .al
+	rts
+
+str_dtab:
+	.byt $04, $01, $05, $02, $0a, $07, $0b, $08, $09, $06, $03, $00
+	.byt $04, $01, $05, $02, $09, $07, $ff, $ff, $08, $06, $03, $00
+	.byt $05, $02, $06, $03, $09, $00, $ff, $ff, $08, $07, $04, $01
+	.byt $05, $01, $07, $03, $ff, $ff, $ff, $ff, $06, $04, $02, $00
+	.byt $ff, $ff, $ff, $ff, $ff, $ff, $ff, $ff, $04, $02, $01, $00
+str_bpp:
+	.byt 2, 2, 2, 2,  4, 4, 2, 0,  4, 4, 0, 0,  8, 4, 0, 0
+	.byt 8, 2, 0, 0,  4, 2, 0, 0,  4, 0, 0, 0,  0, 0, 0, 0
+str_osz:
+	.byt 8, 8, 16, 16,  8, 8, 32, 32,  8, 8, 64, 64,  16, 16, 32, 32
+	.byt 16, 16, 64, 64,  32, 32, 64, 64,  16, 32, 32, 64,  16, 32, 32, 32
+str_bitm:
+	.byt $80, $40, $20, $10, $08, $04, $02, $01, $01, $02, $04, $08, $00
+str_gn:
+	.byt 0, 28, 18, 14
+
+#define SST_OAMBUF   $3500
+#define SST_OBJX     160
+#define SST_OBJY     72
+#define SST_CGOBJ    $c0
+#define SST_TILEW    $6100
+
+sst_thumb_on:
+	php
+	sep #$20 : .as
+	lda @SS_THUMB_GATE
+	cmp #SS_THUMB_ON
+	beq sth_on
+	plp
+	clc
+	rts
+sth_on:
+	.as
+	plp
+	sec
+	rts
+
+sst_thumb_cols:
+	php
+	rep #$30 : .al : .xl
+	jsr sst_thumb_on
+	lda #SST_LABEL_COL
+	bcc stco_x
+	lda #SST_THUMB_LCOL
+stco_x:
+	.al : .xl
+	sta @sst_lcol
+	plp
+	rts
+
+sst_thumb_bar:
+	php
+	rep #$30 : .al : .xl
+	jsr sst_thumb_on
+	bcc stb_x
+	lda #(SST_THUMB_LCOL+SST_STATUS_OFS+14)
+	sec
+	sbc @ig_bar_xl
+	sta @ig_bar_wl
+stb_x:
+	.al : .xl
+	plp
+	rts
+
+sst_thumb_moved:
+	php
+	rep #$30 : .al : .xl
+	jsr sst_thumb_on
+	bcc stm_x
+	lda #$0001
+	sta @sst_tpend
+stm_x:
+	.al : .xl
+	plp
+	rts
+
+sst_thumb_valid:
+	php
+	rep #$30 : .al : .xl
+	jsr sst_thumb_on
+	bcc stv_no
+	lda @active_tab
+	and #$00ff
+	cmp #$0001
+	bne stv_no
+	lda @sst_disabled
+	bne stv_no
+	lda @sst_cursor
+	and #$00ff
+	dec
+	cmp #$0004
+	bcs stv_no
+	xba
+	asl
+	asl
+	asl
+	tax
+	lda @SS_THUMBS,x
+	cmp #$5453
+	bne stv_no
+	lda @SS_THUMBS+2,x
+	cmp #$4d48
+	bne stv_no
+	lda @SS_THUMBS+4,x
+	and #$00ff
+	cmp #$0001
+	bne stv_no
+	plp
+	sec
+	rts
+stv_no:
+	.al : .xl
+	plp
+	clc
+	rts
+
+sst_obj_off:
+	php
+	sep #$20 : .as
+	lda #$03
+	sta @$00212c
+	sta @$00212d
+	plp
+	rts
+
+sst_obj_on:
+	php
+	sep #$20 : .as
+	lda #$13
+	sta @$00212c
+	sta @$00212d
+	plp
+	rts
+
+sst_thumb_show:
+	php
+	rep #$30 : .al : .xl
+	lda #$0000
+	sta @sst_tpend
+	jsr sst_thumb_valid
+	bcs sts_go
+	jsr sst_obj_off
+	plp
+	rts
+sts_go:
+	.al : .xl
+	sep #$20 : .as
+sts_w1:
+	.as
+	lda @$004212
+	bmi sts_w1
+sts_w2:
+	.as
+	lda @$004212
+	bpl sts_w2
+	rep #$30 : .al : .xl
+	jsr sst_up_gfx
+	jsr sst_up_oam
+	jsr sst_obj_on
+	plp
+	rts
+
+sst_thumb_tick:
+	php
+	rep #$30 : .al : .xl
+	lda @sst_tpend
+	beq stt_x
+	cmp #$0001
+	bne stt_b
+	jsr sst_obj_off
+	jsr sst_thumb_valid
+	bcc stt_clr
+	jsr sst_up_gfx
+	lda #$0002
+	sta @sst_tpend
+	plp
+	rts
+stt_b:
+	.al : .xl
+	jsr sst_thumb_valid
+	bcc stt_clr
+	sep #$20 : .as
+	lda #$80
+	sta @$002100
+	rep #$20 : .al
+	jsr sst_up_oam
+	jsr sst_obj_on
+	sep #$20 : .as
+	lda #$0f
+	sta @$002100
+	rep #$20 : .al
+stt_clr:
+	.al : .xl
+	lda #$0000
+	sta @sst_tpend
+stt_x:
+	.al : .xl
+	plp
+	rts
+
+sst_up_gfx:
+	.al : .xl
+	sep #$20 : .as
+	lda #SST_CGOBJ
+	sta @$002121
+	lda #$00
+	sta @$004300
+	lda #$22
+	sta @$004301
+	rep #$20 : .al
+	txa
+	clc
+	adc #(SS_THUMBS & $ffff) + 16
+	sta @$004302
+	sep #$20 : .as
+	lda #(SS_THUMBS >> 16)
+	sta @$004304
+	rep #$20 : .al
+	lda #$0080
+	sta @$004305
+	sep #$20 : .as
+	lda #$01
+	sta @$00420b
+	lda #$80
+	sta @$002115
+	rep #$20 : .al
+	lda #SST_TILEW
+	sta @$002116
+	sep #$20 : .as
+	lda #$01
+	sta @$004300
+	lda #$18
+	sta @$004301
+	rep #$20 : .al
+	txa
+	clc
+	adc #(SS_THUMBS & $ffff) + 200
+	sta @$004302
+	sep #$20 : .as
+	lda #(SS_THUMBS >> 16)
+	sta @$004304
+	rep #$20 : .al
+	lda #$0700
+	sta @$004305
+	sep #$20 : .as
+	lda #$01
+	sta @$00420b
+	rep #$20 : .al
+	rts
+
+sst_up_oam:
+	.al : .xl
+	phb
+	pea $f4f4
+	plb
+	plb
+	phx
+	ldy #$0000
+suo_l:
+	.al : .xl
+	tya
+	lsr
+	lsr
+	pha
+	and #$0007
+	asl
+	asl
+	asl
+	clc
+	adc #SST_OBJX
+	sep #$20 : .as
+	sta !SST_OAMBUF,y
+	rep #$20 : .al
+	pla
+	pha
+	and #$0038
+	clc
+	adc #SST_OBJY
+	sep #$20 : .as
+	sta !SST_OAMBUF+1,y
+	rep #$20 : .al
+	pla
+	clc
+	adc #$0010
+	sep #$20 : .as
+	sta !SST_OAMBUF+2,y
+	lda @SS_THUMBS+144,x
+	and #$03
+	asl
+	ora #$38
+	sta !SST_OAMBUF+3,y
+	rep #$20 : .al
+	inx
+	iny
+	iny
+	iny
+	iny
+	cpy #$00e0
+	bne suo_l
+	sep #$20 : .as
+	lda #$00
+	sta @$002102
+	sta @$002103
+	sta @$004300
+	lda #$04
+	sta @$004301
+	rep #$20 : .al
+	lda #SST_OAMBUF
+	sta @$004302
+	sep #$20 : .as
+	lda #$f4
+	sta @$004304
+	rep #$20 : .al
+	lda #$00e0
+	sta @$004305
+	sep #$20 : .as
+	lda #$01
+	sta @$00420b
+	rep #$20 : .al
+	plx
+	plb
+	rts

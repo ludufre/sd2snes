@@ -972,6 +972,8 @@ TRANSLATIONS = {
     'mdesc_c7_as_rom': '从云下载封面、说明和金手指，或说明书和视频',
     'mdesc_c7_as_dir': '此处及其子文件夹中所有游戏的封面、说明和金手指',
     'text_c7_as_title': '从云下载',
+    'mtext_c7_ss_thumbs': '缩略图',
+    'mdesc_c7_ss_thumbs': '在游戏内菜单和存档画面显示每个栏位的截图。存档会稍慢一点',
     'mtext_c7_as_basic': '封面、说明和金手指',
     'mdesc_c7_as_basic': '每个游戏几KB：快',
     'mtext_c7_as_manual': '说明书',

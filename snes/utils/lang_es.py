@@ -989,6 +989,8 @@ TRANSLATIONS = {
     'mdesc_c7_as_rom': 'Carátula, descripción y trucos, o el manual y el clip, de la nube',
     'mdesc_c7_as_dir': 'Carátula, descripción y trucos de todos los juegos de aquí y de las subcarpetas',
     'text_c7_as_title': 'Bajar de la nube',
+    'mtext_c7_ss_thumbs': 'Miniaturas',
+    'mdesc_c7_ss_thumbs': 'Una imagen del juego en cada ranura de savestate, en el menú del juego y en la pantalla de Saves. Guardar tarda un poco más',
     'mtext_c7_as_basic': 'Carátula, descripción y trucos',
     'mdesc_c7_as_basic': 'Pocos KB por juego: rápido',
     'mtext_c7_as_manual': 'Manual',

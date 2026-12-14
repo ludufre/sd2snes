@@ -11,6 +11,7 @@
 #include "cheat.h"
 #include "fpga.h"
 #include "timer.h"
+#include "psram_io.h"
 
 #include <string.h>
 #include <stdlib.h>
@@ -49,6 +50,28 @@ static int ss_slot_path(char *line, int n, const char *base, uint8_t slot) {
 }
 
 #ifndef SAVESTATE_PROG_UNIT
+void ssthumb_stage(const char *src) {
+  char line[256];
+  uint8_t h[8];
+  UINT got;
+  uint8_t on = CFG.enable_ss_thumbs ? SS_THUMB_ON : 0;
+  sram_writebyte(on, SRAM_SS_THUMB_GATE_ADDR);
+  for(uint8_t s = 0; s < 4; s++) {
+    uint32_t dst = SRAM_SS_THUMBS_ADDR + s * SS_THUMB_STRIDE;
+    sram_writelong(0, dst);
+    if(!on || saves_path(line, sizeof(line), src, SAVES_KIND_STATE, s) < 0) continue;
+    if(f_open(&file_handle, (TCHAR *)line, FA_READ) != FR_OK) continue;
+    if(f_lseek(&file_handle, SS_THUMB_BLOCK_OFF) == FR_OK
+       && f_read(&file_handle, h, sizeof(h), &got) == FR_OK && got == sizeof(h)
+       && !memcmp(h, "STHM", 4) && h[4] == SS_THUMB_VERSION
+       && psram_stream_buf(&file_handle, dst + sizeof(h), SS_THUMB_BYTES - sizeof(h),
+                           line, sizeof(line), NULL))
+      sram_writeblock(h, dst, sizeof(h));
+    f_close(&file_handle);
+  }
+  file_res = FR_OK;
+}
+
 /* The in-game handler is installed for the game that is loaded now (savestate_program got past
    the core gate).  0 from power-on until then: savestate_reset_abort must never touch the PSRAM
    before the first FPGA configuration (the UART console's sreset reaches snes_reset_pulse there). */
@@ -88,6 +111,7 @@ void savestate_program() {
      fresh even on overlay-only / unsupported cores, and it never goes stale because
      savestate_program runs on every load. */
   savestate_slot_status_stage();
+  ssthumb_stage(ss_base());
   /* Zero the handler's CS_STATE ($FE100C) on EVERY game load: it lives in PSRAM,
      which survives resets and short power-cycles, and a stale nonzero value
      (the resume cooldown of a previous session) silently swallows every

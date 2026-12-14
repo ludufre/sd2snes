@@ -989,6 +989,8 @@ TRANSLATIONS = {
     'mdesc_c7_as_rom': 'Cover, Beschreibung und Cheats oder Handbuch und Clip aus der Cloud',
     'mdesc_c7_as_dir': 'Cover, Beschreibung und Cheats aller Spiele hier und in den Unterordnern',
     'text_c7_as_title': 'Aus der Cloud laden',
+    'mtext_c7_ss_thumbs': 'Vorschaubilder',
+    'mdesc_c7_ss_thumbs': 'Ein Bild des Spiels für jeden Savestate-Slot, im Ingame-Menü und auf dem Saves-Bildschirm. Speichern dauert etwas länger',
     'mtext_c7_as_basic': 'Cover, Beschreibung und Cheats',
     'mdesc_c7_as_basic': 'Wenige KB pro Spiel: schnell',
     'mtext_c7_as_manual': 'Handbuch',

@@ -267,13 +267,21 @@ fmh_l7:
 fmh_l8:
   .as : .xl
   cmp #^menu_enttab_chip
-  bne fmh_out
+  bne fmh_l9
   cpx #!menu_enttab_chip
-  bne fmh_out
+  bne fmh_l9
   lda @ST_IS_MK2
   beq fmh_out
   ldx #!menu_enttab_chip_mk2
   bra fmh_out
+fmh_l9:
+  .as : .xl
+  cmp #^menu_enttab_savestates
+  bne fmh_out
+  cpx #!menu_enttab_savestates
+  bne fmh_out
+  plp
+  jmp @sst_menu_gate
 fmh_fav:
   .as : .xl
   lda #SVW_FAV
@@ -305,6 +313,13 @@ fmh_out:
 ; its bank) and its handler (show_menu MTYPE_FUNC, any DBR/DP in, rtl out): banks $C3 and $C4
 ; checked, and staged again when the guide viewer had them, then link.a65 link_mm_c4, which tells
 ; the two apart by X.  Without the banks it goes back as it came (the main menu without the row).
+sst_menu_gate:
+  jsl @fm_bank_ok
+  bcc lmg_out
+  jsl @c4_bank_okf
+  bcc lmg_out
+  jmp @sstm_build
+
 link_mm_gate:
   jsl @fm_bank_ok
   bcc lmg_out

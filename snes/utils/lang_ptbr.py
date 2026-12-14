@@ -985,6 +985,8 @@ TRANSLATIONS = {
     'mdesc_c7_as_rom': 'Capa, descrição e cheats, ou o manual e o clipe, pela nuvem',
     'mdesc_c7_as_dir': 'Capa, descrição e cheats de todos os jogos daqui e das subpastas',
     'text_c7_as_title': 'Baixar da nuvem',
+    'mtext_c7_ss_thumbs': 'Miniaturas',
+    'mdesc_c7_ss_thumbs': 'Uma imagem do jogo em cada slot de savestate, no menu in-game e na tela de Saves. Salvar fica um pouco mais lento',
     'mtext_c7_as_basic': 'Capa, descrição e cheats',
     'mdesc_c7_as_basic': 'Poucos KB por jogo: rápido',
     'mtext_c7_as_manual': 'Manual',

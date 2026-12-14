@@ -47,6 +47,7 @@ void savestate_enable_handler(int enable);
 void hook_gate_arm(int on, int states);
 void hook_gate_poll(void);
 void savestate_slot_status_stage(void);
+void ssthumb_stage(const char *src);
 void load_backup_state(void);
 void save_backup_state(void);
 

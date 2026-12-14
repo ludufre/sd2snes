@@ -1,0 +1,32 @@
+; Savestate thumbnail, the $C1 side.
+
+.link page $c1
+#include "memmap.i65"
+.link page $c1
+
+ss_thumb_entry:
+	php
+	rep #$20 : .al
+	lda #$0000
+	sta @SS_THUMB_BLOCK
+	sta @SS_THUMB_BLOCK+2
+	sep #$20 : .as
+	lda @SS_THUMB_GATE
+	cmp #SS_THUMB_ON
+	bne sse_x
+	lda @IGMENU_GATE
+	beq sse_x
+	lda @$c80004
+	cmp #IGMENU_ABI_VERSION
+	bne sse_x
+	rep #$20 : .al
+	lda @$c8000b
+	cmp #$5453
+	bne sse_x
+	lda @$c8000d
+	cmp #$3152
+	bne sse_x
+	jsl $c8000f
+sse_x:
+	plp
+	rtl

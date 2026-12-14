@@ -1801,6 +1801,8 @@ mtext_c7_as_ctx         .byt "Download from the cloud", 127, 128, 0
 mdesc_c7_as_rom         .byt "The cover, the description and the cheats, or the manual and the clip, from the cloud", 0
 mdesc_c7_as_dir         .byt "The cover, the description and the cheats of every game here and in the subfolders", 0
 text_c7_as_title        .byt "Download from the cloud", 0
+mtext_c7_ss_thumbs      .byt "Thumbnails", 0
+mdesc_c7_ss_thumbs      .byt "A picture of the game for each savestate slot, in the in-game menu and on the Saves screen. Saving takes a little longer", 0
 mtext_c7_as_basic       .byt "Cover, description and cheats", 0
 mdesc_c7_as_basic       .byt "A few KB a game: quick", 0
 mtext_c7_as_manual      .byt "Manual", 0

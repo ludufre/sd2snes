@@ -1,0 +1,355 @@
+; Savestate thumbnails on the menu's Saves screen.
+
+.link page $c7
+#include "memmap.i65"
+.link page $c7
+
+#define SVT_LINES   $7E9000
+#define SVT_ROWMAP  $7E9030
+#define SVT_NL      $7E9040
+#define SVT_X       192
+#define SVT_CGB     $80
+
+svt_update:
+  php
+  sep #$20 : .as
+  rep #$10 : .xl
+  lda @SS_THUMB_GATE
+  cmp #SS_THUMB_ON
+  bne svu_out
+  jsr svt_pick
+  bcc svu_hide
+  jsr svt_oam
+  jsl @cjk_evict_b_live
+  jsr svt_blank
+  jsl @cjk_evict_b
+  jsr svt_gfx
+  jsr svt_oamdma
+  jsr svt_unblank
+svu_out:
+  .as : .xl
+  plp
+  rtl
+svu_hide:
+  .as : .xl
+  jsr svt_blank
+  jsr svt_oamhide
+  jsr svt_unblank
+  plp
+  rtl
+
+svt_hide:
+  php
+  sep #$20 : .as
+  rep #$10 : .xl
+  lda @SS_THUMB_GATE
+  cmp #SS_THUMB_ON
+  bne svh_out
+  jsr svt_blank
+  jsr svt_oamhide
+  jsr svt_unblank
+  jsl @cjk_allow_b
+svh_out:
+  .as : .xl
+  plp
+  rtl
+
+svt_pick:
+  .as : .xl
+  lda listsel_sel
+  cmp @SVT_NL
+  bcs svp_no
+  rep #$20 : .al
+  and #$00ff
+  tax
+  sep #$20 : .as
+  lda @SVT_LINES, x
+  cmp #$40
+  bcs svp_no
+  rep #$20 : .al
+  and #$00ff
+  tax
+  sep #$20 : .as
+  lda @SVT_ROWMAP, x
+  cmp #$10
+  bcc svp_no
+  cmp #$14
+  bcs svp_no
+  rep #$20 : .al
+  and #$0003
+  xba
+  asl
+  asl
+  asl
+  tax
+  lda @SS_THUMBS, x
+  cmp #$5453
+  bne svp_nol
+  lda @SS_THUMBS+2, x
+  cmp #$4d48
+  bne svp_nol
+  lda @SS_THUMBS+4, x
+  and #$00ff
+  cmp #$0001
+  bne svp_nol
+  sep #$20 : .as
+  sec
+  rts
+svp_nol:
+  .al : .xl
+  sep #$20 : .as
+svp_no:
+  .as : .xl
+  clc
+  rts
+
+svt_oam:
+  .as : .xl
+  phb
+  phx
+  lda #$7e
+  pha
+  plb
+  ldy #$0000
+svo_l:
+  .as : .xl
+  tya
+  and #$1c
+  asl
+  clc
+  adc #SVT_X
+  sta !(COVER_OAM_LO & $ffff), y
+  tya
+  and #$e0
+  lsr
+  lsr
+  sta !(COVER_OAM_LO & $ffff) + 1, y
+  tya
+  lsr
+  lsr
+  sta !(COVER_OAM_LO & $ffff) + 2, y
+  lda @SS_THUMBS+144, x
+  and #$03
+  asl
+  ora #$30
+  sta !(COVER_OAM_LO & $ffff) + 3, y
+  inx
+  iny
+  iny
+  iny
+  iny
+  cpy #$00e0
+  bne svo_l
+  plx
+  plb
+  rts
+
+svt_blank:
+  .as : .xl
+  lda #$01
+  sta @$004200
+svb_w1:
+  .as : .xl
+  lda @$004212
+  bmi svb_w1
+svb_w2:
+  .as : .xl
+  lda @$004212
+  bpl svb_w2
+  lda #$8f
+  sta @$002100
+  rts
+
+svt_unblank:
+  .as : .xl
+  lda cur_bright
+  sta @$002100
+  lda #$81
+  sta @$004200
+  rts
+
+svt_gfx:
+  .as : .xl
+  lda #SVT_CGB
+  sta @$002121
+  lda #$00
+  sta @$004370
+  lda #$22
+  sta @$004371
+  rep #$20 : .al
+  txa
+  clc
+  adc #(SS_THUMBS & $ffff) + 16
+  sta @$004372
+  sep #$20 : .as
+  lda #(SS_THUMBS >> 16)
+  sta @$004374
+  rep #$20 : .al
+  lda #$0080
+  sta @$004375
+  sep #$20 : .as
+  lda #$80
+  sta @$00420b
+  lda #$80
+  sta @$002115
+  rep #$20 : .al
+  lda #COVER_OBJ_VRAM_BASE
+  sta @$002116
+  sep #$20 : .as
+  lda #$01
+  sta @$004370
+  lda #$18
+  sta @$004371
+  rep #$20 : .al
+  txa
+  clc
+  adc #(SS_THUMBS & $ffff) + 200
+  sta @$004372
+  sep #$20 : .as
+  lda #(SS_THUMBS >> 16)
+  sta @$004374
+  rep #$20 : .al
+  lda #$0700
+  sta @$004375
+  sep #$20 : .as
+  lda #$80
+  sta @$00420b
+  rts
+
+svt_oamdma:
+  .as : .xl
+  rep #$20 : .al
+  lda #$0000
+  sta @$002102
+  lda #(COVER_OAM_LO & $ffff)
+  sta @$004372
+  lda #$00e0
+  sta @$004375
+  sep #$20 : .as
+  lda #$00
+  sta @$004370
+  lda #$04
+  sta @$004371
+  lda #(COVER_OAM_LO >> 16)
+  sta @$004374
+  lda #$80
+  sta @$00420b
+  rep #$20 : .al
+  lda #$0100
+  sta @$002102
+  lda #!zero
+  sta @$004372
+  lda #$000e
+  sta @$004375
+  sep #$20 : .as
+  lda #$08
+  sta @$004370
+  lda #^zero
+  sta @$004374
+  lda #$80
+  sta @$00420b
+  rts
+
+svt_oamhide:
+  .as : .xl
+  rep #$20 : .al
+  lda #$0000
+  sta @$002102
+  lda #!oamhide
+  sta @$004372
+  lda #$00e0
+  sta @$004375
+  sep #$20 : .as
+  lda #$08
+  sta @$004370
+  lda #$04
+  sta @$004371
+  lda #^oamhide
+  sta @$004374
+  lda #$80
+  sta @$00420b
+  rts
+
+sstm_build:
+  php
+  phb
+  sep #$20 : .as
+  rep #$10 : .xl
+  pea $7e7e
+  plb
+  plb
+  ldx #$0000
+smb_hd:
+  .as : .xl
+  lda @menu_enttab_savestates, x
+  sta !FM_TAB, x
+  inx
+  cpx #$0004
+  bne smb_hd
+smb_ent:
+  .as : .xl
+  lda @menu_enttab_savestates, x
+  beq smb_row
+  ldy #MENU_ENTRY_SIZE
+smb_cp:
+  .as : .xl
+  lda @menu_enttab_savestates, x
+  sta !FM_TAB, x
+  inx
+  dey
+  bne smb_cp
+  bra smb_ent
+smb_row:
+  .as : .xl
+  lda #MTYPE_VALUE
+  sta !FM_TAB, x
+  lda #OPTTYPE_KVBYTE
+  sta !FM_TAB+7, x
+  lda #^kv_onoff
+  sta !FM_TAB+6, x
+  lda #^CFG_ENABLE_SS_THUMBS
+  sta !FM_TAB+10, x
+  lda #^(mfunc_isenabled_savestate-1)
+  sta !FM_TAB+22, x
+  lda #$00
+  sta !FM_TAB+MENU_ENTRY_SIZE, x
+  rep #$20 : .al
+  lda #!kv_onoff
+  sta !FM_TAB+4, x
+  lda #!CFG_ENABLE_SS_THUMBS
+  sta !FM_TAB+8, x
+  lda #$0000
+  sta !FM_TAB+14, x
+  sta !FM_TAB+16, x
+  sta !FM_TAB+18, x
+  lda #!(mfunc_isenabled_savestate-1)
+  sta !FM_TAB+20, x
+  sep #$20 : .as
+  phx
+  ldx #!mtext_c7_ss_thumbs
+  jsr c7_str
+  plx
+  rep #$20 : .al
+  lda print_src
+  sta !FM_TAB+1, x
+  sep #$20 : .as
+  lda print_bank
+  sta !FM_TAB+3, x
+  phx
+  ldx #!mdesc_c7_ss_thumbs
+  jsr c7_str
+  plx
+  rep #$20 : .al
+  lda print_src
+  sta !FM_TAB+11, x
+  sep #$20 : .as
+  lda print_bank
+  sta !FM_TAB+13, x
+  plb
+  plp
+  pea $7e7e
+  plb
+  plb
+  rep #$10 : .xl
+  ldx #!FM_TAB
+  rtl

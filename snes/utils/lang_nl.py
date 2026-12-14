@@ -990,6 +990,8 @@ TRANSLATIONS = {
     'mdesc_c7_as_rom': 'Hoes, beschrijving en cheats, of de handleiding en de clip, uit de cloud',
     'mdesc_c7_as_dir': 'Hoes, beschrijving en cheats van alle spellen hier en in de submappen',
     'text_c7_as_title': 'Uit de cloud halen',
+    'mtext_c7_ss_thumbs': 'Miniaturen',
+    'mdesc_c7_ss_thumbs': 'Een afbeelding van het spel voor elk savestate-slot, in het in-game menu en op het Saves-scherm. Opslaan duurt iets langer',
     'mtext_c7_as_basic': 'Hoes, beschrijving en cheats',
     'mdesc_c7_as_basic': 'Een paar KB per spel: snel',
     'mtext_c7_as_manual': 'Handleiding',
