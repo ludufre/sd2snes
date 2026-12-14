@@ -44,15 +44,15 @@ void fileman_forget(void) {
    (SRAM_MANUAL_S1TILES_ADDR): the menu checks the bank's magic before calling into it and
    asks for it back with FM_OP_BANK.  The 5th, $C4, comes back with it: the viewer only
    writes its top (memmap.h), but the menu checks that bank's magic too.  So does the 6th,
-   $C5 and the 7th, $C6, which the viewer's 2x page takes whole (SRAM_MANUAL_ZTILES_A_ADDR /
-   _B_ADDR).  Everything the file has from $C3 on, up to the end of $C6.  Bounded: one stream of
-   at most 256 KB.  Also asked for while the firmware waits for the answer to a question of a
+   $C5, the 7th, $C6, and the 8th, $C7, which the viewer's 2x page takes whole
+   (SRAM_MANUAL_ZTILES_A_ADDR / _B_ADDR).  Everything the file has from $C3 on, up to the end of
+   $C7.  Bounded: one stream of at most 320 KB.  Also asked for while the firmware waits for the answer to a question of a
    game load (memory.c load_ask). */
 void fileman_bank(void) {
   uint32_t end;
   file_open((const uint8_t *)MENU_FILENAME, FA_READ);
   end = f_size(&file_handle);
-  if(end > 0x70000UL) end = 0x70000UL;
+  if(end > 0x80000UL) end = 0x80000UL;
   if(!file_res && end >= 0x40000UL
      && f_lseek(&file_handle, 0x30000UL) == FR_OK)
     psram_stream(&file_handle, SRAM_MENU_ADDR + 0x30000UL, end - 0x30000UL, NULL);

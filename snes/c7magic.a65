@@ -1,0 +1,41 @@
+.link page $c7
+#include "memmap.i65"
+.link page $c7
+
+c7_bank_magic .byt "LNK7"
+
+c7_str:
+  .as : .xl
+  cpx #!c7tab_lo
+  bcc c7s_plain
+  cpx #!c7tab_hi
+  bcs c7s_plain
+  lda cur_lang
+  cmp @c7tab_nlang
+  bcc c7s_lang
+  lda #$00
+c7s_lang:
+  .as : .xl
+  rep #$20 : .al
+  and #$00ff
+  pha
+  asl
+  pha
+  txa
+  clc
+  adc $01, s
+  tax
+  pla
+  lda @$c70000, x
+  sta print_src
+  plx
+  sep #$20 : .as
+  lda @c7pool_bank, x
+  sta print_bank
+  rts
+c7s_plain:
+  .as : .xl
+  stx print_src
+  lda #$c7
+  sta print_bank
+  rts

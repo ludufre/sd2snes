@@ -2737,4 +2737,5 @@
 #define FM_BANK_MAGIC               $C30000 /* "FMB1": bank $C3 is the file manager's (fileman.a65) */
 #define C4_BANK_MAGIC               $C40000 /* "LNK1": bank $C4 is the menu's (link.a65), checked by c4_bank_ok (fileman.a65) */
 #define C5_BANK_MAGIC               $C50000 /* "LNK5": bank $C5 is the menu's (const_lang_c5.a65: the pool of bank $C4's strings), checked by c4_bank_ok with $C4's; the guide viewer's 2x page takes the whole bank (MANUAL_ZTILES_A) */
+#define C7_BANK_MAGIC               $C70000
 #define C6_BANK_MAGIC               $C60000 /* "LNK6": bank $C6 is the menu's (const_lang_c6.a65: the pool of bank $C4's strings; then romsrch.a65 / lpglist.a65), checked by c4_bank_ok with $C4's and $C5's; the guide viewer's 2x page takes the whole bank (MANUAL_ZTILES_A / _B) */

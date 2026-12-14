@@ -493,6 +493,7 @@ def main():
     # list (romsrch.a65 / lpglist.a65, bank $C6), with their tables AND their pool in $C6 (const_lang_rx.a65, after
     # the bank's code).  Read through rx_str (romsrch.a65), never from another bank.
     RX_PREFIXES = ("text_rx_", "mtext_rx_", "mdesc_rx_")
+    C7_PREFIXES = ("text_c7_", "mtext_c7_", "mdesc_c7_")
     FR_PREFIXES = ("text_fr_", "mtext_fr_", "mdesc_fr_", "text_mp_", "mtext_mp_", "mdesc_mp_")
     # the banks with a string pool of their own: tag (the labels' prefix), its label
     # prefixes, the bank, the generated file's suffix, the comment on its first line
@@ -507,7 +508,9 @@ def main():
             ("rx", RX_PREFIXES, "$c6", "_rx",
              "the ROM index strings (build_const.py: text_rx_* / mtext_rx_* / mdesc_rx_*)"),
             ("fr", FR_PREFIXES, "$c5", "_fr",
-             "the friends' strings (build_const.py: text_fr_* / mtext_fr_* / mdesc_fr_*)"))
+             "the friends' strings (build_const.py: text_fr_* / mtext_fr_* / mdesc_fr_*)"),
+            ("c7", C7_PREFIXES, "$c7", "_c7",
+             "bank $C7 strings (build_const.py: text_c7_* / mtext_c7_* / mdesc_c7_*)"))
     # a side bank whose pool is another file's: tag -> (the pool's bank, its file's suffix, the
     # label and the text of the magic that file starts with)
     SIDE_POOL = {"c4": ("$c6", "_c6", "c6_bank_magic", "LNK6")}
