@@ -15,14 +15,15 @@
 #define WF_ANS      $7E9A00     /* wifi.a65: the answer's copy */
 #define WF_RES      $7E9C86     /* ... and its result */
 #define WFR_OK      0
+#define WFR_FAIL    1
 #define WFR_CANCEL  3
 #define RM_WHERE    RM_VARS+0
 #define RM_PBAK     RM_VARS+39
 #define RN_ROW1     4                   /* the submenu's rows in RM_TAB (rn_rows) */
 #define RN_ROW2     4+MENU_ENTRY_SIZE
 #define RN_ROWJ     4+2*MENU_ENTRY_SIZE
-#define RN_KV3      4+3*MENU_ENTRY_SIZE+1    /* the Connection row's values in the table of 3 rows (room.a65 RM_T_KV) */
-#define RN_KV4      4+4*MENU_ENTRY_SIZE+1    /* ... of 4 */
+#define RN_KV3      (4+3*MENU_ENTRY_SIZE+1)  /* the Connection row's values in the table of 3 rows (room.a65 RM_T_KV) */
+#define RN_KV4      (4+4*MENU_ENTRY_SIZE+1)  /* ... of 4 */
 #define RN_RTEXT    1                   /* a row's text (3 B), its handler (3 B, the address - 1), its description */
 #define RN_RFUNC    4
 #define RN_RVALS    4                   /* a value row's: its value table (3 B) */
@@ -716,7 +717,19 @@ rnp_id:
   cmp #WFR_CANCEL
   beq rnp_b
   cmp #WFR_OK
+  beq rnp_ok
+  cmp #WFR_FAIL
   bne rnp_go
+  jsr rn_unsup
+  bcc rnp_go
+  stz !RN_GOT
+  lda #WQ_RM_R_UNSUPPORTED
+  jsl @px4_reason
+  .as : .xl
+  clc
+  rtl
+rnp_ok:
+  .as : .xl
   lda !WF_RES
   bne rnp_go
   lda !WF_ANS+WQ_A_GBL_MAGIC
@@ -747,6 +760,23 @@ rnp_b:
   stz !RN_GOT
   clc
   rtl
+rn_unsup:
+  .as : .xl
+  lda !WF_ANS+WQ_A_GBL_MAGIC
+  cmp #$4c
+  bne rnu_no
+  lda !WF_ANS+WQ_A_RM_KIND
+  cmp #WQ_RM_KIND_LINKPLAY
+  bne rnu_no
+  lda !WF_ANS+WQ_A_GBL_REASON
+  cmp #WQ_RM_R_UNSUPPORTED
+  bne rnu_no
+  sec
+  rts
+rnu_no:
+  .as : .xl
+  clc
+  rts
 
 ; rn_missq (room.a65 rm_game, LR_G_MISSING): rn_misspop, or nothing said with RN_QUIET (rn_prep's look), which
 ; becomes 2 (it failed: Create / Join say it).

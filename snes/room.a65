@@ -1177,6 +1177,7 @@ rm_play_o:
 ; context menu.  RM_PICK = the row picked, 0 = B.  The Connection row edits LR_POLICY itself.
 rm_menu:
   .as : .xl
+  jsr rm_cov_off
   ldx #!RM_SAVE
   jsr lk_back
   rep #$20 : .al
@@ -1209,6 +1210,19 @@ rm_menu_x:
   jsl @ui_call_show_menu
   jsl @fmf_env
   .as : .xl
+  rts
+
+rm_cov_off:
+  .as : .xl
+  phb
+  lda #$00
+  pha
+  plb
+  jsl @ui_call_coversync
+  jsl @ui_call_coveroff
+  plb
+  sep #$20 : .as
+  rep #$10 : .xl
   rts
 
 ; rm_kv: the Connection row's value table alone, at its place after RM_TAB, for a menu of
@@ -2004,6 +2018,7 @@ rm_lobby:
   jsr rm_from_ans
 rm_lobby_in:
   .as : .xl
+  jsr rm_cov_off
   rep #$20 : .al
   stz !RM_TO
   stz !RM_START
