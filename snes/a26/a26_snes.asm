@@ -288,6 +288,9 @@ endif
 ;   $86      frames left for the text on screen (0 = stays, or none)
 ;   $87      message on the text row ($FF = blank)
 ;   $88      1 = the text row has to be sent at the next NMI
+;   $89      turbo: frames of the current X hold - 1 ($FF = none)
+;   $8A      turbo: $40 in the pressed half of this frame, else 0
+;   $8B-$90  keys, chord and TV-switch words of A26Switches (set at boot)
 
 lorom
 
@@ -333,6 +336,26 @@ Reset:
     sta.l !A26_EF+$06   ; control: running, palette 0
     lda.b #$FF
     sta.b $87           ; text row: blank
+    sta.b $89
+    rep #$20
+    lda.w #$4070
+    sta.b $8B
+    lda.w #$7070
+    sta.b $8D
+    lda.w #$0040
+    sta.b $8F
+    sep #$20
+    lda.l $00FFF3
+    beq A26TbBoot
+    rep #$20
+    lda.w #$4030
+    sta.b $8B
+    lda.w #$7030
+    sta.b $8D
+    lda.w #$0030
+    sta.b $8F
+    sep #$20
+A26TbBoot:
 
     lda.b #$8F
     sta.w $2100         ; forced blank, held until the core signs $E2:020F
@@ -623,11 +646,21 @@ A26PadWait:
     bcs A26PadWait
     lda.w $4218
     sta.b $0E
-    sta.l !A26_EF+$00       ; JOY1L (A X L R - - - -)
     lda.w $4219
     sta.b $0F
+    jsr A26Turbo
+    sta.b $8A
+    lda.b $0E
+    and.b $8A
+    asl a
+    ora.b $0E
+    sta.l !A26_EF+$00       ; JOY1L (A X L R - - - -)
+    lda.b $0F
     sta.l !A26_EF+$01       ; JOY1H (B Y Sel St Up Dn Lf Rt)
     lda.w $421A
+    and.b $8A
+    asl a
+    ora.w $421A
     sta.l !A26_EF+$02       ; JOY2L
     lda.w $421B
     sta.l !A26_EF+$03       ; JOY2H
@@ -1696,7 +1729,9 @@ A26VCount:
 ;   L = difficulty: Easy (both switches B) -> Normal (left B, right A)
 ;       -> Hard (both A) -> Easy ...
 ;   R = pause (the core stops its colour clock: $EF0006 bit 0)
-;   X = TV type switch, Color <-> B/W (SWCHB D3)
+;   X = TV type switch, Color <-> B/W (SWCHB D3); with the turbo on ($00:FFF3,
+;       written by the MCU) X is the turbo of fire instead, on both pads, and
+;       the TV switch is L+R pressed together and let go
 ;   Y = palette: Color-1 -> Color-2 -> Color-3 -> Black/White ($EF0006 bits 2:1)
 ;
 ; L, R, X and Y act on RELEASE, and only when that key was the only one of
@@ -1717,10 +1752,10 @@ A26VCount:
 A26Switches:
     rep #$20
     lda.b $0E
-    and.w #!A26_KEYS
+    and.b $8B
     beq A26SwNoKey
     lda.b $0E
-    and.w #!A26_CHORD
+    and.b $8D
     ora.b $84
     sta.b $84           ; every key and switch pressed while one key is down
     bra A26SwKeyDone
@@ -1736,7 +1771,7 @@ A26SwNoKey:
     bne A26SwOut        ; paused: nothing but R
     cpy.w #$0020
     beq A26SwLevel
-    cpy.w #$0040
+    cpy.b $8F
     beq A26SwTv
     cpy.w #$4000
     beq A26SwPal
@@ -1840,6 +1875,34 @@ A26SwGuard:
     sta.l !A26_EF+$06       ; control: pause | palette << 1
     lda.b $0E
     sta.b $07
+    rts
+
+A26Turbo:
+    lda.l $00FFF3
+    beq A26TbOff
+    lda.b $0E
+    ora.w $421A
+    and.b #$40
+    beq A26TbIdle
+    lda.b $0E
+    and.b #$30
+    cmp.b #$30
+    beq A26TbIdle
+    inc.b $89
+    lda.b $89
+    and.b #$02
+    eor.b #$02
+    asl a
+    asl a
+    asl a
+    asl a
+    asl a
+    rts
+A26TbIdle:
+    lda.b #$FF
+    sta.b $89
+A26TbOff:
+    lda.b #$00
     rts
 
 ; A = message id: show it at the next NMI, for !A26_TXT_SHOW frames
@@ -2558,6 +2621,8 @@ org $00FFE4
     dw NMI
     dw Stub
     dw Stub
+org $00FFF2
+    db $54, $01
 org $00FFF4
     dw Stub
     dw Stub

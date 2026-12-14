@@ -722,6 +722,11 @@ static void load_setup_masks(load_ctx_t *c) {
   /* SGB: the same staged image is the SNES BIOS there; GbRotateButtons patches it.
      No-op on the GBC core and with the option off. */
   sgb_stage_config(c->base_addr + romprops.load_address);
+  if(nes_romprops.has_nes | a26_romprops.has_a26 | sms_active
+     | (sgb_romprops.has_sgb & sgb_romprops.core_is_gbc)) {
+    uint32_t tb = c->base_addr + romprops.load_address + PLAYER_TURBO_OFS;
+    if(sram_readbyte(tb) == PLAYER_TURBO_MAGIC) sram_writebyte(CFG.console_turbo, tb + 1);
+  }
 
   /* SMS: stage the .sms ROM into PSRAM (FPGA Z80 fetches it) before the SNES boots */
   sms_load_rom();

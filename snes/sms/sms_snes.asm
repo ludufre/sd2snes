@@ -52,6 +52,8 @@ Reset:
     sta $04             ; IGR edge latch, born ARMED: a combo still held
                         ; through the $80 reset must be released before it
                         ; can fire again (see the IGR block in the NMI)
+    lda.b #$FF
+    sta $0C
 
     stz $12             ; DP $12 = 0: no front uploaded yet (the 1st NMI uploads for sure)
     lda.b #$80
@@ -628,20 +630,15 @@ HofsDone:
     lda.l $E20203
     sta $2110           ; BG2VOFS high
 
-    ; --- forward SNES pad (auto-joypad JOY1) to the FPGA control window $EF ---
-    lda $4218
-    sta.l $EF0000       ; JOY1L (A X L R)
-    lda $4219
-    sta.l $EF0001       ; JOY1H (B Y Sel St U D L R)
-
     ; --- IGR pad combos (chassis parity). This core keeps cheat.v, but the
     ;     NMI hook that feeds its combo detector never runs under the player,
     ;     so the match lives here. Exact 16-bit compare of {JOY1H,JOY1L},
     ;     same values as cheat.v's case():
     ;       $3030 = L+R+Start+Select -> $80 (reset the game)
     ;       $2070 = L+R+Select+X     -> $81 (back to the menu)
-    ;     Neither Select/Start/X/L/R reaches the SMS pad translation, so the
-    ;     combos can't collide with gameplay. The command byte goes straight
+    ;     Neither Select/Start/L/R reaches the SMS pad translation, nor X while
+    ;     L+R are held with the turbo on, so the combos can't collide with
+    ;     gameplay. The command byte goes straight
     ;     to the fork's MCU_CMD mailbox ($2A00, snescmd BRAM -- write window
     ;     opened for this core in main.v) and the MCU game loop serves it.
     ;     DP $04 = edge latch: fire only on release->press (armed at Reset).
@@ -649,6 +646,39 @@ IgrWaitPad:
     lda $4212           ; guard: $4218 mid auto-read is garbage and a reset
     lsr                 ; must never fire off a misread -- by this point the
     bcs IgrWaitPad      ; DMA work above outlasted the read, so this falls through
+    ; --- forward SNES pad (auto-joypad JOY1) to the FPGA control window $EF ---
+    lda.l $00FFF3
+    beq PadRaw
+    lda $4218
+    ora $4219
+    and.b #$40
+    beq TbIdle
+    lda $4218
+    and.b #$30
+    cmp.b #$30
+    beq TbIdle
+    inc $0C
+    lda $0C
+    and.b #$02
+    beq PadRaw
+    bra PadNoXY
+TbIdle:
+    lda.b #$FF
+    sta $0C
+PadNoXY:
+    lda $4218
+    and.b #$BF
+    sta.l $EF0000
+    lda $4219
+    and.b #$BF
+    sta.l $EF0001
+    bra PadSent
+PadRaw:
+    lda $4218
+    sta.l $EF0000       ; JOY1L (A X L R)
+    lda $4219
+    sta.l $EF0001       ; JOY1H (B Y Sel St U D L R)
+PadSent:
     rep #$20
     lda $4218           ; raw pad16 {JOY1H,JOY1L}
     cmp.w #$3030
@@ -1205,6 +1235,8 @@ org $00FFE4
     dw NMI
     dw Stub
     dw IRQ
+org $00FFF2
+    db $54, $01
 org $00FFF4
     dw Stub
     dw Stub

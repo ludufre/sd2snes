@@ -77,6 +77,9 @@ nes_pal_lang  .byt 0
 *= $00FFE8     .word RTI_STUB      ; ABORT nativo
 *= $00FFEA     .word NMI_HANDLER   ; NMI nativo (corpo em nes_snes.a65)
 *= $00FFEE     .word IRQ_HANDLER   ; IRQ nativo
+*= $00FFF2     .byt $54
+*= $00FFF3
+nes_tb_on      .byt $01
 *= $00FFF4     .word RTI_STUB      ; COP emulacao
 *= $00FFF8     .word RTI_STUB      ; ABORT emulacao
 *= $00FFFA     .word RTI_STUB      ; NMI emulacao (nunca deve disparar --

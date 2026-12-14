@@ -180,6 +180,7 @@ TRANSLATIONS = {
     'mtext_chip_gsu_speed': 'SuperFX速度',
     'mtext_chip_msu1_volume_boost': 'MSU-1音量增强',
     'mtext_a26_width': 'Atari 2600画面宽度',
+    'mtext_console_turbo': 'X/Y键连发',
     'mdesc_mm_last': '显示最近玩过的10款游戏',
     'mdesc_mm_favorites': '显示最多20款收藏游戏',
     'mdesc_mm_cfg': '设置sd2snes',

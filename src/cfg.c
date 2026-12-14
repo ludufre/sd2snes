@@ -115,6 +115,7 @@ _Static_assert(offsetof(cfg_t, ra_sound) == 0x267, "cfg_t.ra_sound must stay at 
 _Static_assert(offsetof(cfg_t, bsx_auto_translate) == 0x268, "cfg_t.bsx_auto_translate must stay at CFG_ADDR+$268");
 _Static_assert(offsetof(cfg_t, launch_iris) == 0x269, "cfg_t.launch_iris must stay at CFG_ADDR+$269");
 _Static_assert(offsetof(cfg_t, cc_time_seconds) == 0x26a, "cfg_t.cc_time_seconds must stay at CFG_ADDR+$26A");
+_Static_assert(offsetof(cfg_t, console_turbo) == 0x26b, "cfg_t.console_turbo must stay at CFG_ADDR+$26B");
 /* The whole struct is blitted to the BSRAM: its end must stay below the next region. */
 _Static_assert(SRAM_MENU_CFG_ADDR + sizeof(cfg_t) <= SRAM_CHEAT_FLAGS_ADDR,
                "cfg_t runs into SRAM_CHEAT_FLAGS_ADDR (memmap.h)");
@@ -188,6 +189,7 @@ void cfg_defaults(cfg_t *c) {
   c->ra_sound = 1;                /* the RetroAchievements unlock sound */
   c->bsx_auto_translate = 1;      /* the BS-X BIOS in the menu's language, when the card has the patch */
   c->launch_iris = 1;             /* the iris over the menu when a game starts */
+  c->console_turbo = 1;
 }
 
 cfg_t CFG;
@@ -309,7 +311,8 @@ const cfg_item_t cfg_items[] = {
   CFGI(CFG_RA_SOUND,                    ra_sound,                   CK_NUM,     0x41),
   CFGI(CFG_BSX_AUTO_TRANSLATE,          bsx_auto_translate,         CK_BOOL,    0),
   CFGI(CFG_LAUNCH_IRIS,                 launch_iris,                CK_BOOL,    0),
-  CFGI(CFG_CC_TIME_SECONDS,             cc_time_seconds,            CK_MAX,     59)
+  CFGI(CFG_CC_TIME_SECONDS,             cc_time_seconds,            CK_MAX,     59),
+  CFGI(CFG_CONSOLE_TURBO,               console_turbo,              CK_BOOL,    0)
 };
 #undef CFGI
 

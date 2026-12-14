@@ -103,6 +103,7 @@
 #define CFG_BSX_AUTO_TRANSLATE           ("BsxAutoTranslate")
 #define CFG_LAUNCH_IRIS                  ("LaunchIris")
 #define CFG_CC_TIME_SECONDS              ("CompCartTimeSeconds")
+#define CFG_CONSOLE_TURBO                ("ConsoleTurbo")
 
 #define CFG_MENU_COMBO_MIN_BUTTONS       (3)
 
@@ -350,6 +351,7 @@ typedef struct __attribute__ ((__packed__)) _cfg_block {
      (where the core's seconds counter starts); 0 sends exactly what whole minutes always sent.
      Menu entry "Competition Cart timer (sec)" under Chip options, right below the minutes;
      per game too.  YAML CompCartTimeSeconds.  Default 0. */
+  uint8_t  console_turbo;
 } cfg_t;
 
 int cfg_save(void);

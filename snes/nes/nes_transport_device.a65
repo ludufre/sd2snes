@@ -767,6 +767,8 @@ nes_dev_turbo:
         and #$30
         cmp #$30
         beq ntb_idle
+        lda @nes_tb_on
+        beq ntb_idle
         lda @nes_tb_ctr
         inc
         sta @nes_tb_ctr

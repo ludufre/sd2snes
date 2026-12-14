@@ -185,6 +185,7 @@ TRANSLATIONS = {
     'mtext_chip_gsu_speed': 'Velocidade SuperFX',
     'mtext_chip_msu1_volume_boost': 'Boost volume MSU-1',
     'mtext_a26_width': 'Largura de vídeo Atari 2600',
+    'mtext_console_turbo': 'Turbo no X e no Y',
     'mdesc_mm_last': 'Mostra até 10 jogos recentes',
     'mdesc_mm_favorites': 'Mostra até 20 jogos favoritos',
     'mdesc_mm_cfg': 'Configurar o sd2snes',

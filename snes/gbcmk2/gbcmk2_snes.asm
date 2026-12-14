@@ -724,6 +724,10 @@ endif
 ; the pad stores of the frame tail (GbcPadRot).  Absolute (DBR = 0) there.
 !GBC_PADROT     = $7E1E13
 !GBC_PADROT_W   = $1E13
+!GBC_TBMASK     = $7E1E14
+!GBC_TBMASK_W   = $1E14
+!GBC_TBCTR      = $7E1E15
+!GBC_TBREL      = $7E1E16
 
 ; ---------------------------------------------------------------------------
 ; The framebuffer mode's policy (contract sec. 14.10).
@@ -1118,6 +1122,9 @@ GbcWaitWCopy:
     jsr GbcFbInit       ; the framebuffer mode starts OFF, every row unmapped
     lda.l GbcCfgRotate  ; GbRotateButtons (GBCF +6, written by the MCU)
     sta.l !GBC_PADROT
+    lda.b #$FF
+    sta.l !GBC_TBMASK
+    sta.l !GBC_TBCTR
     lda.b #$00          ; the V-IRQ gates on the LOCKED bit of the last status
     sta.l !GBC_SC+!GBC_ST_FLAGS0 ; copy, and WRAM holds whatever the menu left
                         ; ($55 has bit 4 set): no copy yet = not locked
@@ -1633,7 +1640,7 @@ GbcNmiNoDefer:
     ; wait actually waits.
     ; GbRotateButtons is tested BEFORE the wait, so the frames that get here
     ; early pay nothing for it; the as-wired path below is otherwise the same
-    ; instructions it always was.
+    ; instructions it always was, plus the turbo's mask on each byte.
     lda.w !GBC_PADROT_W
     bne GbcPadRot
 GbcPadWait:
@@ -1642,6 +1649,7 @@ GbcPadWait:
     bcs GbcPadWait
     lda.w $4218
     sta.b $0E
+    and.w !GBC_TBMASK_W
     ldx.w #!GBC_EFO_PADL
     jsr FixPadPut       ; M5.2n: L+R = neutro para o GB            ; $4218 = the LOW byte of the 16-bit pad word,
                             ; i.e. {A X L R - - - -}.  (The contract's sec. 9
@@ -1651,6 +1659,7 @@ GbcPadWait:
                             ; $4218 -> $EF0000 and $4219 -> $EF0001.)
     lda.w $4219
     sta.b $0F
+    and.w !GBC_TBMASK_W
     ldx.w #!GBC_EFO_PADH
     jsr FixPadPut       ; M5.2n: L+R = neutro para o GB            ; $4219 = the HIGH byte, {B Y Sel St Up Dn Lf Rt}
 GbcPadDone:
@@ -1669,6 +1678,7 @@ GbcPadDone:
     ; snapshot (+12 in 298 GB frames of Exato on the clocked host model).
     ; Every counter of the frame has moved by now (DEFER is the last, above).
     jsr GbcMbxPublish
+    jsr GbcTurbo
 
     jsr PnlTail         ; M5.2h: contadores do log; abre o painel se pedido
     jsr PnlCompTick     ; M5.2m: os numeros do modo compacto
@@ -1682,7 +1692,8 @@ GbcPadDone:
 ; of SNES B|Y ($4219 b7|b6).  Rotated, SNES B moves to the A side: it is sent
 ; as $4218 b6 and dropped from $4219 b7, so the GB's A is A|X|B and its B is Y
 ; alone -- the same layout as the SGB's own "type B" controller set-up, which is
-; what the firmware turns on for the SGB core.  A and X keep what they do.
+; what the firmware turns on for the SGB core.  A and X keep what they do, but
+; with the turbo on A is the turbo of the GB's A and X the turbo of its B.
 ; $0E/$0F keep the RAW pad: GbcIgr matches the in-game gestures on the buttons
 ; the user actually holds, rotated or not.  Each byte is computed before its
 ; store, so the bridge never sees an as-wired byte in between.
@@ -1692,6 +1703,8 @@ GbcPadRotWait:
     lda.w $4212
     lsr a
     bcs GbcPadRotWait
+    lda.l $00FFF3
+    bne GbcPadRotTb
     lda.w $4219
     sta.b $0F
     asl a                   ; C = SNES B
@@ -1707,6 +1720,78 @@ GbcPadRotLo:
     ldx.w #!GBC_EFO_PADH
     jsr FixPadPut       ; M5.2n
     jmp GbcPadDone
+
+GbcPadRotTb:
+    lda.w $4218
+    sta.b $0E
+    and.w !GBC_TBMASK_W
+    sta.l !GBC_TBREL
+    lda.w $4219
+    sta.b $0F
+    asl a
+    lda.l !GBC_TBREL
+    and.b #$BF
+    bcc GbcPadRotTbLo
+    ora.b #$40
+GbcPadRotTbLo:
+    ldx.w #!GBC_EFO_PADL
+    jsr FixPadPut
+    lda.l !GBC_TBREL
+    asl a
+    and.b #$80
+    sta.l !GBC_TBREL
+    lda.b $0F
+    and.b #$7F
+    ora.l !GBC_TBREL
+    ldx.w #!GBC_EFO_PADH
+    jsr FixPadPut
+    jmp GbcPadDone
+
+GbcTurbo:
+    sep #$20
+    lda.l $00FFF3
+    beq GbcTbOut
+    lda.l !GBC_PADROT
+    beq GbcTbXY
+    lda.b $0E
+    and.b #$C0
+    beq GbcTbIdle
+    lda.b #$3F
+    bra GbcTbHeld
+GbcTbXY:
+    lda.b $0E
+    ora.b $0F
+    and.b #$40
+    beq GbcTbIdle
+    lda.b #$BF
+GbcTbHeld:
+    sta.l !GBC_TBREL
+    lda.b $0E
+    and.b #$30
+    cmp.b #$30
+    beq GbcTbLR
+    lda.l !GBC_TBCTR
+    inc a
+    sta.l !GBC_TBCTR
+    and.b #$02
+    beq GbcTbPress
+    lda.l !GBC_TBREL
+    sta.l !GBC_TBMASK
+    rts
+GbcTbLR:
+    lda.b #$FF
+    sta.l !GBC_TBCTR
+    lda.l !GBC_TBREL
+    sta.l !GBC_TBMASK
+    rts
+GbcTbIdle:
+    lda.b #$FF
+    sta.l !GBC_TBCTR
+GbcTbPress:
+    lda.b #$FF
+    sta.l !GBC_TBMASK
+GbcTbOut:
+    rts
 
 ; ===========================================================================
 ; GbcEfPut -- A(8) = value, X(16) = offset inside the $EF write window.
@@ -12196,6 +12281,8 @@ if !GBC_VIRQ == 1
 else
     dw Stub
 endif
+org $00FFF2
+    db $54, $01
 org $00FFF4
     dw Stub
     dw Stub

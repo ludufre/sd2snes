@@ -63,6 +63,20 @@
 #endif
 
  .byt  MTYPE_VALUE
+ .word !mtext_console_turbo
+ .byt  ^mtext_console_turbo
+ .word !kv_onoff
+ .byt  ^kv_onoff
+ .byt  OPTTYPE_KVBYTE
+ .word !CFG_CONSOLE_TURBO
+ .byt  ^CFG_CONSOLE_TURBO
+ .word !mdesc_console_turbo
+ .byt  ^mdesc_console_turbo
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+
+ .byt  MTYPE_VALUE
  .word !mtext_chip_cc_time_limit
  .byt  ^mtext_chip_cc_time_limit
  .word !kv_cc_time_limit

@@ -86,7 +86,7 @@ extern char current_filename[];
 #endif
 #define F_LIVE    GAMEOPT_F_LIVE
 #define F_SGB     GAMEOPT_F_SGB
-#define F_GBC     GAMEOPT_F_GBC              /* unused: the GBC rows name the GBC already */
+#define F_GBC     GAMEOPT_F_GBC
 #define GO(field, fl, ap) { offsetof(cfg_t, field), fl, ap }
 static const struct { uint16_t off; uint8_t fl, ap; } gameopt_list[] = {
   GO(onechip_transient_fixes, F_LIVE | F_SGB, AP_2100),   /* featurebit 6, rewritten live */
@@ -120,6 +120,7 @@ static const struct { uint16_t off; uint8_t fl, ap; } gameopt_list[] = {
   GO(gbc_sync,                GAMEOPT_F_MK3, AP_GB),      /* GBC core: its label says so; the */
   GO(gbc_stretch,             GAMEOPT_F_MK3, AP_GB),      /* Mk.II one is Exact only, no C6 */
   GO(gb_rotate_buttons,       0, AP_GB),                  /* SGB BIOS patch / GBC player block, at load */
+  GO(console_turbo,           F_GBC, AP_GB | AP_NES | AP_SMS | AP_A26),
   GO(vidmode_game,            0, AP_ALL),
   /* the host follows a SNES game on the base / DSP cores (their WRAM mirror) and a Game Boy one
      on the SGB / GBC cores (their debug window and frame counter at 0x80FF7E); read once at load

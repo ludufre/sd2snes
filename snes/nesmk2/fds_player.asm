@@ -1692,7 +1692,8 @@ endif
         ora.b #$80
         sta.b NESP2
 .p2h:
-        ; ---- turbo: so' ACRESCENTA o botao na fase apertada, entao o botao normal (A ou B) tem prioridade; sem turbo neste quadro se houver combo (CMB) ou L+R juntos ----
+        lda.l $00FFF3
+        beq .tbidle
         lda.b CMB
         bne .tbidle
         lda.b JL
@@ -3091,5 +3092,5 @@ org $00FFE4
 org $00FFEC
         db $00,$00
         dw Irq                  ; IRQ nativo
-        db $00,$00,$00,$00      ; $FFF0/$FFF1: o firmware do Atari grava aqui (mapper, $A2); nao usados
+        db $00,$00,$54,$01      ; $FFF0/$FFF1: o firmware do Atari grava aqui (mapper, $A2); nao usados
         dw Dummy, $0000, Dummy, Dummy, Reset, Dummy

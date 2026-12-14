@@ -133,6 +133,10 @@ CHH    = $85                ; Y Select Start, the same
 TVBW   = $86                ; 1 = TV type switch at B/W (SWCHB bit 3 low)
 JOY2L  = $88                ; pad 2, $421A after the controller filter (v19)
 JOY2H  = $89                ; pad 2, $421B
+TBC    = $8A
+TBM    = $8B
+KEYM   = $8C
+TVK    = $8D
 DROW   = $0300              ; WRAM (bank 0 mirror): the diagnostic row, 32 words
 
 .segment "CODE"
@@ -310,6 +314,20 @@ Reset:
     stx $4352
     lda #$3E
     sta $420C               ; HDMA on channels 1-5
+
+    lda #$FF
+    sta TBC
+    stz TBM
+    lda #$70
+    sta KEYM
+    lda #$40
+    sta TVK
+    lda $FFF3
+    beq @notb
+    lda #$30
+    sta KEYM
+    sta TVK
+@notb:
 
     ; mapper from the firmware
     lda #1
@@ -591,16 +609,38 @@ Nmi:
 @rstwait:
     bra @rstwait            ; the firmware resets the SNES
 @norst:
+    stz TBM
+    lda $FFF3
+    beq @tbdone
+    lda JOYL
+    ora JOY2L
+    and #$40
+    beq @tbidle
+    lda JOYL
+    and #$30
+    cmp #$30
+    beq @tbidle
+    inc TBC
+    lda TBC
+    and #$02
+    bne @tbdone
+    lda #$40
+    sta TBM
+    bra @tbdone
+@tbidle:
+    lda #$FF
+    sta TBC
+@tbdone:
     ; L, R, X, Y: collect everything pressed while one of them is down, act on release
     lda JOYH
     and #$40                ; Y
     sta TMP
     lda JOYL
-    and #$70                ; X L R
+    and KEYM                ; X L R
     ora TMP
     beq @keyup
     lda JOYL
-    and #$70
+    and KEYM
     ora CHL
     sta CHL
     lda JOYH
@@ -627,7 +667,7 @@ Nmi:
     beq @kR
     cmp #$20
     beq @kL
-    cmp #$40
+    cmp TVK
     beq @kX
 @keyclr:
     jmp @keyend
@@ -828,8 +868,11 @@ Nmi:
     sta WIN+1               ; SWCHB
     lda #$03                ; register 2: bit 0 = fire 0, bit 1 = fire 1, 1 = released
     sta TMP
-    lda JOYH
+    lda JOYL
+    and TBM
+    asl
     ora JOYL
+    ora JOYH
     and #$80                ; pad 1 B or A -> fire 0 (INPT4)
     beq @nof0
     lda TMP
@@ -837,8 +880,11 @@ Nmi:
     sta TMP
 @nof0:
     .a8
-    lda JOY2H
+    lda JOY2L
+    and TBM
+    asl
     ora JOY2L
+    ora JOY2H
     and #$80                ; pad 2 B or A -> fire 1 (INPT5)
     beq @nof1
     lda TMP
@@ -1148,5 +1194,5 @@ SwchaLut:
 
 .segment "VECTORS"          ; $FFE4
     .word Dummy, Dummy, Dummy, Dummy, 0, Nmi        ; native: COP BRK ABORT NMI - IRQ
-    .word 0, 0                                      ; $FFF0: mapper, $FFF1: magic (firmware patches)
+    .byte 0, 0, $54, $01                            ; $FFF0: mapper, $FFF1: magic (firmware patches)
     .word Dummy, 0, Dummy, Nmi, Reset, Dummy        ; emulation: COP - ABORT NMI RESET IRQ

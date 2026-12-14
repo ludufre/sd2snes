@@ -219,4 +219,7 @@ int srm_path_for_save(char *buf, size_t buflen, uint8_t *filename); /* live slot
    SRAM_BSX_BASE_PACK_ADDR (memmap.h) */
 void load_bs_baseunit_pack(uint8_t* filename);
 
+#define PLAYER_TURBO_OFS    0x7FF2L
+#define PLAYER_TURBO_MAGIC  0x54
+
 #endif
