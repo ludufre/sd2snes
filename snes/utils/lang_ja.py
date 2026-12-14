@@ -985,6 +985,7 @@ TRANSLATIONS = {
     'text_rx_prompt': 'ROMの名前の言葉:',
     'text_c7_xn_title': '名前',
     'mtext_c7_xn_edit': '名前を変更',
+    'text_c7_fw_older': '前の版',
     'text_rx_searching': 'ROMのインデックスをさがしています{127}{128}',
     'text_rx_results': '見つかったROM',
     'text_rx_results_more': '見つかったROMの最初の120件',

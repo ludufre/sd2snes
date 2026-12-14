@@ -39,3 +39,67 @@ c7s_plain:
   lda #$c7
   sta print_bank
   rts
+
+c7f_str:
+  .as : .xl
+  jsr c7_str
+  rtl
+
+fw_older:
+  .as : .xl
+  lda !FW_VARS+4
+  cpx #!FW_HTXT
+  bcs fwo_h
+  and #WQ_FWF_COLDER
+  bra fwo_t
+fwo_h:
+  .as : .xl
+  and #WQ_FWF_HOLDER
+fwo_t:
+  .as : .xl
+  beq fwo_out
+  lda #$20
+  jsr fwo_ch
+  lda #$28
+  jsr fwo_ch
+  phx
+  ldx #!text_c7_fw_older
+  jsr c7_str
+  sep #$20 : .as
+  plx
+  rep #$20 : .al
+  lda print_src
+  sta print_ptr
+  sep #$20 : .as
+  lda print_bank
+  sta print_ptr+2
+  ldy #$0000
+fwo_l:
+  .as : .xl
+  cpx !FW_VARS+16
+  bcs fwo_e
+  lda [print_ptr], y
+  cmp #$02
+  bcc fwo_e
+  sta !$0000, x
+  inx
+  iny
+  bra fwo_l
+fwo_e:
+  .as : .xl
+  stz !$0000, x
+  lda #$29
+  jsr fwo_ch
+fwo_out:
+  .as : .xl
+  rtl
+fwo_ch:
+  .as : .xl
+  cpx !FW_VARS+16
+  bcs fwo_c
+  sta !$0000, x
+  inx
+  stz !$0000, x
+fwo_c:
+  .as : .xl
+  rts

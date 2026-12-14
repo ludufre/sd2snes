@@ -2437,6 +2437,8 @@ _Static_assert(LFR_INV_CRC + 8 == LFR_INV_SECS && LFR_INV_SECS + 2 == LFR_FLAGS 
 #define WQ_FWF_RADIO        0x04      /* the internet radio plays: no install while it does */
 #define WQ_FWF_CHAN         0x08      /* the host has the update's channels: WIFI_OP_FW_CHAN, WQ_A_FW_CHAN, WQ_A_FW_SRC */
 #define WQ_FWF_SHORTVER     0x10      /* the host reads both forms of the cartridge's version ("1.11.2-br-3.0b20", "3.0b21"); a menu on the short form installs only through such a host */
+#define WQ_FWF_COLDER       0x20      /* the cartridge's offer is the stable channel's release under the beta it runs (an earlier version) */
+#define WQ_FWF_HOLDER       0x40      /* the host's own offer is the same: the release under the beta it runs */
 #define WQ_REQ_FW_CHAN      2         /* FW_CHAN: WQ_FWC_* */
 #define WQ_FWC_STABLE       1         /* WQ_REQ_FW_CHAN, WQ_A_FW_CHAN: the releases */
 #define WQ_FWC_BETA         2         /* the betas too */

@@ -985,6 +985,7 @@ TRANSLATIONS = {
     'text_rx_prompt': 'ROM名称中的字:',
     'text_c7_xn_title': '文件名',
     'mtext_c7_xn_edit': '编辑名称{127}{128}',
+    'text_c7_fw_older': '先前版本',
     'text_rx_searching': '正在搜索ROM目录{127}{128}',
     'text_rx_results': '找到的ROM',
     'text_rx_results_more': '找到的前120个ROM',

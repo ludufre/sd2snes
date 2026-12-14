@@ -1451,6 +1451,8 @@
 #define WQ_FWF_NONET                $02
 #define WQ_FWF_RADIO                $04
 #define WQ_FWF_CHAN                 $08  /* the Link has the update's channels: WIFI_OP_FW_CHAN, WQ_A_FW_CHAN, WQ_A_FW_SRC */
+#define WQ_FWF_COLDER               $20
+#define WQ_FWF_HOLDER               $40
 #define WQ_FWF_SHORTVER             $10  /* the Link reads both forms of the cartridge's version: without it the menu does not install the sd2snes update (fwchan.a65 fwc_lock) */
 #define WQ_REQ_FW_CHAN              2
 #define WQ_FWC_STABLE               1

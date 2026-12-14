@@ -695,7 +695,7 @@ fwt_arrow:
   jsr fw_vcat
   pla
   cmp #WQ_FWS_AVAILABLE
-  beq fwt_out
+  beq fwt_avail
   ldy #!text_wifi_fw_ok
   ; fall through
 ; fw_par: " (<label Y>)" appended
@@ -708,6 +708,10 @@ fw_par:
   jsr fw_lcat
   lda #$29                  ; ')'
   jmp fw_ch
+fwt_avail:
+  .as : .xl
+  jsl @fw_older
+  rts
 
 ; ======================================================================
 ;  A on a row (FW_ACT): why nothing can be installed, or the yes/no box and the install.

@@ -992,6 +992,7 @@ TRANSLATIONS = {
     'text_rx_prompt': 'Слова из названия ROM:',
     'text_c7_xn_title': 'Имя файла',
     'mtext_c7_xn_edit': 'Изменить имя{127}{128}',
+    'text_c7_fw_older': 'более ранняя версия',
     'text_rx_searching': 'Поиск в индексе ROM{127}{128}',
     'text_rx_results': 'Найденные ROM',
     'text_rx_results_more': 'Первые 120 найденных ROM',

@@ -1002,6 +1002,7 @@ TRANSLATIONS = {
     'text_rx_prompt': 'Palabras del nombre de la ROM:',
     'text_c7_xn_title': 'Nombre del archivo',
     'mtext_c7_xn_edit': 'Editar nombre{127}{128}',
+    'text_c7_fw_older': 'versión anterior',
     'text_rx_searching': 'Buscando en el índice de ROMs{127}{128}',
     'text_rx_results': 'ROMs encontradas',
     'text_rx_results_more': 'Las primeras 120 ROMs encontradas',
