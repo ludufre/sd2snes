@@ -1797,6 +1797,43 @@ text_px_min             .byt "min", 0
 text_c7_pxkeys          .byt " A:Details  Y:Search  L/R:Filter  B:Back ", 0
 text_c7_pxprompt        .byt "Words of the patch's name:", 0
 text_c7_pxnone          .byt "No patch has these words", 0
+mtext_c7_as_ctx         .byt "Download from the cloud", 127, 128, 0
+mdesc_c7_as_rom         .byt "The cover, the description and the cheats, or the manual and the clip, from the cloud", 0
+mdesc_c7_as_dir         .byt "The cover, the description and the cheats of every game here and in the subfolders", 0
+text_c7_as_title        .byt "Download from the cloud", 0
+mtext_c7_as_basic       .byt "Cover, description and cheats", 0
+mdesc_c7_as_basic       .byt "A few KB a game: quick", 0
+mtext_c7_as_manual      .byt "Manual", 0
+mdesc_c7_as_manual      .byt "The game's manual, read on the game info screen. Slow", 0
+mtext_c7_as_clip        .byt "Clip and snapshot", 0
+mdesc_c7_as_clip        .byt "The video and the sound of the game info screen. Slow", 0
+mtext_c7_as_all         .byt "Everything the cloud has", 0
+mdesc_c7_as_all         .byt "Cover, description, cheats, manual and clip. Slow", 0
+text_c7_as_slow1        .byt "This may take several minutes:", 0
+text_c7_as_slow2        .byt "the cartridge's USB 1.1 is slow. Go on?", 0
+text_c7_as_dir1         .byt "Cover, description and cheats of every", 0
+text_c7_as_dir2         .byt "game here and in the subfolders?", 0
+text_c7_as_box          .byt "Downloading from the cloud", 0
+text_c7_as_keys         .byt "B: cancel", 0
+text_c7_as_listing      .byt "Looking for the games", 127, 128, 0
+text_c7_as_paused       .byt "Waiting for the cartridge", 127, 128, 0
+text_c7_as_cxling       .byt "Cancelling", 127, 128, 0
+text_c7_as_games        .byt "games", 0
+text_c7_as_files        .byt "files", 0
+text_c7_as_wrote        .byt "Written:", 0
+text_c7_as_kept         .byt "Already there:", 0
+text_c7_as_failed       .byt "Failed:", 0
+text_c7_as_cxl          .byt "Download cancelled", 0
+text_c7_as_none         .byt "The cloud does not know these games", 0
+text_c7_as_have         .byt "Nothing of that in the cloud for them", 0
+text_c7_as_e1           .byt "The Link is not on the internet", 0
+text_c7_as_e2           .byt "The cloud did not answer", 0
+text_c7_as_e3           .byt "The card did not take the files", 0
+text_c7_as_e4           .byt "The cartridge stopped answering", 0
+text_c7_as_e5           .byt "The Link is out of memory", 0
+text_c7_as_e6           .byt "The download stopped", 0
+text_c7_as_e7           .byt "No game here", 0
+text_c7_as_e8           .byt "The Link is busy: try again", 0
 ; ---- Popups through ui.a65 msg_popup / patches.a65 px_msg (this pool, bank $C5: $C0-$C3 have no room),
 ;      48 columns at most: a picked theme the firmware refuses (theme.c theme_pick: themeask.a65, filesel.a65
 ;      select_theme) -- 2 for a file that reads as an official firmware's .skin -- and a cheat list whose

@@ -1621,6 +1621,51 @@
    the firmware, which reloads the menu with that theme without storing it; the menu then asks to
    keep it or go back, and only "keep" writes it to the configuration.  A power cycle in between
    leaves the theme of before.
+   Cloud assets (a host that says LR_HC2_ASSETS in LROOM's LR_HCAPS2): what the GameDB has for the
+   games of the card, put on the card by the host (the browser's context menu: a ROM or a folder).
+   The menu names the target with SNES_CMD_LINK_GAME first (LR_PATH: the ROM, or the folder), then:
+     WIFI_OP_ASSETS      request +2 (WQ_REQ_AS_CMD) WQ_AS_CMD_STATUS (0) = how the job stands;
+                         WQ_AS_CMD_START (1) = a job for LR_PATH: +3 (WQ_REQ_AS_KINDS) the files
+                         wanted, WQ_AS_K_*; +4 (WQ_REQ_AS_SCOPE) WQ_AS_SC_FILE = the ROM LR_PATH
+                         names, WQ_AS_SC_FOLDER = every ROM of the folder LR_PATH names and of its
+                         subfolders; +5 (WQ_REQ_AS_FLAGS) WQ_ASF_REPLACE = write over a file that
+                         is on the card already (without it such a file is kept, and counted);
+                         a job that runs is replaced by the new one.  WQ_AS_CMD_CANCEL (2) = stop
+                         the job (the files written so far stay: each one was checked whole).
+                         Answered at once, OK (a FAIL without 'D' at +52 is a host that does not
+                         know the op).  THE JOB.  Each ROM is named to the cloud by its file's name
+                         and size first (the catalog's ROM names), and only a ROM the cloud cannot
+                         place by name is read for its CRC32 (the cart's CRC opcode, NB_CAP2_FILECRC;
+                         from byte 512 when the size % 1024 is 512, as GI_CRC); then the cloud says
+                         which files it has for that CRC32, and each one wanted goes where the
+                         firmware looks for it (path_asset: the cover .cov beside the ROM; .gcv,
+                         .gss, .fmv, the clip's sound .qoa, the manual .man and the game info .yml
+                         in /sd2snes/info; the cheats .yml in /sd2snes/cheats), written whole and
+                         read back (its CRC32).  It runs as WIFI_OP_ROMIDX's walk does: the menu
+                         stays on its screen and asks STATUS at least every WQ_AS_POLL_MS; with no
+                         request for WQ_AS_ATTEND_MS the job pauses, and WQ_AS_GIVEUP_MS later it
+                         ends with WQ_AS_E_MENU.  A game, the radio, a Link Play session or the
+                         link cable pause it as well.  From +51 on:
+                           +51    1  0
+                           +52    1  'D' (WQ_A_AS_MAGIC)
+                           +53    1  WQ_A_AS_REASON: 0; with FAIL WQ_AS_E_*
+                           +54    1  WQ_A_AS_STATE: WQ_AS_ST_IDLE (no job since the host's boot),
+                                     _LISTING (the folders), _WORKING (the ROMs), _PAUSED, _DONE,
+                                     _ERROR (WQ_A_AS_ERR), _CANCELLED
+                           +55    1  WQ_A_AS_PCT: 0..100, the ROMs handled against the ROMs found
+                           +56    2  WQ_A_AS_ROMS: ROMs found (u16 here and below)
+                           +58    2  WQ_A_AS_DONE: ROMs handled
+                           +60    2  WQ_A_AS_KNOWN: ROMs the cloud knows
+                           +62    2  WQ_A_AS_FILES: files written
+                           +64    2  WQ_A_AS_KEPT: files kept (on the card already)
+                           +66    2  WQ_A_AS_FAILED: files not written (the card, the cloud)
+                           +68    4  WQ_A_AS_BYTES: bytes written (u32)
+                           +72    1  WQ_A_AS_TICK: moves with every answer that is not the last
+                           +73    1  WQ_A_AS_FPCT: the file being written, 0..100 (a large one)
+                           +74    1  WQ_A_AS_ERR: the job's error, WQ_AS_E_* (0 = none)
+                           +75    1  WQ_A_AS_KIND: the job's WQ_REQ_AS_KINDS
+                           +76   40  WQ_A_AS_NAME: the ROM being handled, the menu font's codes,
+                                     NUL-terminated ("" = none)
    Restoring a save from the cloud (the saves screen's "Restore from the cloud...", a host that says
    LR_HC_CLOUDVER in LROOM's LR_HCAPS).  The cloud keeps each file's current copy and up to three
    earlier ones; these two ops let the menu list them and put one on the card.  Restoring changes
@@ -3199,6 +3244,61 @@ _Static_assert(WQ_REQ_LPG_FETCH + 1 <= WQ_REQ_PASS, "the games' request sits bel
 #define WQ_PX_R_DAMAGED     17        /* a file's SHA-256 is not the cloud's */
 #define WQ_PX_R_NOPIC       18        /* PIC: no such picture (or one only a paired Link gets converted) */
 #define WQ_PX_R_UNKNOWN     255
+/* WIFI_OP_ASSETS (the cloud's files for the card's games, a host with LR_HC2_ASSETS) */
+#define WIFI_OP_ASSETS      49
+#define WQ_REQ_AS_CMD       2         /* WQ_AS_CMD_* */
+#define WQ_REQ_AS_KINDS     3         /* START: WQ_AS_K_* */
+#define WQ_REQ_AS_SCOPE     4         /* START: WQ_AS_SC_* */
+#define WQ_REQ_AS_FLAGS     5         /* START: WQ_ASF_* */
+#define WQ_AS_CMD_STATUS    0
+#define WQ_AS_CMD_START     1
+#define WQ_AS_CMD_CANCEL    2
+#define WQ_AS_K_COVER       0x01      /* the cover: .cov beside the ROM, .gcv */
+#define WQ_AS_K_INFO        0x02      /* the game info .yml, with its descriptions */
+#define WQ_AS_K_CHEATS      0x04      /* the cheats .yml */
+#define WQ_AS_K_SHOT        0x08      /* the snapshot .gss */
+#define WQ_AS_K_CLIP        0x10      /* the clip .fmv and its sound */
+#define WQ_AS_K_MANUAL      0x20      /* the manual .man */
+#define WQ_AS_K_BASIC       0x07
+#define WQ_AS_K_ALL         0x3f
+#define WQ_AS_SC_FILE       1
+#define WQ_AS_SC_FOLDER     2
+#define WQ_ASF_REPLACE      0x01
+#define WQ_A_AS_MAGIC       52        /* 'D', in an OK and in a FAIL */
+#define WQ_A_AS_REASON      53
+#define WQ_A_AS_STATE       54        /* WQ_AS_ST_* */
+#define WQ_A_AS_PCT         55
+#define WQ_A_AS_ROMS        56        /* u16 */
+#define WQ_A_AS_DONE        58        /* u16 */
+#define WQ_A_AS_KNOWN       60        /* u16 */
+#define WQ_A_AS_FILES       62        /* u16 */
+#define WQ_A_AS_KEPT        64        /* u16 */
+#define WQ_A_AS_FAILED      66        /* u16 */
+#define WQ_A_AS_BYTES       68        /* u32 */
+#define WQ_A_AS_TICK        72
+#define WQ_A_AS_FPCT        73
+#define WQ_A_AS_ERR         74        /* WQ_AS_E_* */
+#define WQ_A_AS_KIND        75
+#define WQ_A_AS_NAME        76        /* char[WQ_AS_NAME_LEN] */
+#define WQ_AS_NAME_LEN      40
+#define WQ_AS_ST_IDLE       0
+#define WQ_AS_ST_LISTING    1
+#define WQ_AS_ST_WORKING    2
+#define WQ_AS_ST_PAUSED     3
+#define WQ_AS_ST_DONE       4
+#define WQ_AS_ST_ERROR      5
+#define WQ_AS_ST_CANCELLED  6
+#define WQ_AS_E_NONET       1         /* no network */
+#define WQ_AS_E_CLOUD       2         /* the cloud did not answer, or refused (429) */
+#define WQ_AS_E_CARD        3         /* the card refused the files */
+#define WQ_AS_E_USB         4         /* the cart stopped answering */
+#define WQ_AS_E_MEMORY      5         /* no memory for the job */
+#define WQ_AS_E_MENU        6         /* the menu's screen went away */
+#define WQ_AS_E_PATH        7         /* no ROM or folder at LR_PATH */
+#define WQ_AS_E_BUSY        8         /* the host is busy with something that writes the card */
+#define WQ_AS_POLL_MS       2000
+#define WQ_AS_ATTEND_MS     8000
+#define WQ_AS_GIVEUP_MS     60000
 #define WQ_PX_PH_PREP       1
 #define WQ_PX_PH_DOWN       2
 #define WQ_PX_PH_WRITE      3
@@ -3487,6 +3587,7 @@ _Static_assert(CVL_RECS + (long)CV_MAX * CVR_SIZEOF <= CLOUDVER_SIZE, "CLOUDVER 
 #define LR_HC2_SEATS        0x04      /* ... it keeps lobbies of 3 to 5 players (LR_N*, WQ_GBL_MODE_RSTART) */
 #define LR_HC2_PXFIND       0x10      /* ... its WIFI_OP_PATCH_LIST takes WQ_PX_CAP_FIND (a search, short titles) */
 #define LR_HC2_THEMES       0x20      /* ... it answers WIFI_OP_THEME_LIST / WIFI_OP_THEME_GET (themes from the cloud) */
+#define LR_HC2_ASSETS       0x80      /* ... it puts the cloud's files for the card's games on the card (WIFI_OP_ASSETS) */
 #define LR_NSEATS           88        /* host: the lobby's seats (3..5); 0 = a room of two, or none */
 #define LR_NSEATED          89        /* host: the places taken, bit k = place k */
 #define LR_NPRES            90        /* host: the session's players as the master fixed them; 0 before the start */

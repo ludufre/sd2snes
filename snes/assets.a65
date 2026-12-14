@@ -1,0 +1,1273 @@
+; ======================================================================
+;  Download from the cloud.
+.link page $c7
+#include "memmap.i65"
+.link page $c7
+
+#define ASX_SEQ     PX_VARS+0
+#define ASX_CXL     PX_VARS+1
+#define ASX_SAW     PX_VARS+2
+#define ASX_ST      PX_VARS+3
+#define ASX_TOOK    PX_VARS+4
+#define ASX_CMD     PX_VARS+5
+#define ASX_KINDS   PX_VARS+6
+#define ASX_SCOPE   PX_VARS+7
+#define ASX_TO      PX_VARS+8
+#define ASX_POLL    PX_VARS+10
+#define ASX_N       PX_VARS+12
+#define ASX_I       PX_VARS+14
+#define ASX_IX      PX_VARS+16
+#define ASX_IDLE    PX_VARS+18
+#define ASX_PICK    PX_VARS+19
+#define ASX_PBAK    PX_VARS+20
+#define ASX_SAVE    PX_VARS+28
+#define ASX_PRE     PX_VARS+42
+#define ASX_OUT     PX_VARS+45
+#define ASX_LINE    PX_VARS+48
+#define ASX_W       40
+#define ASX_POPW    48
+#define ASXB_X      10
+#define ASXB_Y      11
+#define ASXB_W      44
+#define ASXB_H      6
+#define ASX_ANSMAX  900
+#define ASX_CMDMAX  600
+#define ASX_IDLEMAX 8
+#define ASX_TAB_HDR 4
+#define ASX_ROW     23
+
+asx_ctx_row:
+  .as
+  php
+  sep #$20 : .as
+  rep #$10 : .xl
+  phd
+  pea $0000
+  pld
+  phb
+  phx
+  phb
+  pla
+  cmp #$7e
+  bne acr_out
+  cpx #!FM_TAB
+  bne acr_out
+  rep #$20 : .al
+  lda @NETBLK+NB_HOST_MAGIC
+  cmp #$5348
+  bne acr_out16
+  lda @LROOM+LR_MAGIC
+  cmp #$524c
+  bne acr_out16
+  sep #$20 : .as
+  pea $7e7e
+  plb
+  plb
+  lda !FM_TYPE
+  cmp #TYPE_SUBDIR
+  beq acr_type
+  cmp #TYPE_ROM
+  beq acr_type
+  cmp #TYPE_NES
+  bne acr_out
+acr_type:
+  .as : .xl
+  ldx #!FM_TAB+ASX_TAB_HDR
+  lda #^fm_h_copy
+  ldy #!fm_h_copy-1
+  jsr asx_find
+  bcc acr_nocopy
+  rep #$20 : .al
+  txa
+  sec
+  sbc #MENU_ENTRY_SIZE
+  tax
+  sep #$20 : .as
+  bra acr_put
+acr_nocopy:
+  .as : .xl
+  lda !FM_TYPE
+  cmp #TYPE_SUBDIR
+  beq acr_out
+  ldx #!FM_TAB+ASX_TAB_HDR
+  jsr asx_after_px
+  bcs acr_put
+  ldx #!FM_TAB+ASX_TAB_HDR
+  jsr asx_after_gopt
+  bcc acr_out
+acr_put:
+  .as : .xl
+  jsr asx_insert
+  jsr asx_fill
+  jsr asx_vis
+acr_out16:
+  .al
+  sep #$20 : .as
+acr_out:
+  .as : .xl
+  plx
+  plb
+  pld
+  plp
+  rtl
+
+asx_after_px:
+  .as : .xl
+  phx
+  lda #^px_h_open
+  ldy #!px_h_open-1
+  jsr asx_find
+  bcc aap_old
+  ply
+  sec
+  rts
+aap_old:
+  .as : .xl
+  plx
+  lda #^px_h_old
+  ldy #!px_h_old-1
+  jsr asx_find
+aap_o:
+  .as : .xl
+  rts
+
+asx_after_gopt:
+  .as : .xl
+  lda #^gopt_h_browser
+  ldy #!gopt_h_browser-1
+  jmp asx_find
+
+asx_find:
+  .as : .xl
+  sta !ASX_I
+  sty !ASX_IX
+afd_l:
+  .as : .xl
+  lda !$0000, x
+  beq afd_no
+  lda !$0006, x
+  cmp !ASX_I
+  bne afd_nx
+  rep #$20 : .al
+  lda !$0004, x
+  cmp !ASX_IX
+  sep #$20 : .as
+  bne afd_nx
+  rep #$20 : .al
+  txa
+  clc
+  adc #MENU_ENTRY_SIZE
+  tax
+  sep #$20 : .as
+  sec
+  rts
+afd_nx:
+  .as : .xl
+  rep #$20 : .al
+  txa
+  clc
+  adc #MENU_ENTRY_SIZE
+  tax
+  sep #$20 : .as
+  bra afd_l
+afd_no:
+  .as : .xl
+  clc
+  rts
+
+asx_insert:
+  .as : .xl
+  stx !ASX_IX
+aie_l:
+  .as : .xl
+  lda !$0000, x
+  beq aie_mv
+  rep #$20 : .al
+  txa
+  clc
+  adc #MENU_ENTRY_SIZE
+  tax
+  sep #$20 : .as
+  bra aie_l
+aie_mv:
+  .as : .xl
+  lda !$0000, x
+  sta !MENU_ENTRY_SIZE, x
+  cpx !ASX_IX
+  beq aie_z
+  dex
+  bra aie_mv
+aie_z:
+  .as : .xl
+  ldy #MENU_ENTRY_SIZE-1
+  lda #$00
+aie_zl:
+  .as : .xl
+  sta !$0000, x
+  inx
+  dey
+  bpl aie_zl
+  ldx !ASX_IX
+  rts
+
+asx_fill:
+  .as : .xl
+  lda @LROOM+LR_HCAPS2
+  and #LR_HC2_ASSETS
+  beq afl_old
+  lda #MTYPE_FUNC_CLOSE
+  sta !$0000, x
+  rep #$20 : .al
+  lda #!as_h_gate-1
+  sta !$0004, x
+  sep #$20 : .as
+  lda #^as_h_gate
+  sta !$0006, x
+  bra afl_txt
+afl_old:
+  .as : .xl
+  lda #MTYPE_FUNC
+  sta !$0000, x
+  rep #$20 : .al
+  lda #!asx_h_old-1
+  sta !$0004, x
+  lda #!(asx_grey_yes-1)
+  sta !$0014, x
+  sep #$20 : .as
+  lda #^asx_h_old
+  sta !$0006, x
+  lda #^(asx_grey_yes-1)
+  sta !$0016, x
+afl_txt:
+  .as : .xl
+  phx
+  ldx #!mtext_c7_as_ctx
+  jsr c7_str
+  sep #$20 : .as
+  plx
+  rep #$20 : .al
+  lda print_src
+  sta !$0001, x
+  sep #$20 : .as
+  lda print_bank
+  sta !$0003, x
+  phx
+  ldx #!mdesc_c7_as_rom
+  lda !FM_TYPE
+  cmp #TYPE_SUBDIR
+  bne afl_d
+  ldx #!mdesc_c7_as_dir
+afl_d:
+  .as : .xl
+  jsr c7_str
+  sep #$20 : .as
+  plx
+  rep #$20 : .al
+  lda print_src
+  sta !$000b, x
+  sep #$20 : .as
+  lda print_bank
+  sta !$000d, x
+  rts
+
+asx_vis:
+  .as : .xl
+  ldx #!FM_TAB+ASX_TAB_HDR
+  ldy #$0000
+avs_l:
+  .as : .xl
+  lda !$0000, x
+  beq avs_e
+  iny
+  rep #$20 : .al
+  txa
+  clc
+  adc #MENU_ENTRY_SIZE
+  tax
+  sep #$20 : .as
+  bra avs_l
+avs_e:
+  .as : .xl
+  cpy #MENU_VISMAX
+  bcc avs_o
+  lda window_y
+  cmp #11
+  bcc avs_o
+  dec window_y
+avs_o:
+  .as : .xl
+  rts
+
+asx_grey_yes:
+  .as
+  sec
+  rtl
+
+asx_h_old:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  ldx #!text_link_rm_r19
+  jsl @px4_str
+  .as : .xl
+  jsr asx_popb
+  pld
+  plb
+  plp
+  rtl
+
+asx_open:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  ldx #!ASX_SAVE
+  jsl @px4_keep
+  .as : .xl
+  ldx #$0007
+aop_p:
+  .as : .xl
+  lda @MCU_PARAM, x
+  sta !ASX_PBAK, x
+  dex
+  bpl aop_p
+  stz !ASX_OUT
+  lda #WQ_AS_SC_FILE
+  sta !ASX_SCOPE
+  lda !FM_TYPE
+  cmp #TYPE_SUBDIR
+  bne aop_rom
+  lda #WQ_AS_SC_FOLDER
+  sta !ASX_SCOPE
+  lda #WQ_AS_K_BASIC
+  sta !ASX_KINDS
+  ldx #!text_c7_as_dir1
+  ldy #!text_c7_as_dir2
+  jsr asx_ask2
+  bcc aop_back
+  bra aop_go
+aop_rom:
+  .as : .xl
+  jsr asx_choose
+  bcc aop_back
+aop_go:
+  .as : .xl
+  jsr asx_game
+  bcc aop_back
+  jsr asx_job
+aop_back:
+  .as : .xl
+  ldx #$0007
+aop_r:
+  .as : .xl
+  lda !ASX_PBAK, x
+  sta @MCU_PARAM, x
+  dex
+  bpl aop_r
+  ldx #!ASX_SAVE
+  jsl @px4_back
+  .as : .xl
+  lda !ASX_OUT
+  beq aop_out
+  jsl @ui_call_relist
+  jsl @fmf_env
+  .as : .xl
+  lda #$01
+  sta filesel_dirty
+aop_out:
+  .as : .xl
+  pld
+  plb
+  plp
+  rtl
+
+asx_choose:
+  .as : .xl
+  jsr asx_table
+  rep #$20 : .al
+  lda window_x
+  pha
+  lda window_y
+  pha
+  lda window_w
+  pha
+  lda window_taddr
+  pha
+  sep #$20 : .as
+  lda window_tbank
+  pha
+  lda #$08
+  sta window_x
+  lda #$0e
+  sta window_y
+  stz !ASX_PICK
+  ldx #!RM_TAB
+  jsl @ui_call_show_menu
+  sep #$20 : .as
+  rep #$10 : .xl
+  pea $7e7e
+  plb
+  plb
+  pla
+  sta window_tbank
+  rep #$20 : .al
+  pla
+  sta window_taddr
+  pla
+  sta window_w
+  pla
+  sta window_y
+  pla
+  sta window_x
+  sep #$20 : .as
+  lda !ASX_PICK
+  beq ach_no
+  dec
+  rep #$20 : .al
+  and #$00ff
+  tax
+  sep #$20 : .as
+  lda @asx_t_kinds, x
+  sta !ASX_KINDS
+  cmp #WQ_AS_K_BASIC
+  beq ach_yes
+  ldx #!text_c7_as_slow1
+  ldy #!text_c7_as_slow2
+  jmp asx_ask2
+ach_yes:
+  .as : .xl
+  sec
+  rts
+ach_no:
+  .as : .xl
+  clc
+  rts
+
+asx_t_kinds .byt $07, $20, $18, $3f
+
+asx_table:
+  .as : .xl
+  ldx #ASX_TAB_HDR+4*ASX_ROW
+  lda #$00
+atb_z:
+  .as : .xl
+  sta !RM_TAB, x
+  dex
+  bpl atb_z
+  lda #$01
+  sta !RM_TAB
+  ldx #!text_c7_as_title
+  jsr c7_str
+  sep #$20 : .as
+  rep #$20 : .al
+  lda print_src
+  sta !RM_TAB+1
+  sep #$20 : .as
+  lda print_bank
+  sta !RM_TAB+3
+  ldx #ASX_TAB_HDR
+  stx !ASX_IX
+  ldy #$0000
+atb_l:
+  .as : .xl
+  ldx !ASX_IX
+  lda #MTYPE_FUNC_CLOSE
+  sta !RM_TAB, x
+  lda #^asx_pk1
+  sta !RM_TAB+6, x
+  rep #$20 : .al
+  tya
+  asl
+  tax
+  lda @asx_t_pks, x
+  ldx !ASX_IX
+  sta !RM_TAB+4, x
+  tya
+  asl
+  tax
+  lda @asx_t_rows, x
+  tax
+  sep #$20 : .as
+  phy
+  jsr c7_str
+  sep #$20 : .as
+  ply
+  ldx !ASX_IX
+  rep #$20 : .al
+  lda print_src
+  sta !RM_TAB+1, x
+  sep #$20 : .as
+  lda print_bank
+  sta !RM_TAB+3, x
+  rep #$20 : .al
+  tya
+  asl
+  tax
+  lda @asx_t_descs, x
+  tax
+  sep #$20 : .as
+  phy
+  jsr c7_str
+  sep #$20 : .as
+  ply
+  ldx !ASX_IX
+  rep #$20 : .al
+  lda print_src
+  sta !RM_TAB+11, x
+  sep #$20 : .as
+  lda print_bank
+  sta !RM_TAB+13, x
+  rep #$20 : .al
+  txa
+  clc
+  adc #ASX_ROW
+  sta !ASX_IX
+  sep #$20 : .as
+  iny
+  cpy #$0004
+  bcc atb_l
+  rts
+
+asx_t_rows .word !mtext_c7_as_basic, !mtext_c7_as_manual, !mtext_c7_as_clip, !mtext_c7_as_all
+asx_t_descs .word !mdesc_c7_as_basic, !mdesc_c7_as_manual, !mdesc_c7_as_clip, !mdesc_c7_as_all
+asx_t_pks .word !asx_pk1-1, !asx_pk2-1, !asx_pk3-1, !asx_pk4-1
+
+asx_pk1:
+  php
+  sep #$20 : .as
+  lda #$01
+  bra asx_pk_set
+asx_pk2:
+  php
+  sep #$20 : .as
+  lda #$02
+  bra asx_pk_set
+asx_pk3:
+  php
+  sep #$20 : .as
+  lda #$03
+  bra asx_pk_set
+asx_pk4:
+  php
+  sep #$20 : .as
+  lda #$04
+asx_pk_set:
+  .as
+  sta @ASX_PICK
+  plp
+  rtl
+
+asx_ask2:
+  .as : .xl
+  phy
+  jsr c7_str
+  sep #$20 : .as
+  jsl @fmf_cl_first
+  .as : .xl
+  plx
+  jsr c7_str
+  sep #$20 : .as
+  jsl @fmf_cl_add
+  .as : .xl
+  jsl @fmf_confirm
+  .as : .xl
+  rts
+
+asx_game:
+  .as : .xl
+  rep #$20 : .al
+  lda #!FILESEL_CWD
+  sta @MCU_PARAM
+  lda FM_IDX
+  asl
+  asl
+  tax
+  lda @ROOT_DIR, x
+  sta @MCU_PARAM+4
+  lda @ROOT_DIR+2, x
+  and #$00ff
+  sta @MCU_PARAM+6
+  sep #$20 : .as
+  lda #^FILESEL_CWD
+  sta @MCU_PARAM+2
+  lda #$00
+  sta @MCU_PARAM+3
+  ldx #LR_G_LEN-1
+agm_z:
+  .as : .xl
+  sta @LROOM+LR_G_RES, x
+  dex
+  bpl agm_z
+  lda #LR_G_PENDING
+  sta @LROOM+LR_G_RES
+  phb
+  lda #$00
+  pha
+  plb
+  jsl @ui_call_coversync
+  plb
+  jsl @fmf_env
+  .as : .xl
+  lda #SVW_BROWSER
+  sta @MCU_PARAM+8
+  lda #$00
+  sta @MCU_PARAM+9
+  lda #CMD_LINK_GAME
+  jsr asx_cmd
+  lda @LROOM+LR_G_RES
+  cmp #LR_G_OK
+  beq agm_ok
+  ldx #!text_c7_as_e7
+  jsr c7_str
+  jsr asx_popb
+  clc
+  rts
+agm_ok:
+  .as : .xl
+  sec
+  rts
+
+asx_cmd:
+  .as : .xl
+  pha
+  lda #$00
+  sta @SNES_CMD
+  pla
+  sta @MCU_CMD
+  ldx #$0030
+acm_o:
+  .as : .xl
+  ldy #$0000
+acm_i:
+  .as : .xl
+  lda @SNES_CMD
+  cmp #CMD_MCU_RDY
+  beq acm_ok
+  cmp #$aa
+  beq acm_no
+  dey
+  bne acm_i
+  dex
+  bne acm_o
+acm_no:
+  .as : .xl
+  lda #$00
+  sta @MCU_CMD
+  clc
+  rts
+acm_ok:
+  .as : .xl
+  lda #$00
+  sta @MCU_CMD
+  sec
+  rts
+
+asx_send:
+  .as : .xl
+  pha
+  ldx #WQ_REQ_LEN-1
+  lda #$00
+asd_w:
+  .as : .xl
+  sta @WIFI_BLK+WQ_REQ, x
+  dex
+  bpl asd_w
+  pla
+  sta @WIFI_BLK+WQ_REQ_AS_CMD
+  lda !ASX_KINDS
+  sta @WIFI_BLK+WQ_REQ_AS_KINDS
+  lda !ASX_SCOPE
+  sta @WIFI_BLK+WQ_REQ_AS_SCOPE
+  lda #WIFI_OP_ASSETS
+  sta @WIFI_BLK+WQ_OP
+  lda #CMD_WIFI_GET
+  jsr asx_cmd
+  bcc asd_o
+  lda @WIFI_BLK+WQ_SEQ
+  sta !ASX_SEQ
+  stz !ASX_TOOK
+  rep #$20 : .al
+  lda #WQ_AS_POLL_FR
+  sta !ASX_POLL
+  sep #$20 : .as
+  sec
+asd_o:
+  .as : .xl
+  rts
+
+asx_frame:
+  .as : .xl
+  ldy #$0000
+afr_l:
+  .as : .xl
+  phy
+  jsl @bgx_loop_gate
+  ply
+  lda isr_done
+  bne afr_go
+  dey
+  bne afr_l
+afr_go:
+  .as : .xl
+  stz isr_done
+  jsl @ui_call_time
+  jsl @ui_call_pad
+  jsl @fmf_env
+  .as : .xl
+  rts
+
+asx_job:
+  .as : .xl
+  stz !ASX_CXL
+  stz !ASX_SAW
+  stz !ASX_IDLE
+  lda #WQ_AS_ST_ERROR
+  sta !ASX_ST
+  ldx #!text_c7_as_box
+  jsr asx_box
+  ldx #!text_c7_as_listing
+  jsr c7_str
+  lda #$01
+  jsr asx_bline
+  lda #WQ_AS_CMD_START
+  sta !ASX_CMD
+  rep #$20 : .al
+  stz !ASX_TO
+  sep #$20 : .as
+ajb_send:
+  .as : .xl
+  lda !ASX_CMD
+  jsr asx_send
+  bcs ajb_sent
+  jsr asx_bclose
+  jmp asx_fail
+ajb_sent:
+  .as : .xl
+  lda #WQ_AS_CMD_STATUS
+  sta !ASX_CMD
+ajb_wait:
+  .as : .xl
+  jsr asx_frame
+  lda pad_b
+  beq ajb_ans
+  lda !ASX_CXL
+  bne ajb_ans
+  inc !ASX_CXL
+  ldx #!text_c7_as_cxling
+  jsr c7_str
+  lda #$01
+  jsr asx_bline
+  lda #$02
+  jsr asx_bblank
+  lda #WQ_AS_CMD_CANCEL
+  sta !ASX_CMD
+  bra ajb_send
+ajb_ans:
+  .as : .xl
+  rep #$20 : .al
+  inc !ASX_TO
+  lda !ASX_TO
+  cmp #ASX_ANSMAX
+  sep #$20 : .as
+  bcc ajb_look
+  jsr asx_bclose
+  jmp asx_noans
+ajb_look:
+  .as : .xl
+  lda !ASX_TOOK
+  bne ajb_next
+  lda @WIFI_BLK+WQ_ANS_SEQ
+  cmp !ASX_SEQ
+  bne ajb_next
+  lda @WIFI_BLK+WQ_ANS_STATUS
+  cmp #WIFI_ST_OK
+  beq ajb_ok
+  bcs ajb_bad
+  jmp ajb_wait
+ajb_bad:
+  .as : .xl
+  jsr asx_bclose
+  lda @WIFI_BLK+WQ_ANS+WQ_A_AS_MAGIC
+  cmp #$44
+  beq ajb_fail
+  ldx #!text_link_rm_r19
+  jsl @px4_str
+  .as : .xl
+  jmp asx_popb
+ajb_fail:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS+WQ_A_AS_REASON
+  jmp asx_err
+ajb_ok:
+  .as : .xl
+  rep #$20 : .al
+  stz !ASX_TO
+  sep #$20 : .as
+  lda #$01
+  sta !ASX_TOOK
+  lda @WIFI_BLK+WQ_ANS+WQ_A_AS_STATE
+  sta !ASX_ST
+  cmp #WQ_AS_ST_DONE
+  bcs ajb_end
+  cmp #WQ_AS_ST_IDLE
+  beq ajb_idle
+  lda #$01
+  sta !ASX_SAW
+  jsr asx_progress
+  bra ajb_next
+ajb_idle:
+  .as : .xl
+  inc !ASX_IDLE
+  lda !ASX_IDLE
+  cmp #ASX_IDLEMAX
+  bcc ajb_next
+  jsr asx_bclose
+  jmp asx_noans
+ajb_end:
+  .as : .xl
+  jsr asx_bclose
+  jmp asx_result
+ajb_next:
+  .as : .xl
+  rep #$20 : .al
+  dec !ASX_POLL
+  sep #$20 : .as
+  beq ajb_poll
+  jmp ajb_wait
+ajb_poll:
+  .as : .xl
+  jmp ajb_send
+
+asx_progress:
+  .as : .xl
+  lda !ASX_CXL
+  bne apg_o
+  lda !ASX_ST
+  cmp #WQ_AS_ST_PAUSED
+  bne apg_go
+  ldx #!text_c7_as_paused
+  jsr c7_str
+  lda #$02
+  jmp asx_bline
+apg_go:
+  .as : .xl
+  cmp #WQ_AS_ST_LISTING
+  bne apg_work
+  rep #$20 : .al
+  lda @WIFI_BLK+WQ_ANS+WQ_A_AS_ROMS
+  sta !ASX_N
+  sep #$20 : .as
+  ldx #$0000
+  jsr asx_dec
+  jsr asx_sp
+  txy
+  ldx #!text_c7_as_games
+  jsr asx_catl
+  lda #$01
+  jsr asx_bput
+  ldx #!text_c7_as_listing
+  jsr c7_str
+  lda #$02
+  jmp asx_bline
+apg_work:
+  .as : .xl
+  rep #$20 : .al
+  lda @WIFI_BLK+WQ_ANS+WQ_A_AS_DONE
+  sta !ASX_N
+  sep #$20 : .as
+  ldx #$0000
+  jsr asx_dec
+  lda #$2f
+  sta !ASX_LINE, x
+  inx
+  rep #$20 : .al
+  lda @WIFI_BLK+WQ_ANS+WQ_A_AS_ROMS
+  sta !ASX_N
+  sep #$20 : .as
+  jsr asx_dec
+  jsr asx_sp
+  txy
+  ldx #!text_c7_as_games
+  jsr asx_catl
+  jsr asx_sp
+  jsr asx_sp
+  rep #$20 : .al
+  lda @WIFI_BLK+WQ_ANS+WQ_A_AS_FILES
+  sta !ASX_N
+  sep #$20 : .as
+  jsr asx_dec
+  jsr asx_sp
+  txy
+  ldx #!text_c7_as_files
+  jsr asx_catl
+  lda @WIFI_BLK+WQ_ANS+WQ_A_AS_FPCT
+  beq apg_l1
+  jsr asx_sp
+  jsr asx_sp
+  lda @WIFI_BLK+WQ_ANS+WQ_A_AS_FPCT
+  rep #$20 : .al
+  and #$00ff
+  sta !ASX_N
+  sep #$20 : .as
+  jsr asx_dec
+  lda #$25
+  sta !ASX_LINE, x
+  inx
+apg_l1:
+  .as : .xl
+  lda #$01
+  jsr asx_bput
+  ldx #!WIFI_BLK+WQ_ANS+WQ_A_AS_NAME
+  stx print_src
+  lda #^WIFI_BLK
+  sta print_bank
+  lda #$02
+  jmp asx_bline
+apg_o:
+  .as : .xl
+  rts
+
+asx_result:
+  .as : .xl
+  lda !ASX_ST
+  cmp #WQ_AS_ST_ERROR
+  bne ars_ok
+  lda @WIFI_BLK+WQ_ANS+WQ_A_AS_ERR
+  jmp asx_err
+ars_ok:
+  .as : .xl
+  cmp #WQ_AS_ST_CANCELLED
+  bne ars_done
+  ldx #!text_c7_as_cxl
+  jsr c7_str
+  jmp asx_popok
+ars_done:
+  .as : .xl
+  rep #$20 : .al
+  lda @WIFI_BLK+WQ_ANS+WQ_A_AS_FILES
+  beq ars_none
+  lda #$0001
+  sta !ASX_OUT
+  bra ars_line
+ars_none:
+  .al : .xl
+  lda @WIFI_BLK+WQ_ANS+WQ_A_AS_KEPT
+  ora @WIFI_BLK+WQ_ANS+WQ_A_AS_FAILED
+  bne ars_line
+  sep #$20 : .as
+  ldx #!text_c7_as_none
+  lda @WIFI_BLK+WQ_ANS+WQ_A_AS_KNOWN
+  ora @WIFI_BLK+WQ_ANS+WQ_A_AS_KNOWN+1
+  beq ars_nn
+  ldx #!text_c7_as_have
+ars_nn:
+  .as : .xl
+  jsr c7_str
+  jmp asx_popok
+ars_line:
+  .al : .xl
+  sep #$20 : .as
+  ldx #!text_c7_as_wrote
+  ldy #$0000
+  jsr asx_catl
+  jsr asx_sp
+  rep #$20 : .al
+  lda @WIFI_BLK+WQ_ANS+WQ_A_AS_FILES
+  sta !ASX_N
+  sep #$20 : .as
+  jsr asx_dec
+  jsr asx_sp
+  jsr asx_sp
+  jsr asx_sp
+  txy
+  ldx #!text_c7_as_kept
+  jsr asx_catl
+  jsr asx_sp
+  rep #$20 : .al
+  lda @WIFI_BLK+WQ_ANS+WQ_A_AS_KEPT
+  sta !ASX_N
+  sep #$20 : .as
+  jsr asx_dec
+  rep #$20 : .al
+  lda @WIFI_BLK+WQ_ANS+WQ_A_AS_FAILED
+  sta !ASX_N
+  sep #$20 : .as
+  beq ars_end
+  jsr asx_sp
+  jsr asx_sp
+  jsr asx_sp
+  txy
+  ldx #!text_c7_as_failed
+  jsr asx_catl
+  jsr asx_sp
+  rep #$20 : .al
+  lda @WIFI_BLK+WQ_ANS+WQ_A_AS_FAILED
+  sta !ASX_N
+  sep #$20 : .as
+  jsr asx_dec
+ars_end:
+  .as : .xl
+  lda #$00
+  sta !ASX_LINE, x
+  ldx #!ASX_LINE
+  stx print_src
+  lda #^ASX_LINE
+  sta print_bank
+  jmp asx_popok
+
+asx_err:
+  .as : .xl
+  dec
+  cmp #WQ_AS_E_BUSY
+  bcc aer_k
+  lda #WQ_AS_E_MENU-1
+aer_k:
+  .as : .xl
+  rep #$20 : .al
+  and #$00ff
+  asl
+  tax
+  lda @asx_t_err, x
+  tax
+  sep #$20 : .as
+  jsr c7_str
+  jmp asx_popb
+
+asx_t_err:
+ .word !text_c7_as_e1
+ .word !text_c7_as_e2
+ .word !text_c7_as_e3
+ .word !text_c7_as_e4
+ .word !text_c7_as_e5
+ .word !text_c7_as_e6
+ .word !text_c7_as_e7
+ .word !text_c7_as_e8
+
+asx_popb:
+  .as : .xl
+  lda #$04
+asx_popsfx:
+  .as : .xl
+  sta @SFX_MAILBOX
+  rep #$20 : .al
+  lda print_src
+  sta !FMX_PRE
+  sep #$20 : .as
+  lda print_bank
+  sta !FMX_PRE+2
+  jsl @fmf_popup
+  .as : .xl
+  rts
+asx_popok:
+  .as : .xl
+  lda #$02
+  bra asx_popsfx
+asx_noans:
+  .as : .xl
+  ldx #!text_wifi_noans
+  bra anf_go
+asx_fail:
+  .as : .xl
+  ldx #!text_wifi_fail
+anf_go:
+  .as : .xl
+  lda #$04
+  sta @SFX_MAILBOX
+  jsl @fmf_popx
+  .as : .xl
+  rts
+
+asx_box:
+  .as : .xl
+  jsr c7_str
+  sep #$20 : .as
+  rep #$20 : .al
+  lda print_src
+  sta !ASX_PRE
+  sep #$20 : .as
+  lda print_bank
+  sta !ASX_PRE+2
+  jsr asx_bgeo
+  lda #$ff
+  sta bar_xl
+  sta bar_yl
+  sta bar_wl
+  lda #^zero
+  sta window_tbank
+  ldx #!zero
+  stx window_taddr
+  jsl @ui_call_wopen
+  jsl @fmf_env
+  .as : .xl
+  rep #$20 : .al
+  lda !ASX_PRE
+  sta print_src
+  sep #$20 : .as
+  lda !ASX_PRE+2
+  sta print_bank
+  lda #$00
+  jsr asx_bline
+  ldx #!text_c7_as_keys
+  jsr c7_str
+  lda #$03
+  jmp asx_bline
+asx_bgeo:
+  .as : .xl
+  lda #ASXB_X
+  sta window_x
+  lda #ASXB_Y
+  sta window_y
+  lda #ASXB_W
+  sta window_w
+  lda #ASXB_H
+  sta window_h
+  rts
+asx_bclose:
+  .as : .xl
+  jsr asx_bgeo
+  jsl @ui_call_wclose
+  jsl @fmf_env
+  .as : .xl
+  rts
+asx_bblank:
+  .as : .xl
+  ldx #$0000
+  bra asx_bput
+asx_bline:
+  .as : .xl
+  sep #$20 : .as
+  pha
+  ldx #$0000
+  jsr asx_cat
+  pla
+asx_bput:
+  .as : .xl
+  pha
+  lda #$20
+abp_pad:
+  .as : .xl
+  cpx #ASX_W
+  bcs abp_end
+  sta !ASX_LINE, x
+  inx
+  bra abp_pad
+abp_end:
+  .as : .xl
+  lda #$00
+  sta !ASX_LINE, x
+  pla
+  clc
+  adc #ASXB_Y+1
+  sta print_y
+  stz print_y+1
+  lda #ASXB_X+2
+  sta print_x
+  stz print_x+1
+  lda #ASX_W
+  sta print_count
+  stz print_count+1
+  stz print_pal
+  stz print_pal+1
+  ldx #!ASX_LINE
+  stx print_src
+  lda #^ASX_LINE
+  sta print_bank
+  jsl @gi_call_hiprint
+  jsl @fmf_env
+  .as : .xl
+  rts
+
+asx_cat:
+  .as : .xl
+  rep #$20 : .al
+  lda print_src
+  sta print_ptr
+  sep #$20 : .as
+  lda print_bank
+  sta print_ptr+2
+  ldy #$0000
+act_l:
+  .as : .xl
+  cpx #ASX_POPW
+  bcs act_o
+  lda [print_ptr], y
+  cmp #$02
+  bcc act_o
+  sta !ASX_LINE, x
+  inx
+  iny
+  bra act_l
+act_o:
+  .as : .xl
+  rts
+
+asx_catl:
+  .as : .xl
+  phy
+  jsr c7_str
+  sep #$20 : .as
+  plx
+  jmp asx_cat
+
+asx_dec:
+  .as : .xl
+  stx !ASX_IX
+  stz !ASX_I
+  ldx #$0000
+adc_p:
+  .as : .xl
+  lda #$30
+  sta !ASX_I+1
+adc_c:
+  .as : .xl
+  rep #$20 : .al
+  lda !ASX_N
+  cmp @asx_pow, x
+  bcc adc_dg
+  sbc @asx_pow, x
+  sta !ASX_N
+  sep #$20 : .as
+  inc !ASX_I+1
+  bra adc_c
+adc_dg:
+  .al : .xl
+  sep #$20 : .as
+  lda !ASX_I+1
+  cmp #$30
+  bne adc_put
+  lda !ASX_I
+  bne adc_put0
+  cpx #$0008
+  bne adc_nx
+adc_put0:
+  .as : .xl
+  lda #$30
+adc_put:
+  .as : .xl
+  phx
+  ldx !ASX_IX
+  sta !ASX_LINE, x
+  inx
+  stx !ASX_IX
+  plx
+  lda #$01
+  sta !ASX_I
+adc_nx:
+  .as : .xl
+  inx
+  inx
+  cpx #$000a
+  bcc adc_p
+  ldx !ASX_IX
+  rts
+asx_pow .word 10000, 1000, 100, 10, 1
+
+asx_sp:
+  .as : .xl
+  lda #$20
+  sta !ASX_LINE, x
+  inx
+  rts

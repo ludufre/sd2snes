@@ -1357,6 +1357,58 @@
 #define WQ_RIX_E_MENU               5    /* the indexing screen did not come (or went away) */
 #define WQ_RIX_E_CARTFW             6    /* the cart's firmware reads no index in parts: the Link writes none */
 #define WQ_RIX_POLL_FR              90   /* frames: the indexing screen asks WIFI_OP_ROMIDX this often (WQ_RIX_POLL_MS 2000 at most) */
+#define WIFI_OP_ASSETS              49   /* the cloud's files for the card's games (src/netblk.h "Cloud assets", a Link with LR_HC2_ASSETS) */
+#define WQ_REQ_AS_CMD               2    /* WQ_AS_CMD_* */
+#define WQ_REQ_AS_KINDS             3    /* START: WQ_AS_K_* */
+#define WQ_REQ_AS_SCOPE             4    /* START: WQ_AS_SC_* */
+#define WQ_REQ_AS_FLAGS             5    /* START: WQ_ASF_* */
+#define WQ_AS_CMD_STATUS            0
+#define WQ_AS_CMD_START             1
+#define WQ_AS_CMD_CANCEL            2
+#define WQ_AS_K_COVER               $01
+#define WQ_AS_K_INFO                $02
+#define WQ_AS_K_CHEATS              $04
+#define WQ_AS_K_SHOT                $08
+#define WQ_AS_K_CLIP                $10
+#define WQ_AS_K_MANUAL              $20
+#define WQ_AS_K_BASIC               $07
+#define WQ_AS_K_ALL                 $3f
+#define WQ_AS_SC_FILE               1
+#define WQ_AS_SC_FOLDER             2
+#define WQ_ASF_REPLACE              $01
+#define WQ_A_AS_MAGIC               52   /* 'D', in an OK and in a FAIL */
+#define WQ_A_AS_REASON              53
+#define WQ_A_AS_STATE               54   /* WQ_AS_ST_* */
+#define WQ_A_AS_PCT                 55
+#define WQ_A_AS_ROMS                56   /* u16 */
+#define WQ_A_AS_DONE                58   /* u16 */
+#define WQ_A_AS_KNOWN               60   /* u16 */
+#define WQ_A_AS_FILES               62   /* u16 */
+#define WQ_A_AS_KEPT                64   /* u16 */
+#define WQ_A_AS_FAILED              66   /* u16 */
+#define WQ_A_AS_BYTES               68   /* u32 */
+#define WQ_A_AS_TICK                72
+#define WQ_A_AS_FPCT                73
+#define WQ_A_AS_ERR                 74   /* WQ_AS_E_* */
+#define WQ_A_AS_KIND                75
+#define WQ_A_AS_NAME                76   /* WQ_AS_NAME_LEN B */
+#define WQ_AS_NAME_LEN              40
+#define WQ_AS_ST_IDLE               0
+#define WQ_AS_ST_LISTING            1
+#define WQ_AS_ST_WORKING            2
+#define WQ_AS_ST_PAUSED             3
+#define WQ_AS_ST_DONE               4
+#define WQ_AS_ST_ERROR              5
+#define WQ_AS_ST_CANCELLED          6
+#define WQ_AS_E_NONET               1
+#define WQ_AS_E_CLOUD               2
+#define WQ_AS_E_CARD                3
+#define WQ_AS_E_USB                 4
+#define WQ_AS_E_MEMORY              5
+#define WQ_AS_E_MENU                6
+#define WQ_AS_E_PATH                7
+#define WQ_AS_E_BUSY                8
+#define WQ_AS_POLL_FR               90   /* frames: the download screen asks WIFI_OP_ASSETS this often (WQ_AS_POLL_MS 2000 at most) */
 #define WIFI_OP_UNPAIR              12   /* forget the Link's cloud account */
 #define WIFI_OP_BSX_STATUS          15   /* the Satellaview broadcast: state and transmissions (a Link 0.18.0 or later) */
 #define WIFI_OP_BSX_SET             16   /* the Satellaview choices (WQ_REQ_BSX_*) */
@@ -1653,6 +1705,7 @@
 #define LR_HC2_LEDBRIGHT            $02  /* LR_HCAPS2: the Link answers WIFI_OP_LED_BRIGHT and keeps LR_LEDLVL */
 #define LR_HC2_SEATS                $04  /* LR_HCAPS2: the Link keeps lobbies of 3 to 5 players (LR_N*, WQ_GBL_MODE_RSTART) */
 #define LR_HC2_PXFIND               $10  /* LR_HCAPS2: its WIFI_OP_PATCH_LIST takes WQ_PX_CAP_FIND (a search, short titles) */
+#define LR_HC2_ASSETS               $80  /* LR_HCAPS2: the Link puts the cloud's files for the card's games on the card (WIFI_OP_ASSETS) */
 #define LR_NSEATS                   88   /* the lobby's seats (3..5); 0 = a room of two, or none (src/netblk.h "Rooms of 3 to 5 players") */
 #define LR_NSEATED                  89   /* the places taken, bit k = place k */
 #define LR_NPRES                    90   /* the session's players as the master fixed them; 0 before the start */
