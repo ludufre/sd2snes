@@ -61,6 +61,7 @@
 #include "netblk.h"
 #include "radio.h"
 #include "bgaudio.h"
+#include "nowplay.h"
 #include "wdiag.h"
 #include "bserase.h"
 #include "savetrack.h"
@@ -837,6 +838,7 @@ uint8_t menu_main_loop() {
                                      file manager copy (no-op when none) */
     radio_idle();                 /* internet radio: the block and the end of a session (no-op when none) */
     bgaudio_idle();
+    nowplay_idle();
     netblk_host_watch();          /* a USB host gone quiet: its area goes (netblk.h) */
     /* While an effect is playing the FPGA drains a DAC half-buffer every ~6 ms
        (44.1 kHz) - far faster than this 20 ms poll - so busy-service the DAC to

@@ -793,6 +793,8 @@ _Static_assert(SRAM_BROWSER_DIR_ADDR + 256 <= SRAM_BROWSER_FILE_ADDR,
                "BROWSER_DIR (256 B) must stay below BROWSER_FILE");
 _Static_assert(SRAM_BROWSER_FILE_ADDR + 256 <= SRAM_EXPORT_PATH_ADDR,
                "BROWSER_FILE (256 B) must stay below EXPORT_PATH");
+_Static_assert(SRAM_NOWPLAY_ADDR >= SRAM_EXPORT_NAME_ADDR + EXN_BYTES && SRAM_NOWPLAY_ADDR + 256 <= SRAM_GIFILE_ADDR,
+               "NOWPLAY and the firmware's .pcm name after it sit between the export's name block and GIFILE");
 _Static_assert(SRAM_EXPORT_NAME_ADDR >= SRAM_LFRIEND_ADDR + 128 && SRAM_EXPORT_NAME_ADDR + EXN_BYTES <= SRAM_GIFILE_ADDR
                && EXN_SHORTD + EXN_SHOW == EXN_BYTES && EXN_FULLD == EXN_SHORT + EXN_LEN,
                "the export's name block sits between LFRIEND and GIFILE");

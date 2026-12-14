@@ -16,6 +16,7 @@ void bgaudio_cmd(void);
 void bgaudio_gate(uint8_t cmd);    /* before every menu command: what ends the background audio */
 void bgaudio_idle(void);
 int  bgaudio_stage(void);          /* SNES_CMD_LOAD_MENU_SPC: 1 = the background track (or silence) staged */
+int  bgaudio_active(void);
 void bgaudio_clear(void);
 void bgaudio_forget(void);         /* the memory test zeroed bank $FF: RAM only */
 uint32_t bgspc_aux(uint8_t *path, uint8_t op);   /* card overlay 6 */

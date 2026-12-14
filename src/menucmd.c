@@ -14,6 +14,7 @@
 #include "linkmenu.h"  /* the game of an online room (card overlay 4) */
 #include "radio.h"
 #include "bgaudio.h"
+#include "nowplay.h"
 #include "snes.h"
 #include "cover.h"
 #include "gameinfo.h"
@@ -403,6 +404,7 @@ void menucmd_fmv_gate(uint8_t cmd) {
      FMV still gets stopped, which is exactly what should happen. */
   int keep = cmd_keeps_fmv(cmd);
   bgaudio_gate(cmd);
+  nowplay_cmd(cmd);
   /* the ROM CRC job of the info screen: before the lock test, since the PCM player that holds
      the lock is a card module, and its state takes the FRAME the job's file lives in */
   if(!keep)
@@ -664,6 +666,7 @@ uint8_t menucmd_dispatch(uint8_t cmd, uint8_t *menu_reload) {
          its own once per menu-loop pass.  Fail-safe: a missing / non-"MSU1" file only
          publishes an error state, so a bad file costs a message, not a hang. */
       get_selected_name(file_lfn);
+      nowplay_pcm(file_lfn);
       module_open(MODULE_ID_PCM, (const char*)file_lfn);   /* the player is the card module pcmplay.bin */
       return 0;
     case SNES_CMD_PCM_CTL:

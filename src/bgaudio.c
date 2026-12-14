@@ -43,6 +43,10 @@ void bgaudio_forget(void) {
   bg_on = bg_due = 0;
 }
 
+int bgaudio_active(void) {
+  return bg_on;
+}
+
 void bgaudio_clear(void) {
   if(!bg_on) return;
   bgaudio_forget();

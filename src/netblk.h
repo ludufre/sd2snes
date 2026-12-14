@@ -2357,6 +2357,29 @@ _Static_assert(WQ_A_RG_CRC + 8 == WQ_A_RG_TICK && WQ_A_RG_TICK < WQ_A_RG_TEXT, "
 #define LPOL_F_THEMES       0x1000    /* themes from the cloud (ops 47, 48) */
 #define LPOL_F_ALL          0xFFFF    /* with LPOL_A_UPDATE: bits a host does not know yet are off too */
 _Static_assert(LPOL_O_TEXT + LPOL_TEXT_LEN == LPOLICY_SIZE, "LPOLICY's text ends the block");
+/* NOWPLAY (SRAM_NOWPLAY_ADDR): what the menu's .spc / .nsf / .pcm player plays, for a host's "listening" (the
+   Discord presence).  The firmware is the only writer: the whole block at every change (a track starts, the next one,
+   the player closes), NP_SEQ +1 each time and the magic last.  NP_KIND 0 = nothing plays (the player closed, a game
+   started); a paused track still counts.  The texts are Windows-1252 (an ID666 tag or an NSF header is Latin-1, a
+   file name is the card's code page), NUL-terminated, cut to fit: an .spc's song title and its game, an .nsf's title
+   and its artist, a .pcm's file name without the extension and its folder's name.  A firmware without it leaves the
+   magic off. */
+#define NOWPLAY_SIZE        128
+#define NOWPLAY_VERSION     1
+#define NP_MAGIC0           'N'
+#define NP_MAGIC1           'P'
+#define NP_O_MAGIC          0
+#define NP_O_VERSION        2
+#define NP_KIND             3         /* NP_K_* */
+#define NP_SEQ              4         /* +1 at every change */
+#define NP_TITLE            16
+#define NP_SUB              72
+#define NP_TEXT_LEN         56        /* with the NUL */
+#define NP_K_NONE           0
+#define NP_K_SPC            1
+#define NP_K_NSF            2
+#define NP_K_PCM            3
+_Static_assert(NP_SUB + NP_TEXT_LEN == NOWPLAY_SIZE, "NOWPLAY's second text ends the block");
 /* LFRIEND (SRAM_LFRIEND_ADDR): the friend requests and the invitation waiting for this console */
 #define LFRIEND_SIZE        128
 #define LFRIEND_VERSION     1
