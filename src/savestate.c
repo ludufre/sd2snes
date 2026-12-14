@@ -20,9 +20,7 @@ extern snes_romprops_t romprops;
 
 /* The savestate base name: a patched game keys off the PATCH name (mirroring the .srm
    path via current_ips_srm_source in memory.c) so the .state matches the .srm; a plain
-   game keys off the base ROM at recents index 0.  Uses file_lfn as the scratch the
-   recents lookup fills, so the pointer stays valid until the next
-   cfg_get_listed_game. */
+   game keys off the ROM load_rom loaded (current_filename). */
 /* The savestate slot the running game started with (1..4), 0 when it has no savestate
    slots: the slot picked in the game (the in-game menu's STATES tab, the change-slot combo)
    is written back to its per-game file (SaveStateSlot, gameopt.h) when it differs (savestate_slot_persist). */
@@ -38,9 +36,8 @@ extern uint8_t ss_slot_start, ss_armed;
 #endif
 
 static const char *ss_base(void) {
-  cfg_get_listed_game(LAST_FILE, file_lfn, 0);
   return current_ips_srm_source[0] ? (const char *)current_ips_srm_source
-                                   : (const char *)file_lfn;
+                                   : (const char *)current_filename;
 }
 
 /* Build "<SS_BASEDIR>/<BB>/<base>NN.state" for slot NN.  Passes path_asset's return

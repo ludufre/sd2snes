@@ -329,13 +329,8 @@ static uint8_t patch_export_command(uint8_t xidx) {
            entry is not a bare ROM the user has to re-decorate by hand.  MUST run
            before current_ips_srm_source is cleared below: the saves and states of a
            patched session are filed under the PATCH's name.
-           current_filename, NOT file_lfn: load_rom's savestate slot scan calls
-           cfg_get_listed_game(LAST_FILE, file_lfn, 0) (savestate.c:32), which
-           overwrites that global with the TOP OF RECENTS -- so by now file_lfn
-           names whatever was played last, not the ROM just loaded.  That is how a
-           correctly patched Chrono Trigger once got its sidecars copied from
-           another game's name.  load_rom stashes the real path in
-           current_filename and nothing else touches it. */
+           current_filename: load_rom stashes the path of the ROM it loaded
+           there and nothing else touches it. */
         result = patch_export_copy_assets((uint8_t*)current_filename,
                                           current_ips_srm_source)
                ? PATCH_EXPORT_OK : PATCH_EXPORT_PARTIAL;

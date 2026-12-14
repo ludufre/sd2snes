@@ -713,8 +713,8 @@ uint8_t __attribute__((noinline)) game_cmd_serve(uint8_t cmd) {
     case SNES_CMD_GAMEOPT:
       /* in-game game options screen: persist the option to the game's per-game file and
          apply it to the running game at once (gameopt.c) -- the same frozen-SNES SD write as
-         SET_SRM_SLOT.  current_filename, not file_lfn: a savestate's slot scan rereads
-         Recents into file_lfn. */
+         SET_SRM_SLOT.  current_filename: the ROM load_rom loaded, which nothing else
+         writes. */
       msu_dac_hold();
       gameopt_command(game_sidecar_src((uint8_t*)current_filename),
                       snescmd_readbyte(SNESCMD_MCU_PARAM + 9),
