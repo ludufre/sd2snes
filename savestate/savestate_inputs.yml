@@ -37,3 +37,8 @@ E4CC: AR,AL     #super valis IV (US) - was 0C17, which collided with dkc1 v1.0 (
 09B7: XR,XL     #mega man x2 (US) - same
 4055: XR,XL     #mega man x3 (US) - same
 F930: XR,XL     #star fox (US rev 2) - Start pauses (and quits training), so the default combo leaked; X only toggles the camera view
+8FE5: sR,sL     #super esb v1.0 (US) - Start stops the NMI, so the default combo never reaches the handler
+80DF: sR,sL     #super esb v1.1 (US) - same
+9012: sR,sL     #super esb v1.0 (EU) - same
+80E0: sR,sL     #super esb v1.1 (EU) - same
+6A1A: sR,sL     #super esb (JP) - same

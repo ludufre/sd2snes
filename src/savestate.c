@@ -355,10 +355,10 @@ void savestate_set_inputs() {
     yaml_token_t tok;
     if(yaml_get_itemvalue(buf, &tok)) { 
       str = strtok(tok.stringvalue, ";, \t");
-      input = cfg_buttons_string2bits(str);
+      input = str ? cfg_buttons_string2bits(str) : 0;
       if(input > 0) sram_writeshort(input, SS_SAVE_INPUT_ADDR);
       str = strtok(NULL, ";, \t");
-      input = cfg_buttons_string2bits(str);
+      input = str ? cfg_buttons_string2bits(str) : 0;
       if(input > 0) sram_writeshort(input, SS_LOAD_INPUT_ADDR);
     }
   }
