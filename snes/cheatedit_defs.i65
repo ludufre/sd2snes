@@ -57,6 +57,7 @@
 #define IGM_CE_FULL         8
 #define IGM_CE_BADCODE      9
 #define IGM_CE_SAVEFAIL     10
+#define IGM_CE_DISCARD      11
 
 // ---- modes (ce_mode) ----
 #define CE_MODE_LIST    0
@@ -89,3 +90,5 @@
 #define ce_row          $F48404    // draw loop counter
 #define ce_item         $F48406    // item on the row being drawn
 #define ce_tmp3         $F48408
+#define ce_dirty        $F4840A
+#define ce_cfkind       $F4840C

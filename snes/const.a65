@@ -962,6 +962,7 @@ text_igm_ce_nosup        .byt "Please update the firmware", 0
 text_igm_ce_full         .byt "The cheat list is full", 0
 text_igm_ce_badcode      .byt "Invalid code", 0
 text_igm_ce_savefail     .byt "Could not write the cheats file", 0
+text_igm_ce_discard      .byt "Discard changes?", 0
 text_cheat_noname .byt "(no name)", 0
 text_igm_cheat_noname .byt "(no name)", 0
 ; ON/OFF token of each row of the in-game cheat list (at most 4 cells, OVL_FLAG_W). Two
@@ -1845,6 +1846,7 @@ text_c7_as_e8           .byt "The Link is busy: try again", 0
 text_px_msg_thm_bad     .byt "Invalid theme file", 0
 text_px_msg_thm_skin    .byt "Official theme (.skin): convert in Theme Creator", 0
 text_px_msg_cht_save    .byt "Could not write the cheats file", 0
+text_px_ce_discard      .byt "Discard changes?", 0
 text_px_bg_ask          .byt "Keep playing in the menu?", 0
 ; ---- The game SDK's question (sdkask.a65, this pool, bank $C5): may a game use the internet through
 ;      the Link?  The box shows the game's title (its ROM header's) on its own row first, then l1..l5

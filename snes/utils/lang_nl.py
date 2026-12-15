@@ -383,6 +383,7 @@ TRANSLATIONS = {
     'text_igm_ce_full': 'De lijst met cheats zit vol',
     'text_igm_ce_badcode': 'Ongeldige code',
     'text_igm_ce_savefail': 'Kan het cheatbestand niet opslaan',
+    'text_igm_ce_discard': 'Wijzigingen weggooien?',
     # System Information screen. {N} = a value the menu substitutes (see si_fmt_tbl);
     # {34} is a quote and {127}{128} the ellipsis. Every placeholder of the English
     # base must appear here exactly as often -- build_const.py fails the build otherwise.
@@ -1030,6 +1031,7 @@ TRANSLATIONS = {
     'text_px_msg_thm_bad': 'Ongeldig themabestand',
     'text_px_msg_thm_skin': 'Officiële .skin: omzetten in Theme Creator',
     'text_px_msg_cht_save': 'Kan het cheatbestand niet opslaan',
+    'text_px_ce_discard': 'Wijzigingen weggooien?',
     'text_px_bg_ask': 'Verder afspelen in het menu?',
     'text_px_sdk_title': 'Internettoegang',
     'text_px_sdk_l1': 'wil het internet gebruiken via de',

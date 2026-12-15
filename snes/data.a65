@@ -563,6 +563,7 @@ gi_nav_mcu      .byt 0     ; != 0 = an info-screen Up/Down step talked to the MC
 ce_isnew        .byt 0     ; 1 = adding a cheat, 0 = editing the one under the list cursor
 ce_ret          .byt 0     ; out: 1 = the list is empty after the session
 ce_changed      .byt 0     ; 1 = a Save/Delete went through (recount the list)
+ce_dirty        .byt 0
 ce_idx          .word 0    ; absolute record index being edited
 ce_n            .byt 0     ; codes in the block (mirror of CE_NUMCODES)
 ce_sel          .byt 0     ; selected item: 0 Name, 1..n code n, n+1 Save, n+2 Delete

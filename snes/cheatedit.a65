@@ -160,6 +160,7 @@ ce_main:
   pha
 
   stz ce_changed
+  stz ce_dirty
   stz ce_ret
   rep #$20 : .al
   lda cm_top
@@ -413,6 +414,13 @@ ce_ed_loop:
   jsl @ui_call_pad
   lda pad_b
   beq +
+  lda ce_dirty
+  beq ce_ed_back
+  jsr ce_ask_discard
+  bcc ce_ed_loop_a
+  jmp ce_ed_close
+ce_ed_back:
+  .as : .xl
   lda #$03                    ; snd_fx_back
   sta @SFX_MAILBOX
   jmp ce_ed_close
@@ -443,6 +451,22 @@ ce_ed_loop_a:
 ce_ed_close:
   jsr ce_editor_geom          ; window_h is what pop_window counts rows with, and a
   jsl @ui_call_wclose         ;   nested dialog may have left its own behind
+  rts
+
+ce_ask_discard:
+  .as : .xl
+  ldx #!text_px_ce_discard
+  jsr px_str
+  lda print_bank
+  sta confirm_prompt_bank
+  ldx print_src
+  stx confirm_prompt_addr
+  stz confirm_name_bank
+  jsl @ui_call_confirm
+  php
+  jsr ce_editor_geom
+  jsr ce_set_bar
+  plp
   rts
 
 ; A = number of items = codes + Name + Save (+ Delete when editing)
@@ -851,6 +875,8 @@ ce_rc_no:
   sta @SFX_MAILBOX
   rts
 ce_rc_go:
+  lda #$01
+  sta ce_dirty
   ; codes sel..n-1 slide down over code sel-1 (ce_code_addr clobbers ce_tmp, so the
   ; two slot addresses are resolved before the byte count is)
   lda ce_sel
@@ -1388,6 +1414,7 @@ ckp_put:
   inc ce_klen
   inc ce_kpos
   lda #$01
+  sta ce_dirty
   sta @SFX_MAILBOX
   jsr ce_kbd_draw_field
   rts
@@ -1411,6 +1438,8 @@ ce_kbd_backspace:
   rts
 ce_bs_loop:
   .as : .xl
+  lda #$01
+  sta ce_dirty
   dec ce_kpos
   dec ce_klen
   rep #$20 : .al

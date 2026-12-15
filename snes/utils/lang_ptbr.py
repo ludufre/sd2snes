@@ -398,6 +398,7 @@ TRANSLATIONS = {
     'text_igm_ce_full': 'A lista de cheats está cheia',
     'text_igm_ce_badcode': 'Código inválido',
     'text_igm_ce_savefail': 'Não foi possível gravar o arquivo de cheats',
+    'text_igm_ce_discard': 'Descartar alterações?',
     # System Information screen. {N} = a value the menu substitutes (see si_fmt_tbl);
     # {34} is a quote and {127}{128} the ellipsis. Every placeholder of the English
     # base must appear here exactly as often -- build_const.py fails the build otherwise.
@@ -1025,6 +1026,7 @@ TRANSLATIONS = {
     'text_px_msg_thm_bad': 'Arquivo de tema inválido',
     'text_px_msg_thm_skin': 'Tema oficial (.skin): converta no Theme Creator',
     'text_px_msg_cht_save': 'Não foi possível gravar o arquivo de cheats',
+    'text_px_ce_discard': 'Descartar alterações?',
     'text_px_bg_ask': 'Continuar tocando no menu?',
     'text_px_sdk_title': 'Acesso à internet',
     'text_px_sdk_l1': 'quer usar a internet pelo sd2snes+',

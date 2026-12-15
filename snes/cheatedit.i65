@@ -213,6 +213,7 @@ ce_open_new:
 	lda #$0001 : sta @ce_isnew
 	lda #$0000 : sta @ce_idx
 	sta @ce_changed
+	sta @ce_dirty
 	sta @ce_sel
 	sta @ce_top
 	jsr ce_block_clear
@@ -237,6 +238,7 @@ coe_go:
 	jsr ce_lang_get
 	lda #$0000 : sta @ce_isnew
 	sta @ce_changed
+	sta @ce_dirty
 	sta @ce_sel
 	sta @ce_top
 	lda @ovl_top
@@ -662,6 +664,7 @@ cea_notname:
 	plp
 	rts
 cea_delete:
+	lda #$0000 : sta @ce_cfkind
 	lda #CE_MODE_CONFIRM : sta @ce_mode
 	jsr ce_draw_confirm
 	plp
@@ -730,6 +733,8 @@ cerc_no:
 	plp                                        // a cheat keeps at least one code
 	rts
 cerc_go:
+	.al : .xl
+	lda #$0001 : sta @ce_dirty
 	// codes sel..n-1 slide down over code sel-1: dst = slot(sel-1), src = slot(sel)
 	lda @ce_sel
 	dec
@@ -886,7 +891,15 @@ ce_draw_confirm:
 	                                           //   VRAM writes = blank cells in the keys line)
 	lda #$f4 : pha : plb
 	rep #$30 : .al : .xl
+	lda @ce_cfkind
+	beq cedc_del
+	lda #IGM_CE_DISCARD
+	bra cedc_ask
+cedc_del:
+	.al : .xl
 	lda #IGM_CE_CONFIRM
+cedc_ask:
+	.al : .xl
 	ldx #CEC_ROW_ASK
 	jsr ce_draw_centered
 	lda #IGM_CE_CONFIRM_KEYS
@@ -907,6 +920,14 @@ ce_cf_input:
 	lda @ovl_edge
 	bit #$0080                                 // A -> delete
 	beq cecf_done
+	lda @ce_cfkind
+	beq cecf_del
+	lda #$0000 : sta @ce_changed
+	jsr ce_close_to_list
+	plp
+	rts
+cecf_del:
+	.al : .xl
 	lda #CE_MODE_EDITOR : sta @ce_mode
 	sep #$20 : .as
 	lda #CE_OP_DELETE
@@ -1395,6 +1416,10 @@ ce_kbd_put:
 	plp
 	rts
 cekp_room:
+	.al : .xl
+	pha
+	lda #$0001 : sta @ce_dirty
+	pla
 	clc : adc @ce_kfield
 	tax
 	sep #$20 : .as
@@ -1422,6 +1447,7 @@ ce_kbd_backspace:
 	lda @ce_klen
 	beq cekb_done
 	dec : sta @ce_klen
+	lda #$0001 : sta @ce_dirty
 	lda @ce_kmode
 	beq cekb_term
 cekb_utf:
@@ -1602,6 +1628,16 @@ cheats_back:
 	beq cheb_kbd
 	cmp #CE_MODE_CONFIRM
 	beq cheb_cf
+	lda @ce_dirty
+	beq cheb_close
+	lda #$0001 : sta @ce_cfkind
+	lda #CE_MODE_CONFIRM : sta @ce_mode
+	jsr ce_draw_confirm
+	plp
+	sec
+	rts
+cheb_close:
+	.al : .xl
 	lda #$0000 : sta @ce_changed               // editor: back to the list, nothing saved
 	jsr ce_close_to_list
 	plp
