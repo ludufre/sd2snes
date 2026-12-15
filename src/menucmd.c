@@ -995,6 +995,7 @@ NO_INLINE void menucmd_export_boot_nav(uint8_t firstboot) {
      track is playing on a freshly powered-on console. */
   if(firstboot) {
     memtest_state(MEMTEST_STATE_NONE);
+    if(CFG.power_on_last_game && CFG.reset_to_menu >= 2) STM.reset_to_menu_active = 1;
   }
   /* OK *and* PARTIAL: a partial export still WROTE the .sfc -- only some sidecar
      failed to copy -- and export_result_check (snes/patch.a65) navigates the

@@ -551,6 +551,21 @@ menu_enttab_ingame:
  .byt  0,0,0
 
  .byt  MTYPE_VALUE
+ .word !mtext_ingame_rstboot
+ .byt  ^mtext_ingame_rstboot
+ .word !kv_onoff
+ .byt  ^kv_onoff
+ .byt  OPTTYPE_KVBYTE
+ .word !CFG_POWER_ON_LAST_GAME
+ .byt  ^CFG_POWER_ON_LAST_GAME
+ .word !mdesc_ingame_rstboot
+ .byt  ^mdesc_ingame_rstboot
+ .byt  0,0,0
+ .byt  0,0,0
+ .word !(mfunc_isenabled_rstboot-1)
+ .byt  ^(mfunc_isenabled_rstboot-1)
+
+ .byt  MTYPE_VALUE
  .word !mtext_ingame_enable
  .byt  ^mtext_ingame_enable
  .word !kv_onoff

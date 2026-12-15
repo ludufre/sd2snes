@@ -174,6 +174,12 @@ mfunc_isenabled_gbc:
   cmp #$01                   ; C = 1 for any non-zero flag (Mk.II)
   rtl
 
+mfunc_isenabled_rstboot:
+  .as
+  lda #$01
+  cmp @CFG_ENABLE_RST_TO_MENU
+  rtl
+
 kv_screensaver_timeout:
 .word $0001, !text_1min : .byt ^text_1min
 .word $0002, !text_2min : .byt ^text_2min

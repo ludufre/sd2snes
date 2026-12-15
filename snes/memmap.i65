@@ -2622,6 +2622,7 @@
 #define CFG_LAUNCH_IRIS                 CFG_ADDR+$0269 /* 0/1: the iris that closes over the menu when a game starts (iris.a65, from the game handshake); 0 = the game starts without it (default on). YAML LaunchIris, no menu entry: only the menu reads it. Lockstep with cfg_t.launch_iris */
 #define CFG_CC_TIME_SECONDS             CFG_ADDR+$026A /* 0..59: the seconds added to the Competition Cart round of CFG_CC_TIME_LIMIT (default 0 = whole minutes). Edited by the "Competition Cart timer (sec)" entry right below the minutes' in the chip options menu (chiprows.i65, kv_cc_time_seconds in kvdata2.a65 $C2); smc_id ships M min S s to the dsp core as M+1 minutes and 60-S in dsp_feat[14:13],[7:4]. Lockstep with cfg_t.cc_time_seconds */
 #define CFG_CONSOLE_TURBO               CFG_ADDR+$026B
+#define CFG_POWER_ON_LAST_GAME          CFG_ADDR+$026D
 #define CFG_ENABLE_SS_THUMBS            CFG_ADDR+$026C /* 0/1: savestate thumbnails (default on): the firmware arms SS_THUMB_GATE from it at every game load and for the Saves screen. Settings > Savestates > Thumbnails (ssthumbm.a65). YAML EnableSsThumbs. Lockstep with cfg_t.enable_ss_thumbs */
 #define ONB_VERSION                     5              /* the first-boot tour's version: bump it when a release adds cards to the tour (tag them with it, +ONB_FD_SINCE), and the tour comes back once showing only them. Lockstep with snes/onboarding/onb_memmap.i65. */
 

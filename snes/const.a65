@@ -454,6 +454,7 @@ mtext_sfn_restore                 .byt "Restore default font", 0
 mtext_browser_restoremusic        .byt "Restore music", 0
 mtext_ingame_cheats               .byt "Start with cheats enabled", 0
 mtext_ingame_shortreset           .byt "Reset to menu", 0
+mtext_ingame_rstboot              .byt "Also at power-on", 0
 mtext_ingame_enable               .byt "In-game hook", 0
 mtext_ingame_buttons              .byt " ",129,"In-game buttons", 0
 mtext_ingame_pad2                 .byt " ",129,"Buttons on controller 2", 0
@@ -537,6 +538,7 @@ mdesc_browser_text_outline        .byt "Dark outline around the menu text: follo
 mdesc_browser_text_aa             .byt "Smooth edges on the menu text: follow the theme, or force it", 0
 mdesc_ingame_cheats               .byt "Whether to start out with cheats enabled. Can be changed using in-game buttons", 0
 mdesc_ingame_shortreset           .byt "Where a reset goes. Folder/ROM reopen the last game folder. Duration: a short press resets the game, a long one goes to the ROM.", 0
+mdesc_ingame_rstboot              .byt "Power-on opens the browser where a reset to the menu goes (Folder/ROM)", 0
 mdesc_ingame_enable               .byt "Required for the in-game menu, savestates, in-game buttons and cheats that change the game's memory", 0
 mdesc_ingame_pad2                 .byt "Also accept the in-game button combos from the controller in port 2. Adds a little time to every interrupt.", 0
 mdesc_ingame_buttons              .byt "Enable in-game buttons (reset, en/disable cheats", 127, 128, "). Requires in-game hook to be enabled.", 0

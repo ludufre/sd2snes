@@ -117,6 +117,7 @@ _Static_assert(offsetof(cfg_t, launch_iris) == 0x269, "cfg_t.launch_iris must st
 _Static_assert(offsetof(cfg_t, cc_time_seconds) == 0x26a, "cfg_t.cc_time_seconds must stay at CFG_ADDR+$26A");
 _Static_assert(offsetof(cfg_t, console_turbo) == 0x26b, "cfg_t.console_turbo must stay at CFG_ADDR+$26B");
 _Static_assert(offsetof(cfg_t, enable_ss_thumbs) == 0x26c, "cfg_t.enable_ss_thumbs must stay at CFG_ADDR+$26C");
+_Static_assert(offsetof(cfg_t, power_on_last_game) == 0x26d, "cfg_t.power_on_last_game must stay at CFG_ADDR+$26D");
 /* The whole struct is blitted to the BSRAM: its end must stay below the next region. */
 _Static_assert(SRAM_MENU_CFG_ADDR + sizeof(cfg_t) <= SRAM_CHEAT_FLAGS_ADDR,
                "cfg_t runs into SRAM_CHEAT_FLAGS_ADDR (memmap.h)");
@@ -315,7 +316,8 @@ const cfg_item_t cfg_items[] = {
   CFGI(CFG_LAUNCH_IRIS,                 launch_iris,                CK_BOOL,    0),
   CFGI(CFG_CC_TIME_SECONDS,             cc_time_seconds,            CK_MAX,     59),
   CFGI(CFG_CONSOLE_TURBO,               console_turbo,              CK_BOOL,    0),
-  CFGI(CFG_ENABLE_SS_THUMBS,            enable_ss_thumbs,           CK_BOOL,    0)
+  CFGI(CFG_ENABLE_SS_THUMBS,            enable_ss_thumbs,           CK_BOOL,    0),
+  CFGI(CFG_POWER_ON_LAST_GAME,          power_on_last_game,         CK_BOOL,    0)
 };
 #undef CFGI
 

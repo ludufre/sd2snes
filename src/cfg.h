@@ -105,6 +105,7 @@
 #define CFG_CC_TIME_SECONDS              ("CompCartTimeSeconds")
 #define CFG_CONSOLE_TURBO                ("ConsoleTurbo")
 #define CFG_ENABLE_SS_THUMBS             ("EnableSsThumbs")
+#define CFG_POWER_ON_LAST_GAME           ("PowerOnLastGame")
 
 #define CFG_MENU_COMBO_MIN_BUTTONS       (3)
 
@@ -354,6 +355,7 @@ typedef struct __attribute__ ((__packed__)) _cfg_block {
      per game too.  YAML CompCartTimeSeconds.  Default 0. */
   uint8_t  console_turbo;
   uint8_t  enable_ss_thumbs;
+  uint8_t  power_on_last_game;
 } cfg_t;
 
 int cfg_save(void);
