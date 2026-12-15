@@ -980,6 +980,8 @@ TRANSLATIONS = {
     'mtext_rx_search': 'ROMをさがす{127}{128}',
     'mdesc_rx_search': 'sd2snes+ Linkが作るROMのインデックスから、名前の言葉でカードのゲームをさがします',
     'text_rx_prompt': 'ROMの名前の言葉:',
+    'text_c7_xn_title': '名前',
+    'mtext_c7_xn_edit': '名前を変更',
     'text_rx_searching': 'ROMのインデックスをさがしています{127}{128}',
     'text_rx_results': '見つかったROM',
     'text_rx_results_more': '見つかったROMの最初の120件',

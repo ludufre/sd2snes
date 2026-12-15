@@ -998,6 +998,8 @@ TRANSLATIONS = {
     'mtext_rx_search': 'ROM zoeken{127}{128}',
     'mdesc_rx_search': 'Vindt een spel op de kaart met woorden uit de naam, in de ROM-index die de sd2snes+ Link maakt',
     'text_rx_prompt': 'Woorden uit de naam van de ROM:',
+    'text_c7_xn_title': 'Bestandsnaam',
+    'mtext_c7_xn_edit': 'Naam bewerken{127}{128}',
     'text_rx_searching': 'Zoeken in de ROM-index{127}{128}',
     'text_rx_results': "Gevonden ROM's",
     'text_rx_results_more': "De eerste 120 gevonden ROM's",

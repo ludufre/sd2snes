@@ -29,12 +29,14 @@
    entry then has [1] = FILECRC_MODE_KEY (an older firmware leaves 0 there and hashed the whole
    file: a host drops such a value), [2] = FILECRC_HDR_*, [4..7] the body's size, [8..11] the key.
    A command spends about FILECRC_BUDGET_MS reading: whatever is left (the rest of the
-   list, or of a large file) is the host's next command.  Nothing is kept between commands
-   (no open file, no state): a host that goes away leaves nothing behind.  The bound is
-   checked between reads and before each path but the first, so a command reads at least
-   one buffer (or opens one path) and at most one more read or open after the budget.  A
-   resumed file is sought again from its first cluster (no link map): fine for the files of
-   a release (a few MB); a file of hundreds of MB would spend its slices seeking. */
+   list, or of a large file) is the host's next command.  No file stays open between
+   commands: what is kept is the head of the last file's object (filecrc_forget drops it, as a
+   PUT, RM, MV or MKDIR of a file does), so a command that resumes that same path goes on from
+   where the one before stopped without opening it again (an open searches its folder, which in
+   a folder of thousands took the whole budget and left one buffer a command); a card mounted
+   again since is opened anew.  The bound is checked between reads and before each path but the
+   first, so a command reads at least one buffer (or opens one path) and at most one more read
+   or open after the budget. */
 #ifndef FILECRC_H
 #define FILECRC_H
 
@@ -63,6 +65,7 @@
 /* Serves one command (the layout above) into resp, whose other bytes the caller set (a zeroed
    block).  fil is a file object it may open and closes again; buf[bufsize] its read buffer. */
 void filecrc_serve(const uint8_t *cmd, uint8_t *resp, FIL *fil, uint8_t *buf, UINT bufsize);
+void filecrc_forget(void);
 
 /* THE BODY of a ROM file, the bytes the catalog hashes (the Manager's romSpan, the Ficha's CRC,
    the quick key): an .sfrom = the image inside its container (sfrom_span); an .nes that starts

@@ -404,6 +404,8 @@ int patch_export_write(const uint8_t *patch_path,
  *   To regenerate a patched ROM on purpose, delete the old .sfc first (browser Y).
  */
 int patch_export_exists(const uint8_t *patch_path);
+void patch_export_names(const uint8_t *rom_path, const uint8_t *patch_path);
+int patch_export_named(char *out, int outlen, const char *patch_path);
 
 /*
  * patch_export_copy_assets

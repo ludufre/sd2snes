@@ -517,6 +517,23 @@
    SRAM_CHEAT_FLAGS_ADDR 0xFF0500 exists instead of the SNES poking 0xD00000 directly.
    Lockstep with IPS_LIST in snes/memmap.i65 and the layout comment in src/patch.h. */
 #define SRAM_IPS_LIST_ADDR           (0xFF5000L)
+/* EXPORT_NAME: the name of the patched-ROM export.  +0 'E', +1 'N' (the menu, with a name picked: the
+   export takes +16), +2 the firmware's flags (EXN_F_*, written by the check), +16 the name the menu picked
+   (EXN_LEN, no extension), +144 the patch file's stem, +272 that stem without the ROM's (empty: none),
+   +400 / +444 the two as the menu shows them (EXN_SHOW).  Lockstep with EXPORT_NAME in snes/memmap.i65. */
+#define SRAM_EXPORT_NAME_ADDR        (0xFF5400L)
+#define EXN_FLAGS                    2
+#define EXN_NAME                     16
+#define EXN_FULL                     144
+#define EXN_SHORT                    272
+#define EXN_FULLD                    400
+#define EXN_SHORTD                   444
+#define EXN_LEN                      128
+#define EXN_SHOW                     44
+#define EXN_BYTES                    488
+#define EXN_F_SHORT                  0x01
+#define EXN_F_LONG                   0x02
+#define EXN_F_NAMES                  0x80
 /* GIFILE (netblk.h): the file whose CRC32 the info screen's title row shows, for the USB host --
    GI_CRC's 12 bytes, then the file's whole path, written once the CRC is ready (gameinfo.c).
    272 B in the free part of the IPS list's page, past its flags (0xFF510D).  MCU and host only:
@@ -762,6 +779,9 @@ _Static_assert(SRAM_BROWSER_DIR_ADDR + 256 <= SRAM_BROWSER_FILE_ADDR,
                "BROWSER_DIR (256 B) must stay below BROWSER_FILE");
 _Static_assert(SRAM_BROWSER_FILE_ADDR + 256 <= SRAM_EXPORT_PATH_ADDR,
                "BROWSER_FILE (256 B) must stay below EXPORT_PATH");
+_Static_assert(SRAM_EXPORT_NAME_ADDR >= SRAM_LFRIEND_ADDR + 128 && SRAM_EXPORT_NAME_ADDR + EXN_BYTES <= SRAM_GIFILE_ADDR
+               && EXN_SHORTD + EXN_SHOW == EXN_BYTES && EXN_FULLD == EXN_SHORT + EXN_LEN,
+               "the export's name block sits between LFRIEND and GIFILE");
 _Static_assert(SRAM_EXPORT_PATH_ADDR + 256 <= SRAM_NSFPLAY_ADDR,
                "EXPORT_PATH (256 B) must stay below NSFPLAY");
 _Static_assert(SRAM_NSFPLAY_ADDR + 128 <= SRAM_MODULE_STATUS,

@@ -2,6 +2,7 @@
 
    filecrc.c: the size and CRC-32 of card files for a USB host (filecrc.h). */
 
+#include <stddef.h>
 #include <string.h>
 #include "filecrc.h"
 #include "crc32.h"
@@ -19,6 +20,32 @@ static void put_be32(uint8_t *p, uint32_t v) {
   p[1] = v >> 16;
   p[2] = v >> 8;
   p[3] = v;
+}
+
+static uint32_t resume_key;
+static uint32_t resume_fil[(offsetof(FIL, buf) + 3) / 4];
+
+void filecrc_forget(void) {
+  resume_key = 0;
+}
+
+static uint32_t path_key(const char *p) {
+  uint32_t h = 2166136261u;
+  while(*p) h = (h ^ (uint8_t)*p++) * 16777619u;
+  return h | 1;
+}
+
+static int open_at(FIL *fil, const char *p, int resume) {
+  uint32_t k = path_key(p);
+  if(resume && k == resume_key) {
+    memcpy(fil, resume_fil, sizeof(resume_fil));
+    fil->dsect = 0;
+    if(fil->fs && fil->fs->fs_type && fil->fs->id == fil->id) return 1;
+  }
+  if(f_open(fil, p, FA_READ) != FR_OK) return 0;
+  memcpy(resume_fil, fil, sizeof(resume_fil));
+  resume_key = k;
+  return 1;
 }
 
 __attribute__((noinline)) int rom_body_span(FIL *fil, const char *path, uint32_t *off, uint32_t *len) {
@@ -56,7 +83,7 @@ __attribute__((noinline)) void filecrc_serve(const uint8_t *cmd, uint8_t *resp, 
     uint8_t *e = resp + 16 + 12 * n;
     uint8_t st = FILECRC_NOFILE;
     /* absolute paths only: a relative one would go by FatFs' current directory */
-    if(*p == '/' && f_open(fil, p, FA_READ) == FR_OK) {
+    if(*p == '/' && open_at(fil, p, !key && !n && off)) {
       uint32_t size = fil->fsize, stop = size, gap;      /* file mode: from off to the end */
       if(key) {
         /* the quick key: the body's [0, 64K) and [128K, 192K), each cut at the body's end; off and
@@ -75,6 +102,7 @@ __attribute__((noinline)) void filecrc_serve(const uint8_t *cmd, uint8_t *resp, 
           resp[7] = 1;
           put_be32(resp + 8, off);
           put_be32(resp + 12, crc);
+          memcpy(resume_fil, fil, sizeof(resume_fil));
           break;
         }
         if(off == gap) {

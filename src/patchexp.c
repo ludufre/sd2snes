@@ -50,7 +50,10 @@ static int istartswith(const char *str, const char *prefix, size_t prefix_len) {
 static int patch_export_name(char *out, int outlen, const char *patch_path) {
     const char *dot = strrchr(patch_path, '.');
     int n = dot ? (int)(dot - patch_path) : (int)strlen(patch_path);
+    int r = patch_export_named(out, outlen, patch_path);
 
+    if (r >= 0)
+        return r;
     if (n + 5 > outlen)
         return 0;
     memcpy(out, patch_path, (size_t)n);

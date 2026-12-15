@@ -316,6 +316,16 @@ lmg_out:
 ; rx_mm_gate: the main menu's Search ROMs row (show_menu MTYPE_FUNC_CLOSE, any DBR/DP in, rtl out):
 ; banks $C3..$C6 checked (and staged again when the guide viewer had them), then romsrch.a65
 ; rx_mm_open.  Without the banks: nothing (the main menu closes, as after the screen).
+xn_gate:
+  jsl @fm_bank_ok
+  bcc xng_old
+  jsl @c4_bank_okf
+  bcc xng_old
+  jmp @xn_choose
+xng_old:
+  sec
+  rtl
+
 rx_mm_gate:
   jsl @fm_bank_ok
   bcc rxg_out

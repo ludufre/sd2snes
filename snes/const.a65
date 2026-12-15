@@ -1508,6 +1508,8 @@ text_link_lpg_empty     .byt "No Link Play games on the server yet", 0
 mtext_rx_search         .byt "Search ROMs", 127, 128, 0
 mdesc_rx_search         .byt "Finds a game on the card by words of its name, in the ROM index the sd2snes+ Link builds", 0
 text_rx_prompt          .byt "Words of the ROM's name:", 0
+text_c7_xn_title        .byt "File name", 0
+mtext_c7_xn_edit        .byt "Edit name", 127, 128, 0
 text_rx_searching       .byt "Searching the ROM index", 127, 128, 0
 text_rx_results         .byt "ROMs found", 0
 text_rx_results_more    .byt "The first 120 ROMs found", 0

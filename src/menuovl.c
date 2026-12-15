@@ -145,6 +145,7 @@ static NO_INLINE void export_check(void) {
                   sizeof(current_ips_srm_source));
     /* patch_export_exists also stages the existing path in
        SRAM_EXPORT_PATH_ADDR; unread on this path, needed on the fallback. */
+    patch_export_names(file_lfn, current_ips_srm_source);
     if(patch_export_exists(current_ips_srm_source))
       cres = PATCH_EXPORT_EXISTS;
     current_ips_srm_source[0] = '\0';

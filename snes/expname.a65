@@ -1,0 +1,258 @@
+.link page $c7
+#include "memmap.i65"
+.link page $c7
+
+#define RM_PICK     RM_VARS+1
+#define RM_TAB_HDR  4
+#define XN_ROW      23
+
+xn_choose:
+  php
+  phb
+  sep #$20 : .as
+  rep #$10 : .xl
+  lda #$00
+  sta @EXPORT_NAME
+  sta @EXPORT_NAME+EXN_FLAGS
+  lda #$ff
+  sta @EXPORT_RESULT
+  lda #$00
+  sta @SNES_CMD
+  lda #CMD_EXPORT_CHECK
+  sta @MCU_CMD
+xnc_w:
+  .as : .xl
+  lda @SNES_CMD
+  cmp #$55
+  bne xnc_w
+  lda #$00
+  sta @MCU_CMD
+  sta @EXPORT_RESULT
+  lda @pat_row_idx
+  sta @MCU_PARAM+7
+  lda @EXPORT_NAME+EXN_FLAGS
+  bmi xnc_dlg
+xnc_go:
+  .as : .xl
+  plb
+  plp
+  sec
+  rtl
+xnc_dlg:
+  .as : .xl
+  lda #$7e
+  pha
+  plb
+  jsr xn_table
+  rep #$20 : .al
+  lda window_x
+  pha
+  lda window_w
+  pha
+  lda window_taddr
+  pha
+  sep #$20 : .as
+  lda window_tbank
+  pha
+  lda window_x
+  inc
+  inc
+  cmp #$0d
+  bcc xnc_x
+  lda #$0c
+xnc_x:
+  .as : .xl
+  sta window_x
+  inc window_y
+  stz !RM_PICK
+  ldx #!RM_TAB
+  jsl @ui_call_show_menu
+  sep #$20 : .as
+  rep #$10 : .xl
+  lda #$7e
+  pha
+  plb
+  pla
+  sta window_tbank
+  rep #$20 : .al
+  pla
+  sta window_taddr
+  pla
+  sta window_w
+  pla
+  sta window_x
+  sep #$20 : .as
+  lda !RM_PICK
+  beq xnc_no
+  cmp #$03
+  beq xnc_edit
+  cmp #$02
+  beq xnc_short
+  lda @EXPORT_NAME+EXN_FLAGS
+  and #EXN_F_LONG
+  bne xnc_go
+  ldx #EXN_FULL
+  bra xnc_copy
+xnc_short:
+  .as : .xl
+  ldx #EXN_SHORT
+xnc_copy:
+  .as : .xl
+  ldy #$0000
+xnc_cl:
+  .as : .xl
+  lda @EXPORT_NAME, x
+  phx
+  tyx
+  sta @EXPORT_NAME+EXN_NAME, x
+  plx
+  cmp #$00
+  beq xnc_set
+  inx
+  iny
+  cpy #EXN_LEN-1
+  bcc xnc_cl
+  lda #$00
+  tyx
+  sta @EXPORT_NAME+EXN_NAME, x
+xnc_set:
+  .as : .xl
+  lda #$45
+  sta @EXPORT_NAME
+  lda #$4e
+  sta @EXPORT_NAME+1
+  bra xnc_go
+xnc_edit:
+  .as : .xl
+  lda @EXPORT_NAME+EXN_FLAGS
+  and #EXN_F_SHORT
+  beq xnc_ef
+  ldx #EXN_SHORT
+  bra xnc_ec
+xnc_ef:
+  .as : .xl
+  ldx #EXN_FULL
+xnc_ec:
+  .as : .xl
+  ldy #$0000
+xnc_el:
+  .as : .xl
+  lda @EXPORT_NAME, x
+  phx
+  tyx
+  sta @EXPORT_NAME+EXN_NAME, x
+  plx
+  cmp #$00
+  beq xnc_kbd
+  inx
+  iny
+  cpy #120
+  bcc xnc_el
+  lda #$00
+  tyx
+  sta @EXPORT_NAME+EXN_NAME, x
+xnc_kbd:
+  .as : .xl
+  lda #120
+  ldx #!EXPORT_NAME+EXN_NAME
+  jsl @ce_kbd_field
+  sep #$20 : .as
+  rep #$10 : .xl
+  bcc xnc_dlg
+  lda @EXPORT_NAME+EXN_NAME
+  beq xnc_dlg
+  bra xnc_set
+xnc_no:
+  .as : .xl
+  plb
+  plp
+  clc
+  rtl
+
+xn_table:
+  .as : .xl
+  ldx #RM_TAB_HDR+3*XN_ROW
+  lda #$00
+xnt_z:
+  .as : .xl
+  sta !RM_TAB, x
+  dex
+  bpl xnt_z
+  lda #$01
+  sta !RM_TAB
+  ldx #!text_c7_xn_title
+  jsr c7_str
+  sep #$20 : .as
+  rep #$20 : .al
+  lda print_src
+  sta !RM_TAB+1
+  sep #$20 : .as
+  lda print_bank
+  sta !RM_TAB+3
+  ldy #RM_TAB_HDR
+  rep #$20 : .al
+  lda #!EXPORT_NAME+EXN_FULLD
+  ldx #!rm_pk_create-1
+  jsr xn_row
+  sep #$20 : .as
+  lda @EXPORT_NAME+EXN_FLAGS
+  and #EXN_F_SHORT
+  beq xnt_e
+  rep #$20 : .al
+  lda #!EXPORT_NAME+EXN_SHORTD
+  ldx #!rm_pk_join-1
+  jsr xn_row
+  sep #$20 : .as
+xnt_e:
+  .as : .xl
+  phy
+  ldx #!mtext_c7_xn_edit
+  jsr c7_str
+  sep #$20 : .as
+  ply
+  rep #$20 : .al
+  lda print_src
+  ldx #!rn_pk_lobby-1
+  jsr xn_rowb
+  sep #$20 : .as
+  rep #$20 : .al
+  tya
+  sec
+  sbc #XN_ROW
+  tax
+  sep #$20 : .as
+  lda #^rn_pk_lobby
+  sta !RM_TAB+6, x
+  rts
+
+xn_row:
+  .al : .xl
+  sep #$20 : .as
+  pha
+  lda #^EXPORT_NAME
+  sta print_bank
+  pla
+  rep #$20 : .al
+xn_rowb:
+  .al : .xl
+  phx
+  tyx
+  sta !RM_TAB+1, x
+  sep #$20 : .as
+  lda print_bank
+  sta !RM_TAB+3, x
+  lda #MTYPE_FUNC_CLOSE
+  sta !RM_TAB, x
+  rep #$20 : .al
+  pla
+  sta !RM_TAB+4, x
+  sep #$20 : .as
+  lda #^rm_pk_create
+  sta !RM_TAB+6, x
+  rep #$20 : .al
+  tya
+  clc
+  adc #XN_ROW
+  tay
+  sep #$20 : .as
+  rts

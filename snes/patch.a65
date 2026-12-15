@@ -1050,6 +1050,10 @@ pcr_have:
                                 ; ACK would read as the answer to the check below
                                 ; (and, later, land after the wipe and put the box
                                 ; art back on screen)
+    jsl @xn_gate
+    bcs pcr_named
+    jmp pcr_out
+pcr_named:
 
     ; ---- pre-flight: would this export collide with an existing .sfc? ----
     ; Asked BEFORE the screen teardown, so a refusal is a plain modal over the
@@ -1167,12 +1171,7 @@ patch_export_screen:
 
     ; --- wipe both tilemaps in VRAM, including BG1 rows 0..8 which the NMI never
     ;     refreshes (that is why a corrupted header used to survive on screen) ---
-    ldx #BG1_TILE_BASE
-    stx $2116
-    DMA7(#$09, #$1000, #^zero, #!zero, #$18)
-    ldx #BG2_TILE_BASE
-    stx $2116
-    DMA7(#$09, #$1000, #^zero, #!zero, #$18)
+    jsl @pes_vram_gate
 
     ; --- every sprite off-screen (the box art is OBJ; the wipe above misses it) ---
     ldx #$0000

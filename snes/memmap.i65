@@ -404,6 +404,7 @@
 #define BGX_RESUME                  $7EE943    /*   the hinted row it stopped at, to go on from there */
 #define BGX_RCNT                    $7EE944    /*   rows left to look at in this pass */
 #define BGX_LSEL                    $7EE946    /* BGX_LSEL_MAGIC: setup_hdma decides by cur_lang, not CFG_LANGUAGE */
+#define BGX_LSEL_OFF                $3C
 #define BGX_LSEL_MAGIC              $C7        /*   (bgx_lang_gate; a magic, as clear_wram leaves $55) */
 #define BGX_HDMA7                   $7EE948    /* 1 = channel 7 is the keyboard cursor's HDMA (kbdcur.a65): the
                                                   compositor copies tiles with MVN, no GP-DMA on it outside the NMI */
@@ -1159,6 +1160,17 @@
 #define CMD_CLR_MENU_SPC            $2f /* clear CFG.bgm_name -> menu BGM falls back to /sd2snes/menu.spc */
 #define CMD_PATCH_META_SAVE         $3b /* patch selector: persist the header modes the menu edited (IPS_FLAGS) into /sd2snes/patches/<BB>/<stem>.yml. MCU_PARAM set like LOADROM. ($39 went to CMD_RESTORE_CLASSIC, developed in parallel.) */
 #define CMD_EXPORT_PATCHED_ROM      $3a /* patch selector: write a .sfc next to the ROM with the patch at MCU_PARAM+7 already applied, named after the PATCH FILE ("Foo - [BR].ips" -> "Foo - [BR].sfc"), then reload the menu. Slow (tens of seconds). */
+#define EXPORT_NAME                 $FF5400 /* src/memmap.h SRAM_EXPORT_NAME_ADDR: +0 'E','N' the menu's name picked, +2 EXN_F_*, +16 the name, +144 the patch's stem, +272 without the ROM's, +400 / +444 as shown */
+#define EXN_FLAGS                   2
+#define EXN_NAME                    16
+#define EXN_FULL                    144
+#define EXN_SHORT                   272
+#define EXN_FULLD                   400
+#define EXN_SHORTD                  444
+#define EXN_LEN                     128
+#define EXN_F_SHORT                 $01
+#define EXN_F_LONG                  $02
+#define EXN_F_NAMES                 $80
 #define CMD_EXPORT_CHECK            $3c /* pre-flight for CMD_EXPORT_PATCHED_ROM (same MCU_PARAM, +7 = patch index): answers "would the .sfc collide?" in EXPORT_RESULT (0 free / 4 exists) and ACKs $55. Non-booting -- lets patch_create_rom refuse IN PLACE, before the screen teardown. Lockstep with src/snes.h. */
 #define CMD_MEMTEST                 $3d /* "Memory test": walk the RAM wiring, publish findings in MEMTEST_BLK. Reconfigures the FPGA to fpga_test and halts this CPU for the ~10s it runs, then reloads the menu -- so the RESULT is reported by the reloaded browser (mt_result_check), exactly like the patched-ROM export. Answers MT_STATE_NOCORE + $55 WITHOUT halting anything when fpga_test is missing, so that refusal is a modal over the live screen. Lockstep with src/snes.h. */
 #define CMD_PLAY_PCM                $3e /* menu PCM player: play the selected .pcm (an MSU-1 track) on the cartridge DAC. MCU_PARAM carries cwd+direntry exactly like a ROM launch. Non-booting and non-reloading: the menu stays up and the player screen reads PCMPLAY_BLK, which the firmware republishes on its own. Lockstep with src/snes.h. */

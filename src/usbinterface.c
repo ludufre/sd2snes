@@ -828,6 +828,12 @@ int usbint_handler_cmd(void) {
 
     memset((unsigned char *)send_buffer[send_buffer_index], 0, USB_BLOCK_SIZE);
 
+    if (server_info.space == USBINT_SERVER_SPACE_FILE
+        && (server_info.opcode == USBINT_SERVER_OPCODE_PUT || server_info.opcode == USBINT_SERVER_OPCODE_RM
+            || server_info.opcode == USBINT_SERVER_OPCODE_MV || server_info.opcode == USBINT_SERVER_OPCODE_MKDIR)) {
+        filecrc_forget();
+    }
+
     switch (server_info.opcode) {
     case USBINT_SERVER_OPCODE_GET: {
         if (server_info.space == USBINT_SERVER_SPACE_FILE) {

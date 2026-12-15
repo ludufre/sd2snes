@@ -3,6 +3,7 @@
 ; the menu's; setup_hdma turns the mode on through fm_bank_ok, which puts the bank back.
 .link page $c1
 #include "memmap.i65"
+#include "dma.i65"
 .link page $c1
 
 ; bgx_magic (carry set = bank $C3 starts with "FMB1") is fmres.a65's fmr_magic, the same
@@ -44,6 +45,8 @@ bgxbig_out:
 bgx_hdma_gate:
   .as : .xl
   lda @BGX_LSEL
+  cmp #BGX_LSEL_OFF
+  beq bgxbhg_off
   cmp #BGX_LSEL_MAGIC
   bne bgxbhg_cfg
   lda @cur_lang             ; a language picked just now (bgx_lang_gate)
@@ -231,4 +234,22 @@ bgx_loop_gate:
   sta @BGX_BOUND
   pla
   plp
+  rtl
+
+pes_vram_gate:
+  .as : .xl
+  lda @BGX_ON
+  cmp #BGX_ON_MAGIC
+  bne pvg_wipe
+  jsl @bgx_screen_off
+  lda #BGX_LSEL_OFF
+  sta @BGX_LSEL
+pvg_wipe:
+  .as : .xl
+  ldx #BG1_TILE_BASE
+  stx $2116
+  DMA7(#$09, #$1000, #^zero, #!zero, #$18)
+  ldx #BG2_TILE_BASE
+  stx $2116
+  DMA7(#$09, #$1000, #^zero, #!zero, #$18)
   rtl
