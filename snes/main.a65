@@ -1080,11 +1080,18 @@ wait_mcu_ready:
 ; which take the banks back from the firmware when a guide holds them -- it serves FM_OP_BANK
 ; while it waits, answering with $55 on SNES_CMD, cleared here so the wait below never takes it
 ; for the load's ACK.  Without the bank: EXP_ANSWER_SDK_NOBOX, the screen stays black and the
-; game starts without the SDK.  Any other kind is the experimental core's (expwarn.a65).
+; game starts without the SDK.  Any other kind is the experimental core's (expwarn.a65, bank $C7,
+; behind the same gates; without the banks the same answer, which sends the load back to the menu).
 ; Carry as gh_exp_ask's: clear = keep waiting, set = back to the menu.
 gh_ask:
   php
   sep #$20 : .as
+  jsl @fm_bank_ok
+  bcc gha_nobox
+  jsl @c4_bank_okf
+  bcc gha_nobox
+  lda #$00
+  sta @SNES_CMD
   lda @EXP_KIND
   cmp #EXP_KIND_SDK
   beq gha_sdk
@@ -1092,12 +1099,6 @@ gh_ask:
   jmp @gh_exp_ask
 gha_sdk:
   .as
-  jsl @fm_bank_ok
-  bcc gha_nobox
-  jsl @c4_bank_okf
-  bcc gha_nobox
-  lda #$00
-  sta @SNES_CMD
   plp
   jmp @sdk_ask
 gha_nobox:

@@ -493,7 +493,7 @@ def main():
     # list (romsrch.a65 / lpglist.a65, bank $C6), with their tables AND their pool in $C6 (const_lang_rx.a65, after
     # the bank's code).  Read through rx_str (romsrch.a65), never from another bank.
     RX_PREFIXES = ("text_rx_", "mtext_rx_", "mdesc_rx_")
-    C7_PREFIXES = ("text_c7_", "mtext_c7_", "mdesc_c7_")
+    C7_PREFIXES = ("text_c7_", "mtext_c7_", "mdesc_c7_", "text_exp_")
     FR_PREFIXES = ("text_fr_", "mtext_fr_", "mdesc_fr_", "text_mp_", "mtext_mp_", "mdesc_mp_")
     # the banks with a string pool of their own: tag (the labels' prefix), its label
     # prefixes, the bank, the generated file's suffix, the comment on its first line

@@ -1,8 +1,8 @@
-.link page $c1
+.link page $c7
 #include "memmap.i65"
-; memmap.i65 re-asserts '.link page $c0' on include; re-declare $c1 AFTER it.
-.link page $c1
-; Bank $C1 (it was in $C0 while $C1 was full; the cheat editor going to $C5 made room):
+; memmap.i65 re-asserts '.link page $c0' on include; re-declare $c7 AFTER it.
+.link page $c7
+; Bank $C7 (it was in $C0, then in $C1; game_handshake reaches it behind the banks' gates, main.a65 gh_ask):
 ; everything here is reached by jsl and calls out by jsl, so the bank it sits in does not
 ; matter to it.
 
@@ -151,13 +151,10 @@ eb_body:
   asl
   adc exp_tmp                 ; * 3
   tax
-  sep #$20 : .as
-  lda @exp_body_tbl+2, x
-  sta print_bank
-  rep #$20 : .al
   lda @exp_body_tbl, x
-  sta print_src
+  tax
   sep #$20 : .as
+  jsr c7_str
   lda #EXP_BODY_X
   sta print_x
   lda exp_row
@@ -207,13 +204,10 @@ eb_opts:
   asl
   adc exp_tmp
   tax
-  sep #$20 : .as
-  lda @exp_opt_tbl+2, x
-  sta print_bank
-  rep #$20 : .al
   lda @exp_opt_tbl, x
-  sta print_src
+  tax
   sep #$20 : .as
+  jsr c7_str
   lda exp_row
   clc
   adc #EXP_WIN_Y+EXP_OPT_ROW
@@ -230,6 +224,9 @@ eb_opts:
   sta print_bank
   ldx #!text_confirm_hint
   stx print_src
+  jsl @ui_call_resolve
+  sep #$20 : .as
+  rep #$10 : .xl
   lda #EXP_WIN_Y+EXP_HINT_ROW
   sta print_y
   jsr exp_center
@@ -317,14 +314,11 @@ exp_bar:
   rts
 
 ; ---------------------------------------------------------------------------
-; exp_center: print print_bank/print_src (a localized label) centred in the box on row
+; exp_center: print print_bank/print_src (a resolved string) centred in the box on row
 ; print_y.  Entry/exit .as/.xl.
 ; ---------------------------------------------------------------------------
 exp_center:
   .as : .xl
-  jsl @ui_call_resolve        ; print_bank/print_src -> this language's string
-  sep #$20 : .as
-  rep #$10 : .xl
   lda print_bank
   sta longptr+2
   ldx print_src
@@ -364,13 +358,8 @@ exp_center_x:
 ; ---------------------------------------------------------------------------
 exp_heading:
   .as : .xl
-  lda #^text_exp_title
-  sta print_bank
   ldx #!text_exp_title
-  stx print_src
-  jsl @ui_call_resolve
-  sep #$20 : .as
-  rep #$10 : .xl
+  jsr c7_str
   lda print_bank
   sta longptr+2
   ldx print_src
