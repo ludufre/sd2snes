@@ -58,8 +58,8 @@ extern char current_filename[];
    Left at AP_SNES on purpose: the controller-2 hooks (the patched stub calls hx_pad in
    bank $C1, which only the SNES cores map), the in-game menu and savestates (the handler
    is installed on the SNES cores only, savestate_program), the region override (no
-   non-SNES program reads $213F bit 4 except the GBC player, which uses it only to keep a
-   NTSC-timed IRQ off on PAL consoles) and bus timing compat (the base core's featurebit
+   non-SNES program the override reaches reads $213F bit 4 except the GBC player, which uses
+   it only to keep a NTSC-timed IRQ off on PAL consoles; the NES players never get it) and bus timing compat (the base core's featurebit
    13). */
 #define AP_SNES   0x01
 #define AP_GB     0x02                       /* .gb / .gbc: SGB core, or the GBC one */
