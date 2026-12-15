@@ -990,8 +990,7 @@ media_regrey:
 ;  media_reset_dark / media_light -- the warm reset that stops the S-SMP, hidden.  The
 ;  reset clears the tile buffers and the boot relights the screen at once, so what showed
 ;  was a flash of an empty screen and then the list and the window being redrawn.  Now:
-;  a ramp to black first (mt_fade_out: it pins all three brightness variables, which keeps
-;  the NMI's screensaver from pulling the level back up while a key is held), the reset,
+;  a ramp to black first (mt_fade_out), the reset,
 ;  forced blank while everything is repainted, and media_light fades back in once the
 ;  screen is whole -- waiting for the ramp, because the next thing may be an SPC upload,
 ;  which stops the NMI that drives it.  Entry/exit .as/.xl.

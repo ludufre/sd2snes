@@ -636,12 +636,11 @@ gro_in_set:
   bne gro_fadein
   rts
 
-; gi_set_bright: A = brightness level -> cur_bright / tgt_bright / menu_brightness + $2100.
+; gi_set_bright: A = brightness level -> cur_bright / tgt_bright + $2100.
 ; Pinning cur==tgt keeps the menu's NMI fade a no-op so it can't fight the manual ramp. .as.
 gi_set_bright:
   sta cur_bright
   sta tgt_bright
-  sta menu_brightness
   sta $2100
   rts
 

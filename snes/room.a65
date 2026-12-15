@@ -2259,10 +2259,9 @@ rm_light_o:
   rts
 
 ; rm_dark: the screen out, as the menu does before the resets it asks for itself: the
-; brightness down two steps a frame, then forced blank.  Each step pins the three
-; brightness variables together: the NMI's ramp has nothing to do, and what a button would
-; light the screen up to is 0 as well.  The screensaver's dim, which is a brightness too,
-; is put off by the count of idle frames starting again.
+; brightness down two steps a frame, then forced blank.  Each step pins cur_bright and
+; tgt_bright together: the NMI's ramp has nothing to do.  The screensaver's dim, which is a
+; brightness too, is put off by the count of idle frames starting again.
 rm_dark:
   .as : .xl
   lda menu_brightness
@@ -2286,7 +2285,7 @@ rm_dark_p:
   bra rm_dark_s
 rm_dark_b:
   .as : .xl
-  jsr rm_dark_set           ; (all three at 0, whatever the ramp started from)
+  jsr rm_dark_set           ; (both at 0, whatever the ramp started from)
   lda #$80
   sta @$002100
   rts
@@ -2294,7 +2293,6 @@ rm_dark_set:
   .as : .xl
   sta cur_bright
   sta tgt_bright
-  sta menu_brightness
   sta @$002100
   rts
 

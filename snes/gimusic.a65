@@ -82,7 +82,7 @@ gse_stop:
   ; (the MCU would come back to its loop and clear it): drain it first, like pcmplay.a65
   jsl @ui_call_coversync
   sep #$20 : rep #$10 : .as : .xl
-  jsr mt_fade_out             ; to black, forced blank, the brightness variables pinned at 0
+  jsr mt_fade_out             ; to black, forced blank
   ; The warm reset: back to the IPL with ARAM zeroed (apu_ram_init), MCU_PARAM put back,
   ; BGM_STATE 0, filesel_dirty 1.  It returns here through the warm boot, which restored
   ; this stack (low WRAM) and so the registers pushed above.
@@ -93,7 +93,6 @@ gse_stop:
   lda #$00
   sta @cur_bright
   sta @tgt_bright
-  sta @menu_brightness        ; the NMI pulls tgt up to this while a key reads as held
   jsr gims_stub_up            ; waits out the ARAM clear apu_ram_init started (~0.75 s)
   lda #$03
   sta @BGM_STATE              ; "stub running": what every other path should believe

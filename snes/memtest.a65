@@ -164,21 +164,6 @@ mt_kindtbl:
 ;  screen at brightness 0 is still a screen the PPU is fetching for.  The forced blank
 ;  after it is what actually stops the fetching -- the same "hold black with FORCED
 ;  BLANK, never with a window or colour math" rule the launch iris learned the hard way.
-;
-;  THE RAMP IS DRIVEN HERE, not by pointing the NMI's fade engine at 0 and waiting.
-;  That was the first version and it can DEADLOCK: the NMI's screensaver block
-;  (snes/reset.a65) re-arms tgt_bright from menu_brightness on every frame that
-;  pad1mem holds a button -- and pad1mem still holds the A that started the test,
-;  because nothing calls read_pad between here and the freeze.  With EnableScreensaver
-;  on, cur_bright would never reach 0 and the console would sit on the banner forever.
-;
-;  So each step pins cur_bright, tgt_bright AND menu_brightness together (what
-;  gi_set_bright exists to do): equal cur/tgt makes the NMI's ramp a no-op so the two
-;  never fight over $2100, and a zeroed menu_brightness is what the screensaver block
-;  would re-arm FROM, which defuses it.  The loop is bounded by construction -- one
-;  decrement per iteration, so at most 16.
-;  Entry/exit .as/.xl, DB=$7E.
-; ----------------------------------------------------------------------
 mt_fade_out:
   php
   sep #$20 : .as
@@ -222,12 +207,11 @@ mt_fade_in:
   .as : .xl
   rts
 
-; mt_set_bright -- A = level, pinned across all three brightness variables plus $2100.
+; mt_set_bright -- A = level, pinned across cur_bright and tgt_bright plus $2100.
 ; Pinning cur == tgt keeps the NMI's own ramp a no-op, so it cannot fight this one.
 mt_set_bright:
   sta @cur_bright
   sta @tgt_bright
-  sta @menu_brightness
   sta @$002100
   rts
 

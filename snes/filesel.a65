@@ -704,7 +704,7 @@ mrb_fade:
   bcs mrb_set
   lda #$00
 mrb_set:
-  jsr gi_set_bright         ; keeps cur/tgt/menu_brightness in step with $2100 so the
+  jsr gi_set_bright         ; keeps cur/tgt in step with $2100 so the
                             ; NMI brightness ramp doesn't fight the fade
   lda cur_bright
   bne mrb_fade

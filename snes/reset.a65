@@ -111,37 +111,56 @@ math_cont
   sta $2127     ; window 1 right
 
   lda @CFG_ENABLE_SCREENSAVER
-  beq +
+  beq screensaver_out
   rep #$20 : .al
   sep #$10 : .xs
   lda pad1mem
   and #$fff0
   beq nobuttonspressed
 buttonspressed
-  stz idle_count
+  lda idle_count
+  cmp #IDLE_THRES
+  bne ss_wake
   lda @gi_relight     ; fork: a repaint will fade in by itself (gi_relight_check): lighting
   and #$00ff          ;   it now would show the list before it is finished (1 = pending, as
   cmp #$0001          ;   gi_relight_check reads it: clear_wram leaves $55 there)
-  beq nobuttonspressed
+  beq ss_wake
   lda menu_brightness ; restore normal brightness when button pressed
   tax
   stx tgt_bright
   ldx #$01
   stx fade_speed
   stx fade_count
+ss_wake
+  .al : .xs
+  stz idle_count
 nobuttonspressed
-  inc idle_count
+  .al : .xs
   lda idle_count
-  cmp #IDLE_THRES
+  cmp #IDLE_THRES-1
+  bcc ss_count
+  bne ss_dimmed
+  inc
+  sta idle_count
   sep #$20 : .as
-  bne +
 ; no input for a long time
   ldx #DIM_BRIGHTNESS
   stx tgt_bright
   ldx #$10
   stx fade_speed
   stz fade_count
-+
+  bra screensaver_out
+ss_dimmed
+  .al : .xs
+  sep #$20 : .as
+  bra screensaver_out
+ss_count
+  .al : .xs
+  inc
+  sta idle_count
+  sep #$20 : .as
+screensaver_out
+  .as
   lda fade_count
   cmp fade_speed
   bne +
