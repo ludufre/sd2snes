@@ -358,7 +358,64 @@ rx_idle_gate:
   bcc rig_out
   jsl @rx_attend
 rig_out:
+  .as
+  rep #$20 : .al
+  lda @THEME_PV+TPV_MAGIC
+  cmp #$5054
+  sep #$20 : .as
+  bne rig_end
+  lda @THEME_PV+TPV_STATE
+  cmp #TPV_ASK
+  bne rig_reopen
+  jsl @fm_bank_ok
+  bcc rig_end
+  jsl @c4_bank_okf
+  bcc rig_end
+  jsl @thp_ask
+rig_reopen:
+  .as
+  lda @THEME_PV+TPV_REOPEN
+  cmp #TPV_REOPEN_MAGIC
+  bne rig_end
+  lda @THEME_PV+TPV_WAIT
+  inc
+  sta @THEME_PV+TPV_WAIT
+  cmp #TPV_WAIT_N
+  bcc rig_end
+  jsl @fm_bank_ok
+  bcc rig_end
+  jsl @c4_bank_okf
+  bcc rig_end
+  jsl @th_reopen
+rig_end:
   plp
+  rtl
+
+th_gmb_far:
+  .as : .xl
+  phy
+  iny
+  rep #$20 : .al
+  lda [print_ptr], y
+  ply
+  cmp #!mtext_browser_restoretheme
+  sep #$20 : .as
+  bne thgf_no
+  jsl @c4_bank_okf
+  bcc thgf_no
+  jmp @th_br_try
+thgf_no:
+  .as : .xl
+  clc
+  rtl
+
+th_br_gate:
+  jsl @fm_bank_ok
+  bcc thmg_out
+  jsl @c4_bank_okf
+  bcc thmg_out
+  jmp @th_br_open
+thmg_out:
   rtl
 
 ; ======================================================================

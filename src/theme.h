@@ -127,4 +127,21 @@ uint8_t theme_open_toc(const char *path, uint8_t *hdr, uint8_t *toc);
  * entries of the browser settings. */
 void theme_clear(int font);
 
+#define TPV_MAGIC           0
+#define TPV_STATE           2
+#define TPV_ANSWERS         3
+#define TPV_PATH            16
+#define TPV_SAVED           144
+#define TPV_SAVED_FLAGS     (TPV_SAVED + 128)
+#define TPV_ASK             1
+#define TPV_REOPEN          (TPV_SAVED_FLAGS + 4)
+#define TPV_REFUSED         2
+#define TPV_OP_PREVIEW      1
+#define TPV_OP_KEEP         2
+#define TPV_OP_REVERT       3
+extern uint8_t theme_pv;
+void theme_pv_init(void);
+void theme_pv_swap(void);
+int theme_pv_cmd(uint8_t op);
+
 #endif

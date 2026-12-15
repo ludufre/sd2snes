@@ -262,6 +262,7 @@ int main(void) {
     }
     if(fpga_config != FPGA_BASE) fpga_pgm((uint8_t*)FPGA_BASE);
     if(firstboot) netblk_init();   /* PSRAM keeps old contents: never trust them */
+    if(firstboot) theme_pv_init();
     STM.num_recent_games = cfg_dump_listed_games_for_snes(LAST_FILE, SRAM_LASTGAME_ADDR, 1);
     STM.num_favorite_games = cfg_dump_listed_games_for_snes(FAVORITES_FILE, SRAM_FAVORITEGAMES_ADDR, 0);
 #ifdef CONFIG_MK2
@@ -404,8 +405,10 @@ int main(void) {
     sram_writebyte(32, SRAM_CMD_ADDR);
 
     fpga_set_dac_boost(CFG.msu_volume_boost);
+    theme_pv_swap();
     cfg_load_to_menu();
     cfg_save();
+    theme_pv_swap();
     if(!menu_handoff) snes_reset(0);
     menu_handoff = 0;
 

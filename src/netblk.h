@@ -1557,6 +1557,70 @@
               OBJ palettes for CGRAM 128.., the BLOCKMAP w_spr x h_spr B, then h_spr x 1024 B of 4bpp
               tiles in a 16-wide name grid), WQ_PX_COV_W x WQ_PX_COV_H sprites, 8 palettes at most.
               A USB PUT pads to 512 B, hence the 8 KB.
+   Themes from the cloud (Browser settings > Themes, a host that says LR_HC2_THEMES in LROOM's
+   LR_HCAPS2).  The Studio's gallery of menu themes (the cloud's GET /api/catalog/link/themes and
+   /api/catalog/link/themes/<id>, open, no token), listed in the menu and fetched to the card one
+   at a time.  Every answer carries 'E' (WQ_A_TH_MAGIC) at +52, in an OK and in a FAIL alike (a
+   FAIL without it is a host that does not know the op), and WQ_A_TH_REASON at +53 (0 with OK, a
+   WQ_PX_R_* with FAIL: the same numbers and meanings as the cloud patches').  Like the BSX ops,
+   without the LED and cloud fields.  The request's fields are offsets in the block, below
+   WQ_REQ_PASS.  Texts the host writes are in the menu font with NB_CAP2_FONTTXT, ASCII without it.
+     WIFI_OP_THEME_LIST  a window of the gallery, newest first.  Request: +2 (WQ_REQ_TH_OFFSET, u16)
+                         the index of the first theme wanted; +4 (WQ_REQ_TH_FETCH) 1 = ask the
+                         cloud (BUSY, then the answer with the same seq within 30 s), 0 = the copy
+                         the host holds if it is of this offset and text (at once; none = as 1); +5
+                         0; +6 (WQ_REQ_TH_Q) char[WQ_TH_Q_LEN], a text to look for in the names and
+                         authors, ASCII, NUL-terminated ("" = all).  Before an OK the host writes up
+                         to WQ_TH_MAX themes as the THEMELIST block (below) with this seq; the answer
+                         then has +54 WQ_A_TH_N (u16, records in the block), +56 WQ_A_TH_GEN (the
+                         block's), +57 WQ_A_TH_FLAGS (WQ_THF_L_*), +58 WQ_A_TH_TOTAL (u16, themes
+                         the cloud has for the text; more than offset + N = PARTIAL, the menu asks
+                         the next window with offset + N).  No theme = an OK with N = 0.
+     WIFI_OP_THEME_GET   one theme onto the card.  Request: +2 (WQ_REQ_TH_ID) the record's THR_ID,
+                         NUL-terminated ("" = cancel).  The host asks the cloud for the theme, takes
+                         the whole .thm into its own memory (its SHA-256 checked), and only then
+                         writes it in a single PUT as "/sd2snes/themes/<the cloud's file name>"
+                         (the folder made when missing; the name cut so the path stays under
+                         WQ_TH_PATH_LEN with its NUL, the extension kept), over any older file of
+                         that name, then checks it (the card's CRC, or a read back); a file the
+                         check refuses is removed.  The host never touches the menu's choice: the
+                         firmware's preview (below) does.  While it works it answers BUSY again and
+                         again with the same seq (as PATCH_GET: on a phase change at once, on a new
+                         percentage at most every 500 ms, anyway every 3 s), the progress at
+                         +54..+66 as PATCH_GET's (WQ_A_TH_PHASE a WQ_PX_PH_*, WQ_A_TH_PCT,
+                         WQ_A_TH_DONE, WQ_A_TH_SIZE, WQ_A_TH_TICK); the final OK has +67
+                         (WQ_A_TH_PATH) the card path written, NUL-terminated.  A cancel (a GET with
+                         an empty id) stops a job in PREP or DOWN (nothing written) and is answered
+                         OK at once; in WRITE or CHECK the job goes to its end first.  The console
+                         leaving the menu stops the job as well (WQ_PX_R_GAME, the file removed).
+                         A theme the cartridge's firmware is too old for (THR_FW above NB_FWVER) is
+                         refused with WQ_PX_R_FORMAT; one bigger than the host can hold, with
+                         WQ_PX_R_SPACE.
+   THEMELIST.  In PATCHLIST's bank (SRAM_PATCHLIST_ADDR, $ED0000: the two screens are never open
+   together, and each trusts the block only by its own magic and seq), written by the host on the
+   USB port in MENU mode only, for WIFI_OP_THEME_LIST.  In a game the bank is save RAM.
+     +0    2  'T','L'   magic, written LAST (zeroed first, then the records and the header)
+     +2    1  THL_VER   1
+     +3    1  THL_SEQ   the WIFI_BLK seq of the THEME_LIST it answers
+     +4    1  THL_GEN   1..255, +1 at every list written
+     +5    1  THL_FLAGS WQ_THF_L_*
+     +6    2  THL_N     records, 0..WQ_TH_MAX
+     +8    2  THL_TOTAL themes the cloud has for the text
+     +10   2  THL_OFFSET the first record's index in the cloud's list
+     +256     the records, TH_REC (128) B each, in the cloud's order.  A record:
+       +0    1  THR_FLAGS   WQ_THF_R_*: BG (an animated background), FONT, MUSIC, SFX (what it
+                            brings), NEWFW (the cartridge's firmware is older than THR_FW: the menu
+                            shows it and does not offer it)
+       +1    3  0
+       +4    4  THR_SIZE    u32, the .thm's bytes
+       +8   26  THR_ID      the cloud's id, NUL-terminated
+       +34  10  THR_FW      the firmware it needs ("3.0"), NUL-terminated
+       +44  48  THR_NAME    NUL-terminated, 46 characters at most (the menu's list is that wide)
+       +92  36  THR_AUTH    the author, NUL-terminated
+   The preview (the firmware's side, not the host's): the menu hands the path WQ_A_TH_PATH gave to
+   the firmware, which reloads the menu with that theme without storing it; the menu then asks to
+   keep it or go back, and only "keep" writes it to the configuration.  A power cycle in between
+   leaves the theme of before.
    Restoring a save from the cloud (the saves screen's "Restore from the cloud...", a host that says
    LR_HC_CLOUDVER in LROOM's LR_HCAPS).  The cloud keeps each file's current copy and up to three
    earlier ones; these two ops let the menu list them and put one on the card.  Restoring changes
@@ -2245,6 +2309,7 @@ _Static_assert(WQ_A_RG_CRC + 8 == WQ_A_RG_TICK && WQ_A_RG_TICK < WQ_A_RG_TEXT, "
 #define LPOL_F_SDK          0x0200    /* the game SDK: a host serves no mailbox (sdk_abi.h) */
 #define LPOL_F_FRIENDS      0x0400    /* the friends list, its presence and invitations (ops 40..43, WQ_RM_RF_INVITE to a friend) */
 #define LPOL_F_MATCH        0x0800    /* finding players: open rooms, available, challenges, the quick match (ops 45, 46) */
+#define LPOL_F_THEMES       0x1000    /* themes from the cloud (ops 47, 48) */
 #define LPOL_F_ALL          0xFFFF    /* with LPOL_A_UPDATE: bits a host does not know yet are off too */
 _Static_assert(LPOL_O_TEXT + LPOL_TEXT_LEN == LPOLICY_SIZE, "LPOLICY's text ends the block");
 /* LFRIEND (SRAM_LFRIEND_ADDR): the friend requests and the invitation waiting for this console */
@@ -3214,6 +3279,64 @@ _Static_assert(PXP_GSS + 7168 <= PX_PIC_SIZE, "the picture and its PUT padding f
 _Static_assert(PXP_FILE + 16 + 8 * 32 + WQ_PX_COV_W * WQ_PX_COV_H + WQ_PX_COV_H * 1024 + 511 <= PX_PIC_SIZE
                && PXP_LEN + 2 <= PXP_FILE && PXP_FMT < PXP_LEN, "a .cov picture and its PUT padding fit in PATCHPIC");
 
+/* Themes from the cloud: WIFI_OP_THEME_LIST / _GET (the request's fields are offsets in the block, the
+   answer's in its payload), and the THEMELIST block (in SRAM_PATCHLIST_ADDR's bank) */
+#define WIFI_OP_THEME_LIST  47        /* a window of the cloud's themes (WQ_REQ_TH_*) into THEMELIST */
+#define WIFI_OP_THEME_GET   48        /* one theme onto the card (WQ_REQ_TH_ID; "" = cancel) */
+#define WQ_REQ_TH_OFFSET    2         /* LIST: u16 */
+#define WQ_REQ_TH_FETCH     4         /* LIST: 1 = ask the cloud first */
+#define WQ_REQ_TH_Q         6         /* LIST: char[WQ_TH_Q_LEN] */
+#define WQ_TH_Q_LEN         24
+#define WQ_REQ_TH_ID        2         /* GET: char[WQ_TH_ID_LEN] */
+#define WQ_TH_ID_LEN        26
+#define WQ_A_TH_MAGIC       52        /* 'E', in an OK and in a FAIL */
+#define WQ_A_TH_REASON      53        /* WQ_PX_R_* */
+#define WQ_A_TH_N           54        /* LIST: u16 */
+#define WQ_A_TH_GEN         56        /* LIST */
+#define WQ_A_TH_FLAGS       57        /* LIST: WQ_THF_L_* */
+#define WQ_A_TH_TOTAL       58        /* LIST: u16 */
+#define WQ_A_TH_PHASE       54        /* GET: WQ_PX_PH_* */
+#define WQ_A_TH_PCT         57
+#define WQ_A_TH_DONE        58        /* u32 */
+#define WQ_A_TH_SIZE        62        /* u32 */
+#define WQ_A_TH_TICK        66
+#define WQ_A_TH_PATH        67        /* GET: char[WQ_TH_PATH_LEN], with the final OK */
+#define WQ_TH_PATH_LEN      128       /* the firmware's CFG.skin_name, its NUL included */
+#define WQ_THF_L_PARTIAL    0x01      /* the cloud had more themes than offset + N */
+#define WQ_THF_R_BG         0x01      /* THR_FLAGS: an animated background */
+#define WQ_THF_R_FONT       0x02      /* its own font */
+#define WQ_THF_R_MUSIC      0x04      /* its own music */
+#define WQ_THF_R_SFX        0x08      /* its own sound effects */
+#define WQ_THF_R_NEWFW      0x80      /* the cartridge's firmware is older than THR_FW */
+#define WQ_TH_MAX           255       /* records the THEMELIST holds */
+#define THL_MAGIC           0         /* 'T','L' */
+#define THL_VER             2
+#define THL_SEQ             3
+#define THL_GEN             4
+#define THL_FLAGS           5
+#define THL_N               6         /* u16 */
+#define THL_TOTAL           8         /* u16 */
+#define THL_OFFSET          10        /* u16 */
+#define THL_VERSION         1
+#define THL_RECS            256       /* the first record */
+#define TH_REC              128
+#define THR_FLAGS           0
+#define THR_SIZE            4         /* u32 */
+#define THR_ID              8         /* char[WQ_TH_ID_LEN] */
+#define THR_FW              34        /* char[THR_FW_LEN] */
+#define THR_FW_LEN          10
+#define THR_NAME            44        /* char[THR_NAME_LEN] */
+#define THR_NAME_LEN        48
+#define THR_AUTH            92        /* char[THR_AUTH_LEN] */
+#define THR_AUTH_LEN        36
+_Static_assert(WQ_REQ_TH_Q + WQ_TH_Q_LEN <= WQ_REQ_PASS && WQ_REQ_TH_ID + WQ_TH_ID_LEN <= WQ_REQ_PASS
+               && WQ_REQ_TH_FETCH + 1 < WQ_REQ_TH_Q, "the theme requests sit below the password field, which the menu wipes");
+_Static_assert(WQ_A_TH_PATH + WQ_TH_PATH_LEN <= WQ_A_VER && WQ_A_TH_TICK < WQ_A_TH_PATH,
+               "the theme answers end before the version text");
+_Static_assert(THR_ID + WQ_TH_ID_LEN == THR_FW && THR_FW + THR_FW_LEN == THR_NAME && THR_NAME + THR_NAME_LEN == THR_AUTH
+               && THR_AUTH + THR_AUTH_LEN == TH_REC, "a THEMELIST record's fields follow each other");
+_Static_assert(THL_RECS + (long)WQ_TH_MAX * TH_REC <= PX_LIST_SIZE, "the THEMELIST holds WQ_TH_MAX records in PATCHLIST's bank");
+
 /* Restoring a save from the cloud: the ops, the request's fields (offsets in the block), the answer's
    (in its payload), the CLOUDVER block (SRAM_CLOUDVER_ADDR, memmap.h) */
 #define WIFI_OP_CLOUD_VERS  34        /* the copies the cloud has of a kind's four slots, into CLOUDVER */
@@ -3363,6 +3486,7 @@ _Static_assert(CVL_RECS + (long)CV_MAX * CVR_SIZEOF <= CLOUDVER_SIZE, "CLOUDVER 
 #define LR_HC2_LEDBRIGHT    0x02      /* ... it answers WIFI_OP_LED_BRIGHT and keeps LR_LEDLVL */
 #define LR_HC2_SEATS        0x04      /* ... it keeps lobbies of 3 to 5 players (LR_N*, WQ_GBL_MODE_RSTART) */
 #define LR_HC2_PXFIND       0x10      /* ... its WIFI_OP_PATCH_LIST takes WQ_PX_CAP_FIND (a search, short titles) */
+#define LR_HC2_THEMES       0x20      /* ... it answers WIFI_OP_THEME_LIST / WIFI_OP_THEME_GET (themes from the cloud) */
 #define LR_NSEATS           88        /* host: the lobby's seats (3..5); 0 = a room of two, or none */
 #define LR_NSEATED          89        /* host: the places taken, bit k = place k */
 #define LR_NPRES            90        /* host: the session's players as the master fixed them; 0 before the start */

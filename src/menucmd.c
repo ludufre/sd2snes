@@ -868,6 +868,17 @@ uint8_t menucmd_dispatch(uint8_t cmd, uint8_t *menu_reload) {
       browser_pos_save((char*)file_lfn); /* come back to this .thm, not to the root */
       *menu_reload = 1; /* leave loop -> outer loop reloads + themes the menu */
       return cmd;
+    case SNES_CMD_THEME_PV: {
+      int r = theme_pv_cmd(snescmd_readbyte(SNESCMD_MCU_PARAM));
+      if(r < 0) {
+        snescmd_writebyte(0xaa, SNESCMD_SNES_CMD);
+        return 0;
+      }
+      if(!r) return 0;
+      browser_pos_save(NULL);
+      *menu_reload = 1;
+      return cmd;
+    }
     case SNES_CMD_THEME_INFO:
       /* a .thm is about to be picked: what does it bring? MCU_PARAM as for SET_THEME */
       get_selected_name(file_lfn);

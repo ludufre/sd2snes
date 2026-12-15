@@ -667,6 +667,8 @@
 #define SRAM_BGPLAY_PATH_ADDR        (SRAM_BGPLAY_ADDR + 16)
 #define BGPLAY_PATH_LEN              256
 #define BGPLAY_BYTES                 (16L + BGPLAY_PATH_LEN)
+#define SRAM_THEMEPV_ADDR            (0xFFB000L)
+#define THEMEPV_BYTES                (0x120L)
 /* ... and its results (a show_menu table, a record a result), MENU mode only: in a game these banks are save RAM
    (the Sufami Turbo's Slot B, a big SA-1 BW-RAM), as CLOUDIDX's above them; between the file manager's PSRAM and
    CLOUDIDX.  The menu trusts them only by its search's seq.  Lockstep with RIXS_TAB / RIXS_REC in snes/memmap.i65. */
@@ -875,6 +877,8 @@ _Static_assert(SRAM_RIXS_ADDR >= SRAM_FM_CLIPINFO_ADDR + 8 && SRAM_RIXS_ADDR + R
                "the ROM search's block sits after the file manager's, below the scratchpad");
 _Static_assert(SRAM_BGPLAY_ADDR >= SRAM_RIXS_ADDR + RIXS_BYTES && SRAM_BGPLAY_ADDR + BGPLAY_BYTES <= SRAM_SCRATCHPAD,
                "the background audio's block sits after the ROM search's, below the scratchpad");
+_Static_assert(SRAM_THEMEPV_ADDR >= SRAM_BGPLAY_ADDR + BGPLAY_BYTES && SRAM_THEMEPV_ADDR + THEMEPV_BYTES <= SRAM_SCRATCHPAD,
+               "the theme preview's block sits after the background audio's, below the scratchpad");
 _Static_assert(SRAM_RIXS_TAB_ADDR >= SRAM_FM_WORK_END && SRAM_RIXS_TAB_ADDR + 4 + 23L * 120 + 1 <= SRAM_RIXS_REC_ADDR
                && SRAM_RIXS_REC_ADDR + 512L * 120 <= SRAM_RIXS_END && SRAM_RIXS_END <= SRAM_CLOUDIDX_ADDR,
                "the ROM search's results (RIXS_MAX rows and records) sit between the file manager's PSRAM and CLOUDIDX");

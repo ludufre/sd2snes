@@ -9,6 +9,7 @@
 #include "cfg.h"
 #include "theme.h"
 #include "memory.h"
+#include "msu1.h"
 
 extern cfg_t CFG;
 
@@ -104,5 +105,73 @@ int theme_font_tile(int t, uint32_t dst) {
   for(unsigned i = 0; i < sizeof(tile); i++) any |= tile[i];
   if(any || !((t >= 4 && t <= 15) || t == 31 || (t >= 160 && t <= 176) || t >= 241))
     sram_writeblock(tile, dst, sizeof(tile));
+  return 1;
+}
+
+uint8_t theme_pv;
+
+void theme_pv_init(void) {
+  sram_writeshort(0, SRAM_THEMEPV_ADDR + TPV_MAGIC);
+  sram_writebyte(0, SRAM_THEMEPV_ADDR + TPV_STATE);
+  sram_writebyte(0, SRAM_THEMEPV_ADDR + TPV_REOPEN);
+}
+
+static void theme_pv_xchg(uint8_t *mine, uint32_t at, uint16_t len) {
+  uint8_t b[16];
+  while(len) {
+    uint16_t n = len < sizeof(b) ? len : sizeof(b);
+    sram_readblock(b, at, n);
+    sram_writeblock(mine, at, n);
+    memcpy(mine, b, n);
+    mine += n;
+    at += n;
+    len -= n;
+  }
+}
+
+void theme_pv_swap(void) {
+  if(!theme_pv) return;
+  theme_pv_xchg(CFG.skin_name, SRAM_THEMEPV_ADDR + TPV_SAVED, sizeof(CFG.skin_name));
+  theme_pv_xchg(&CFG.theme_use_font, SRAM_THEMEPV_ADDR + TPV_SAVED_FLAGS, 3);
+  sram_writebyte('T', SRAM_THEMEPV_ADDR + TPV_MAGIC);
+  sram_writebyte('P', SRAM_THEMEPV_ADDR + TPV_MAGIC + 1);
+  sram_writebyte(TPV_ASK, SRAM_THEMEPV_ADDR + TPV_STATE);
+}
+
+int theme_pv_cmd(uint8_t op) {
+  if(op == TPV_OP_PREVIEW) {
+    char *path = (char *)file_lfn;
+    uint8_t b[16 + THEME_NREGIONS * 4];
+    sram_readblock(path, SRAM_THEMEPV_ADDR + TPV_PATH, sizeof(CFG.skin_name));
+    path[sizeof(CFG.skin_name) - 1] = 0;
+    if(path[0] != '/' || !theme_open_toc(path, b, b + 16)) {
+      sram_writebyte(TPV_REFUSED, SRAM_THEMEPV_ADDR + TPV_STATE);
+      return -1;
+    }
+    file_close();
+    if(!theme_pv) {
+      sram_writeblock(CFG.skin_name, SRAM_THEMEPV_ADDR + TPV_SAVED, sizeof(CFG.skin_name));
+      sram_writeblock(&CFG.theme_use_font, SRAM_THEMEPV_ADDR + TPV_SAVED_FLAGS, 3);
+    }
+    uint8_t answer = sram_readbyte(SRAM_THEMEPV_ADDR + TPV_ANSWERS);
+    CFG.theme_use_font = !!(answer & THEME_ANSWER_FONT);
+    CFG.theme_use_sound = CFG.theme_use_music = !!(answer & THEME_ANSWER_SOUND);
+    strncpy((char *)CFG.skin_name, path, sizeof(CFG.skin_name) - 1);
+    CFG.skin_name[sizeof(CFG.skin_name) - 1] = 0;
+    menu_sfx_forget();
+    theme_pv = 1;
+    return 1;
+  }
+  if(!theme_pv || (op != TPV_OP_KEEP && op != TPV_OP_REVERT)) return 0;
+  theme_pv = 0;
+  sram_writebyte(0, SRAM_THEMEPV_ADDR + TPV_STATE);
+  if(op == TPV_OP_KEEP) {
+    cfg_save();
+    cfg_load_to_menu();
+    return 0;
+  }
+  sram_readblock(CFG.skin_name, SRAM_THEMEPV_ADDR + TPV_SAVED, sizeof(CFG.skin_name));
+  sram_readblock(&CFG.theme_use_font, SRAM_THEMEPV_ADDR + TPV_SAVED_FLAGS, 3);
+  menu_sfx_forget();
   return 1;
 }

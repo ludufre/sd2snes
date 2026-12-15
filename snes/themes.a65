@@ -1,0 +1,1303 @@
+.link page $c7
+#include "memmap.i65"
+.link page $c7
+
+#define WF_ANS      $7E9A00
+#define WA_LEN      272
+#define WFR_OK      0
+#define WFR_FAIL    1
+#define WFR_NOANS   2
+#define WFR_CANCEL  3
+
+#define TH_SEQ      PX_VARS+0
+#define TH_N        PX_VARS+1
+#define TH_KEPT     PX_VARS+2
+#define TH_TICK     PX_VARS+3
+#define TH_CXL      PX_VARS+4
+#define TH_FL       PX_VARS+5
+#define TH_WAIT     PX_VARS+6
+#define TH_I        PX_VARS+8
+#define TH_T        PX_VARS+10
+#define TH_RP       PX_VARS+12
+#define TH_SAVE     PX_VARS+20
+#define TH_PRE      PX_VARS+34
+#define TH_SAVE2    PX_VARS+38
+#define TH_LINE     PX_VARS+52
+#define TH_SAVE3    PX_VARS+94
+#define TH_FMX_TLEN $7E9800
+#define TH_W        40
+#define THB_X       10
+#define THB_Y       11
+#define THB_W       44
+#define THB_H       5
+#define TH_KTAB     LGC_BUF
+#define TH_STALL    3000
+#define TH_XMAX     9
+#define TH_YMAX     13
+#define TH_TBANK    $fb
+#define TH_LBANK    $ed
+#define TH_RN       18
+#define TH_KLEN     51
+#define TH_BLEN     97
+
+th_pre:
+  .as : .xl
+  rep #$20 : .al
+  lda print_src
+  sta !FMX_PRE
+  sep #$20 : .as
+  lda print_bank
+  sta !FMX_PRE+2
+  rts
+
+th_pop:
+  .as : .xl
+  jsr c7_str
+  lda #$04
+th_popb:
+  .as : .xl
+  sta @SFX_MAILBOX
+  jsr th_pre
+  jsl @fmf_popup
+  .as : .xl
+  rts
+
+th_popok:
+  .as : .xl
+  jsr c7_str
+  lda #$02
+  bra th_popb
+
+th_popx:
+  .as : .xl
+  lda #$04
+  sta @SFX_MAILBOX
+  jsl @fmf_popx
+  .as : .xl
+  rts
+
+th_frame:
+  .as : .xl
+  ldy #$0000
+thf_l:
+  .as : .xl
+  phy
+  jsl @bgx_loop_gate
+  ply
+  lda isr_done
+  bne thf_go
+  dey
+  bne thf_l
+thf_go:
+  .as : .xl
+  stz isr_done
+  jsl @ui_call_time
+  jsl @ui_call_pad
+  jsl @fmf_env
+  .as : .xl
+  rts
+
+th_cmd:
+  .as : .xl
+  pha
+  lda #$00
+  sta @SNES_CMD
+  pla
+  sta @MCU_CMD
+  ldx #$0030
+thc_o:
+  .as : .xl
+  ldy #$0000
+thc_i:
+  .as : .xl
+  lda @SNES_CMD
+  cmp #CMD_MCU_RDY
+  beq thc_rdy
+  cmp #$aa
+  beq thc_nak
+  dey
+  bne thc_i
+  dex
+  bne thc_o
+  lda #$02
+  bra thc_o2
+thc_nak:
+  .as : .xl
+  lda #$01
+  bra thc_o2
+thc_rdy:
+  .as : .xl
+  lda #$00
+thc_o2:
+  .as : .xl
+  pha
+  lda #$00
+  sta @MCU_CMD
+  pla
+  rts
+
+th_send:
+  .as : .xl
+  sta @WIFI_BLK+WQ_OP
+  lda #CMD_WIFI_GET
+  jsr th_cmd
+  cmp #$00
+  bne thsd_no
+  lda @WIFI_BLK+WQ_SEQ
+  sec
+  rts
+thsd_no:
+  .as : .xl
+  clc
+  rts
+
+th_wipe:
+  .as : .xl
+  ldx #WQ_REQ_LEN-1
+  lda #$00
+thw_l:
+  .as : .xl
+  sta @WIFI_BLK+WQ_REQ, x
+  dex
+  bpl thw_l
+  rts
+
+th_ask:
+  .as : .xl
+  sty !TH_WAIT
+  jsr th_send
+  bcs thq_sent
+  lda #WFR_NOANS
+  rts
+thq_sent:
+  .as : .xl
+  sta !TH_SEQ
+thq_l:
+  .as : .xl
+  jsr th_frame
+  lda pad_b
+  bne thq_cancel
+  lda @WIFI_BLK+WQ_ANS_SEQ
+  cmp !TH_SEQ
+  bne thq_tick
+  lda @WIFI_BLK+WQ_ANS_STATUS
+  cmp #WIFI_ST_OK
+  bcs thq_ans
+thq_tick:
+  .as : .xl
+  rep #$20 : .al
+  dec !TH_WAIT
+  sep #$20 : .as
+  bne thq_l
+  lda #WFR_NOANS
+  rts
+thq_cancel:
+  .as : .xl
+  lda #$03
+  sta @SFX_MAILBOX
+  lda #WFR_CANCEL
+  rts
+thq_ans:
+  .as : .xl
+  jsr th_copy
+  cmp #WIFI_ST_OK
+  bne thq_fail
+  lda #WFR_OK
+  rts
+thq_fail:
+  .as : .xl
+  lda #WFR_FAIL
+  rts
+
+th_copy:
+  .as : .xl
+  pha
+  phb
+  rep #$20 : .al
+  lda #WA_LEN-1
+  ldx #!WIFI_BLK+WQ_ANS
+  ldy #!WF_ANS
+  mvn $7e, $ff
+  sep #$20 : .as
+  plb
+  pla
+  rts
+
+th_boxl:
+  .as : .xl
+  jsr c7_str
+th_boxp:
+  .as : .xl
+  rep #$20 : .al
+  lda print_src
+  sta !TH_PRE
+  sep #$20 : .as
+  lda print_bank
+  sta !TH_PRE+2
+  jsr th_bgeo
+  lda #$ff
+  sta bar_xl
+  sta bar_yl
+  sta bar_wl
+  lda #^zero
+  sta window_tbank
+  ldx #!zero
+  stx window_taddr
+  jsl @ui_call_wopen
+  jsl @fmf_env
+  .as : .xl
+  rep #$20 : .al
+  lda !TH_PRE
+  sta print_src
+  sep #$20 : .as
+  lda !TH_PRE+2
+  sta print_bank
+  lda #$00
+  jsr th_bline
+  ldx #!text_c7_th_bcancel
+  jsr c7_str
+  lda #$02
+  jmp th_bline
+
+th_bgeo:
+  .as : .xl
+  lda #THB_X
+  sta window_x
+  lda #THB_Y
+  sta window_y
+  lda #THB_W
+  sta window_w
+  lda #THB_H
+  sta window_h
+  rts
+
+th_bclose:
+  .as : .xl
+  jsr th_bgeo
+  jsl @ui_call_wclose
+  jsl @fmf_env
+  .as : .xl
+  rts
+
+th_bline:
+  .as : .xl
+  pha
+  ldx #$0000
+  jsr th_cat
+  pla
+th_bput:
+  .as : .xl
+  pha
+  lda #$20
+thbp_pad:
+  .as : .xl
+  cpx #TH_W
+  bcs thbp_end
+  sta !TH_LINE, x
+  inx
+  bra thbp_pad
+thbp_end:
+  .as : .xl
+  lda #$00
+  sta !TH_LINE, x
+  pla
+  clc
+  adc #THB_Y+1
+  sta print_y
+  stz print_y+1
+  lda #THB_X+2
+  sta print_x
+  stz print_x+1
+  lda #TH_W
+  sta print_count
+  stz print_count+1
+  stz print_pal
+  stz print_pal+1
+  ldx #!TH_LINE
+  stx print_src
+  lda #^TH_LINE
+  sta print_bank
+  jsl @gi_call_hiprint
+  jsl @fmf_env
+  .as : .xl
+  rts
+
+th_cat:
+  .as : .xl
+  rep #$20 : .al
+  lda print_src
+  sta print_ptr
+  sep #$20 : .as
+  lda print_bank
+  sta print_ptr+2
+  ldy #$0000
+thct_l:
+  .as : .xl
+  cpx #TH_W
+  bcs thct_o
+  lda [print_ptr], y
+  cmp #$02
+  bcc thct_o
+  sta !TH_LINE, x
+  inx
+  iny
+  bra thct_l
+thct_o:
+  .as : .xl
+  rts
+
+th_br_try:
+  .as : .xl
+  iny
+  iny
+  iny
+  lda [print_ptr], y
+  dey
+  dey
+  dey
+  cmp #^mtext_browser_restoretheme
+  beq thbt_go
+  clc
+  rtl
+thbt_go:
+  .as : .xl
+  rep #$20 : .al
+  tya
+  clc
+  adc #46
+  pha
+  lda !TH_FMX_TLEN
+  clc
+  adc #!FM_TAB
+  tax
+  lda !TH_FMX_TLEN
+  clc
+  adc #MENU_ENTRY_SIZE
+  sta !TH_FMX_TLEN
+  sep #$20 : .as
+  jsl @th_br_row
+  .as : .xl
+  rep #$20 : .al
+  ply
+  sep #$20 : .as
+  sec
+  rtl
+
+th_br_row:
+  .as : .xl
+  phx
+  rep #$20 : .al
+  txa
+  sta !TH_I
+  tay
+  lda #MENU_ENTRY_SIZE-1
+  ldx #!th_t_brrow
+  phb
+  mvn $7e, $c7
+  plb
+  sep #$20 : .as
+  ldx #!mtext_c7_th_row
+  ldy #$0001
+  jsr th_rowstr
+  ldx #!mdesc_c7_th_row
+  ldy #$000b
+  jsr th_rowstr
+  plx
+  rtl
+
+th_rowstr:
+  .as : .xl
+  phy
+  jsr c7_str
+  ply
+th_rowput:
+  .as : .xl
+  rep #$20 : .al
+  tya
+  clc
+  adc !TH_I
+  tax
+  lda print_src
+  sta !$0000, x
+  sep #$20 : .as
+  lda print_bank
+  sta !$0002, x
+  rts
+
+th_br_open:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  ldx #!TH_SAVE3
+  jsl @px4_keep
+  .as : .xl
+  rep #$20 : .al
+  lda #!TH_KTAB
+  sta !TH_I
+  tay
+  lda #TH_BLEN-1
+  ldx #!th_bt
+  phb
+  mvn $7e, $c7
+  plb
+  sep #$20 : .as
+  ldx #!mtext_c7_th_row
+  ldy #$0001
+  jsr th_rowstr
+  ldx #!mtext_c7_th_mm
+  ldy #$0005
+  jsr th_rowstr
+  ldx #!mdesc_c7_th_mm
+  ldy #$000f
+  jsr th_rowstr
+  ldx #!mtext_sfn_restore
+  jsl @fmf_str
+  .as : .xl
+  ldy #$004a
+  jsr th_rowput
+  ldx #!mdesc_sfn_restore
+  jsl @fmf_str
+  .as : .xl
+  ldy #$0054
+  jsr th_rowput
+  inc window_x
+  inc window_x
+  inc window_y
+  ldx #!TH_KTAB
+  jsl @ui_call_show_menu
+  jsl @fmf_env
+  .as : .xl
+  ldx #!TH_SAVE3
+  jsl @px4_back
+  .as : .xl
+  pld
+  plb
+  plp
+  rtl
+
+th_open:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  ldx #!TH_SAVE
+  jsl @px4_keep
+  .as : .xl
+  jsl @ui_call_coversync
+  jsl @fmf_env
+  .as : .xl
+  rep #$20 : .al
+  lda @NETBLK+NB_HOST_MAGIC
+  cmp #$5348
+  sep #$20 : .as
+  beq tho_dev
+  ldx #!text_link_nodev
+  jsl @px4_str
+  .as : .xl
+  lda #$04
+  jsr th_popb
+  bra tho_out
+tho_dev:
+  .as : .xl
+  rep #$20 : .al
+  lda @LROOM+LR_MAGIC
+  cmp #$524c
+  sep #$20 : .as
+  bne tho_old
+  lda @LROOM+LR_HCAPS2
+  and #LR_HC2_THEMES
+  bne tho_cap
+tho_old:
+  .as : .xl
+  lda #WQ_RM_R_OLDLINK
+  jsl @px4_reason
+  .as : .xl
+  bra tho_out
+tho_cap:
+  .as : .xl
+  jsr th_fetch
+  bcc tho_out
+  ldx #!TH_SAVE
+  jsl @px4_back
+  .as : .xl
+  lda window_x
+  inc
+  inc
+  cmp #TH_XMAX+1
+  bcc tho_x
+  lda #TH_XMAX
+tho_x:
+  .as : .xl
+  sta window_x
+  lda window_y
+  inc
+  cmp #TH_YMAX+1
+  bcc tho_y
+  lda #TH_YMAX
+tho_y:
+  .as : .xl
+  sta window_y
+  lda @THEME_PV+TPV_REOPEN
+  cmp #TPV_REOPEN_SEL
+  bne tho_show
+  lda @THEME_PV+TPV_SEL
+  cmp !TH_N
+  bcs tho_show
+  sta @menu_presel
+tho_show:
+  .as : .xl
+  lda #TH_TBANK
+  pha
+  plb
+  ldx #!TH_TAB
+  jsl @ui_call_show_menu
+  jsl @fmf_env
+  .as : .xl
+tho_out:
+  .as : .xl
+  lda #$00
+  sta @THEME_PV+TPV_REOPEN
+  ldx #!TH_SAVE
+  jsl @px4_back
+  .as : .xl
+  pld
+  plb
+  plp
+  rtl
+
+th_reopen:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  lda #TPV_REOPEN_SEL
+  sta @THEME_PV+TPV_REOPEN
+  lda #$07
+  sta window_x
+  lda #$0c
+  sta window_y
+  pld
+  plb
+  plp
+  jmp @th_open
+
+th_fetch:
+  .as : .xl
+  ldx #!text_ra_asking
+  jsl @px4_str
+  .as : .xl
+  jsr th_boxp
+  jsr th_wipe
+  lda #$01
+  sta @WIFI_BLK+WQ_REQ_TH_FETCH
+  lda #WIFI_OP_THEME_LIST
+  ldy #1800
+  jsr th_ask
+  pha
+  jsr th_bclose
+  pla
+  cmp #WFR_CANCEL
+  bne thfe_nc
+  clc
+  rts
+thfe_nc:
+  .as : .xl
+  cmp #WFR_NOANS
+  bne thfe_ans
+  ldx #!text_wifi_noans
+  jsr th_popx
+  clc
+  rts
+thfe_ans:
+  .as : .xl
+  jsr th_answer
+  bcs thfe_ok
+  rts
+thfe_ok:
+  .as : .xl
+  rep #$20 : .al
+  lda @THEMELIST
+  cmp #$4c54
+  sep #$20 : .as
+  bne thfe_bad
+  lda @THEMELIST+THL_SEQ
+  cmp !TH_SEQ
+  bne thfe_bad
+  lda @THEMELIST+THL_N
+  pha
+  lda @THEMELIST+THL_N+1
+  beq thfe_n
+  pla
+  lda #TH_MAX
+  pha
+thfe_n:
+  .as : .xl
+  pla
+  .as : .xl
+  sta !TH_N
+  bne thfe_build
+  ldx #!text_c7_th_empty
+  jsr c7_str
+  jsr th_pre
+  jsl @fmf_popup
+  .as : .xl
+  clc
+  rts
+thfe_bad:
+  .as : .xl
+  ldx #!text_wifi_fail
+  jsr th_popx
+  clc
+  rts
+thfe_build:
+  .as : .xl
+  jsr th_table
+  sec
+  rts
+
+th_answer:
+  .as : .xl
+  lda !WF_ANS+WQ_A_TH_MAGIC
+  cmp #$45
+  beq tha_e
+  lda @WIFI_BLK+WQ_ANS_STATUS
+  cmp #WIFI_ST_FAIL+1
+  bcc tha_old
+  ldx #!text_wifi_fail
+  jsr th_popx
+  clc
+  rts
+tha_old:
+  .as : .xl
+  lda #WQ_RM_R_OLDLINK
+  jsl @px4_reason
+  .as : .xl
+  clc
+  rts
+tha_e:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS_STATUS
+  cmp #WIFI_ST_OK
+  bne tha_why
+  sec
+  rts
+tha_why:
+  .as : .xl
+  lda !WF_ANS+WQ_A_TH_REASON
+  jsr th_reason
+  clc
+  rts
+
+th_reason:
+  .as : .xl
+  ldx #!text_c7_th_fail
+  cmp #TH_RN
+  bcs thr_pop
+  rep #$20 : .al
+  and #$00ff
+  asl
+  tax
+  lda @th_rtab, x
+  tax
+  sep #$20 : .as
+thr_pop:
+  .as : .xl
+  jmp th_pop
+
+th_table:
+  .as : .xl
+  lda #TH_TBANK
+  sta longptr+2
+  ldx #!TH_TAB
+  stx longptr
+  lda #$01
+  sta [longptr]
+  ldx #!text_c7_th_title
+  jsr c7_str
+  ldy #$0001
+  lda print_src
+  sta [longptr], y
+  iny
+  lda print_src+1
+  sta [longptr], y
+  iny
+  lda print_bank
+  sta [longptr], y
+  rep #$20 : .al
+  lda #!TH_TAB+4
+  sta longptr
+  lda #!THEMELIST+THL_RECS
+  sta !TH_RP
+  sep #$20 : .as
+  lda !TH_N
+  sta !TH_I
+thtb_l:
+  .as : .xl
+  ldy #$0000
+  lda #$00
+thtb_z:
+  .as : .xl
+  sta [longptr], y
+  iny
+  cpy #MENU_ENTRY_SIZE
+  bcc thtb_z
+  lda #MTYPE_FUNC
+  sta [longptr]
+  rep #$20 : .al
+  lda !TH_RP
+  clc
+  adc #THR_NAME
+  ldy #$0001
+  sta [longptr], y
+  lda #!th_pick-1
+  ldy #$0004
+  sta [longptr], y
+  lda !TH_RP
+  clc
+  adc #THR_AUTH
+  ldy #$000b
+  sta [longptr], y
+  sep #$20 : .as
+  lda #TH_LBANK
+  ldy #$0003
+  sta [longptr], y
+  ldy #$000d
+  sta [longptr], y
+  lda #^th_pick
+  ldy #$0006
+  sta [longptr], y
+  ldx !TH_RP
+  lda @THEMELIST+THR_FLAGS, x
+  and #WQ_THF_R_NEWFW
+  beq thtb_n
+  rep #$20 : .al
+  lda #!th_grey-1
+  ldy #$0014
+  sta [longptr], y
+  sep #$20 : .as
+  lda #^th_grey
+  ldy #$0016
+  sta [longptr], y
+thtb_n:
+  .as : .xl
+  rep #$20 : .al
+  lda longptr
+  clc
+  adc #MENU_ENTRY_SIZE
+  sta longptr
+  lda !TH_RP
+  clc
+  adc #TH_REC
+  sta !TH_RP
+  sep #$20 : .as
+  dec !TH_I
+  beq thtb_e
+  jmp thtb_l
+thtb_e:
+  .as : .xl
+  lda #$00
+  sta [longptr]
+  rts
+
+th_grey:
+  .as
+  sec
+  rtl
+
+th_pick:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  ldx #!TH_SAVE2
+  jsl @px4_keep
+  .as : .xl
+  lda listsel_sel
+  sta @THEME_PV+TPV_SEL
+  rep #$20 : .al
+  and #$00ff
+  xba
+  lsr
+  clc
+  adc #!THEMELIST+THL_RECS
+  sta !TH_RP
+  tax
+  sep #$20 : .as
+  lda @THEMELIST+THR_FLAGS, x
+  sta !TH_FL
+  and #WQ_THF_R_NEWFW
+  beq thp_go
+  ldx #!text_c7_th_newfw
+  jsr th_pop
+  bra thp_out
+thp_go:
+  .as : .xl
+  jsr th_wipe
+  ldx !TH_RP
+  ldy #$0000
+thp_id:
+  .as : .xl
+  lda @THEMELIST+THR_ID, x
+  phx
+  tyx
+  sta @WIFI_BLK+WQ_REQ_TH_ID, x
+  plx
+  inx
+  iny
+  cpy #WQ_TH_ID_LEN-1
+  bcc thp_id
+  lda #$00
+  sta @WIFI_BLK+WQ_REQ_TH_ID+WQ_TH_ID_LEN-1
+  lda !TH_FL
+  and #WQ_THF_R_FONT
+  beq thp_nf
+  lda #THEME_ANSWER_FONT
+thp_nf:
+  .as : .xl
+  sta !TH_T
+  lda !TH_FL
+  and #$0c
+  beq thp_ns
+  lda #THEME_ANSWER_SOUND
+thp_ns:
+  .as : .xl
+  ora !TH_T
+  sta @THEME_PV+TPV_ANSWERS
+  jsr th_get
+  bcc thp_out
+  lda #$00
+  sta @THEME_PV+TPV_WAIT
+  lda #TPV_REOPEN_MAGIC
+  sta @THEME_PV+TPV_REOPEN
+  jsr th_preview
+  lda #$00
+  sta @THEME_PV+TPV_REOPEN
+thp_out:
+  .as : .xl
+  ldx #!TH_SAVE2
+  jsl @px4_back
+  .as : .xl
+  pld
+  plb
+  plp
+  rtl
+
+th_get:
+  .as : .xl
+  ldx #!text_c7_th_dl
+  jsr th_boxl
+  stz !TH_CXL
+  lda #$ff
+  sta !TH_TICK
+  lda #WQ_PX_PH_PREP
+  jsr th_status
+  lda #WIFI_OP_THEME_GET
+  jsr th_send
+  bcs thg_sent
+  jsr th_bclose
+  ldx #!text_wifi_noans
+  jsr th_popx
+  clc
+  rts
+thg_sent:
+  .as : .xl
+  sta !TH_SEQ
+  rep #$20 : .al
+  lda #TH_STALL
+  sta !TH_WAIT
+  sep #$20 : .as
+thg_l:
+  .as : .xl
+  jsr th_frame
+  lda pad_b
+  beq thg_look
+  lda !TH_CXL
+  bne thg_look
+  lda @WIFI_BLK+WQ_ANS+WQ_A_TH_PHASE
+  cmp #WQ_PX_PH_WRITE
+  bcs thg_look
+  inc !TH_CXL
+  lda #$03
+  sta @SFX_MAILBOX
+  jsr th_wipe
+  lda #WIFI_OP_THEME_GET
+  jsr th_send
+  bcc thg_gone
+  sta !TH_SEQ
+  rep #$20 : .al
+  lda #600
+  sta !TH_WAIT
+  sep #$20 : .as
+thg_look:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS_SEQ
+  cmp !TH_SEQ
+  bne thg_tick
+  lda @WIFI_BLK+WQ_ANS_STATUS
+  cmp #WIFI_ST_BUSY
+  beq thg_busy
+  cmp #WIFI_ST_OK
+  bcs thg_end
+  bra thg_tick
+thg_busy:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS+WQ_A_TH_TICK
+  cmp !TH_TICK
+  beq thg_tick
+  sta !TH_TICK
+  rep #$20 : .al
+  lda #TH_STALL
+  sta !TH_WAIT
+  sep #$20 : .as
+  lda !TH_CXL
+  beq thg_st
+  jmp thg_l
+thg_st:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS+WQ_A_TH_PHASE
+  jsr th_status
+  jmp thg_l
+thg_tick:
+  .as : .xl
+  rep #$20 : .al
+  dec !TH_WAIT
+  sep #$20 : .as
+  beq thg_gone
+  jmp thg_l
+thg_gone:
+  .as : .xl
+  jsr th_bclose
+  ldx #!text_wifi_noans
+  jsr th_popx
+  clc
+  rts
+thg_end:
+  .as : .xl
+  pha
+  jsr th_bclose
+  pla
+  jsr th_copy
+  lda !TH_CXL
+  beq thg_res
+  clc
+  rts
+thg_res:
+  .as : .xl
+  jsr th_answer
+  bcs thg_ok
+  rts
+thg_ok:
+  .as : .xl
+  ldx #$0000
+thg_cp:
+  .as : .xl
+  lda !WF_ANS+WQ_A_TH_PATH, x
+  sta @THEME_PV+TPV_PATH, x
+  inx
+  cpx #WQ_TH_PATH_LEN
+  bcc thg_cp
+  lda #$00
+  sta @THEME_PV+TPV_PATH+WQ_TH_PATH_LEN-1
+  sec
+  rts
+
+th_status:
+  .as : .xl
+  ldx #!text_c7_th_ph_prep
+  cmp #WQ_PX_PH_DOWN
+  bcc thst_t
+  ldx #!text_c7_th_ph_down
+  cmp #WQ_PX_PH_WRITE
+  bcc thst_t
+  ldx #!text_c7_th_ph_write
+  cmp #WQ_PX_PH_CHECK
+  bcc thst_t
+  ldx #!text_c7_th_ph_check
+thst_t:
+  .as : .xl
+  jsr c7_str
+  ldx #$0000
+  jsr th_cat
+  lda @WIFI_BLK+WQ_ANS_STATUS
+  cmp #WIFI_ST_BUSY
+  bne thst_put
+  lda @WIFI_BLK+WQ_ANS_SEQ
+  cmp !TH_SEQ
+  bne thst_put
+  lda #$20
+  sta !TH_LINE, x
+  inx
+  lda @WIFI_BLK+WQ_ANS+WQ_A_TH_PCT
+  cmp #100
+  bcc thst_d
+  lda #99
+thst_d:
+  .as : .xl
+  ldy #$0000
+thst_10:
+  .as : .xl
+  cmp #10
+  bcc thst_1
+  sbc #10
+  iny
+  bra thst_10
+thst_1:
+  .as : .xl
+  pha
+  tya
+  beq thst_u
+  clc
+  adc #$30
+  sta !TH_LINE, x
+  inx
+thst_u:
+  .as : .xl
+  pla
+  clc
+  adc #$30
+  sta !TH_LINE, x
+  inx
+  lda #$25
+  sta !TH_LINE, x
+  inx
+thst_put:
+  .as : .xl
+  lda #$01
+  jmp th_bput
+
+th_preview:
+  .as : .xl
+  jsl @ui_call_coversync
+  jsl @fmf_env
+  .as : .xl
+  lda #$ff
+  sta @THEME_PV+TPV_STATE
+  lda #TPV_OP_PREVIEW
+  jsr th_pvcmd
+  pha
+  lda @THEME_PV+TPV_STATE
+  cmp #TPV_REFUSED
+  beq thpv_nakp
+  pla
+  cmp #$01
+  beq thpv_nak
+  bcs thpv_na
+  ldx #!text_c7_th_saved
+  jsr th_popok
+  rts
+thpv_nakp:
+  .as : .xl
+  pla
+thpv_nak:
+  .as : .xl
+  ldx #!text_c7_th_refused
+  jmp th_pop
+thpv_na:
+  .as : .xl
+  ldx #!text_wifi_noans
+  jmp th_popx
+
+th_pvcmd:
+  .as : .xl
+  sta @MCU_PARAM
+  lda #$00
+  sta @MCU_PARAM+1
+  sta @MCU_PARAM+2
+  sta @MCU_PARAM+3
+  lda #CMD_THEME_PV
+  jmp th_cmd
+
+thp_ask:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  lda #$00
+  sta @THEME_PV+TPV_STATE
+  stz !TH_KEPT
+  jsl @ui_call_coversync
+  jsl @fmf_env
+  .as : .xl
+  rep #$20 : .al
+  lda #!TH_KTAB
+  sta !TH_I
+  tay
+  lda #TH_KLEN-1
+  ldx #!thp_t
+  phb
+  mvn $7e, $c7
+  plb
+  sep #$20 : .as
+  ldx #!text_c7_th_ask
+  ldy #$0001
+  jsr th_rowstr
+  ldx #!mtext_c7_th_keep
+  ldy #$0005
+  jsr th_rowstr
+  ldx #!mdesc_c7_th_keep
+  ldy #$000f
+  jsr th_rowstr
+  ldx #!mtext_c7_th_revert
+  ldy #$001c
+  jsr th_rowstr
+  ldx #!mdesc_c7_th_revert
+  ldy #$0026
+  jsr th_rowstr
+  lda #$16
+  sta window_x
+  lda #$0c
+  sta window_y
+  ldx #!TH_KTAB
+  jsl @ui_call_show_menu
+  jsl @fmf_env
+  .as : .xl
+  lda !TH_KEPT
+  bne thpa_o
+  lda #TPV_OP_REVERT
+  jsr th_pvcmd
+thpa_o:
+  .as : .xl
+  pld
+  plb
+  plp
+  rtl
+
+thp_keep:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  lda #$01
+  sta !TH_KEPT
+  lda #TPV_OP_KEEP
+  jsr th_pvcmd
+  pld
+  plb
+  plp
+  rtl
+
+thp_rev:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  lda #$02
+  sta !TH_KEPT
+  lda #TPV_OP_REVERT
+  jsr th_pvcmd
+  pld
+  plb
+  plp
+  rtl
+
+th_rtab:
+  .word !text_c7_th_fail, !text_c7_th_r_nonet, !text_c7_th_r_noinet, !text_c7_th_r_rate, !text_c7_th_r_rate, !text_c7_th_r_rate
+  .word !text_c7_th_fail, !text_c7_th_fail, !text_c7_th_r_noinet, !text_c7_th_r_gone, !text_c7_th_r_card, !text_c7_th_r_card
+  .word !text_c7_th_r_space, !text_c7_th_newfw, !text_c7_th_fail, !text_c7_th_fail, !text_c7_th_fail, !text_c7_th_r_damaged
+
+th_t_brrow:
+ .byt  MTYPE_FUNC
+ .word 0
+ .byt  0
+ .word !th_br_gate-1
+ .byt  ^th_br_gate
+ .byt  0
+ .byt  0,0,0
+ .word 0
+ .byt  0
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+
+th_bt:
+ .byt  1
+ .word 0
+ .byt  0
+ .byt  MTYPE_FUNC
+ .word 0
+ .byt  0
+ .word !th_open-1
+ .byt  ^th_open
+ .byt  0
+ .byt  0,0,0
+ .word 0
+ .byt  0
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  MTYPE_FUNC
+ .word !mtext_browser_restoretheme
+ .byt  ^mtext_browser_restoretheme
+ .word !restore_theme-1
+ .byt  ^restore_theme
+ .byt  0
+ .byt  0,0,0
+ .word !mdesc_browser_restoretheme
+ .byt  ^mdesc_browser_restoretheme
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  MTYPE_FUNC
+ .word !mtext_browser_restoreclassic
+ .byt  ^mtext_browser_restoreclassic
+ .word !restore_classic_theme-1
+ .byt  ^restore_classic_theme
+ .byt  0
+ .byt  0,0,0
+ .word !mdesc_browser_restoreclassic
+ .byt  ^mdesc_browser_restoreclassic
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  MTYPE_FUNC
+ .word 0
+ .byt  0
+ .word !restore_font-1
+ .byt  ^restore_font
+ .byt  0
+ .byt  0,0,0
+ .word 0
+ .byt  0
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0
+
+thp_t:
+ .byt  1
+ .word 0
+ .byt  0
+ .byt  MTYPE_FUNC_CLOSE
+ .word 0
+ .byt  0
+ .word !thp_keep-1
+ .byt  ^thp_keep
+ .byt  0
+ .byt  0,0,0
+ .word 0
+ .byt  0
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  MTYPE_FUNC_CLOSE
+ .word 0
+ .byt  0
+ .word !thp_rev-1
+ .byt  ^thp_rev
+ .byt  0
+ .byt  0,0,0
+ .word 0
+ .byt  0
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0
+thp_t_end:

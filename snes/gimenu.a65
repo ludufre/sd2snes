@@ -55,6 +55,8 @@ gmb_entry:
   .as : .xl
   lda [print_ptr], y        ; type 0 = the end
   beq gmb_end
+  jsl @th_gmb_far
+  bcs gmb_entry
   sty !FMX_T2               ; where this entry starts in the table
   rep #$20 : .al
   lda !FMX_TLEN

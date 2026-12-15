@@ -1540,6 +1540,34 @@ text_rx_e_fw            .byt "Update the cartridge's firmware", 0
 text_rx_lp_on           .byt "On the card: A plays it online", 0
 text_rx_lp_off          .byt "Not on the card", 0
 text_rx_lp_chk          .byt "Looking for it on the card", 127, 128, 0
+mtext_c7_th_mm             .byt "Themes from the cloud", 127, 128, 0
+mdesc_c7_th_mm             .byt "Menu themes from the gallery, downloaded by the sd2snes+ Link: see one on the menu before you keep it", 0
+text_c7_th_title           .byt "Themes from the cloud", 0
+text_c7_th_empty           .byt "There are no themes in the cloud now", 0
+text_c7_th_newfw           .byt "This theme needs a newer firmware", 0
+text_c7_th_dl              .byt "Downloading the theme", 0
+text_c7_th_bcancel         .byt "B: cancel", 0
+text_c7_th_ph_prep         .byt "Getting ready", 0
+text_c7_th_ph_down         .byt "Downloading", 0
+text_c7_th_ph_write        .byt "Writing to the card", 0
+text_c7_th_ph_check        .byt "Checking", 0
+text_c7_th_saved           .byt "Theme saved in /sd2snes/themes", 0
+text_c7_th_refused         .byt "The firmware refused this theme", 0
+text_c7_th_ask             .byt "Keep this theme?", 0
+mtext_c7_th_keep           .byt "Keep it", 0
+mdesc_c7_th_keep           .byt "Saves this theme as the menu's", 0
+mtext_c7_th_revert         .byt "Revert", 0
+mdesc_c7_th_revert         .byt "Goes back to the theme from before", 0
+text_c7_th_r_nonet         .byt "The Link has no network", 0
+text_c7_th_r_noinet        .byt "The cloud did not answer", 0
+text_c7_th_r_rate          .byt "Too many requests: try again later", 0
+text_c7_th_r_gone          .byt "This theme is no longer in the cloud", 0
+text_c7_th_r_card          .byt "The card did not take the file", 0
+text_c7_th_r_space         .byt "The theme is too big for the Link", 0
+text_c7_th_r_damaged       .byt "The file arrived damaged", 0
+text_c7_th_fail            .byt "It did not work this time", 0
+mtext_c7_th_row         .byt "Themes", 0
+mdesc_c7_th_row         .byt "Download themes from the cloud or go back to the built-in theme, the classic one or the default font", 0
 mtext_fr_row            .byt "Friends", 127, 128, 0
 mdesc_fr_row            .byt "Friends on the Link: who is online, friend requests, invitations to play", 0
 text_fr_title           .byt "Friends", 0
