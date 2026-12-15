@@ -80,7 +80,10 @@ static void save_during_msu_shortreset(void) {
     }
     nesave_flush_inreset(file_lfn);
   }
+  snes_set_mcu_cmd(0);
   snes_reset(0);
+  delay_us(SNES_RELEASE_RESET_DELAY_US);
+  if(!get_snes_reset()) snes_reset_loop();
 }
 
 /* Pause / resume the DAC around a long blocking operation (SD access) so a playing

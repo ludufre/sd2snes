@@ -2529,7 +2529,6 @@
 #define CMD_TEMP_KILL_NMIHOOK       $85
 #define CMD_RESET_LOOP_FAIL         $88
 #define CMD_RESET_LOOP_PASS         $89
-#define CMD_RESET_LOOP_TIMEOUT      $8A
 #define CMD_COMBO_TRANSITION        $90
 
 #define CFG_VIDMODE_MENU                CFG_ADDR+$0000
