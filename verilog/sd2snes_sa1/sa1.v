@@ -556,6 +556,12 @@ reg [7:0]   BRF_r[15:0]; initial for (i = 0; i < 16; i = i + 1) BRF_r[i] = 0;
 reg [7:0]   MCNT_r; initial MCNT_r = 0;
 reg [15:0]  MA_r;   initial MA_r   = 0;
 reg [15:0]  MB_r;   initial MB_r   = 0;
+reg [16:0]  dvd_r;  initial dvd_r  = 0; // MA as a divide takes it, bit 16: sign
+reg         dvd_wb_r;     initial dvd_wb_r = 0;     // dvd_r write-back pending
+reg         dvd_wb_div_r; initial dvd_wb_div_r = 0; // ... after a divide
+reg [2:0]   dvd_wb_cnt_r; initial dvd_wb_cnt_r = 0;
+reg         div_done_r;  initial div_done_r = 0;  // divider (Math, below)
+reg [15:0]  div_quo_r;   initial div_quo_r = 0;
 reg [7:0]   VBD_r;  initial VBD_r  = 0;
 reg [23:0]  VDA_r;  initial VDA_r  = 0;
 
@@ -839,6 +845,8 @@ always @(posedge CLK) begin
     MCNT_r <= 0;
     MA_r   <= 0;
     MB_r   <= 0;
+    dvd_r  <= 0;
+    dvd_wb_r <= 0;
     VBD_r  <= 0;
     //VDA_r  <= 0;
 
@@ -940,6 +948,31 @@ always @(posedge CLK) begin
     end
     else begin
       snes_writebuf_iram_r <= 0;
+    end
+
+    // A divide takes MA as a real SA-1 does: after an operation, the next
+    // divide takes the |quotient| as an unsigned value (bit 16 clear) or MR's
+    // low word after a multiply or a sum, unless MA is written first (MMIO
+    // writes below).  Multiplications and sums keep using MA itself, which
+    // games rely on.
+`ifdef SA1_SS_ACTIVE
+    if (dvd_wb_r & ~ss_frozen) begin
+`else
+    if (dvd_wb_r) begin
+`endif
+      if (dvd_wb_div_r) begin
+        if (div_done_r) begin
+          dvd_r <= {1'b0,div_quo_r};
+          dvd_wb_r <= 0;
+        end
+      end
+      else if (~|dvd_wb_cnt_r) begin
+        dvd_r <= {MR_r[15],MR_r[15:0]};
+        dvd_wb_r <= 0;
+      end
+      else begin
+        dvd_wb_cnt_r <= dvd_wb_cnt_r - 1;
+      end
     end
 
     // TODO: can we move the interrupt controller logic outside of the MMIO operations to reduce code size and complexity?
@@ -1082,12 +1115,18 @@ always @(posedge CLK) begin
         ADDR_BRF+15: BRF_r[15][7:0]      <= snes_writebuf_data_r;  // 8'h4F,
 `endif
         ADDR_MCNT  : {MCNT_r[`MCNT_ACM],MCNT_r[`MCNT_MD]} <= {snes_writebuf_data_r[`MCNT_ACM],snes_writebuf_data_r[`MCNT_MD]}; // 8'h50,
-        ADDR_MA    : MA_r[7:0]           <= snes_writebuf_data_r;  // 8'h51, // $2
-        ADDR_MA+1  : MA_r[15:8]          <= snes_writebuf_data_r;  // 8'h51, // $2
+        ADDR_MA    : begin MA_r[7:0]  <= snes_writebuf_data_r; dvd_r[7:0]  <= snes_writebuf_data_r; dvd_wb_r <= 0; end // 8'h51, // $2
+        ADDR_MA+1  : begin MA_r[15:8] <= snes_writebuf_data_r; dvd_r[16:8] <= {snes_writebuf_data_r[7],snes_writebuf_data_r}; dvd_wb_r <= 0; end // 8'h51, // $2
         ADDR_MB    : MB_r[7:0]           <= snes_writebuf_data_r;  // 8'h53, // $2
         ADDR_MB+1  : begin // 8'h53, // $2
-          if (~MCNT_r[`MCNT_ACM] & MCNT_r[`MCNT_MD]) MA_r <= 0;
+          // MB is cleared after every operation.  A divide leaves MB >> 1 in
+          // MA, as a real SA-1 does (its divisor ends up there shifted right
+          // once); the next divide's MA comes from dvd_r (above)
+          if (~MCNT_r[`MCNT_ACM] & MCNT_r[`MCNT_MD]) MA_r <= {1'b0,snes_writebuf_data_r,MB_r[7:1]};
           MB_r <= 0;
+          dvd_wb_r <= 1;
+          dvd_wb_div_r <= ~MCNT_r[`MCNT_ACM] & MCNT_r[`MCNT_MD];
+          dvd_wb_cnt_r <= 3'd7;
         end
         ADDR_VBD   : {VBD_r[`VBD_HL],VBD_r[`VBD_VB]} <= {snes_writebuf_data_r[`VBD_HL],snes_writebuf_data_r[`VBD_VB]}; // 8'h58,
         default: begin end
@@ -1166,6 +1205,9 @@ always @(posedge CLK) begin
         8'h5F: MB_r[7:0]   <= ss_wr_data;
         8'h60: MB_r[15:8]  <= ss_wr_data;
         8'h61: VBD_r   <= ss_wr_data;
+        8'h9D: begin dvd_r[7:0] <= ss_wr_data ^ MA_r[7:0]; dvd_wb_r <= 0; end
+        8'h9E: dvd_r[15:8] <= ss_wr_data ^ MA_r[15:8];
+        8'h9F: dvd_r[16]   <= ss_wr_data[0] ^ MA_r[15];
         default: ;
       endcase
     end
@@ -1179,10 +1221,9 @@ end
 wire [31:0] mult_out;
 wire [15:0] divq_out;
 wire [15:0] divr_out;
-wire        div_by_zero;
 
 reg  [1:0]  math_md_r; initial math_md_r = 0;
-reg  [15:0] math_ma_r; initial math_ma_r = 0;
+reg  [16:0] math_ma_r; initial math_ma_r = 0;
 reg  [15:0] math_mb_r; initial math_mb_r = 0;
 
 reg         math_val_r;  initial math_val_r = 0;
@@ -1192,37 +1233,82 @@ reg         math_init_r; initial math_init_r = 0;
 `ifdef MK2
 sa1_mult mult(
   .clk(CLK),
-  .a(math_ma_r),
+  .a(math_ma_r[15:0]),
   .b(math_mb_r),
   .p(mult_out)
-);
-
-sa1_div div(
-  .clk(CLK),
-  .dividend(math_ma_r),
-  .divisor(math_mb_r),
-  .quotient(divq_out),
-  .fractional(divr_out)
 );
 `endif
 `ifdef MK3
 sa1_mult mult(
   .clock(CLK),
-  .dataa(math_ma_r),
+  .dataa(math_ma_r[15:0]),
   .datab(math_mb_r),
   .result(mult_out)
 );
-
-sa1_div div(
-  .clock(CLK),
-  .numer(math_ma_r),
-  .denom(math_mb_r),
-  .quotient(divq_out),
-  .remain(divr_out)
-);
 `endif
 
-reg  [40:0] math_result;
+// Divider, as a real SA-1 divides: |MA| / MB unsigned in 16 restoring steps,
+// the quotient negated if MA < 0, the remainder never; MB = 0 leaves the
+// quotient $FFFF and the remainder |MA|.  The result is there 18 clocks after
+// the MB write; until then the outputs keep the previous one.  The sign
+// changes multiply by -1/+1 (on Mk.II in otherwise unused MULT18X18 blocks).
+wire        div_neg = math_ma_r[16];
+(* mult_style = "block" *) reg signed [35:0] div_absa_r = 0; // |MA|
+(* mult_style = "block" *) reg signed [35:0] div_q_r = 0;
+reg         div_busy_r = 0;
+reg  [3:0]  div_cnt_r = 0;
+reg  [15:0] div_rem_r = 0;
+reg  [15:0] div_r_r = 0;
+// shifted remainder - MB; bit 17 set: doesn't fit
+wire [16:0] div_rs = {div_rem_r, div_absa_r[div_cnt_r]};
+wire [17:0] div_trial = {1'b0, div_rs} - {2'b00, math_mb_r};
+
+always @(posedge CLK) begin
+  div_absa_r <= $signed({math_ma_r[16], math_ma_r}) * $signed({{17{div_neg}}, 1'b1});
+`ifdef SA1_SS_ACTIVE
+  if (~ss_frozen) begin
+`endif
+  div_done_r <= 0;
+  if (math_val_r) begin
+    div_busy_r <= 1;
+    div_cnt_r <= 4'd15;
+    div_rem_r <= 0;
+  end
+  else if (div_busy_r) begin
+    div_rem_r <= div_trial[17] ? div_rs[15:0] : div_trial[15:0];
+    div_quo_r <= {div_quo_r[14:0], ~div_trial[17]};
+    div_cnt_r <= div_cnt_r - 1;
+    if (~|div_cnt_r) begin
+      div_busy_r <= 0;
+      div_done_r <= 1;
+    end
+  end
+  if (div_done_r) begin
+    div_q_r <= $signed({2'b00, div_quo_r}) * $signed({{17{div_neg}}, 1'b1});
+    div_r_r <= div_rem_r;
+  end
+`ifdef SA1_SS_ACTIVE
+  end
+  if (ss_block_wr) begin
+    case (ss_off[7:0])
+      8'h68: div_q_r[7:0]  <= ss_wr_data;
+      8'h69: div_q_r[15:8] <= ss_wr_data;
+      8'h6A: div_r_r[7:0]  <= ss_wr_data;
+      8'h6B: div_r_r[15:8] <= ss_wr_data;
+      8'hF0: begin
+        div_busy_r <= 0;
+        div_done_r <= 0;
+      end
+      default: ;
+    endcase
+  end
+`endif
+end
+
+assign divq_out = div_q_r[15:0];
+assign divr_out = div_r_r;
+
+reg  [39:0] math_result;
 
 always @(posedge CLK) begin
   if (RST) begin
@@ -1252,12 +1338,13 @@ always @(posedge CLK) begin
         8'h6A: MR_r[23:16]  <= ss_wr_data;
         8'h6B: MR_r[31:24]  <= ss_wr_data;
         8'h6C: MR_r[39:32]  <= ss_wr_data;
-        8'h6D: OF_r         <= ss_wr_data;
+        8'h6D: OF_r         <= {|ss_wr_data, 7'h00};
         8'h78: math_md_r    <= ss_wr_data[1:0];
         8'h79: math_ma_r[7:0]  <= ss_wr_data;
         8'h7A: math_ma_r[15:8] <= ss_wr_data;
         8'h7B: math_mb_r[7:0]  <= ss_wr_data;
         8'h7C: math_mb_r[15:8] <= ss_wr_data;
+        8'hA0: math_ma_r[16]   <= ss_wr_data[0];
         8'hF0: begin
           math_val_r  <= 0;
           math_acm_r  <= 0;
@@ -1274,7 +1361,7 @@ always @(posedge CLK) begin
         if (~math_val_r) begin
           // flop all inputs
           math_md_r <= MCNT_r[1:0];
-          math_ma_r <= MA_r;
+          math_ma_r <= (~MCNT_r[`MCNT_ACM] & MCNT_r[`MCNT_MD]) ? dvd_r : {MA_r[15],MA_r};
           math_mb_r <= {snes_writebuf_data_r,MB_r[7:0]};
 
           math_val_r <= 1;
@@ -1295,22 +1382,26 @@ always @(posedge CLK) begin
       math_init_r <= 0;
     end
 
+    // switching to the sum (MCNT write with ACM set) clears MR and OF
     if      (math_init_r) begin
       MR_r <= 0;
+      OF_r <= 0;
     end
     // if we switch to ACM we need to avoid other math immediately
     else if (MCNT_r[`MCNT_ACM]) begin
       if (math_acm_r) begin
-        math_result[40:0] = {1'b0,MR_r} + {9'h00,mult_out};
-        MR_r <= math_result[39:0];
-        // set overflow
-        OF_r <= math_result[40];
+        // the product is signed; OF (bit 7) is signed overflow of the 40-bit
+        // sum and stays set until the next ACM write (a real SA-1 doesn't set
+        // it when a negative sum turns positive)
+        math_result = MR_r + {{8{mult_out[31]}},mult_out};
+        MR_r <= math_result;
+        if (~(MR_r[39] ^ mult_out[31]) & (MR_r[39] ^ math_result[39])) OF_r <= 8'h80;
       end
     end
     // otherwise continue performing operation based on flopped MCNT
     else if (math_md_r[`MCNT_MD]) begin
       MR_r[39:32] <= 0;
-      MR_r[31:0] <= |math_mb_r ? {divr_out,divq_out} : 0;
+      MR_r[31:0] <= {divr_out,divq_out};
     end
     else begin
       MR_r[39:32] <= 0;
@@ -2277,7 +2368,10 @@ always @(posedge CLK) begin
           dma_cc1_addr_char_base_r <= (dma_cc1_char_num_r == dma_cc1_size_mask_r) ? (dma_cc1_addr_row_base_r + {dma_cc1_bpl_r,3'b000}) : (dma_cc1_addr_char_base_r + dma_cc1_bpp_r);
           dma_cc1_addr_row_base_r  <= |dma_cc1_char_num_r ? dma_cc1_addr_row_base_r : dma_cc1_addr_char_base_r;
 
-          dma_cc1_addr_rd_r        <= dma_cc1_addr_char_base_r;
+          // with one character per row the base addresses lag behind (they would convert every character twice), but the
+          // last conversion ended 8 lines down, at the start of the next character
+          // => don't reload on width 1, just leave it running ("advance to the next byte" below)
+          if (|dma_cc1_size_mask_r) dma_cc1_addr_rd_r <= dma_cc1_addr_char_base_r;
           // toggle double buffer
           dma_cc1_addr_wr_r[6:4] <= dma_cc1_addr_wr_r[6:4] ^ dma_cc1_bpp_r[3:1];
 
@@ -2504,6 +2598,16 @@ reg [31:0] vbd_data_r;
 
 reg        vbd_active_r; initial vbd_active_r = 0;
 
+`ifdef MK2
+// shift in two otherwise unused multipliers: x * 2^(16-n) = x << (16-n)
+wire [16:0] vbd_mul = 17'h10000 >> vbd_vbit_r;
+(* mult_style = "block" *) wire [32:0] vbd_mul_lo = vbd_data_r[15:0] * vbd_mul;
+(* mult_style = "block" *) wire [32:0] vbd_mul_hi = vbd_data_r[31:16] * vbd_mul;
+wire [15:0] vbd_shifted = vbd_mul_lo[31:16] | vbd_mul_hi[15:0];
+`else
+wire [15:0] vbd_shifted = vbd_data_r[31:0] >> vbd_vbit_r;
+`endif
+
 `ifdef VBD_ENABLE
 always @(posedge CLK) begin
   if (RST) begin
@@ -2593,7 +2697,7 @@ always @(posedge CLK) begin
         end
       end
       ST_VBD_SHIFT: begin
-        VDP_r[15:0] <= vbd_data_r[31:0] >> vbd_vbit_r;
+        VDP_r[15:0] <= vbd_shifted;
 
         vbd_active_r <= 0;
 
@@ -2609,7 +2713,6 @@ end
 //-------------------------------------------------------------------
 
 reg [15:0] REG[7:0];
-reg [15:0] REGS[7:0];
 
 always @(*) begin
   REG[`REG_Z] = 16'h0000;
@@ -2620,17 +2723,6 @@ always @(*) begin
   REG[`REG_D] = D_r;
   REG[`REG_B] = {8'h00,DBR_r};
   REG[`REG_P] = {8'h00,P_r};
-end
-
-always @(*) begin
-  REGS[`REG_Z] = 16'h0000;
-  REGS[`REG_A] = A_r;
-  REGS[`REG_X] = X_r;
-  REGS[`REG_Y] = Y_r;
-  REGS[`REG_S] = {8'h00,PBR_r};
-  REGS[`REG_D] = D_r;
-  REGS[`REG_B] = {8'h00,DBR_r};
-  REGS[`REG_P] = {8'h00,P_r};
 end
 
 // need to take from the input so we get a clock
@@ -2858,6 +2950,15 @@ wire       exe_dec_imm16 = (|({~P_r[`P_X],~P_r[`P_M]}&dec_data[`DEC_PRC]) & dec_
 // temporary
 reg [16:0] exe_result;
 reg [16:0] add_result;
+reg [15:0] add_base;
+reg [15:0] add_offs;
+reg [16:0] cmp_result;
+reg [15:0] mov_x;
+reg [15:0] mov_y;
+reg [15:0] smp_result;
+wire [15:0] exe_reg_src = REG[exe_dec_src];
+// stack address for JSR/JSL and COP/BRK
+wire [15:0] exe_s_push = S_r - ((exe_dec_grp == `GRP_JMP) ? {exe_dec_add_long,~exe_dec_add_long} : {1'b1,~E_r});
 
 always @(posedge CLK) begin
 
@@ -2950,7 +3051,7 @@ always @(posedge CLK) begin
         8'h0F: E_r        <= ss_wr_data[0];
         8'hF0: begin
           EXE_STATE        <= ST_EXE_IDLE;
-          exe_active_r     <= 1'b0;
+          exe_active_r     <= ~ss_wr_data[1];
           exe_fetch_addr_r <= {PBR_r, PC_r};
         end
         default: ;
@@ -2961,9 +3062,11 @@ always @(posedge CLK) begin
   else begin
     case (EXE_STATE)
       ST_EXE_IDLE: begin
+        // STP (exe_active_r clear) stops the SA-1 until the SNES resets it
         if (CCNT_r[`CCNT_SA1_RESB]) begin
           {PBR_r,PC_r} <= {8'h00,CRV_r};
           exe_fetch_addr_r <= {8'h00,CRV_r};
+          exe_active_r <= 1;
         end
 
         // Savestate/overlay halt: ss_halt_req_eff parks the CPU here at an IDLE
@@ -2971,7 +3074,7 @@ always @(posedge CLK) begin
         // keeps a RESTORED WAI parked in IDLE until the interrupt block clears
         // WAI_r on a pending interrupt; in normal operation IDLE never coexists
         // with WAI_r=1 so it is a no-op.
-        if (~(CCNT_r[`CCNT_SA1_RESB] | CCNT_r[`CCNT_SA1_RDYB] | snapshot_pause | ss_halt_req_eff | ss_idle_wai_park) & sa1_clock_en) begin
+        if (exe_active_r & ~(CCNT_r[`CCNT_SA1_RESB] | CCNT_r[`CCNT_SA1_RDYB] | snapshot_pause | ss_halt_req_eff | ss_idle_wai_park) & sa1_clock_en) begin
           exe_fetch_size_r <= 0;
           exe_mmc_byte_total_r <= 1;
           exe_data_word_r <= 0;
@@ -2979,8 +3082,6 @@ always @(posedge CLK) begin
           exe_mmc_dpe_r <= 0;
 
           exe_opsize_r <= 0;
-
-          exe_active_r <= 1;
 
           EXE_STATE <= ST_EXE_FETCH;
         end
@@ -3163,7 +3264,7 @@ always @(posedge CLK) begin
         exe_mmc_dpe_r        <= 0;
 
         exe_dst_r <= REG[exe_dec_dst];
-        exe_src_r <= REG[exe_dec_src];
+        exe_src_r <= exe_reg_src;
 
         add_result = {1'b0,exe_operand_r[15:0]} + {1'b0,exe_mod_r};
 
@@ -3174,17 +3275,20 @@ always @(posedge CLK) begin
           `BNK_O24: exe_addr_r[23:16] <= exe_operand_r[23:16] + (exe_dec_add_mod == `MOD_X16 ? add_result[16] : 0); // need to carry address into upper bits for AbsoluteLongIndexedX
         endcase
 
+        // all bases share one adder: base + offset + exe_mod_r (6 and 7 leave the address alone)
         case (exe_dec_add_base)
-          `ADD_O16: exe_addr_r[15:0] <= add_result[15:0]; //exe_operand_r[15:0]                                            + exe_mod_r;
-          `ADD_DPR: exe_addr_r[15:0] <= D_r + {8'h00,exe_operand_r[7:0]}                               + exe_mod_r;
-          `ADD_PCR: exe_addr_r[15:0] <= exe_nextpc_addr_r + {(exe_dec_add_long ? exe_operand_r[15:8] : {8{exe_operand_r[7]}}),exe_operand_r[7:0]} + exe_mod_r;
-          `ADD_SPL: exe_addr_r[15:0] <= S_r + 1                                                        + exe_mod_r;
-          `ADD_SMI: exe_addr_r[15:0] <= S_r - exe_data_word_r                                          + exe_mod_r;
-          `ADD_SPR: exe_addr_r[15:0] <= S_r + {8'h00,exe_operand_r[7:0]}                               + exe_mod_r;
+          `ADD_O16: begin add_base = exe_operand_r[15:0]; add_offs = 16'h0000;                                                                         end
+          `ADD_DPR: begin add_base = D_r;                 add_offs = {8'h00,exe_operand_r[7:0]};                                                         end
+          `ADD_PCR: begin add_base = exe_nextpc_addr_r;   add_offs = {(exe_dec_add_long ? exe_operand_r[15:8] : {8{exe_operand_r[7]}}),exe_operand_r[7:0]}; end
+          `ADD_SPL: begin add_base = S_r;                 add_offs = 16'h0001;                                                                         end
+          `ADD_SMI: begin add_base = S_r;                 add_offs = {16{exe_data_word_r}};                                                            end // -exe_data_word_r
+          default:  begin add_base = S_r;                 add_offs = {8'h00,exe_operand_r[7:0]};                                                         end // ADD_SPR
         endcase
+        if (~&exe_dec_add_base[2:1]) exe_addr_r[15:0] <= add_base + add_offs + exe_mod_r;
 
         // initialize the operand data as the immediate field.
-        exe_data_r[15:0] <= exe_dec_add_imm ? exe_operand_r[15:0] : REGS[exe_dec_src];
+        // (or the source register, with PBR in place of S)
+        exe_data_r[15:0] <= exe_dec_add_imm ? exe_operand_r[15:0] : (exe_dec_src == `REG_S) ? {8'h00,PBR_r} : exe_reg_src;
 
         exe_add_post_r <= (exe_dec_add_mod == `MOD_YPT ? Y_r[15:0] : 0);
         exe_dst_p_r <= exe_dec_dst == `REG_P;
@@ -3197,9 +3301,10 @@ always @(posedge CLK) begin
         if (mmc_exe_end) begin
           exe_mmc_rd_r <= 0;
           // [3:2] catches the two JMP/JSR indirects which use PBR.  All other indirects are long (full 24b address) or use DBR.
+          // Only Y is added here and it carries into the bank, so the PBR case never sees a carry.
           add_result = {1'b0,exe_mmc_rddata[15:0]} + {1'b0,exe_add_post_r};
 
-          exe_addr_r[23:16] <= exe_dec_add_long ? (exe_mmc_rddata[23:16] + add_result[16]) : (&exe_opcode_r[3:2]) ? PBR_r : DBR_r;
+          exe_addr_r[23:16] <= (exe_dec_add_long ? exe_mmc_rddata[23:16] : (&exe_opcode_r[3:2]) ? PBR_r : DBR_r) + add_result[16];
           exe_addr_r[15:0]  <= add_result[15:0];
 
           EXE_STATE <= ST_EXE_EXECUTE;
@@ -3233,7 +3338,7 @@ always @(posedge CLK) begin
               0: exe_result[15:0] = exe_src_r | exe_data_r; // ORA
               1: exe_result[15:0] = exe_src_r & exe_data_r; // AND
               2: exe_result[15:0] = exe_src_r ^ exe_data_r; // EOR
-              3: begin
+              3, 7: begin
 `ifdef BCD_ENABLE
                 if (P_r[`P_D]) begin
                   if (~exe_load_r) begin
@@ -3251,32 +3356,12 @@ always @(posedge CLK) begin
                 end
                 else
 `endif
-                  exe_result[16:0] = exe_data_word_r ? {1'b0,exe_src_r[15:0]} + {1'b0,exe_data_r[15:0]} + P_r[`P_C] : {9'h000,exe_src_r[7:0]} + {9'h000,exe_data_r[7:0]} + P_r[`P_C]; // ADC
+                  // ADC, SBC (inverted data); in byte mode the upper bytes are 0, so bit 8 is the carry
+                  exe_result[16:0] = {1'b0,exe_src_r[15:0] & {{8{exe_data_word_r}},8'hFF}} + {1'b0,(exe_data_r[15:0] ^ {16{exe_opcode_r[7]}}) & {{8{exe_data_word_r}},8'hFF}} + P_r[`P_C];
               end
               //4: // STA
               5: exe_result[15:0] = exe_data_r; // LDA
               //6: // CMP
-              //7: exe_result[16:0] = exe_data_word_r ? {1'b0,exe_src_r[15:0]} + ~{1'b0,exe_data_r[15:0]} + P_r[`P_C] : {9'h000,exe_src_r[7:0]} + ~{9'h000,exe_data_r[7:0]} + P_r[`P_C];// SBC
-              7: begin
-`ifdef BCD_ENABLE
-                if (P_r[`P_D]) begin
-                  if (~exe_load_r) begin
-                    exe_bcd_val_r <= |bcd_cnt_r & ~bcd_done_r;
-
-                    if (~bcd_done_r) begin
-                      // wait on bcd state machine if not done
-                      exe_mmc_wr_r <= 0;
-                      EXE_STATE <= ST_EXE_EXECUTE;
-                    end
-                  end
-
-                  // NOTE: this won't set the overflow flag properly
-                  exe_result[16:0] = exe_data_word_r ? {bcd_c_r[3],bcd_o_r[15:0]} : {8'h00,bcd_c_r[1],bcd_o_r[7:0]};
-                end
-                else
-`endif
-                  exe_result[16:0] = exe_data_word_r ? {1'b0,exe_src_r[15:0]} + {1'b0,~exe_data_r[15:0]} + P_r[`P_C] : {9'h000,exe_src_r[7:0]} + {9'h000,~exe_data_r[7:0]} + P_r[`P_C];// SBC
-              end
               //default: exe_result[15:0] = 0;
             endcase
 
@@ -3299,8 +3384,7 @@ always @(posedge CLK) begin
               3: exe_result[16:0] = exe_data_word_r ? {exe_data_r[0],P_r[`P_C],exe_data_r[15:1]}    : {8'h00,exe_data_r[0],P_r[`P_C],exe_data_r[7:1]}; // ROR
               //4: // STX,STY
               //5: // -
-              6: exe_result[15:0] = exe_data_word_r ? (exe_data_r[15:0]-1) : (exe_data_r[7:0]-1); // DEC
-              7: exe_result[15:0] = exe_data_word_r ? (exe_data_r[15:0]+1) : (exe_data_r[7:0]+1); // INC
+              6, 7: exe_result[15:0] = (exe_data_r[15:0] & {{8{exe_data_word_r}},8'hFF}) + (exe_opcode_r[5] ? 16'h0001 : 16'hFFFF); // DEC, INC
               default: exe_result[15:0] = 0;
             endcase
 
@@ -3325,7 +3409,7 @@ always @(posedge CLK) begin
               // stack
               if (exe_store_r) begin
                 // JSR,JSL
-                exe_mmc_addr_r <= {8'h00,(S_r - {exe_dec_add_long,~exe_dec_add_long})};
+                exe_mmc_addr_r <= {8'h00,exe_s_push};
                 exe_mmc_data_r[23:16] <= PBR_r;
                 exe_mmc_data_r[15:0] <= exe_nextpc_r - 1;
                 exe_mmc_byte_total_r <= {exe_dec_add_long,~exe_dec_add_long};
@@ -3385,9 +3469,10 @@ always @(posedge CLK) begin
               exe_p_r[`P_Z] <= exe_data_word_r ? ~|exe_result[15:0] : ~|exe_result[7:0];
             end
             else begin
-              // CMP, CPX, CPY
-              if (exe_data_word_r) exe_result[16:0] = {1'b0,exe_dst_r[15:0]} - {1'b0,exe_data_r[15:0]};
-              else                 exe_result[8:0]  = {1'b0,exe_dst_r[7:0]}  - {1'b0,exe_data_r[7:0]};
+              // CMP, CPX, CPY; in byte mode the upper bytes are 0, so bit 8 is the borrow
+              cmp_result = {1'b0,exe_dst_r[15:0] & {{8{exe_data_word_r}},8'hFF}} - {1'b0,exe_data_r[15:0] & {{8{exe_data_word_r}},8'hFF}};
+              if (exe_data_word_r) exe_result[16:0] = cmp_result;
+              else                 exe_result[8:0]  = cmp_result[8:0];
 
               exe_p_r[`P_N] <= exe_data_word_r ? exe_result[15]     : exe_result[7];
               exe_p_r[`P_Z] <= exe_data_word_r ? ~|exe_result[15:0] : ~|exe_result[7:0];
@@ -3431,13 +3516,15 @@ always @(posedge CLK) begin
             end
 
             // TODO: change this to use exe_data_word_r
+            mov_x = exe_src_r[15:0] + (exe_opcode_r[4] ? 16'h0001 : 16'hFFFF);
+            mov_y = exe_dst_r[15:0] + (exe_opcode_r[4] ? 16'h0001 : 16'hFFFF);
             if (P_r[`P_X]) begin
-              exe_x_r[7:0] <= exe_src_r[7:0] + (exe_opcode_r[4] ? 1 : -1);
-              exe_y_r[7:0] <= exe_dst_r[7:0] + (exe_opcode_r[4] ? 1 : -1);
+              exe_x_r[7:0] <= mov_x[7:0];
+              exe_y_r[7:0] <= mov_y[7:0];
             end
             else begin
-              exe_x_r[15:0] <= exe_src_r[15:0] + (exe_opcode_r[4] ? 1 : -1);
-              exe_y_r[15:0] <= exe_dst_r[15:0] + (exe_opcode_r[4] ? 1 : -1);
+              exe_x_r[15:0] <= mov_x;
+              exe_y_r[15:0] <= mov_y;
             end
             exe_a_r             <= A_r - 1;
             exe_control_r       <= |A_r;
@@ -3472,8 +3559,9 @@ always @(posedge CLK) begin
             end
           end
           `GRP_SMP: begin
+            smp_result = exe_src_r[15:0] + (((exe_opcode_r[4] & ~exe_opcode_r[5]) | (~exe_opcode_r[4] & (exe_opcode_r[6] ^ exe_opcode_r[1]))) ? 16'h0001 : 16'hFFFF);
             if (~exe_data_word_r) begin
-              exe_result[7:0] = ((exe_opcode_r[4] & ~exe_opcode_r[5]) | (~exe_opcode_r[4] & (exe_opcode_r[6] ^ exe_opcode_r[1]))) ? exe_src_r[7:0] + 1 : exe_src_r[7:0] - 1;
+              exe_result[7:0] = smp_result[7:0];
 
               // register output
               if      (exe_opcode_r[4])                   exe_a_r[7:0]  <= exe_result[7:0];
@@ -3485,7 +3573,7 @@ always @(posedge CLK) begin
               exe_p_r[`P_Z] <= ~|exe_result[7:0];
             end
             else begin
-              exe_result[15:0] = ((exe_opcode_r[4] & ~exe_opcode_r[5]) | (~exe_opcode_r[4] & (exe_opcode_r[6] ^ exe_opcode_r[1]))) ? exe_src_r[15:0] + 1 :  (exe_src_r[15:0] - 1);
+              exe_result[15:0] = smp_result;
 
               // register output
               if      (exe_opcode_r[4])                   exe_a_r[15:0] <= exe_result[15:0];
@@ -3530,7 +3618,7 @@ always @(posedge CLK) begin
                 exe_p_r[`P_I] <= 1;
                 exe_p_r[`P_D] <= 0;
 
-                exe_mmc_addr_r <= {8'h00,S_r - {1'b1,~E_r}};
+                exe_mmc_addr_r <= {8'h00,exe_s_push};
                 exe_mmc_data_r <= {PBR_r,(int_pending_r ? PC_r[15:0] : exe_nextpc_r[15:0]),P_r};
                 exe_mmc_byte_total_r <= {1'b1,~E_r};
               end
@@ -3702,6 +3790,7 @@ wire        ss_boundary = (EXE_STATE[clog2(ST_EXE_IDLE)] | ss_at_wai)
                         & (MMC_RAM_STATE == ST_MMC_RAM_IDLE)
                         & VBD_STATE[clog2(ST_VBD_IDLE)]
                         & ~math_val_r & ~math_acm_r & ~math_init_r
+                        & ~div_busy_r & ~div_done_r & ~dvd_wb_r
                         // pending 1-cycle event pulses: freezing on the exact cycle
                         // one is latched would discard it (the frozen branches force
                         // them to 0), losing an op on a plain SAVE.  All of these are
@@ -3861,7 +3950,10 @@ always @(*) begin
       8'h9A: ss_cap = {3'h0, dma_cc1_size_mask_r};
       8'h9B: ss_cap = {2'h0, dma_cc1_mask_r};
       8'h9C: ss_cap = {1'h0, dma_cc1_imask_r};
-      8'hF0: ss_cap = {7'h0, WAI_r};
+      8'h9D: ss_cap = dvd_r[7:0] ^ MA_r[7:0];  8'h9E: ss_cap = dvd_r[15:8] ^ MA_r[15:8];
+      8'h9F: ss_cap = {7'h0, dvd_r[16] ^ MA_r[15]};
+      8'hA0: ss_cap = {7'h0, math_ma_r[16]};
+      8'hF0: ss_cap = {6'h0, ~exe_active_r, WAI_r};
       // INVARIANT: $FF must stay READ-ONLY and serve $5A unconditionally (not
       // gated on ss_frozen).  Two SNES-side consumers depend on it now: the
       // write-discriminating window probe (ss_sa1_probe_halt, savestate.a65 --

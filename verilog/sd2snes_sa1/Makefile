@@ -3,7 +3,7 @@ CORE = sa1
 VSRC = address.v cheat.v clk_test.v ctx.v dac.v dcm.v dma.v regshadow.v sa1.v main.v mcu_cmd.v msu.v sd_dma.v spi.v
 VHSRC =
 
-COMMON_IP = dec_table sa1_div sa1_iram sa1_mult snescmd_buf
+COMMON_IP = dec_table sa1_iram sa1_mult snescmd_buf
 
 XIL_IP =
 XIL_IPCORE_DIR = ip/mk2
