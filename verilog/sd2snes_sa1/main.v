@@ -1836,7 +1836,7 @@ assign SNES_DATABUS_OE = msu_enable & ~(SNES_READ_narrow & SNES_WRITE) ? 1'b0 :
 // snoop term inline, so the mk3 preprocessed output stays BYTE-identical to the
 // pre-fix source -- the mk3 netlist is provably untouched by this change.)
 `ifdef MK2
-assign SNES_DATABUS_DIR = ((~SNES_READ & ((~rs_snoop_pawr_oe) | ROM_HIT | sa1_data_enable
+assign SNES_DATABUS_DIR = ((~SNES_READ & ((~rs_snoop_pawr_oe) | ROM_HIT | sa1_data_enable | msu_enable
 `else
 assign SNES_DATABUS_DIR = ((~SNES_READ & ((~SNES_SNOOPPAWR_DATA_OE & ~SNES_SNOOPPARD_DATA_OE) | ROM_HIT | sa1_data_enable
 `endif
