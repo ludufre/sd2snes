@@ -314,10 +314,9 @@ uint32_t CDC_block_send( uint8_t *buffer, uint32_t send_size )
      completion that would free it can never come while we are in it, so the caller gives
      up instead of retrying forever */
   uint32_t busy = __get_IPSR() ? (uint32_t)-2 : (uint32_t)-1;
+  USB_DisableIRQ();
   if ( !cdc_bulkIN_occupied ) {                 // The bulk IN endpoint is not busy
     CDC_block_init(buffer, send_size);
-
-    USB_DisableIRQ();
 
     // *interrupt
     /* bounded: the USB interrupt is off here, so a host that left with the IN
@@ -340,6 +339,7 @@ uint32_t CDC_block_send( uint8_t *buffer, uint32_t send_size )
     USB_EnableIRQ();
     return 1;
   }
+  USB_EnableIRQ();
   return busy;
 }
 
