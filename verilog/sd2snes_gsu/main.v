@@ -60,6 +60,11 @@
  `define GSU3_NOSHADOW
 `endif
 
+`ifdef MK2
+ `define R2100_DRIVE r2100_forcewrite
+`else
+ `define R2100_DRIVE r2100_drive
+`endif
 module main(
 `ifdef MK2
   /* Bus 1: PSRAM, 128Mbit, 16bit, 70ns */
@@ -237,7 +242,13 @@ wire SNES_PULSE_end = (SNES_PULSEr[6:1] == 6'b000011);
 wire SNES_PARD_start = (SNES_PARDr[6:1] == 6'b111110);
 wire SNES_PARD_end = (SNES_PARDr[6:1] == 6'b000001);
 // Sample PAWR data earlier on CPU accesses, later on DMA accesses...
+`ifdef MK2
 wire SNES_PAWR_start = (SNES_PAWRr[6:1] == (({SNES_ADDR[22], SNES_ADDR[15:0]} == 17'h02100) ? 6'b111000 : 6'b100000));
+`else
+// In a DMA from WRAM, the data can settle as late as about 75 ns after /PAWR falls
+wire SNES_PAWR_start = ({SNES_ADDR[22], SNES_ADDR[15:0]} == 17'h02100) ? (SNES_PAWRr[6:1] == 6'b111000)
+                                                                       : (SNES_PAWRr[7:1] == 7'b1000000);
+`endif
 wire SNES_PAWR_end = (SNES_PAWRr[6:1] == 6'b000001);
 wire SNES_RD_start = (SNES_READr[6:1] == 6'b111110);
 wire SNES_RD_end = (SNES_READr[6:1] == 6'b000001);
@@ -875,17 +886,16 @@ wire snescmd_wea = SNES_WR_end & ((snescmd_unlock | feat_cmd_unlock | map_cmd_wr
 
 parameter ST_R213F_ARMED     = 4'b0001;
 parameter ST_R213F_WAITBUS   = 4'b0010;
-parameter ST_R213F_OVERRIDE  = 4'b0100;
 parameter ST_R213F_HOLD      = 4'b1000;
 
 reg [7:0] r213fr;
 reg r213f_forceread;
 reg [2:0] r213f_delay;
-reg [1:0] r213f_state;
+reg [3:0] r213f_state;
 initial r213fr = 8'h55;
-initial r213f_forceread = 0;
-initial r213f_state = 2'b01;
-initial r213f_delay = 3'b000;
+initial r213f_forceread = 1;
+initial r213f_state = ST_R213F_ARMED;
+initial r213f_delay = 3'b001;
 
 reg [7:0] r2100r = 0;
 reg r2100_forcewrite = 0;
@@ -1031,6 +1041,10 @@ wire r4016_enable = {SNES_ADDR[22], SNES_ADDR[15:0]} == 17'h04016;
 always @(posedge CLK2) begin
   r2100_forcewrite <= r2100_forcewrite_pre;
 end
+`ifndef MK2
+// a DMA write is forced from the sample on, a CPU write a clock later
+wire r2100_drive = r2100_forcewrite | (r2100_forcewrite_pre & ({SNES_ADDR[22], SNES_ADDR[15:0]} != 17'h02100));
+`endif
 
 always @(posedge CLK2) begin
   if(SNES_WR_end & snoop_4200_enable) begin
@@ -1072,7 +1086,8 @@ always @(posedge CLK2) begin
   if (rs_pawr_end)               rs_pawr_cnt <= 0;
   else if (rs_pawr_start_early)  rs_pawr_cnt <= 1;
   else if (|rs_pawr_cnt)         rs_pawr_cnt <= rs_pawr_cnt + 1'b1;
-  rs_pawr_end   <= (rs_pawr_cnt == 4'd4);
+  // In a DMA from WRAM, data lines falling together reach the FPGA about 75 ns after /PAWR falls
+  rs_pawr_end   <= (rs_pawr_cnt == 4'd4 & SNES_READ) | (rs_pawr_cnt == 4'd6);
   rs_pawr_end_r <= rs_pawr_end;      // ctx.v registers the strobe once more...
   rs_data_r     <= SNES_DATAr[0];    // ...and the data tap with it (2-cyc align)
 end
@@ -1101,10 +1116,10 @@ regshadow snes_regshadow(
 );
 `endif
 
-assign SNES_DATA = (r213f_enable & ~SNES_PARD & ~r213f_forceread) ? r213fr
-                   :(r2100_enable & ~SNES_PAWR & r2100_forcewrite) ? r2100r
-                   :((~SNES_READ ^ (r213f_forceread & r213f_enable & ~SNES_PARD))
-                                & ~(r2100_enable & ~SNES_PAWR & ~r2100_forcewrite & ~IS_ROM & ~IS_WRITABLE))
+assign SNES_DATA = (r213f_enable & ~SNES_PARD) ? (r213f_forceread ? 8'bZ : r213fr)
+                   :(r2100_enable & ~SNES_PAWR & `R2100_DRIVE) ? r2100r
+                   :(~SNES_READ
+                                & ~(r2100_enable & ~SNES_PAWR & ~`R2100_DRIVE & ~IS_ROM & ~IS_WRITABLE))
                                 ? ( msu_enable ? MSU_SNES_DATA_OUT
                                   : gsu_data_enable ? GSU_SNES_DATA_OUT  // GSU MMIO read
                                   : (cheat_hit & ~feat_cmd_unlock) ? cheat_data_out
@@ -1401,7 +1416,17 @@ always @(posedge CLK2) begin
     ST_R213F_ARMED: begin
       r213f_state <= ST_R213F_ARMED;
       if(SNES_PARD_start & r213f_enable) begin
+`ifdef MK2
+        // sample and drive 2 CLK2 edges from now, 47-58 ns after /PARD falls
+        // at 85.7 MHz; the S-CPU takes the data about 60 ns after /PARD falls,
+        // and the Mk.II level shifter opens too slowly for one edge earlier
         r213f_delay <= 3'b001;
+`else
+        // sample and drive 1 CLK2 edge from now, 36-47 ns after /PARD falls
+        // at 85.7 MHz; the S-CPU takes the data about 60 ns after /PARD falls,
+        // and one edge earlier the data has not passed the level shifter yet
+        r213f_delay <= 3'b000;
+`endif
         r213f_state <= ST_R213F_WAITBUS;
       end
     end
@@ -1409,13 +1434,10 @@ always @(posedge CLK2) begin
       r213f_state <= ST_R213F_WAITBUS;
       r213f_delay <= r213f_delay - 1;
       if(r213f_delay == 3'b000) begin
-        r213f_state <= ST_R213F_OVERRIDE;
+        r213f_state <= ST_R213F_HOLD;
+        r213f_forceread <= 1'b0;
         r213fr <= {SNES_DATA[7:5], mcu_region, SNES_DATA[3:0]};
       end
-    end
-    ST_R213F_OVERRIDE: begin
-      r213f_state <= ST_R213F_HOLD;
-      r213f_forceread <= 1'b0;
     end
   endcase
 end
@@ -1764,8 +1786,8 @@ assign SNES_DATABUS_OE = msu_enable ? 1'b0 :
 // drive the data bus on a READ while PAWR is low, the very cycle the PPU write snoop turns it inward.
 assign SNES_DATABUS_DIR = ((~SNES_READ & (~rs_snoop_pawr_oe | ROM_HIT | gsu_data_enable | msu_enable)) | (~SNES_PARD & (r213f_enable)))
                            ? (1'b1 ^ (r213f_forceread & r213f_enable & ~SNES_PARD)
-                                   ^ (r2100_enable & ~SNES_PAWR & ~r2100_forcewrite & ~IS_ROM & ~IS_WRITABLE))
-                           : ((~SNES_PAWR & r2100_enable) ? r2100_forcewrite
+                                   ^ (r2100_enable & ~SNES_PAWR & ~`R2100_DRIVE & ~IS_ROM & ~IS_WRITABLE))
+                           : ((~SNES_PAWR & r2100_enable) ? `R2100_DRIVE
                            : 1'b0);
 
 `ifndef GSU3

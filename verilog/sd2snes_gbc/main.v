@@ -694,17 +694,16 @@ wire [7:0] snescmd_dout;
 
 parameter ST_R213F_ARMED     = 4'b0001;
 parameter ST_R213F_WAITBUS   = 4'b0010;
-parameter ST_R213F_OVERRIDE  = 4'b0100;
 parameter ST_R213F_HOLD      = 4'b1000;
 
 reg [7:0] r213fr;
 reg r213f_forceread;
 reg [2:0] r213f_delay;
-reg [1:0] r213f_state;
+reg [3:0] r213f_state;
 initial r213fr = 8'h55;
-initial r213f_forceread = 0;
-initial r213f_state = 2'b01;
-initial r213f_delay = 3'b000;
+initial r213f_forceread = 1;
+initial r213f_state = ST_R213F_ARMED;
+initial r213f_delay = 3'b001;
 
 // The $2100 brightness patcher/limiter that used to live here is gone.  It
 // rewrote the SNES's own screen register on the fly for 1CHIP fades; under
@@ -740,8 +739,8 @@ always @(posedge CLK2) irq_match <= {SNES_ADDR[23:1],1'b0} == 24'h00FFEE;
 
 // The bridge views win over RAM_DATA: banks $E0-$E3 alias the player image in
 // the 512KB SRAM, and the view is what the SNES is asking for there.
-assign SNES_DATA = (r213f_enable & ~SNES_PARD & ~r213f_forceread) ? r213fr
-                   :(~SNES_READ ^ (r213f_forceread & r213f_enable & ~SNES_PARD))
+assign SNES_DATA = (r213f_enable & ~SNES_PARD) ? (r213f_forceread ? 8'bZ : r213fr)
+                   :~SNES_READ
                                 ? ( msu_enable ? MSU_SNES_DATA_OUT
                                   : gbc_view_enable ? SGB_SNES_DATA_OUT  // GBC view read
                                   : (cheat_hit & ~feat_cmd_unlock) ? cheat_data_out
@@ -939,7 +938,10 @@ always @(posedge CLK2) begin
     ST_R213F_ARMED: begin
       r213f_state <= ST_R213F_ARMED;
       if(SNES_PARD_start & r213f_enable) begin
-        r213f_delay <= 3'b001;
+        // sample and drive 1 CLK2 edge from now, 37-48 ns after /PARD falls
+        // at 84 MHz; the S-CPU takes the data about 60 ns after /PARD falls,
+        // and one edge earlier the data has not passed the level shifter yet
+        r213f_delay <= 3'b000;
         r213f_state <= ST_R213F_WAITBUS;
       end
     end
@@ -947,13 +949,10 @@ always @(posedge CLK2) begin
       r213f_state <= ST_R213F_WAITBUS;
       r213f_delay <= r213f_delay - 1;
       if(r213f_delay == 3'b000) begin
-        r213f_state <= ST_R213F_OVERRIDE;
+        r213f_state <= ST_R213F_HOLD;
+        r213f_forceread <= 1'b0;
         r213fr <= {SNES_DATA[7:5], mcu_region, SNES_DATA[3:0]};
       end
-    end
-    ST_R213F_OVERRIDE: begin
-      r213f_state <= ST_R213F_HOLD;
-      r213f_forceread <= 1'b0;
     end
   endcase
 end

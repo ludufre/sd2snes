@@ -509,7 +509,7 @@ set_global_assignment -name VERILOG_MACRO "MK3=<None>"
 # variant of the base core: the base source with BOOTLEG defined, plus bootleg.v (see Makefile)
 set_global_assignment -name VERILOG_MACRO "BOOTLEG=<None>"
 set_global_assignment -name SEARCH_PATH ../sd2snes_base
-set_location_assignment PIN_M6 -to trigtrog
+set_location_assignment PIN_M6 -to PM6_out
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to trigtrog
 set_global_assignment -name VERILOG_FILE ../sd2snes_base/srtc.v
 set_global_assignment -name VERILOG_FILE ../sd2snes_base/spi.v

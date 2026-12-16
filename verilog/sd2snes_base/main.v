@@ -92,6 +92,32 @@
   `define BOOTLEG_CHIP
  `endif
 `endif
+`ifdef NESMK2
+ `define LEGACY_BUS_TIMING
+`elsif ATARI
+ `define LEGACY_BUS_TIMING
+`endif
+`ifdef LEGACY_BUS_TIMING
+ `define LEGACY_DMA_TIMING
+`elsif BSX_MK2
+ `define LEGACY_DMA_TIMING
+`elsif MK2
+ `ifndef BOOTLEG
+  `ifndef BASE_EXT
+   `ifndef BSX_MK2
+    `define LEGACY_DMA_TIMING
+   `endif
+  `endif
+ `endif
+`endif
+`ifdef MK2
+ `define LEGACY_2100_TIMING
+`endif
+`ifdef LEGACY_2100_TIMING
+ `define R2100_DRIVE r2100_forcewrite
+`else
+ `define R2100_DRIVE r2100_drive
+`endif
 module main(
 `ifdef MK2
   /* Bus 1: PSRAM, 128Mbit, 16bit, 70ns */
@@ -280,7 +306,11 @@ wire [7:0] reg_invmask;
 wire       reg_we;
 wire [7:0] reg_read;
 reg [7:0] SNES_PARDr = 8'b11111111;
+`ifdef LEGACY_2100_TIMING
 reg [7:0] SNES_PAWRr = 8'b11111111;
+`else
+reg [8:0] SNES_PAWRr = 9'b111111111;
+`endif
 reg [7:0] SNES_READr = 8'b11111111;
 reg [7:0] SNES_WRITEr = 8'b11111111;
 reg [7:0] SNES_CPU_CLKr = 8'b00000000;
@@ -354,7 +384,13 @@ wire SNES_PULSE_end = (SNES_PULSEr[6:1] == 6'b000011);
 wire SNES_PARD_start = (SNES_PARDr[6:1] == 6'b111110);
 wire SNES_PARD_end = (SNES_PARDr[6:1] == 6'b000001);
 // Sample PAWR data earlier on CPU accesses, later on DMA accesses...
+`ifdef LEGACY_2100_TIMING
 wire SNES_PAWR_start = (SNES_PAWRr[7:1] == (({SNES_ADDR[22], SNES_ADDR[15:0]} == 17'h02100) ? 7'b1110000 : 7'b1000000));
+`else
+// In a DMA from WRAM, the data can settle as late as about 75 ns after /PAWR falls
+wire SNES_PAWR_start = ({SNES_ADDR[22], SNES_ADDR[15:0]} == 17'h02100) ? (SNES_PAWRr[7:1] == 7'b1110000)
+                                                                       : (SNES_PAWRr[8:1] == 8'b10000000);
+`endif
 wire SNES_PAWR_end = (SNES_PAWRr[6:1] == 6'b000001);
 wire SNES_RD_start = (SNES_READr[6:1] == 6'b111110);
 wire SNES_RD_end = (SNES_READr[6:1] == 6'b000001);
@@ -385,7 +421,12 @@ always @(posedge CLK2) begin
   end
   else begin
     SNES_SNOOPPARD_end <= SNES_SNOOPPARD_count == 4;
+`ifdef LEGACY_DMA_TIMING
     SNES_SNOOPPAWR_end <= SNES_SNOOPPAWR_count == 4;
+`else
+    // In a DMA from WRAM, data lines falling together reach the FPGA about 75 ns after /PAWR falls
+    SNES_SNOOPPAWR_end <= (SNES_SNOOPPAWR_count == 4 & SNES_READ) | (SNES_SNOOPPAWR_count == 6);
+`endif
     SNES_SNOOPRD_end <= SNES_SNOOPRD_count == 4;
     SNES_SNOOPWR_end <= SNES_SNOOPWR_count == 4;
   end
@@ -423,7 +464,11 @@ end
 always @(posedge CLK2) begin
   SNES_PULSEr <= {SNES_PULSEr[6:0], SNES_PULSE_IN};
   SNES_PARDr <= {SNES_PARDr[6:0], SNES_PARD_IN};
+`ifdef LEGACY_2100_TIMING
   SNES_PAWRr <= {SNES_PAWRr[6:0], SNES_PAWR_IN};
+`else
+  SNES_PAWRr <= {SNES_PAWRr[7:0], SNES_PAWR_IN};
+`endif
   SNES_READr <= {SNES_READr[6:0], SNES_READ_IN};
   SNES_WRITEr <= {SNES_WRITEr[6:0], SNES_WRITE_IN};
   SNES_CPU_CLKr <= {SNES_CPU_CLKr[6:0], SNES_CPU_CLK_IN};
@@ -1255,7 +1300,9 @@ wire [7:0] snescmd_dout;
 
 parameter ST_R213F_ARMED     = 4'b0001;
 parameter ST_R213F_WAITBUS   = 4'b0010;
+`ifdef LEGACY_BUS_TIMING
 parameter ST_R213F_OVERRIDE  = 4'b0100;
+`endif
 parameter ST_R213F_HOLD      = 4'b1000;
 
 reg [7:0] r213fr;
@@ -1281,6 +1328,10 @@ wire r4016_enable = {SNES_ADDR[22], SNES_ADDR[15:0]} == 17'h04016;
 always @(posedge CLK2) begin
   r2100_forcewrite <= r2100_forcewrite_pre;
 end
+`ifndef LEGACY_2100_TIMING
+// a DMA write is forced from the sample on, a CPU write a clock later
+wire r2100_drive = r2100_forcewrite | (r2100_forcewrite_pre & ({SNES_ADDR[22], SNES_ADDR[15:0]} != 17'h02100));
+`endif
 
 always @(posedge CLK2) begin
   if(SNES_WR_end & snoop_4200_enable) begin
@@ -1302,9 +1353,9 @@ always @(posedge CLK2) begin
 end
 
 assign SNES_DATA = (r213f_enable & ~SNES_PARD) ? (r213f_forceread ? 8'bZ : r213fr)
-                   :(r2100_enable & ~SNES_PAWR & r2100_forcewrite) ? r2100r
+                   :(r2100_enable & ~SNES_PAWR & `R2100_DRIVE) ? r2100r
                    :(((~SNES_READ & ((~SNES_SNOOPPAWR_DATA_OE & ~SNES_SNOOPPARD_DATA_OE) | ~SNES_ROMSEL_EARLY)))
-                                & ~(r2100_enable & ~SNES_PAWR & ~r2100_forcewrite & ~IS_ROM & ~IS_WRITABLE))
+                                & ~(r2100_enable & ~SNES_PAWR & ~`R2100_DRIVE & ~IS_ROM & ~IS_WRITABLE))
                                 ? (srtc_enable ? SRTC_SNES_DATA_OUT
                                   :msu_enable ? MSU_SNES_DATA_OUT
                                   :dma_enable ? DMA_SNES_DATA_OUT
@@ -1825,6 +1876,8 @@ always @(posedge CLK2) begin
     ST_R213F_ARMED: begin
       r213f_state <= ST_R213F_ARMED;
       if(SNES_PARD_start & r213f_enable) begin
+        // sample and drive 2 CLK2 edges from now, 42-52 ns after /PARD falls
+        // at 96 MHz; the S-CPU takes the data about 60 ns after /PARD falls
         r213f_delay <= 3'b001;
         r213f_state <= ST_R213F_WAITBUS;
       end
@@ -1833,14 +1886,21 @@ always @(posedge CLK2) begin
       r213f_state <= ST_R213F_WAITBUS;
       r213f_delay <= r213f_delay - 1;
       if(r213f_delay == 3'b000) begin
+`ifdef LEGACY_BUS_TIMING
         r213f_state <= ST_R213F_OVERRIDE;
+`else
+        r213f_state <= ST_R213F_HOLD;
+        r213f_forceread <= 1'b0;
+`endif
         r213fr <= {SNES_DATA[7:5], mcu_region, SNES_DATA[3:0]};
       end
     end
+`ifdef LEGACY_BUS_TIMING
     ST_R213F_OVERRIDE: begin
       r213f_state <= ST_R213F_HOLD;
       r213f_forceread <= 1'b0;
     end
+`endif
   endcase
 end
 
@@ -1957,8 +2017,8 @@ assign SNES_DATABUS_OE =
  */
 assign SNES_DATABUS_DIR = ((~SNES_READ & ((~SNES_SNOOPPAWR_DATA_OE & ~SNES_SNOOPPARD_DATA_OE) | ROM_HIT)) | (~SNES_PARD & (r213f_enable)))
                            ? (1'b1 ^ (r213f_forceread & r213f_enable & ~SNES_PARD)
-                                   ^ (r2100_enable & ~SNES_PAWR & ~r2100_forcewrite & ~IS_ROM & ~IS_WRITABLE))
-                           : ((~SNES_PAWR & r2100_enable) ? r2100_forcewrite
+                                   ^ (r2100_enable & ~SNES_PAWR & ~`R2100_DRIVE & ~IS_ROM & ~IS_WRITABLE))
+                           : ((~SNES_PAWR & r2100_enable) ? `R2100_DRIVE
                            : 1'b0);
 
 assign SNES_IRQ = 1'b0;
@@ -2076,6 +2136,19 @@ chipscope_ila snes_ila (
     .TRIG3(TRIG3), // IN BUS [3:0]
     .TRIG4(TRIG4) // IN BUS [25:0]
 );
+`endif
+
+`ifdef MK3
+// The 8-bit SRAM (battery-backed; CE# is low whenever the board has power)
+// isn't used by this core. Left undriven, its pins would be tied to GND:
+// WE# and OE# low at address 0 overwrite that byte while the core runs,
+// and when the FPGA is unconfigured the address lines rise on the weak
+// pull-ups ahead of WE#, writing more bytes on the way. Hold WE# and OE#
+// high and the address at the pull-ups' 7FFFFh, so that neither
+// configuration edge moves a pin.
+assign RAM_WE = 1'b1;
+assign RAM_OE = 1'b1;
+assign RAM_ADDR = 19'h7ffff;
 `endif
 
 endmodule

@@ -539,7 +539,7 @@ always @(posedge CLK) begin
             // Narikiri Dungeon writes 0 there from code running in bank 1 and
             // fetched its next instruction from bank 0), and MBC3 ignored every
             // bank write in 3000-3FFF.  Same fix as sd2snes_gbc.  Pan Docs, MBC5.
-            if (MAPPER[`MAPPER_ID] == 5) begin
+            if (MAPPER[`MAPPER_ID] == 5 && ~MAPPER[`MAPPER_EX]) begin
               if (CPU_SYS_ADDR[12]) mbc_reg_rom_bank_upper_r <= ROM_BUS_WRDATA[0]; else mbc_reg_rom_bank_r[7:0] <= ROM_BUS_WRDATA[7:0];
             end
             else begin

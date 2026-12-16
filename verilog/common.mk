@@ -151,7 +151,7 @@ main.ucf: ucf.extra $(VSRC_DIR)/main.ucf ALWAYS
 		echo "[mk2] fpga_$(CORE): main.ucf = ucf.extra + $(VSRC_DIR)/main.ucf"; fi
 endif
 
-main.ngc: main.xst main.prj $(UCF)
+main.ngc: main.xst main.prj $(UCF) $(XIL_IP) $(VSRC) $(VHSRC) $(HEADER)
 	$(call T,[mk2] fpga_$(CORE) - Synthesize)
 	rm -f $@
 	mkdir -p $(XILINX_XST_TMPDIR)
@@ -211,10 +211,14 @@ $(XIL_IPCORE_DIR)/%.ngc: $(XIL_IPCORE_DIR)/%.xco | $(XIL_IPCORE_DIR)/coregen.cgc
 
 # ## Supplementary files required for Xilinx processes ##
 # PRJ file - basically a list of files that comprise the project
-main.prj: $(XIL_IP) $(VSRC) $(VHSRC) $(HEADER)
-	rm -f main.prj
-	for src in $(VSRC) $(XIL_IP:.ngc=.v); do echo "verilog work \"$$src\"" >> main.prj; done
-	for src in $(VHSRC); do echo vhdl work "$$src" >> main.prj; done
+# regenerated on every run but only replaced when the file list changed,
+# so that adding/removing sources in the Makefile triggers a rebuild
+# (source changes trigger synthesis via main.ngc's own prerequisites)
+main.prj: ALWAYS
+	rm -f main.prj.tmp
+	for src in $(VSRC) $(XIL_IP:.ngc=.v); do echo "verilog work \"$$src\"" >> main.prj.tmp; done
+	for src in $(VHSRC); do echo vhdl work "$$src" >> main.prj.tmp; done
+	cmp -s main.prj.tmp main.prj && rm main.prj.tmp || mv main.prj.tmp main.prj
 
 # XST file - list of command line options for the synthesis tool (xst)
 main.xst: sd2snes_$(CORE).xise main.prj
@@ -239,7 +243,7 @@ fpga_$(CORE).bi3: output_files/main.rbf
 	../../utils/rle $^ $@
 
 # Intel pulls a lot more stuff from project context...
-output_files/main.rbf: $(VSRC) $(VHSRC) $(HEADER) $(INT_IP) $(INT_QIP) $(SDC)
+output_files/main.rbf: $(VSRC) $(VHSRC) $(HEADER) $(INT_IP) $(INT_QIP) $(SDC) $(wildcard main.qsf)
 	rm -rf db incremental_db
 	$(call T,[mk3] fpga_$(CORE) - Map)
 	$(INTEL_ENV) $(INTEL_BIN)/quartus_map --read_settings_files=on --write_settings_files=off sd2snes_$(CORE) -c main

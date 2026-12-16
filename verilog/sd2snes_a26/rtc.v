@@ -43,7 +43,8 @@ reg [2:0] we1_sreg;
 always @(posedge clkin) we1_sreg <= {we1_sreg[1:0], we1};
 wire we1_rising = (we1_sreg[2:1] == 2'b01);
 
-reg [31:0] tick_cnt;
+// SECOND_PERIOD fits in 25 bits
+reg [24:0] tick_cnt;
 
 always @(posedge clkin) begin
   tick_cnt <= tick_cnt + 1;
@@ -382,7 +383,7 @@ always @(posedge clkin) begin
       STATE_DOW0_1: begin
         dow_year1 <= dow_year1 + (rtc_data_r[47:44] << 1);
         dow_year100 <= dow_year100 + (rtc_data_r[55:52] << 1);
-        dow_day <= dow_day + rtc_data_r[31:28] << 1;
+        dow_day <= dow_day + (rtc_data_r[31:28] << 1);
       end
       STATE_DOW0_2: begin
         dow_year1 <= dow_year1 + (rtc_data_r[47:44] << 3);

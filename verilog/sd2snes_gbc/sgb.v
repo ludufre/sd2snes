@@ -776,7 +776,7 @@ always @(posedge CLK) begin
             // which has no bit 8 at all -- the effect was that MBC5 dropped
             // bit 8 (no game over 4MB could bank) while MBC3 quietly ignored
             // every bank write in 3000-3FFF.  Pan Docs, MBC3 and MBC5.
-            if (MAPPER[`MAPPER_ID] == 5) begin
+            if (MAPPER[`MAPPER_ID] == 5 && ~MAPPER[`MAPPER_EX]) begin
               if (CPU_SYS_ADDR[12]) mbc_reg_rom_bank_upper_r <= ROM_BUS_WRDATA[0]; else mbc_reg_rom_bank_r[7:0] <= ROM_BUS_WRDATA[7:0];
             end
             else begin
