@@ -1548,6 +1548,12 @@ text_rx_lp_chk          .byt "Looking for it on the card", 127, 128, 0
 mtext_c7_th_mm             .byt "Themes from the cloud", 127, 128, 0
 mdesc_c7_th_mm             .byt "Menu themes from the gallery, downloaded by the sd2snes+ Link: see one on the menu before you keep it", 0
 text_c7_th_title           .byt "Themes from the cloud", 0
+text_c7_th_s0              .byt "newest", 0
+text_c7_th_s1              .byt "oldest", 0
+text_c7_th_s2              .byt "A-Z", 0
+text_c7_th_s3              .byt "Z-A", 0
+text_c7_th_ykey            .byt "Y: order", 0
+text_c7_th_anim            .byt "anim.", 0
 text_c7_th_empty           .byt "There are no themes in the cloud now", 0
 text_c7_th_newfw           .byt "This theme needs a newer firmware", 0
 text_c7_th_dl              .byt "Downloading the theme", 0

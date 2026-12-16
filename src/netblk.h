@@ -1568,22 +1568,29 @@
      WIFI_OP_THEME_LIST  a window of the gallery, newest first.  Request: +2 (WQ_REQ_TH_OFFSET, u16)
                          the index of the first theme wanted; +4 (WQ_REQ_TH_FETCH) 1 = ask the
                          cloud (BUSY, then the answer with the same seq within 30 s), 0 = the copy
-                         the host holds if it is of this offset and text (at once; none = as 1); +5
-                         0; +6 (WQ_REQ_TH_Q) char[WQ_TH_Q_LEN], a text to look for in the names and
-                         authors, ASCII, NUL-terminated ("" = all).  Before an OK the host writes up
+                         the host holds if it is of this offset, text and order (at once; none = as
+                         1); +5 (WQ_REQ_TH_SORT) the order, WQ_TH_SORT_* (0 = newest first, what a
+                         host without the order gives anyway); +6 (WQ_REQ_TH_Q) char[WQ_TH_Q_LEN], a
+                         text to look for in the names and authors, ASCII, NUL-terminated ("" = all).  Before an OK the host writes up
                          to WQ_TH_MAX themes as the THEMELIST block (below) with this seq; the answer
                          then has +54 WQ_A_TH_N (u16, records in the block), +56 WQ_A_TH_GEN (the
                          block's), +57 WQ_A_TH_FLAGS (WQ_THF_L_*), +58 WQ_A_TH_TOTAL (u16, themes
                          the cloud has for the text; more than offset + N = PARTIAL, the menu asks
-                         the next window with offset + N).  No theme = an OK with N = 0.
+                         the next window with offset + N).  No theme = an OK with N = 0.  A host
+                         that knows the order says WQ_THF_L_SORT in the flags of every LIST answer
+                         (and of the block): the records are in the order asked and carry THR_DATE.
+                         Without it the menu offers no order and shows no date.
      WIFI_OP_THEME_GET   one theme onto the card.  Request: +2 (WQ_REQ_TH_ID) the record's THR_ID,
                          NUL-terminated ("" = cancel).  The host asks the cloud for the theme, takes
                          the whole .thm into its own memory (its SHA-256 checked), and only then
-                         writes it in a single PUT as "/sd2snes/themes/<the cloud's file name>"
+                         writes it as "/sd2snes/themes/<the cloud's file name>"
                          (the folder made when missing; the name cut so the path stays under
                          WQ_TH_PATH_LEN with its NUL, the extension kept), over any older file of
                          that name, then checks it (the card's CRC, or a read back); a file the
-                         check refuses is removed.  The host never touches the menu's choice: the
+                         check refuses is removed.  With NB_CAP3_FILEOFF the host need not hold the
+                         whole file: it may take it from the cloud and write it in pieces under the
+                         final name (PUT at an offset), the SHA-256 checked over all of them before
+                         the card's check; a refused file is removed all the same.  The host never touches the menu's choice: the
                          firmware's preview (below) does.  While it works it answers BUSY again and
                          again with the same seq (as PATCH_GET: on a phase change at once, on a new
                          percentage at most every 500 ms, anyway every 3 s), the progress at
@@ -1611,7 +1618,10 @@
        +0    1  THR_FLAGS   WQ_THF_R_*: BG (an animated background), FONT, MUSIC, SFX (what it
                             brings), NEWFW (the cartridge's firmware is older than THR_FW: the menu
                             shows it and does not offer it)
-       +1    3  0
+       +1    1  0
+       +2    2  THR_DATE    u16 LE, when the gallery published it, as a FAT date (bits 15-9 the
+                            year - 1980, 8-5 the month, 4-0 the day); 0 = not known (always 0
+                            without WQ_THF_L_SORT)
        +4    4  THR_SIZE    u32, the .thm's bytes
        +8   26  THR_ID      the cloud's id, NUL-terminated
        +34  10  THR_FW      the firmware it needs ("3.0"), NUL-terminated
@@ -3408,6 +3418,11 @@ _Static_assert(PXP_FILE + 16 + 8 * 32 + WQ_PX_COV_W * WQ_PX_COV_H + WQ_PX_COV_H 
 #define WIFI_OP_THEME_GET   48        /* one theme onto the card (WQ_REQ_TH_ID; "" = cancel) */
 #define WQ_REQ_TH_OFFSET    2         /* LIST: u16 */
 #define WQ_REQ_TH_FETCH     4         /* LIST: 1 = ask the cloud first */
+#define WQ_REQ_TH_SORT      5         /* LIST: WQ_TH_SORT_* */
+#define WQ_TH_SORT_NEW      0         /* newest first (the gallery's own order) */
+#define WQ_TH_SORT_OLD      1         /* oldest first */
+#define WQ_TH_SORT_NAME     2         /* by name, A to Z (case and accents folded) */
+#define WQ_TH_SORT_NAMEDESC 3         /* by name, Z to A */
 #define WQ_REQ_TH_Q         6         /* LIST: char[WQ_TH_Q_LEN] */
 #define WQ_TH_Q_LEN         24
 #define WQ_REQ_TH_ID        2         /* GET: char[WQ_TH_ID_LEN] */
@@ -3426,6 +3441,7 @@ _Static_assert(PXP_FILE + 16 + 8 * 32 + WQ_PX_COV_W * WQ_PX_COV_H + WQ_PX_COV_H 
 #define WQ_A_TH_PATH        67        /* GET: char[WQ_TH_PATH_LEN], with the final OK */
 #define WQ_TH_PATH_LEN      128       /* the firmware's CFG.skin_name, its NUL included */
 #define WQ_THF_L_PARTIAL    0x01      /* the cloud had more themes than offset + N */
+#define WQ_THF_L_SORT       0x02      /* the host took WQ_REQ_TH_SORT and fills THR_DATE */
 #define WQ_THF_R_BG         0x01      /* THR_FLAGS: an animated background */
 #define WQ_THF_R_FONT       0x02      /* its own font */
 #define WQ_THF_R_MUSIC      0x04      /* its own music */
@@ -3444,6 +3460,7 @@ _Static_assert(PXP_FILE + 16 + 8 * 32 + WQ_PX_COV_W * WQ_PX_COV_H + WQ_PX_COV_H 
 #define THL_RECS            256       /* the first record */
 #define TH_REC              128
 #define THR_FLAGS           0
+#define THR_DATE            2         /* u16 LE, a FAT date; 0 = not known */
 #define THR_SIZE            4         /* u32 */
 #define THR_ID              8         /* char[WQ_TH_ID_LEN] */
 #define THR_FW              34        /* char[THR_FW_LEN] */
@@ -3453,10 +3470,10 @@ _Static_assert(PXP_FILE + 16 + 8 * 32 + WQ_PX_COV_W * WQ_PX_COV_H + WQ_PX_COV_H 
 #define THR_AUTH            92        /* char[THR_AUTH_LEN] */
 #define THR_AUTH_LEN        36
 _Static_assert(WQ_REQ_TH_Q + WQ_TH_Q_LEN <= WQ_REQ_PASS && WQ_REQ_TH_ID + WQ_TH_ID_LEN <= WQ_REQ_PASS
-               && WQ_REQ_TH_FETCH + 1 < WQ_REQ_TH_Q, "the theme requests sit below the password field, which the menu wipes");
+               && WQ_REQ_TH_FETCH + 1 == WQ_REQ_TH_SORT && WQ_REQ_TH_SORT + 1 == WQ_REQ_TH_Q, "the theme requests sit below the password field, which the menu wipes");
 _Static_assert(WQ_A_TH_PATH + WQ_TH_PATH_LEN <= WQ_A_VER && WQ_A_TH_TICK < WQ_A_TH_PATH,
                "the theme answers end before the version text");
-_Static_assert(THR_ID + WQ_TH_ID_LEN == THR_FW && THR_FW + THR_FW_LEN == THR_NAME && THR_NAME + THR_NAME_LEN == THR_AUTH
+_Static_assert(THR_FLAGS < THR_DATE && THR_DATE + 2 == THR_SIZE && THR_ID + WQ_TH_ID_LEN == THR_FW && THR_FW + THR_FW_LEN == THR_NAME && THR_NAME + THR_NAME_LEN == THR_AUTH
                && THR_AUTH + THR_AUTH_LEN == TH_REC, "a THEMELIST record's fields follow each other");
 _Static_assert(THL_RECS + (long)WQ_TH_MAX * TH_REC <= PX_LIST_SIZE, "the THEMELIST holds WQ_TH_MAX records in PATCHLIST's bank");
 

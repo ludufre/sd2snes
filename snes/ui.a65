@@ -147,6 +147,10 @@ ui_call_show_menu:
   jsr show_menu
   rtl
 
+ui_call_keyx:
+  jsr filesel_key_x
+  rtl
+
 ; ui_call_confirm_yes: the same box with "Yes" preselected -- the experimental-core warning
 ; (snes/expwarn.a65) is a heads-up before a launch the user already asked for, so A starts
 ; the game.  DB must be the WRAM bank (confirm_sel is absolute).

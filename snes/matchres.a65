@@ -32,6 +32,7 @@ fqb_no:
 mm_ykey:
   php
   sep #$20 : .as
+  jsl @th_rp_a
   lda @LFRIEND+LFR_SCREEN
   cmp #LFR_SCR_FRIENDS
   bne mky_y0

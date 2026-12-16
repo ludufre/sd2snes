@@ -19,6 +19,12 @@
 #define TH_I        PX_VARS+8
 #define TH_T        PX_VARS+10
 #define TH_RP       PX_VARS+12
+#define TH_LFL      PX_VARS+14
+#define TH_ACT      PX_VARS+15
+#define TH_NW       PX_VARS+16
+#define TH_D        PX_VARS+18
+#define TH_TW       PX_VARS+37
+#define TH_DS       PX_VARS+108
 #define TH_SAVE     PX_VARS+20
 #define TH_PRE      PX_VARS+34
 #define TH_SAVE2    PX_VARS+38
@@ -39,6 +45,8 @@
 #define TH_RN       18
 #define TH_KLEN     51
 #define TH_BLEN     97
+#define TH_RW       46
+#define TH_TAGMAX   6
 
 th_pre:
   .as : .xl
@@ -518,8 +526,10 @@ tho_old:
   bra tho_out
 tho_cap:
   .as : .xl
-  jsr th_fetch
+  jsr th_load
   bcc tho_out
+tho_list:
+  .as : .xl
   ldx #!TH_SAVE
   jsl @px4_back
   .as : .xl
@@ -547,7 +557,27 @@ tho_y:
   cmp !TH_N
   bcs tho_show
   sta @menu_presel
+  lda @THEME_PV+TPV_TOP
+  inc
+  sta @menu_pretop
 tho_show:
+  .as : .xl
+  lda #$00
+  sta @THEME_PV+TPV_REOPEN
+  stz !TH_ACT
+  jsr th_table
+  lda @MM_YON
+  pha
+  lda @MM_YROW
+  pha
+  lda !TH_LFL
+  and #WQ_THF_L_SORT
+  beq tho_noy
+  lda #TH_TBANK
+  sta @MM_YON
+  lda #$ff
+  sta @MM_YROW
+tho_noy:
   .as : .xl
   lda #TH_TBANK
   pha
@@ -556,6 +586,17 @@ tho_show:
   jsl @ui_call_show_menu
   jsl @fmf_env
   .as : .xl
+  pla
+  sta @MM_YROW
+  pla
+  sta @MM_YON
+  lda #$00
+  sta listsel_pickbutton
+  lda !TH_ACT
+  beq tho_out
+  jsr th_resort
+  bcc tho_out
+  jmp tho_list
 tho_out:
   .as : .xl
   lda #$00
@@ -568,23 +609,6 @@ tho_out:
   plp
   rtl
 
-th_reopen:
-  php
-  phb
-  phd
-  jsl @fmf_env
-  .as : .xl
-  lda #TPV_REOPEN_SEL
-  sta @THEME_PV+TPV_REOPEN
-  lda #$07
-  sta window_x
-  lda #$0c
-  sta window_y
-  pld
-  plb
-  plp
-  jmp @th_open
-
 th_fetch:
   .as : .xl
   ldx #!text_ra_asking
@@ -594,6 +618,8 @@ th_fetch:
   jsr th_wipe
   lda #$01
   sta @WIFI_BLK+WQ_REQ_TH_FETCH
+  jsr th_sort
+  sta @WIFI_BLK+WQ_REQ_TH_SORT
   lda #WIFI_OP_THEME_LIST
   ldy #1800
   jsr th_ask
@@ -627,18 +653,7 @@ thfe_ok:
   lda @THEMELIST+THL_SEQ
   cmp !TH_SEQ
   bne thfe_bad
-  lda @THEMELIST+THL_N
-  pha
-  lda @THEMELIST+THL_N+1
-  beq thfe_n
-  pla
-  lda #TH_MAX
-  pha
-thfe_n:
-  .as : .xl
-  pla
-  .as : .xl
-  sta !TH_N
+  jsr th_took
   bne thfe_build
   ldx #!text_c7_th_empty
   jsr c7_str
@@ -655,8 +670,83 @@ thfe_bad:
   rts
 thfe_build:
   .as : .xl
-  jsr th_table
   sec
+  rts
+
+th_took:
+  .as : .xl
+  lda @THEMELIST+THL_FLAGS
+  sta !TH_LFL
+  lda @THEMELIST+THL_GEN
+  sta @THEME_PV+TPV_LGEN
+  lda @THEMELIST+THL_SEQ
+  sta @THEME_PV+TPV_LSEQ
+  lda @THEMELIST+THL_N+1
+  beq thtk_lo
+  lda #TH_MAX
+  bra thtk_n
+thtk_lo:
+  .as : .xl
+  lda @THEMELIST+THL_N
+thtk_n:
+  .as : .xl
+  sta !TH_N
+  rts
+
+th_load:
+  .as : .xl
+  lda @THEME_PV+TPV_REOPEN
+  cmp #TPV_REOPEN_SEL
+  bne thl_f
+  rep #$20 : .al
+  lda @THEMELIST
+  cmp #$4c54
+  sep #$20 : .as
+  bne thl_f
+  lda @THEMELIST+THL_GEN
+  cmp @THEME_PV+TPV_LGEN
+  bne thl_f
+  lda @THEMELIST+THL_SEQ
+  cmp @THEME_PV+TPV_LSEQ
+  bne thl_f
+  jsr th_took
+  beq thl_f
+  sec
+  rts
+thl_f:
+  .as : .xl
+  jmp th_fetch
+
+th_sort:
+  .as : .xl
+  lda @THEME_PV+TPV_SORT
+  eor #TPV_SORT_OK
+  cmp #WQ_TH_SORT_NAMEDESC+1
+  bcc ths_o
+  lda #WQ_TH_SORT_NEW
+ths_o:
+  .as : .xl
+  rts
+
+th_resort:
+  .as : .xl
+  lda @THEME_PV+TPV_SORT
+  pha
+  jsr th_sort
+  inc
+  and #$03
+  ora #TPV_SORT_OK
+  sta @THEME_PV+TPV_SORT
+  jsr th_fetch
+  bcc thrs_no
+  pla
+  sec
+  rts
+thrs_no:
+  .as : .xl
+  pla
+  sta @THEME_PV+TPV_SORT
+  clc
   rts
 
 th_answer:
@@ -710,14 +800,14 @@ thr_pop:
 
 th_table:
   .as : .xl
+  jsr th_cols
   lda #TH_TBANK
   sta longptr+2
   ldx #!TH_TAB
   stx longptr
   lda #$01
   sta [longptr]
-  ldx #!text_c7_th_title
-  jsr c7_str
+  jsr th_title
   ldy #$0001
   lda print_src
   sta [longptr], y
@@ -732,7 +822,11 @@ th_table:
   sta longptr
   lda #!THEMELIST+THL_RECS
   sta !TH_RP
+  lda #!TH_ROWS
+  sta print_ptr
   sep #$20 : .as
+  lda #^TH_ROWS
+  sta print_ptr+2
   lda !TH_N
   sta !TH_I
 thtb_l:
@@ -748,9 +842,7 @@ thtb_z:
   lda #MTYPE_FUNC
   sta [longptr]
   rep #$20 : .al
-  lda !TH_RP
-  clc
-  adc #THR_NAME
+  lda print_ptr
   ldy #$0001
   sta [longptr], y
   lda #!th_pick-1
@@ -762,9 +854,10 @@ thtb_z:
   ldy #$000b
   sta [longptr], y
   sep #$20 : .as
-  lda #TH_LBANK
+  lda #^TH_ROWS
   ldy #$0003
   sta [longptr], y
+  lda #TH_LBANK
   ldy #$000d
   sta [longptr], y
   lda #^th_pick
@@ -784,6 +877,7 @@ thtb_z:
   sta [longptr], y
 thtb_n:
   .as : .xl
+  jsr th_row
   rep #$20 : .al
   lda longptr
   clc
@@ -793,6 +887,10 @@ thtb_n:
   clc
   adc #TH_REC
   sta !TH_RP
+  lda print_ptr
+  clc
+  adc #TH_ROWSZ
+  sta print_ptr
   sep #$20 : .as
   dec !TH_I
   beq thtb_e
@@ -801,6 +899,375 @@ thtb_e:
   .as : .xl
   lda #$00
   sta [longptr]
+  rts
+
+th_cols:
+  .as : .xl
+  stz !TH_TW
+  rep #$20 : .al
+  stz !TH_NW
+  lda #!THEMELIST+THL_RECS
+  sta !TH_RP
+  sep #$20 : .as
+  lda !TH_N
+  sta !TH_I
+thk_l:
+  .as : .xl
+  ldx !TH_RP
+  lda @THEMELIST+THR_FLAGS, x
+  and #WQ_THF_R_BG
+  ora !TH_TW
+  sta !TH_TW
+  ldy #$0000
+thk_n:
+  .as : .xl
+  lda @THEMELIST+THR_NAME, x
+  cmp #$02
+  bcc thk_e
+  inx
+  iny
+  cpy #THR_NAME_LEN-1
+  bcc thk_n
+thk_e:
+  .as : .xl
+  cpy !TH_NW
+  bcc thk_nx
+  sty !TH_NW
+thk_nx:
+  .as : .xl
+  rep #$20 : .al
+  lda !TH_RP
+  clc
+  adc #TH_REC
+  sta !TH_RP
+  sep #$20 : .as
+  dec !TH_I
+  bne thk_l
+  lda #TH_RW
+  pha
+  lda !TH_LFL
+  and #WQ_THF_L_SORT
+  beq thk_nd
+  pla
+  sec
+  sbc #12
+  pha
+thk_nd:
+  .as : .xl
+  lda !TH_TW
+  beq thk_w
+  ldx #!text_c7_th_anim
+  jsr c7_str
+  rep #$20 : .al
+  lda print_src
+  sta print_ptr
+  sep #$20 : .as
+  lda print_bank
+  sta print_ptr+2
+  ldy #$0000
+thk_t:
+  .as : .xl
+  lda [print_ptr], y
+  cmp #$02
+  bcc thk_te
+  sta !TH_LINE, y
+  iny
+  cpy #TH_TAGMAX
+  bcc thk_t
+thk_te:
+  .as : .xl
+  lda #$00
+  sta !TH_LINE, y
+  tya
+  sta !TH_TW
+  pla
+  clc
+  sbc !TH_TW
+  dec
+  pha
+thk_w:
+  .as : .xl
+  pla
+  cmp !TH_NW
+  bcs thk_o
+  sta !TH_NW
+thk_o:
+  .as : .xl
+  rts
+
+th_title:
+  .as : .xl
+  ldx #!text_c7_th_title
+  jsr c7_str
+  lda !TH_LFL
+  and #WQ_THF_L_SORT
+  bne thti_c
+  rts
+thti_c:
+  .as : .xl
+  ldx #$0000
+  jsr thti_cat
+  lda #$20
+  jsr thti_ch
+  lda #$28
+  jsr thti_ch
+  phx
+  jsr th_sort
+  rep #$20 : .al
+  and #$0003
+  asl
+  tax
+  lda @th_stab, x
+  tax
+  sep #$20 : .as
+  jsr c7_str
+  plx
+  jsr thti_cat
+  lda #$29
+  jsr thti_ch
+  lda #$20
+  jsr thti_ch
+  jsr thti_ch
+  phx
+  ldx #!text_c7_th_ykey
+  jsr c7_str
+  plx
+  jsr thti_cat
+  lda #$00
+  sta @TH_TTL, x
+  ldx #!TH_TTL
+  stx print_src
+  lda #^TH_TTL
+  sta print_bank
+  rts
+thti_cat:
+  .as : .xl
+  rep #$20 : .al
+  lda print_src
+  sta print_ptr
+  sep #$20 : .as
+  lda print_bank
+  sta print_ptr+2
+  ldy #$0000
+thtc_l:
+  .as : .xl
+  cpx #TH_RW+14
+  bcs thtc_o
+  lda [print_ptr], y
+  cmp #$02
+  bcc thtc_o
+  sta @TH_TTL, x
+  inx
+  iny
+  bra thtc_l
+thtc_o:
+  .as : .xl
+  rts
+thti_ch:
+  .as : .xl
+  sta @TH_TTL, x
+  inx
+  rts
+
+th_row:
+  .as : .xl
+  ldx !TH_RP
+  ldy #$0000
+thr_nm:
+  .as : .xl
+  cpy !TH_NW
+  bcs thr_cut
+  lda @THEMELIST+THR_NAME, x
+  cmp #$02
+  bcc thr_pad
+  sta [print_ptr], y
+  inx
+  iny
+  bra thr_nm
+thr_cut:
+  .as : .xl
+  lda @THEMELIST+THR_NAME, x
+  cmp #$02
+  bcc thr_pad
+  dey
+  lda #$80
+  sta [print_ptr], y
+  dey
+  lda #$7f
+  sta [print_ptr], y
+  iny
+  iny
+thr_pad:
+  .as : .xl
+  lda #$20
+thr_pl:
+  .as : .xl
+  cpy !TH_NW
+  bcs thr_date
+  sta [print_ptr], y
+  iny
+  bra thr_pl
+thr_date:
+  .as : .xl
+  lda !TH_LFL
+  and #WQ_THF_L_SORT
+  beq thr_tag
+  jsr thr_2sp
+  ldx !TH_RP
+  rep #$20 : .al
+  lda @THEMELIST+THR_DATE, x
+  sta !TH_D
+  sep #$20 : .as
+  jsr th_date
+thr_tag:
+  .as : .xl
+  lda !TH_TW
+  beq thr_end
+  ldx !TH_RP
+  lda @THEMELIST+THR_FLAGS, x
+  and #WQ_THF_R_BG
+  beq thr_end
+  jsr thr_2sp
+  ldx #$0000
+thr_tl:
+  .as : .xl
+  lda !TH_LINE, x
+  beq thr_end
+  sta [print_ptr], y
+  inx
+  iny
+  bra thr_tl
+thr_end:
+  .as : .xl
+  lda #$00
+  sta [print_ptr], y
+  rts
+thr_2sp:
+  .as : .xl
+  lda #$20
+  sta [print_ptr], y
+  iny
+  sta [print_ptr], y
+  iny
+  rts
+
+th_date:
+  .as : .xl
+  rep #$20 : .al
+  lda !TH_D
+  sep #$20 : .as
+  bne thd_go
+  ldx #$000a
+  lda #$20
+thd_b:
+  .as : .xl
+  sta [print_ptr], y
+  iny
+  dex
+  bne thd_b
+  rts
+thd_go:
+  .as : .xl
+  lda cur_lang
+  rep #$20 : .al
+  and #$00ff
+  tax
+  sep #$20 : .as
+  lda @time_date_sep, x
+  sta !TH_DS
+  asl
+  bmi thd_ymd
+  bcs thd_dmy
+  jsr thd_mon
+  jsr thd_sep
+  jsr thd_day
+  bra thd_yl
+thd_dmy:
+  .as : .xl
+  jsr thd_day
+  jsr thd_sep
+  jsr thd_mon
+thd_yl:
+  .as : .xl
+  jsr thd_sep
+  bra thd_year
+thd_ymd:
+  .as : .xl
+  jsr thd_year
+  jsr thd_sep
+  jsr thd_mon
+  jsr thd_sep
+thd_day:
+  .as : .xl
+  lda !TH_D
+  and #$1f
+  bra th_d2
+thd_mon:
+  .as : .xl
+  rep #$20 : .al
+  lda !TH_D
+  lsr
+  lsr
+  lsr
+  lsr
+  lsr
+  sep #$20 : .as
+  and #$0f
+  bra th_d2
+thd_sep:
+  .as : .xl
+  lda !TH_DS
+  and #$3f
+  sta [print_ptr], y
+  iny
+  rts
+thd_year:
+  .as : .xl
+  lda !TH_D+1
+  lsr
+  cmp #20
+  bcs thdy_20
+  adc #80
+  pha
+  lda #19
+  bra thdy_c
+thdy_20:
+  .as : .xl
+  sbc #20
+  cmp #100
+  bcc thdy_c20
+  sbc #100
+  pha
+  lda #21
+  bra thdy_c
+thdy_c20:
+  .as : .xl
+  pha
+  lda #20
+thdy_c:
+  .as : .xl
+  jsr th_d2
+  pla
+th_d2:
+  .as : .xl
+  ldx #$0030
+thd2_l:
+  .as : .xl
+  cmp #10
+  bcc thd2_o
+  sbc #10
+  inx
+  bra thd2_l
+thd2_o:
+  .as : .xl
+  pha
+  txa
+  sta [print_ptr], y
+  iny
+  pla
+  ora #$30
+  sta [print_ptr], y
+  iny
   rts
 
 th_grey:
@@ -817,8 +1284,20 @@ th_pick:
   ldx #!TH_SAVE2
   jsl @px4_keep
   .as : .xl
+  lda menu_top
+  sta @THEME_PV+TPV_TOP
   lda listsel_sel
   sta @THEME_PV+TPV_SEL
+  pha
+  lda listsel_pickbutton
+  cmp #$01
+  bne thp_a
+  pla
+  inc !TH_ACT
+  bra thp_out
+thp_a:
+  .as : .xl
+  pla
   rep #$20 : .al
   and #$00ff
   xba
@@ -881,6 +1360,12 @@ thp_out:
   .as : .xl
   ldx #!TH_SAVE2
   jsl @px4_back
+  .as : .xl
+  lda !TH_ACT
+  beq thp_o
+  lda #$80
+  sta listsel_pickbutton
+thp_o:
   .as : .xl
   pld
   plb
@@ -1078,7 +1563,7 @@ th_preview:
   lda #$ff
   sta @THEME_PV+TPV_STATE
   lda #TPV_OP_PREVIEW
-  jsr th_pvcmd
+  jsr th_pvfade
   pha
   lda @THEME_PV+TPV_STATE
   cmp #TPV_REFUSED
@@ -1101,6 +1586,17 @@ thpv_na:
   .as : .xl
   ldx #!text_wifi_noans
   jmp th_popx
+
+th_pvfade:
+  .as : .xl
+  pha
+  jsl @onb_call_fade_out
+  pla
+  jsr th_pvcmd
+  pha
+  jsl @onb_call_fade_in
+  pla
+  rts
 
 th_pvcmd:
   .as : .xl
@@ -1160,7 +1656,7 @@ thp_ask:
   lda !TH_KEPT
   bne thpa_o
   lda #TPV_OP_REVERT
-  jsr th_pvcmd
+  jsr th_pvfade
 thpa_o:
   .as : .xl
   pld
@@ -1192,11 +1688,14 @@ thp_rev:
   lda #$02
   sta !TH_KEPT
   lda #TPV_OP_REVERT
-  jsr th_pvcmd
+  jsr th_pvfade
   pld
   plb
   plp
   rtl
+
+th_stab:
+  .word !text_c7_th_s0, !text_c7_th_s1, !text_c7_th_s2, !text_c7_th_s3
 
 th_rtab:
   .word !text_c7_th_fail, !text_c7_th_r_nonet, !text_c7_th_r_noinet, !text_c7_th_r_rate, !text_c7_th_r_rate, !text_c7_th_r_rate

@@ -426,7 +426,15 @@ rig_reopen:
   bcc rig_end
   jsl @c4_bank_okf
   bcc rig_end
-  jsl @th_reopen
+  lda #TPV_REOPEN_SEL
+  sta @THEME_PV+TPV_REOPEN
+  lda #$01
+  sta @th_rpstep
+  jsl @ui_call_keyx
+  sep #$20 : .as
+  lda #$00
+  sta @th_rpstep
+  sta @th_rpa
 rig_end:
   plp
   rtl
@@ -447,6 +455,141 @@ th_gmb_far:
 thgf_no:
   .as : .xl
   clc
+  rtl
+
+sm_presel:
+  .as : .xl
+  lda @th_rpstep
+  beq smpr_go
+  jsr smpr_find
+smpr_go:
+  .as : .xl
+  lda menu_presel
+  sta listsel_sel
+  stz menu_presel
+  sec
+  sbc menu_vis
+  bcc smpr_top
+  inc
+  sta menu_top
+smpr_top:
+  .as : .xl
+  lda menu_pretop
+  beq smpr_o
+  stz menu_pretop
+  dec
+  pha
+  lda listsel_sel
+  sec
+  sbc $01, s
+  bcc smpr_no
+  cmp menu_vis
+  bcs smpr_no
+  lda $01, s
+  clc
+  adc menu_vis
+  bcs smpr_no
+  cmp $00
+  beq smpr_ok
+  bcs smpr_no
+smpr_ok:
+  .as : .xl
+  lda $01, s
+  sta menu_top
+smpr_no:
+  .as : .xl
+  pla
+smpr_o:
+  .as : .xl
+  rtl
+
+smpr_find:
+  .as : .xl
+  dec
+  rep #$20 : .al
+  and #$00ff
+  pha
+  asl
+  clc
+  adc $01, s
+  tax
+  pla
+  ldy #$0004
+  sep #$20 : .as
+  lda #$00
+  pha
+smf_l:
+  .as : .xl
+  lda [$08], y
+  beq smf_no
+  iny
+  iny
+  iny
+  iny
+  rep #$20 : .al
+  lda [$08], y
+  cmp @th_rptab, x
+  sep #$20 : .as
+  bne smf_nx
+  iny
+  iny
+  lda [$08], y
+  dey
+  dey
+  cmp @th_rptab+2, x
+  beq smf_hit
+smf_nx:
+  .as : .xl
+  rep #$20 : .al
+  tya
+  clc
+  adc #MENU_ENTRY_SIZE-4
+  tay
+  sep #$20 : .as
+  lda $01, s
+  inc
+  sta $01, s
+  bra smf_l
+smf_hit:
+  .as : .xl
+  pla
+  sta menu_presel
+  lda #$01
+  sta @th_rpa
+  lda @th_rpstep
+  inc
+  cmp #$05
+  bcc smf_st
+  lda #$00
+smf_st:
+  .as : .xl
+  sta @th_rpstep
+  rts
+smf_no:
+  .as : .xl
+  pla
+  lda #$00
+  sta @th_rpstep
+  rts
+
+th_rptab:
+  .word !menu_enttab_cfg : .byt ^menu_enttab_cfg
+  .word !menu_enttab_browser : .byt ^menu_enttab_browser
+  .word !th_br_gate-1 : .byt ^th_br_gate
+  .word !th_open-1 : .byt ^th_open
+
+th_rp_a:
+  php
+  sep #$20 : .as
+  lda @th_rpa
+  beq tra_o
+  lda #$00
+  sta @th_rpa
+  lda #$01
+  sta @pad_a
+tra_o:
+  .as
+  plp
   rtl
 
 th_br_gate:

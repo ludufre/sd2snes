@@ -1035,16 +1035,7 @@ show_menu:
 +   jsr push_window
     lda [w_menu_addr]
     sta listsel_step
-    lda menu_presel            ; fork: the row the caller asked to open on (0 = the first),
-    sta listsel_sel            ;   once; a row past the first screen of a menu that scrolls
-    stz menu_presel            ;   opens with the viewport ending on it (menu_top)
-    sec
-    sbc menu_vis
-    bcc smp_top
-    inc
-    sta menu_top
-smp_top:
-    .as : .xl
+    jsl @sm_presel
     ldy #$0001
     rep #$20 : .al
     lda [w_menu_addr], y
@@ -1299,6 +1290,10 @@ show_menu_func_cont:
     phy
     jsr pop_window
     ply
+    sep #$20 : .as
+    lda listsel_pickbutton
+    cmp #$80
+    beq smfc_out
     jmp show_menu_cont
 
 show_menu_func_close:
@@ -1322,6 +1317,7 @@ show_menu_func_close_cont:
     phy
     jsr pop_window
     ply
+smfc_out:
     jmp show_menu_out
 
 show_menu_editvalue:
