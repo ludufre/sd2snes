@@ -1844,6 +1844,9 @@
    SRAM_PATCHLIST_ADDR in src/memmap.h. */
 #define PATCHPIC                    $EC8000
 #define PATCHLIST                   $ED0000
+#define THEMEPIC                    $EDC000
+#define TPC_SEQ                     2
+#define TPC_FILE                    32
 /* Restoring a save from the cloud and deleting from it (src/netblk.h WIFI_OP_CLOUD_VERS / _GET / _VDEL / _GDEL;
    the menu's code is saves.a65 and savescv.a65).
    CLOUDVER is the Link's, written in MENU mode for the menu's request of the same seq; CVMENU is the menu's

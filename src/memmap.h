@@ -928,6 +928,8 @@ _Static_assert(SRAM_MMLIST_ADDR >= SRAM_PXMENU_ADDR + PXMENU_BYTES && MMLIST_BYT
 _Static_assert(SRAM_PATCHPIC_ADDR >= SRAM_CLOUDIDX_ADDR + 0x8000L && SRAM_PATCHPIC_ADDR + 0x2000L <= SRAM_PATCHLIST_ADDR
                && SRAM_PATCHLIST_ADDR + 0x10000L <= SRAM_RALOOK_ADDR,
                "PATCHPIC and PATCHLIST must sit between CLOUDIDX and RALOOK");
+_Static_assert(SRAM_THEMEPIC_ADDR == SRAM_PATCHLIST_ADDR + TPC_LIST_OFF && TPC_FILE + TPC_COV_LEN(TPC_PALS) <= TPC_SIZE,
+               "THEMEPIC in THEMELIST's bank");
 _Static_assert(SRAM_RALOOK_ADDR >= SRAM_CLOUDIDX_ADDR + 0x8000L && SRAM_RALOOK_ADDR + 0x10000L <= SRAM_SKIN_ADDR,
                "RALOOK (one bank) must sit above CLOUDIDX and below the theme");
 /* SRAM_SDK_MB_ADDR (link_abi.h, sdk_abi.h): the game SDK's mailbox, the bank after RALOOK and below the

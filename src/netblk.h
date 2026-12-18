@@ -1198,8 +1198,11 @@
                              +6  25  WQ_FRE_NICK   the nickname, 24 characters at most
                              +31  8  WQ_FRE_CRC    a game's CRC32, 8 hex digits in capitals, no NUL; zeroes =
                                                    none: AVAIL the best game in common (what a challenge asks
-                                                   for), RECENT the last game played together; FRIENDS may come
-                                                   with zeroes and the name alone
+                                                   for), RECENT the last game played together; FRIENDS the game
+                                                   the friend plays (a game running, or a match's), the CRC of
+                                                   the ROM file as the friend's host knows it, with LFR_C_FRCRC
+                                                   in LFRIEND's LFR_CAPS; zeroes and the name alone when the
+                                                   cloud does not know it, and always zeroes without the bit
                              +39 29  WQ_FRE_GAME   that game's name, 28 characters at most (FRIENDS: the game the
                                                    friend plays, when the friend shows it)
                            A friend is offline, online, busy, playing (a game runs) or in a match (a seat in a
@@ -1601,7 +1604,19 @@
                          the next window with offset + N).  No theme = an OK with N = 0.  A host
                          that knows the order says WQ_THF_L_SORT in the flags of every LIST answer
                          (and of the block): the records are in the order asked and carry THR_DATE.
-                         Without it the menu offers no order and shows no date.
+                         Without it the menu offers no order and shows no date.  A host that answers
+                         WIFI_OP_THEME_PREVIEW says WQ_THF_L_PREVIEW the same way; without it the menu
+                         shows no picture of a cloud theme (a frame and the name).
+     WIFI_OP_THEME_PREVIEW  one theme's picture into THEMEPIC (below).  Request: +2 (WQ_REQ_TH_ID) the
+                         record's THR_ID, NUL-terminated.  BUSY, then within 20 s OK after the
+                         THEMEPIC block holds that theme's picture with this seq, or FAIL:
+                         WQ_PX_R_NOPIC (the cloud has no picture of it), WQ_PX_R_GONE (no such
+                         theme), WQ_PX_R_GAME (the console left the menu), WQ_PX_R_CARD, WQ_PX_R_BADARG
+                         (a malformed id) or a network reason.  A newer request drops the answer
+                         (the menu asks again when the cursor stops).  The host may keep the last
+                         pictures and answer them without the cloud.  It never stops a THEME_GET in
+                         WRITE or CHECK, like THEME_LIST.  The cloud's GET
+                         /api/catalog/link/themes/<id>/preview (open, no token) gives the file.
      WIFI_OP_THEME_GET   one theme onto the card.  Request: +2 (WQ_REQ_TH_ID) the record's THR_ID,
                          NUL-terminated ("" = cancel).  The host asks the cloud for the theme, takes
                          the whole .thm into its own memory (its SHA-256 checked), and only then
@@ -1649,6 +1664,26 @@
        +34  10  THR_FW      the firmware it needs ("3.0"), NUL-terminated
        +44  48  THR_NAME    NUL-terminated, 46 characters at most (the menu's list is that wide)
        +92  36  THR_AUTH    the author, NUL-terminated
+   THEMEPIC.  SRAM_THEMEPIC_ADDR ($EDC000), TPC_SIZE (8 KB) reserved, in THEMELIST's bank above
+   its records, written by the host on the USB port in MENU mode only, for WIFI_OP_THEME_PREVIEW, and
+   trusted as THEMELIST (by TPC_SEQ).  In a game the bank is save RAM.
+     +0    2  'T','P'   magic, written LAST (zeroed first)
+     +2    1  TPC_SEQ   the WIFI_BLK seq of the THEME_PREVIEW it answers
+     +3    1  TPC_VER   TPC_VERSION (1)
+     +4   26  TPC_ID    the theme's THR_ID, NUL-terminated
+     +30   2  TPC_LEN   u16, the file's bytes at +32
+     +32      TPC_FILE  the picture: the menu screen with the theme, halved (128 x 112), as a .cov v4
+                        (cover.h: 'C','V', version 4, bpp 4) of exactly TPC_WSPR x TPC_HSPR (8 x 7)
+                        16x16 OBJ sprites and 1..TPC_PALS (6) palettes: +0 the 12-byte header
+                        (+4 w_spr 8, +5 h_spr 7, +6 n_palettes, +8 bpp 4), then n_palettes x 32 B
+                        of OBJ palettes (16 BGR555 LE, entry 0 transparent and never drawn), then
+                        the BLOCKMAP (56 B, row-major, a palette 0..n-1 per 16x16 block), then the
+                        tiles: 224 4bpp planar 8x8 tiles (7168 B) in raster order, 16 a row, 14
+                        rows: the OBJ name grid (sprite (sx,sy) = tile 32 sy + 2 sx), one DMA.
+                        TPC_LEN = 12 + 32 n_palettes + 56 + 7168.
+   A theme on the card has the same picture at hand when its .thm carries THEME_SLOT_PREVIEW (19): the
+   same .cov, 128 x 112, but up to 8 palettes (the theme dialog's).  A theme without it has only its
+   logo and its palette to show.
    The preview (the firmware's side, not the host's): the menu hands the path WQ_A_TH_PATH gave to
    the firmware, which reloads the menu with that theme without storing it; the menu then asks to
    keep it or go back, and only "keep" writes it to the configuration.  A power cycle in between
@@ -2073,7 +2108,8 @@
                              the fetch, when it moved                                           host
      +87  1  LFR_CAPS        LFR_C_*, what this host fills (0 from an older host, which leaves the
                              fields below 0): LFR_C_INVLIST +88..+93 and op 50, LFR_C_REQNICK
-                             LFR_REQ_ID and LFR_REQ_NICK                                        host
+                             LFR_REQ_ID and LFR_REQ_NICK, LFR_C_FRCRC op 40's WQ_FR_SRC_FRIENDS
+                             entries carry WQ_FRE_CRC (a menu finds the game's cover by it)     host
      +88  1  LFR_NINV        the invitations waiting for this console, the one at LFR_INV included:
                              op 50's entries (0..WQ_FRI_MAX)                                    host
      +89  1  LFR_IGEN        the generation of that list (1..255, 0 skipped): it moves when an
@@ -2469,6 +2505,7 @@ _Static_assert(NP_SUB + NP_TEXT_LEN == NOWPLAY_SIZE, "NOWPLAY's second text ends
 #define LFR_REQ_NICK        132       /* ... char[WQ_FR_NICK_LEN], coded as LR_PEER */
 #define LFR_C_INVLIST       0x01      /* LFR_CAPS: LFR_NINV, LFR_IGEN, LFR_INV_NEW and op 50 (WIFI_OP_FR_INVITES) */
 #define LFR_C_REQNICK       0x02      /* ... LFR_REQ_ID and LFR_REQ_NICK */
+#define LFR_C_FRCRC         0x04      /* ... op 40's WQ_FR_SRC_FRIENDS entries carry WQ_FRE_CRC, the game the friend plays */
 #define LFR_SEEN_INV        96        /* the menu's: u32, the LFR_INV_ID it announced last */
 #define LFR_SEEN_NREQ       100       /* the menu's: the LFR_NREQ it announced last */
 #define LFR_SCREEN          101       /* the menu's: LFR_SCR_*, the screen open */
@@ -3496,6 +3533,7 @@ _Static_assert(PXP_FILE + 16 + 8 * 32 + WQ_PX_COV_W * WQ_PX_COV_H + WQ_PX_COV_H 
    answer's in its payload), and the THEMELIST block (in SRAM_PATCHLIST_ADDR's bank) */
 #define WIFI_OP_THEME_LIST  47        /* a window of the cloud's themes (WQ_REQ_TH_*) into THEMELIST */
 #define WIFI_OP_THEME_GET   48        /* one theme onto the card (WQ_REQ_TH_ID; "" = cancel) */
+#define WIFI_OP_THEME_PREVIEW 51      /* one theme's picture (WQ_REQ_TH_ID) into THEMEPIC */
 #define WQ_REQ_TH_OFFSET    2         /* LIST: u16 */
 #define WQ_REQ_TH_FETCH     4         /* LIST: 1 = ask the cloud first */
 #define WQ_REQ_TH_SORT      5         /* LIST: WQ_TH_SORT_* */
@@ -3522,6 +3560,7 @@ _Static_assert(PXP_FILE + 16 + 8 * 32 + WQ_PX_COV_W * WQ_PX_COV_H + WQ_PX_COV_H 
 #define WQ_TH_PATH_LEN      128       /* the firmware's CFG.skin_name, its NUL included */
 #define WQ_THF_L_PARTIAL    0x01      /* the cloud had more themes than offset + N */
 #define WQ_THF_L_SORT       0x02      /* the host took WQ_REQ_TH_SORT and fills THR_DATE */
+#define WQ_THF_L_PREVIEW    0x04      /* the host answers WIFI_OP_THEME_PREVIEW */
 #define WQ_THF_R_BG         0x01      /* THR_FLAGS: an animated background */
 #define WQ_THF_R_FONT       0x02      /* its own font */
 #define WQ_THF_R_MUSIC      0x04      /* its own music */
@@ -3556,6 +3595,25 @@ _Static_assert(WQ_A_TH_PATH + WQ_TH_PATH_LEN <= WQ_A_VER && WQ_A_TH_TICK < WQ_A_
 _Static_assert(THR_FLAGS < THR_DATE && THR_DATE + 2 == THR_SIZE && THR_ID + WQ_TH_ID_LEN == THR_FW && THR_FW + THR_FW_LEN == THR_NAME && THR_NAME + THR_NAME_LEN == THR_AUTH
                && THR_AUTH + THR_AUTH_LEN == TH_REC, "a THEMELIST record's fields follow each other");
 _Static_assert(THL_RECS + (long)WQ_TH_MAX * TH_REC <= PX_LIST_SIZE, "the THEMELIST holds WQ_TH_MAX records in PATCHLIST's bank");
+#define TPC_MAGIC           0         /* 'T','P' */
+#define TPC_SEQ             2
+#define TPC_VER             3
+#define TPC_ID              4         /* char[WQ_TH_ID_LEN] */
+#define TPC_LEN             30        /* u16 */
+#define TPC_FILE            32        /* the .cov v4 */
+#define TPC_VERSION         1
+#define TPC_SIZE            0x2000L
+#define TPC_LIST_OFF        0xC000L   /* SRAM_THEMEPIC_ADDR's place in THEMELIST's bank */
+#define TPC_WSPR            8
+#define TPC_HSPR            7
+#define TPC_PALS            6
+#define TPC_COV_HDR         12
+#define TPC_TILES           (TPC_HSPR * 2 * 16 * 32)
+#define TPC_COV_LEN(np)     (TPC_COV_HDR + 32 * (np) + TPC_WSPR * TPC_HSPR + TPC_TILES)
+_Static_assert(TPC_ID + WQ_TH_ID_LEN <= TPC_LEN && TPC_LEN + 2 <= TPC_FILE && TPC_TILES == 7168
+               && TPC_FILE + TPC_COV_LEN(TPC_PALS) + 511 <= TPC_SIZE, "a THEMEPIC and its PUT padding fit in 8 KB");
+_Static_assert(THL_RECS + (long)WQ_TH_MAX * TH_REC <= TPC_LIST_OFF && TPC_LIST_OFF + TPC_SIZE <= PX_LIST_SIZE,
+               "THEMEPIC sits above THEMELIST's records, in the same bank");
 
 /* Restoring a save from the cloud: the ops, the request's fields (offsets in the block), the answer's
    (in its payload), the CLOUDVER block (SRAM_CLOUDVER_ADDR, memmap.h) */
