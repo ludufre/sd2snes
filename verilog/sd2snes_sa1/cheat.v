@@ -54,6 +54,9 @@ module cheat(
   output [7:0] data_out,
   output cheat_hit,
   output snescmd_unlock,
+`ifndef MK2
+  output hook_en,
+`endif
   output scene_fresh      // 1 = the game's frame loop ran recently (see below); served at $F90720
 );
 
@@ -71,6 +74,9 @@ wire snescmd_wr_strobe = snescmd_enable & SNES_wr_strobe;
 reg cheat_enable = 0;
 reg nmi_enable = 0;
 reg irq_enable = 0;
+`ifndef MK2
+assign hook_en = nmi_enable | irq_enable;
+`endif
 reg holdoff_enable = 0; // temp disable hooks after reset
 reg buttons_enable = 0;
 reg wram_present = 0;

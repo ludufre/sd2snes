@@ -281,6 +281,9 @@ wire [7:0]  CTX_SNES_PA   = (SNES_PAr[5] & SNES_PAr[4]);
 // early snoop-arm strobe (control lines only, address/PA independent)
 wire SNES_PAWR_start_early = ((SNES_PAWRr[4:1] | SNES_PAWRr[5:2]) == 4'b1110);
 
+wire hook_en;
+reg snoop_en = 0;
+always @(posedge CLK2) snoop_en <= hook_en;
 reg SNES_SNOOPWR_DATA_OE = 0;
 reg SNES_SNOOPPAWR_DATA_OE = 0;
 reg SNES_SNOOPPARD_DATA_OE = 0;
@@ -323,7 +326,7 @@ always @(posedge CLK2) begin
   end
   else if (SNES_PAWR_start_early) begin
     SNES_SNOOPPAWR_count <= 1;
-    SNES_SNOOPPAWR_DATA_OE <= 1;
+    SNES_SNOOPPAWR_DATA_OE <= snoop_en;
   end
   else if (|SNES_SNOOPPAWR_count) begin
     SNES_SNOOPPAWR_count <= SNES_SNOOPPAWR_count + 1;
@@ -337,7 +340,7 @@ always @(posedge CLK2) begin
   end
   else if (SNES_PARD_start & ~r213f_enable & (CTX_SNES_PA < 8'h84)) begin
     SNES_SNOOPPARD_count <= 1;
-    SNES_SNOOPPARD_DATA_OE <= 1;
+    SNES_SNOOPPARD_DATA_OE <= snoop_en;
   end
   else if (|SNES_SNOOPPARD_count) begin
     SNES_SNOOPPARD_count <= SNES_SNOOPPARD_count + 1;
@@ -350,7 +353,7 @@ always @(posedge CLK2) begin
   end
   else if (SNES_WR_start) begin
     SNES_SNOOPWR_count <= 1;
-    SNES_SNOOPWR_DATA_OE <= 1;
+    SNES_SNOOPWR_DATA_OE <= snoop_en;
   end
   else if (|SNES_SNOOPWR_count) begin
     SNES_SNOOPWR_count <= SNES_SNOOPWR_count + 1;
@@ -446,6 +449,10 @@ parameter ROM_CYCLE_LEN = 4'd7; // Increased from 6 due to tight timing on some 
 // Cyclone IV PLL allows us to get a bit closer to original speed
 parameter SNES_DEAD_TIMEOUT = 17'd85867; // 1ms
 parameter ROM_CYCLE_LEN = 4'd6;
+parameter ROM_READ_LEN = 4'd7;
+`define ROM_RD_LEN ROM_READ_LEN
+`else
+`define ROM_RD_LEN ROM_CYCLE_LEN
 `endif
 
 reg [12:0] STATE;
@@ -651,6 +658,7 @@ wire [23:0] CTX_ADDR;
 wire [15:0] CTX_DOUT;
 wire        CTX_WORD;
 wire        CTX_WRQ;
+wire        CTX_PSRAM_WRQ = 1'b0;
 wire        CTX_RDY;
 wire        CTX_DBG;
 wire        ctx_wr_enable;
@@ -675,7 +683,7 @@ ctx snes_ctx (
   .OE_PARD_ENABLE(ctx_pard_enable),
 
   .BUS_WRQ(CTX_WRQ),
-  .BUS_RDY(CTX_RDY),
+  .BUS_RDY(1'b1),
 
   .snescmd_unlock(snescmd_unlock),
 
@@ -907,6 +915,24 @@ address snes_addr(
   .bs_erase_blk(bs_erase_blk)
 );
 
+`ifdef MK3
+wire shadow_ppu_hit = IS_PATCH & (SNES_ADDR[23:8] == 16'hF905) & ~SNES_ADDR[7];
+wire shadow_cpu_hit = IS_PATCH & (SNES_ADDR[23:8] == 16'hF907) & (SNES_ADDR[7:5] == 3'b000);
+wire ctxshadow_wr = CTX_WRQ & (CTX_ADDR[23:11] == 13'h1F20) & (CTX_ADDR[10:9] == 2'b10 ? CTX_ADDR[8] : CTX_ADDR[10:8] == 3'b111) & ~CTX_ADDR[7];
+wire [7:0] ctxshadow_waddr = {CTX_ADDR[9], CTX_ADDR[7:1]};
+reg [7:0] ctxshadow_even [0:255];
+reg [7:0] ctxshadow_odd [0:255];
+reg [7:0] ctxshadow_even_r, ctxshadow_odd_r;
+always @(posedge CLK2) begin
+  if(ctxshadow_wr & (CTX_WORD | ~CTX_ADDR[0])) ctxshadow_even[ctxshadow_waddr] <= CTX_DOUT[7:0];
+  ctxshadow_even_r <= ctxshadow_even[{SNES_ADDR[9], SNES_ADDR[7:1]}];
+end
+always @(posedge CLK2) begin
+  if(ctxshadow_wr & (CTX_WORD | CTX_ADDR[0])) ctxshadow_odd[ctxshadow_waddr] <= CTX_DOUT[15:8];
+  ctxshadow_odd_r <= ctxshadow_odd[{SNES_ADDR[9], SNES_ADDR[7:1]}];
+end
+wire [7:0] regshadow_dout = SNES_ADDR[0] ? ctxshadow_odd_r : ctxshadow_even_r;
+`endif
 `ifdef REGSHADOW_ACTIVE
 // --------------------------------------------------------------------------
 // In-game cheat-overlay register shadow (regshadow.v) -- mk2, or an mk3
@@ -993,6 +1019,9 @@ cheat snes_cheat(
   .branch3_enable(branch3_enable),
   .pad_latch(pad_latch),
   .snes_ajr(snes_ajr),
+`ifndef MK2
+  .hook_en(hook_en),
+`endif
   .overlay_combo(overlay_combo),
   .SNES_cycle_start(SNES_cycle_start),
   .pgm_idx(cheat_pgm_idx),
@@ -1147,6 +1176,10 @@ assign SNES_DATA = (r213f_enable & ~SNES_PARD) ? (r213f_forceread ? 8'bZ : r213f
                                   // frame loop is alive, so the probe may open.  Disjoint
                                   // from the regshadow windows below (see scene_gate_hit).
                                   : scene_gate_hit ? {7'b0, scene_fresh}
+`ifdef MK3
+                                  : shadow_ppu_hit ? regshadow_dout
+                                  : shadow_cpu_hit ? regshadow_dout
+`endif
 `ifdef REGSHADOW_ACTIVE
                                   // in-game overlay register shadow: $F90500 (PPU,
                                   // stride-2) / $F90700 (CPU) read-backs.  A stride-2
@@ -1198,6 +1231,25 @@ assign SA1_ROM_RDY = RQ_SA1_ROM_RDYr;
 
 wire SA1_ROM_RD_HIT = |(STATE & ST_SA1_ROM_RD_ADDR);
 wire SA1_ROM_HIT    = SA1_ROM_RD_HIT;
+`ifdef MK3
+wire SNES_cycle_start_early = (SNES_CPU_CLKr[1:0] == 2'b01);
+wire PSRAM_TAKE_START = SNES_cycle_start_early & ROM_HIT & ~IS_SAVERAM & (SA1_ROM_HIT | MCU_RD_HIT) & ~SD_DMA_TO_ROM;
+reg PSRAM_TAKEr; initial PSRAM_TAKEr = 1'b0;
+always @(posedge CLK2) begin
+  if(SNES_DEADr | SNES_cycle_end) PSRAM_TAKEr <= 1'b0;
+  else if(PSRAM_TAKE_START) PSRAM_TAKEr <= 1'b1;
+end
+wire PSRAM_TAKE = PSRAM_TAKE_START | PSRAM_TAKEr;
+wire SA1_ROM_BUS_HIT = SA1_ROM_HIT & ~PSRAM_TAKE;
+wire MCU_ROM_BUS_HIT = MCU_HIT & ~PSRAM_TAKE;
+`define SA1_BUS SA1_ROM_BUS_HIT
+`define MCU_BUS MCU_ROM_BUS_HIT
+`define NOT_TAKEN & ~PSRAM_TAKE
+`else
+`define SA1_BUS SA1_ROM_HIT
+`define MCU_BUS MCU_HIT
+`define NOT_TAKEN
+`endif
 
 // CTX (context/PPU-mirror) write port -- top-priority ROM requester (mk3).
 // The HIT wires + address/data latches are declared unconditionally because
@@ -1209,6 +1261,16 @@ reg        CTX_ROM_WORDr; initial CTX_ROM_WORDr = 1'b0;
 wire CTX_WE_HIT = |(STATE & ST_CTX_WR_ADDR);
 wire CTX_WR_HIT = |(STATE & (ST_CTX_WR_ADDR | ST_CTX_WR_END));
 wire CTX_HIT    = CTX_WR_HIT;
+`ifdef MK2
+`define ROM_WR_N 1'b0
+`define ROM_WR_DATA(d) d
+`else
+wire ROM_WE_SLOT = CTX_WE_HIT | DMA_WE_HIT | MCU_WE_HIT;
+reg [1:0] rom_we_dly; initial rom_we_dly = 2'b00;
+always @(posedge CLK2) rom_we_dly <= {rom_we_dly[0] & ROM_WE_SLOT, ROM_WE_SLOT};
+`define ROM_WR_N ~rom_we_dly[1]
+`define ROM_WR_DATA(d) (rom_we_dly[1] ? d : 8'bZ)
+`endif
 `ifndef MK2
 reg CTX_WR_PENDr; initial CTX_WR_PENDr = 0;
 reg RQ_CTX_RDYr;  initial RQ_CTX_RDYr = 1'b1;
@@ -1223,8 +1285,8 @@ my_dcm snes_dcm(
   .RST(DCM_RST)
 );
 
-assign ROM_ADDR  = (SD_DMA_TO_ROM) ? MCU_ADDR[23:1] : CTX_HIT ? CTX_ROM_ADDRr[23:1] : SA1_ROM_HIT ? SA1_ROM_ADDRr[23:1] : DMA_HIT ? DMA_ROM_ADDRr[23:1] : MCU_HIT ? ROM_ADDRr[23:1] : MAPPED_SNES_ADDR[23:1];
-assign ROM_ADDR0 = (SD_DMA_TO_ROM) ? MCU_ADDR[0]    : CTX_HIT ? CTX_ROM_ADDRr[0]    : SA1_ROM_HIT ? SA1_ROM_ADDRr[0]    : DMA_HIT ? DMA_ROM_ADDRr[0]    : MCU_HIT ? ROM_ADDRr[0]    : MAPPED_SNES_ADDR[0];
+assign ROM_ADDR  = (SD_DMA_TO_ROM) ? MCU_ADDR[23:1] : CTX_HIT ? CTX_ROM_ADDRr[23:1] : `SA1_BUS ? SA1_ROM_ADDRr[23:1] : DMA_HIT ? DMA_ROM_ADDRr[23:1] : `MCU_BUS ? ROM_ADDRr[23:1] : MAPPED_SNES_ADDR[23:1];
+assign ROM_ADDR0 = (SD_DMA_TO_ROM) ? MCU_ADDR[0]    : CTX_HIT ? CTX_ROM_ADDRr[0]    : `SA1_BUS ? SA1_ROM_ADDRr[0]    : DMA_HIT ? DMA_ROM_ADDRr[0]    : `MCU_BUS ? ROM_ADDRr[0]    : MAPPED_SNES_ADDR[0];
 
 assign ROM_CE = 1'b0;
 
@@ -1253,9 +1315,9 @@ pll snes_pll(
 );
 
 wire ROM_ADDR22;
-assign ROM_ADDR22 = (SD_DMA_TO_ROM) ? MCU_ADDR[1]    : CTX_HIT ? CTX_ROM_ADDRr[1]    : SA1_ROM_HIT ? SA1_ROM_ADDRr[1]    : DMA_HIT ? DMA_ROM_ADDRr[1]    : MCU_HIT ? ROM_ADDRr[1]    : MAPPED_SNES_ADDR[1];
-assign ROM_ADDR   = (SD_DMA_TO_ROM) ? MCU_ADDR[23:2] : CTX_HIT ? CTX_ROM_ADDRr[23:2] : SA1_ROM_HIT ? SA1_ROM_ADDRr[23:2] : DMA_HIT ? DMA_ROM_ADDRr[23:2] : MCU_HIT ? ROM_ADDRr[23:2] : MAPPED_SNES_ADDR[23:2];
-assign ROM_ADDR0  = (SD_DMA_TO_ROM) ? MCU_ADDR[0]    : CTX_HIT ? CTX_ROM_ADDRr[0]    : SA1_ROM_HIT ? SA1_ROM_ADDRr[0]    : DMA_HIT ? DMA_ROM_ADDRr[0]    : MCU_HIT ? ROM_ADDRr[0]    : MAPPED_SNES_ADDR[0];
+assign ROM_ADDR22 = (SD_DMA_TO_ROM) ? MCU_ADDR[1]    : CTX_HIT ? CTX_ROM_ADDRr[1]    : `SA1_BUS ? SA1_ROM_ADDRr[1]    : DMA_HIT ? DMA_ROM_ADDRr[1]    : `MCU_BUS ? ROM_ADDRr[1]    : MAPPED_SNES_ADDR[1];
+assign ROM_ADDR   = (SD_DMA_TO_ROM) ? MCU_ADDR[23:2] : CTX_HIT ? CTX_ROM_ADDRr[23:2] : `SA1_BUS ? SA1_ROM_ADDRr[23:2] : DMA_HIT ? DMA_ROM_ADDRr[23:2] : `MCU_BUS ? ROM_ADDRr[23:2] : MAPPED_SNES_ADDR[23:2];
+assign ROM_ADDR0  = (SD_DMA_TO_ROM) ? MCU_ADDR[0]    : CTX_HIT ? CTX_ROM_ADDRr[0]    : `SA1_BUS ? SA1_ROM_ADDRr[0]    : DMA_HIT ? DMA_ROM_ADDRr[0]    : `MCU_BUS ? ROM_ADDRr[0]    : MAPPED_SNES_ADDR[0];
 
 assign ROM_ZZ = 1'b1;
 assign ROM_1CE = ROM_ADDR22;
@@ -1314,7 +1376,7 @@ always @(posedge CLK2) begin
     SA1_ROM_ADDRr <= SA1_ROM_ADDR;
     SA1_ROM_WORDr <= SA1_ROM_WORD;
     SA1_ROM_DATAr <= SA1_ROM_DATA;
-  end else if(|(STATE & (ST_SA1_ROM_RD_ADDR)) & ~|ST_MEM_DELAYr) begin
+  end else if(|(STATE & (ST_SA1_ROM_RD_ADDR)) & ~|ST_MEM_DELAYr `NOT_TAKEN) begin
     // enable rdy/response 1 cycle earlier
     RQ_SA1_ROM_RDYr <= 1'b1;
   end else if(STATE & (ST_SA1_ROM_RD_END)) begin
@@ -1347,7 +1409,7 @@ end
 
 // ctx (context/PPU-mirror) write request -- latch the requested PSRAM write.
 always @(posedge CLK2) begin
-  if(CTX_WRQ) begin
+  if(CTX_PSRAM_WRQ) begin
     CTX_WR_PENDr  <= 1'b1;
     RQ_CTX_RDYr   <= 1'b0;
     CTX_ROM_ADDRr <= CTX_ADDR;
@@ -1393,6 +1455,9 @@ end
 
 always @(posedge CLK2) begin
   if(SNES_DEADr & SNES_CPU_CLKr[1]) STATE <= ST_IDLE; // interrupt+restart an ongoing MCU access when the SNES comes alive
+`ifdef MK3
+  else if(PSRAM_TAKE & ~SNES_cycle_end) STATE <= ST_IDLE;
+`endif
   else
   case(STATE)
     ST_IDLE: begin
@@ -1417,12 +1482,12 @@ always @(posedge CLK2) begin
         // early notify from SA1 to save a clock
         if (SA1_ROM_RD_PENDr | SA1_ROM_RRQ) begin
           STATE <= ST_SA1_ROM_RD_ADDR;
-          ST_MEM_DELAYr <= ROM_CYCLE_LEN;
+          ST_MEM_DELAYr <= `ROM_RD_LEN;
         end
         // early notify from MCU to save a clock
         else if(MCU_RD_PENDr | (MCU_RRQ && MCU_ADDR[23:19] != 5'b11100)) begin
           STATE <= ST_MCU_RD_ADDR;
-          ST_MEM_DELAYr <= ROM_CYCLE_LEN;
+          ST_MEM_DELAYr <= `ROM_RD_LEN;
         end else if(MCU_WR_PENDr | (MCU_WRQ && MCU_ADDR[23:19] != 5'b11100)) begin
           STATE <= ST_MCU_WR_ADDR;
           ST_MEM_DELAYr <= ROM_CYCLE_LEN;
@@ -1561,8 +1626,8 @@ always @(posedge CLK2) MCU_WRITE_1<= MCU_WRITE;
 // odd addresses xxx1
 assign ROM_DATA[7:0] = (ROM_ADDR0 || (!SD_DMA_TO_ROM && CTX_HIT && CTX_ROM_WORDr) || (!SD_DMA_TO_ROM && DMA_HIT && DMA_ROM_WORDr))
                        ?(SD_DMA_TO_ROM ? (!MCU_WRITE_1 ? MCU_DOUT : 8'bZ)
-                                       : CTX_WR_HIT ? CTX_ROM_DATAr[15:8]  // ctx snapshot write (mk3)
-                                       : DMA_WR_HIT ? DMA_ROM_DATAr[15:8]
+                                       : CTX_WR_HIT ? `ROM_WR_DATA(CTX_ROM_DATAr[15:8])  // ctx snapshot write (mk3)
+                                       : DMA_WR_HIT ? `ROM_WR_DATA(DMA_ROM_DATAr[15:8])
                                        // Upstream 583c32fa stopped echoing SNES_DATA on ROM writes (bus
                                        // fighting on stray game writes to ROM areas).  This fork's IS_PATCH
                                        // window NEEDS the SNES->PSRAM write path (overlay/savestate handlers
@@ -1571,7 +1636,7 @@ assign ROM_DATA[7:0] = (ROM_ADDR0 || (!SD_DMA_TO_ROM && CTX_HIT && CTX_ROM_WORDr
                                        // intends.
                                        : (IS_PATCH
                                          & ~SNES_WRITE) ? SNES_DATA
-                                       : MCU_WR_HIT ? MCU_DOUT : 8'bZ
+                                       : MCU_WR_HIT ? `ROM_WR_DATA(MCU_DOUT) : 8'bZ
                         )
                        :8'bZ;
 
@@ -1579,28 +1644,28 @@ assign ROM_DATA[7:0] = (ROM_ADDR0 || (!SD_DMA_TO_ROM && CTX_HIT && CTX_ROM_WORDr
 assign ROM_DATA[15:8] = ROM_ADDR0
                         ? 8'bZ
                         :(SD_DMA_TO_ROM ? (!MCU_WRITE_1 ? MCU_DOUT : 8'bZ)
-                                        : CTX_WR_HIT ? CTX_ROM_DATAr[7:0]  // ctx snapshot write (mk3)
-                                        : DMA_WR_HIT ? DMA_ROM_DATAr[7:0]
+                                        : CTX_WR_HIT ? `ROM_WR_DATA(CTX_ROM_DATAr[7:0])  // ctx snapshot write (mk3)
+                                        : DMA_WR_HIT ? `ROM_WR_DATA(DMA_ROM_DATAr[7:0])
                                         // See the IS_PATCH note on the odd-byte mux above.
                                         : (IS_PATCH
                                           & ~SNES_WRITE) ? SNES_DATA
-                                        : MCU_WR_HIT ? MCU_DOUT
+                                        : MCU_WR_HIT ? `ROM_WR_DATA(MCU_DOUT)
                                         : 8'bZ
                          );
 
 assign ROM_WE = SD_DMA_TO_ROM
                 ?MCU_WRITE
-                : CTX_WE_HIT ? 1'b0                       // ctx snapshot write (mk3)
-                : DMA_WE_HIT ? 1'b0                       // MCU-driven copier write
+                : CTX_WE_HIT ? `ROM_WR_N                       // ctx snapshot write (mk3)
+                : DMA_WE_HIT ? `ROM_WR_N                       // MCU-driven copier write
                 : (ROM_HIT & (IS_WRITABLE | IS_FLASHWR)  // IS_FLASHWR: BS pack program data-phase
                   & ~IS_SAVERAM
                   & SNES_CPU_CLK) ? SNES_WRITE
-                : MCU_WE_HIT ? 1'b0
+                : MCU_WE_HIT ? `ROM_WR_N
                 : 1'b1;
 
 // force word enable for SA1, the MCU-driven copier and ctx (word mode)
-assign ROM_BHE =  ROM_ADDR0 && !(!SD_DMA_TO_ROM && CTX_HIT && CTX_ROM_WORDr) && !(!SD_DMA_TO_ROM && SA1_ROM_HIT && SA1_ROM_WORDr) && !(!SD_DMA_TO_ROM && DMA_HIT && DMA_ROM_WORDr);
-assign ROM_BLE = !ROM_ADDR0 && !(!SD_DMA_TO_ROM && CTX_HIT && CTX_ROM_WORDr) && !(!SD_DMA_TO_ROM && SA1_ROM_HIT && SA1_ROM_WORDr) && !(!SD_DMA_TO_ROM && DMA_HIT && DMA_ROM_WORDr);
+assign ROM_BHE =  ROM_ADDR0 && !(!SD_DMA_TO_ROM && CTX_HIT && CTX_ROM_WORDr) && !(!SD_DMA_TO_ROM && `SA1_BUS && SA1_ROM_WORDr) && !(!SD_DMA_TO_ROM && DMA_HIT && DMA_ROM_WORDr);
+assign ROM_BLE = !ROM_ADDR0 && !(!SD_DMA_TO_ROM && CTX_HIT && CTX_ROM_WORDr) && !(!SD_DMA_TO_ROM && `SA1_BUS && SA1_ROM_WORDr) && !(!SD_DMA_TO_ROM && DMA_HIT && DMA_ROM_WORDr);
 
 //--------------
 // RAM Pipeline

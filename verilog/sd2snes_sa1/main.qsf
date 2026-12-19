@@ -527,3 +527,4 @@ set_global_assignment -name QIP_FILE ip/mk3/dac_buf.qip
 set_global_assignment -name QIP_FILE ip/mk3/msu_databuf.qip
 set_global_assignment -name QIP_FILE ip/mk3/pll.qip
 set_global_assignment -name QIP_FILE ip/mk3/snescmd_buf.qip
+set_global_assignment -name SEED 4
