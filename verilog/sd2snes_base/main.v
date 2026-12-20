@@ -922,6 +922,7 @@ wire bs_dl_data_early_hit;    // armed $218C read decode (address.v)
 wire bs_dl_pfx_early_hit;     // armed $218B read decode (address.v)
 wire bs_dl_armed_dbg;         // bsx: download armed on the tuned channel
 wire [9:0] bs_dl_tuned;       // bsx: the channel the Town tuned stream 0 to -> mcu_cmd 0xf8
+wire bs_ext_off;
 wire bs_dl_reload;            // bsx: serve pointers (re)loaded -> invalidate the prefetch
 // armed $218B/$218C serve from prefetched registers: PSRAM must not be read during
 // the B-bus window (other ROM-machine clients interleave and corrupt the sample).
@@ -1005,6 +1006,7 @@ bsx snes_bsx(
 `ifdef BSX_RX
   .bs_dl_armed_out(bs_dl_armed_dbg),
   .bs_dl_tuned_out(bs_dl_tuned),
+  .bs_ext_off_out(bs_ext_off),
   .bs_dl_pard_data(bs_dl_pard_data),
   .bs_dl_pard_hit(bs_dl_pard_hit),
   .bs_dl_enable(bs_dl_enable),
@@ -1134,6 +1136,7 @@ mcu_cmd snes_mcu_cmd(
   .bs_dl_seq_in(bs_dl_seq),
   .bs_dl_armed_in(bs_dl_armed_dbg),
   .bs_dl_tuned_in(bs_dl_tuned),
+  .bs_ext_off_in(bs_ext_off),
   .bs_dl_loads_in(bs_dl_loads),
   .bs_dl_pend_in(bs_dl_pend),
   .bs_dl_slot_in(bs_dl_slot),

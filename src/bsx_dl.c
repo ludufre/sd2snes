@@ -69,7 +69,7 @@ void bsx_dl_service(void) {
     f[4], f[5], f[6], f[7], f[8],            /* +9  probe (mk3 only, zeros on the mk2) */
     (uint8_t)(applied & 0xff), (uint8_t)(applied >> 8),  /* +14 applied frames */
     f[9],                                    /* +16 fragment loads */
-    0                                        /* +17 reserved */
+    (uint8_t)(f[2] & 0x80)
   };
   sram_writeblock(st, SRAM_BSX_DL_STATUS_ADDR, sizeof(st));
 }

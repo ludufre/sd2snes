@@ -158,6 +158,7 @@ module mcu_cmd(
   input [1:0] bs_dl_seq_in,
   input bs_dl_armed_in,          // the Town is tuned to the armed channel
   input [9:0] bs_dl_tuned_in,     // the channel the Town tuned stream 0 to
+  input bs_ext_off_in,
   input [7:0] bs_dl_loads_in,     // fragment loads (wraps)
   input bs_dl_pend_in,            // a staged fragment waits to be loaded
   input bs_dl_slot_in,            // ring slot (base bit 16) of the loaded fragment
@@ -737,7 +738,7 @@ always @(posedge clk) begin
                            bs_dl_arm_buf, bs_dl_armed_in, bs_dl_tuned_in};  // one coherent sample
         end
         32'h2: MCU_DATA_IN_BUF <= bs_dl_rd_lat[7:0];             // byte2: tuned channel lo
-        32'h3: MCU_DATA_IN_BUF <= {6'b0, bs_dl_rd_lat[9:8]};     // byte3: tuned channel hi
+        32'h3: MCU_DATA_IN_BUF <= {bs_ext_off_in, 5'b0, bs_dl_rd_lat[9:8]};     // byte3: tuned channel hi
         // byte4: bit0 tuned to the armed channel, bit1 armed, bit2 a fragment is staged and
         // not yet loaded, bit3 the ring slot of the loaded fragment, bit7 = byte10 is the load
         // counter (an older core answers bits 7-2 as zero and byte10 as zero)

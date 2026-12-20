@@ -45,6 +45,8 @@ wire        dl_stage;
 wire [16:0] dl_base;
 wire [15:0] dl_frames;
 wire [9:0]  dl_tuned;
+wire        ext_off;
+reg         ext_want = 1'b0;
 wire [1:0] dl_seq;
 wire [7:0] dl_loads;
 wire       dl_pend, dl_slot, dl_ptab, dl_ptsel;
@@ -85,6 +87,7 @@ bsx dut(
   .bs_erase_seq(),
   .bs_dl_armed_out(dl_armed),
   .bs_dl_tuned_out(dl_tuned),
+  .bs_ext_off_out(ext_off),
   .bs_dl_pard_data(pard_data),
   .bs_dl_pard_hit(pard_hit),
   .bs_dl_enable(),
@@ -148,6 +151,7 @@ mcu_cmd mcu(
   .bs_dl_seq_in(dl_seq),
   .bs_dl_armed_in(dl_armed),
   .bs_dl_tuned_in(dl_tuned),
+  .bs_ext_off_in(ext_off),
   .bs_dl_loads_in(dl_loads),
   .bs_dl_pend_in(dl_pend),
   .bs_dl_slot_in(dl_slot)
@@ -209,7 +213,7 @@ task expect_lci(input [9:0] chan, input [1:0] fl, input [8*24-1:0] what);
   begin
     mcu_dl_read;
     // bit7 = this core reports fragment loads; bits 3-2 (pending, served slot) are tb_bsx_ahead's
-    if ({rd_b[3], rd_b[2]} !== {6'b0, chan} || {rd_b[4][7:4], rd_b[4][1:0]} !== {4'b1000, fl}
+    if ({rd_b[3][6:0], rd_b[2]} !== {5'b0, chan} || rd_b[3][7] !== ext_want || {rd_b[4][7:4], rd_b[4][1:0]} !== {4'b1000, fl}
         || rd_b[1] !== {6'b0, dl_seq}) begin
       errors = errors + 1;
       $display("ERROR: 0xf8 %0s: chan %03x flags %02x seq %02x (want %03x / %02x / %02x)",
@@ -402,6 +406,15 @@ initial begin
   // the host disarms: the channel is still reported, the flags drop
   mcu_dl_set(8'h00, 10'h0, 17'h0, 16'h0);
   expect_lci(CHAN, 2'b00, "disarmed");
+  bus_write(24'h002197, 8'hff);
+  ext_want = 1'b1;
+  expect_lci(CHAN, 2'b00, "$2197 bit 7 set");
+  bus_write(24'h002197, 8'h7f);
+  ext_want = 1'b0;
+  expect_lci(CHAN, 2'b00, "$2197 bit 7 clear");
+  bus_write(24'h002197, 8'h80);
+  ext_want = 1'b1;
+  expect_lci(CHAN, 2'b00, "$2197 = $80");
   $display("batches=%0d fragments=%0d repeated=%0d packet-ends=%0d dropped=%0d", batches, got, dups, end_seen, orphans);
   if (errors == 0) $display("PASS");
   else $display("FAIL (%0d errors)", errors);

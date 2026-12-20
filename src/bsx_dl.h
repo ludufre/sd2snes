@@ -32,7 +32,7 @@
  *   frames - 22-byte frames in the fragment (a 32KB SatellaWave data group = 1490).
  *
  * Status: 'B' 'X' 'D' 'S' | dl_seq | ack | tuned_lo tuned_hi | flags | probe[5] |
- *         frames_lo frames_hi | loads | 0
+ *         frames_lo frames_hi | loads | ext
  *   +4  dl_seq - the FPGA's drain notify: bumps (mod 4) when the Town fully consumed the
  *                loaded fragment and none is staged behind it ("send the next one").
  *   +5  ack    - echo of the last descriptor seq the MCU applied (0 with no descriptor).
@@ -50,7 +50,8 @@
  *   +16 loads  - bumps (mod 256) each time the receiver loads a staged fragment into its serve
  *                queue: the slot that was pending is now the one served and the other is free,
  *                so a host that sees it stages the next fragment right away (with bit7 only).
- *   +17        - reserved, zero.
+ *   +17 ext    - bit7 = bit 7 of $2197 (the receiver's audio output off), bits 6-0 zero.  An older
+ *                core (or firmware) leaves it zero.
  * Published on every pass while a BS-X cart runs, with or without a descriptor.
  *
  * Staying one fragment ahead (bit7 set): the receiver holds ONE staged fragment besides the one

@@ -102,6 +102,7 @@ module bsx(
   // Legacy page path is byte-identical until bs_dl_arm on the tuned channel.
   output bs_dl_armed_out,      // gates main.v prefetcher + address.v armed-stream decode
   output [9:0] bs_dl_tuned_out, // the channel the Town tuned stream 0 to (bs_page0), read via 0xf8
+  output bs_ext_off_out,
   // armed $218A/$218D must be frozen for the whole read window: $218A is a live
   // counter (pacer ripples it) and $218D self-clears on read. Latch both at
   // reg_oe_falling and serve latched.
@@ -410,6 +411,9 @@ assign bs_dl_pard_data = bs_dl_pard_lat;
 
 `endif
 assign regs_out = regs_outr;
+`ifdef BSX_RX
+assign bs_ext_off_out = base_regs[5'h17][7];
+`endif
 assign reg_data_out = reg_data_outr;
 
 reg [7:0] rtc_sec, rtc_sec_pre0, rtc_sec_pre1;
