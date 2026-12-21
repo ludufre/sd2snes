@@ -7,30 +7,29 @@
 ; fr_nicon (jsl, printtime, every frame): FR_NIBUF from FR_NIMODE (memmap.i65 FR_*).  Any widths in, kept; A X lost.
 fr_nicon:
   php
-  rep #$30 : .al : .xl
+  sep #$30 : .as : .xs
   lda @FR_NIMODE
-  and #$00ff
-  cmp #$0003
+  cmp #$03
   bcc fni_m
-  lda #$0000
+  lda #$00
 fni_m:
-  .al : .xl
+  .as : .xs
   asl
-  tax
-  sep #$20 : .as
-  cmp #$02
-  bne fni_g
+  asl
+  asl
+  sta @FR_NIBUF+2
   lda @FR_BLINK
   inc
   sta @FR_BLINK
-  and #$20
-  beq fni_g
-  ldx #$0006
-fni_g:
-  .as : .xl
-  lda @fr_nitab, x
+  lsr
+  lsr
+  lsr
+  and #$07
+  ora @FR_NIBUF+2
+  tax
+  lda @fr_nis0, x
   sta @FR_NIBUF
-  lda @fr_nitab+1, x
+  lda @fr_nis1, x
   sta @FR_NIBUF+1
   lda #$20
   sta @FR_NIBUF+3
@@ -40,7 +39,6 @@ fni_g:
   sta @FR_NIBUF+5
   plp
   rtl
-fr_nitab .byt 12, 13, 164, 165, 14, 15, $20, $20
 
 fr_polf:
   .as

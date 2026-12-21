@@ -1964,7 +1964,7 @@ fr_id_new:
   lda !fr_cpa+LFR_INV_ID+2
   sta @LFRIEND+LFR_SEEN_INV+2
   sep #$20 : .as
-  jsr fr_sound
+  jsr fr_isound
 fr_id_o16:
   .al : .xl
   sep #$20 : .as
@@ -1979,6 +1979,11 @@ fr_id_out:
 fr_sound:
   .as : .xl
   lda #$02
+  sta @SFX_MAILBOX
+  rts
+fr_isound:
+  .as : .xl
+  lda #$09
   sta @SFX_MAILBOX
   rts
 

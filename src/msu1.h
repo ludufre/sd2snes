@@ -54,7 +54,7 @@ void msu_dac_hold(void);      /* pause the DAC around a blocking op (no-op if id
 void msu_dac_release(void);   /* resume it (no-op if idle) */
 
 /* Menu navigation sound effects via the MSU-1 DAC, one-shot (see msu1.c). */
-void menu_sfx_play(const char *filename); /* play one MSU-1 PCM once; silent if absent/bad */
+int menu_sfx_play(const char *filename); /* play one MSU-1 PCM once; silent if absent/bad (0) */
 int  ra_sfx_preview(uint8_t n);            /* netblk.c: Settings' preview of RetroAchievements unlock sound n (1..4), once, as a clip's sound is played; 1 = it plays */
 void ra_sfx_preview_end(void);             /* ... stopped (or played out): the DAC back to the menu's effects */
 void menu_sfx_pump(void);                 /* top up the DAC; call from menu-owning loops */
@@ -65,7 +65,8 @@ void menu_sfx_silence(void);              /* drain the DAC ring after a SNES res
 void menu_sfx_forget(void);               /* drop the PSRAM preload cache + rewind its allocator */
 void menu_sfx_window(uint32_t base);      /* move the cache window (the tour: SRAM_ONB_SFX_ADDR) + forget */
 int  game_sfx_play(const char *filename, int first); /* the same one-shot in a game (feature bits untouched); 0 = no such effect */
-extern const char *const menu_sfx_files[4];          /* the menu's four effects by the SFX mailbox's numbers 1..4 (netblk.c) */
+extern const char *const menu_sfx_files[5];          /* the menu's four effects by the SFX mailbox's numbers 1..4, and the invitation's (netblk.c) */
+#define MENU_SFX_INVITE 4
 
 /* Looping background music via the same DAC (FMV info-screen audio): like menu_sfx but
    no one-shot deadline -- loops the whole clip from sample 0 until menu_music_stop. Shares

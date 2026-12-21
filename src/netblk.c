@@ -636,9 +636,10 @@ void netblk_bsx_wait(void) {
 
 /* ---- the RetroAchievements unlock sound (netblk.h, RA_SFX) ---- */
 
-const char *const menu_sfx_files[4] = {
+const char *const menu_sfx_files[5] = {
   "/sd2snes/sfx_cursor.pcm", "/sd2snes/sfx_confirm.pcm",
-  "/sd2snes/sfx_back.pcm",   "/sd2snes/sfx_error.pcm"
+  "/sd2snes/sfx_back.pcm",   "/sd2snes/sfx_error.pcm",
+  "/sd2snes/sfx_invite.pcm"
 };
 
 #define RS(off) (SRAM_RA_SFX_ADDR + (off))
@@ -716,10 +717,12 @@ static uint8_t rs_play(uint8_t kind) {
   {
     char name[sizeof(ra_sfx_file) + 1];
     const char *f = name;
+    if(kind == RS_K_INVITE && game_sfx_play(menu_sfx_files[MENU_SFX_INVITE], first)) goto played;
     if(kind) f = menu_sfx_files[kind - 1];
     else rs_name(name, CFG.ra_sound);
-    if(!game_sfx_play(f, first)) return RS_R_NOFILE;
+    if(!game_sfx_play(f, first && kind != RS_K_INVITE)) return RS_R_NOFILE;
   }
+played:
   rs_fired = 1;
   return RS_R_PLAYED;
 }

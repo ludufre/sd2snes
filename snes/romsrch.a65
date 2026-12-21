@@ -1055,6 +1055,8 @@ rxi_sent:
 rxi_wait:
   .as : .xl
   jsr rx_frame
+  jsl @fr_idle_gate
+  .as : .xl
   lda pad_b
   beq rxi_ans
   lda !RX_CXL

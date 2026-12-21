@@ -1024,11 +1024,37 @@ STATUS_ICONS = {
 }
 
 
+STATUS_FRAMES = {
+    "invite_up": ((2, 3), [
+        ".xxxxxx.",
+        "x#xxxxXx",
+        "###xxXxX",
+        "x#xxxxXx",
+        ".xxxxxx.",
+        "........",
+        "........",
+        "........"]),
+    "friend_up": ((None, 30), [
+        "..xx..x.",
+        "..xx.xxx",
+        "......x.",
+        ".xxxx...",
+        "xxxxxx..",
+        "xxxxxx..",
+        "xxxxxx..",
+        "........"]),
+}
+
+
 def add_status_icons():
     header, tiles = load_font()
     new_tiles = dict(enumerate(tiles))
     for name, (code, art) in STATUS_ICONS.items():
         new_tiles[code], new_tiles[code + 1] = browser_icon_tiles(art)
+    for name, (codes, art) in STATUS_FRAMES.items():
+        for code, tile in zip(codes, browser_icon_tiles(art)):
+            if code is not None:
+                new_tiles[code] = tile
     write_font(header, new_tiles)
     print(f"Updated {FONT}: {len(STATUS_ICONS)} statusbar icon(s)")
 

@@ -36,14 +36,16 @@
    atari.h or snes.h: the host test harness compiles those against
    a shim memory.h, which replaces memory.h wholesale.
 
-   Macros only -- no storage.  The one include is link_abi.h: the addresses a host on
+   Macros only -- no storage.  The includes are link_abi.h: the addresses a host on
    the USB port reads and writes, kept in a file of their own under a license a host
-   program of any kind can follow; they are part of this map all the same. */
+   program of any kind can follow; they are part of this map all the same; and
+   netblk.h, for the sizes of the blocks a host shares with the menu (LFRIEND_SIZE). */
 
 #ifndef MEMMAP_H
 #define MEMMAP_H
 
 #include "link_abi.h"
+#include "netblk.h"
 
 #define MENU_ADDR_BRAM_SRC           (0xFF00)
 /* 4-byte capability marker the menu image carries inside its own header area: 'S','2',
@@ -556,9 +558,9 @@
    it and writes its ack (+10); the firmware reads it at game load (ra_snap_reset) and only zeroes its
    magic, where it zeroes the host area.  Lockstep with LPOLICY in snes/memmap.i65. */
 /* SRAM_LPOLICY_ADDR: link_abi.h */
-/* LFRIEND (netblk.h): the friend requests and the invitation waiting for this console, 128 B right after LPOLICY,
-   in the same free part of the IPS list's page.  Host-written (+0..+95); the menu reads it and writes its own
-   bytes (+96..+127); the firmware only zeroes its magic, where it zeroes LPOLICY's.  Lockstep with LFRIEND in
+/* LFRIEND (netblk.h): the friend requests and the invitations waiting for this console, LFRIEND_SIZE B right after
+   LPOLICY, in the same free part of the IPS list's page.  Host-written (+0..+95, +128..+191); the menu reads it and
+   writes its own bytes (+96..+127); the firmware only zeroes its magic, where it zeroes LPOLICY's.  Lockstep with LFRIEND in
    snes/memmap.i65.  SRAM_LFRIEND_ADDR: link_abi.h. */
 /* The read-only half of the same list: +IPS_NAME_BASE(0) display slots
    (254*IPS_NAME_LEN=12192; each slot is a 42-byte name plus an "IPS"/"BPS" badge at
@@ -797,7 +799,7 @@ _Static_assert(SRAM_BROWSER_FILE_ADDR + 256 <= SRAM_EXPORT_PATH_ADDR,
                "BROWSER_FILE (256 B) must stay below EXPORT_PATH");
 _Static_assert(SRAM_NOWPLAY_ADDR >= SRAM_EXPORT_NAME_ADDR + EXN_BYTES && SRAM_NOWPLAY_ADDR + 256 <= SRAM_GIFILE_ADDR,
                "NOWPLAY and the firmware's .pcm name after it sit between the export's name block and GIFILE");
-_Static_assert(SRAM_EXPORT_NAME_ADDR >= SRAM_LFRIEND_ADDR + 128 && SRAM_EXPORT_NAME_ADDR + EXN_BYTES <= SRAM_GIFILE_ADDR
+_Static_assert(SRAM_EXPORT_NAME_ADDR >= SRAM_LFRIEND_ADDR + LFRIEND_SIZE && SRAM_EXPORT_NAME_ADDR + EXN_BYTES <= SRAM_GIFILE_ADDR
                && EXN_SHORTD + EXN_SHOW == EXN_BYTES && EXN_FULLD == EXN_SHORT + EXN_LEN,
                "the export's name block sits between LFRIEND and GIFILE");
 _Static_assert(SRAM_EXPORT_PATH_ADDR + 256 <= SRAM_NSFPLAY_ADDR,
@@ -844,8 +846,8 @@ _Static_assert(SRAM_NSF_BK_SIZE >= 0x2800L + 256L * 4096,
                "the NSF backing store holds RAM + 256 banks (nsf.h)");
 _Static_assert(SRAM_LPOLICY_ADDR >= SRAM_IPS_LIST_ADDR + 16 + 254 && SRAM_LPOLICY_ADDR + 256 <= SRAM_GIFILE_ADDR,
                "LPOLICY (256 B) must sit past the IPS list's flags and below GIFILE");
-_Static_assert(SRAM_LFRIEND_ADDR >= SRAM_LPOLICY_ADDR + 256 && SRAM_LFRIEND_ADDR + 128 <= SRAM_GIFILE_ADDR,
-               "LFRIEND (128 B) must sit past LPOLICY and below GIFILE");
+_Static_assert(SRAM_LFRIEND_ADDR >= SRAM_LPOLICY_ADDR + 256 && SRAM_LFRIEND_ADDR + LFRIEND_SIZE <= SRAM_GIFILE_ADDR,
+               "LFRIEND must sit past LPOLICY and below GIFILE");
 _Static_assert(SRAM_GIFILE_ADDR >= SRAM_IPS_LIST_ADDR + 16 + 254 && SRAM_GIFILE_ADDR + 272 <= SRAM_FAVORITEGAMES_ADDR,
                "GIFILE (272 B) must sit past the IPS list's flags and below the favorites mirror");
 _Static_assert(SRAM_GAMEINFO_CRC_ADDR + 12 <= SRAM_GAMEINFO_DESCEXT_ADDR

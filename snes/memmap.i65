@@ -276,9 +276,9 @@
 #define RM_INV_PUBLIC               $a6        /* an open room's: WQ_RM_RF_PUBLIC, RM_INVID the room's id (0 to open one) */
 #define RM_INVK                     $7EDAF5    /* its kind, WQ_RM_KIND_* */
 #define RM_INVID                    $7EDAF6    /* 4 B: its WQ_REQ_RM_ID: the account invited, or the invitation accepted (LFR_INV_ID) */
-#define FR_NIMODE                   $7EDAFA    /* the statusbar's icon: 0 the Wi-Fi fan, 1 an invitation (blinks), 2 friend requests (friends.a65 fr_idle) */
+#define FR_NIMODE                   $7EDAFA    /* the statusbar's icon: 0 the Wi-Fi fan, 1 an invitation (hops), 2 friend requests (friends.a65 fr_idle) */
 #define FR_GSEEN                    $7EDAFB    /* LFRIEND's generation fr_idle took last (friendsres.a65 fr_idle_gate) */
-#define FR_BLINK                    $7EDAFC    /* frames, for the invitation's blinking (friendsres.a65 fr_nicon) */
+#define FR_BLINK                    $7EDAFC    /* frames, for the icon's animation (friendsres.a65 fr_nicon) */
 #define MM_YON                      $7EDAFD    /* show_menu takes Y as A on a row of the table in this bank (0: none): $FB the Link Play list, $FC My games (matchres.a65 mm_ykey) */
 #define MM_YROW                     $7EDAFE    /* ... on this row, $FF any */
 /* $7EDAFF: free */
@@ -2107,6 +2107,18 @@
 #define WQ_A_FR_MAGIC_V             $41 /* 'A', ops 40..43 */
 #define WQ_A_MMR_MAGIC_V            $4f /* 'O', op 45 */
 #define WQ_A_MM_MAGIC_V             $4d /* 'M', op 46 */
+#define WIFI_OP_FR_INVITES          50
+#define WQ_A_FRI_MAGIC_V            $49
+#define WQ_FRI_MAX                  15
+#define WQ_FRIE_ID                  0
+#define WQ_FRIE_KIND                4
+#define WQ_FRIE_ORIGIN              5
+#define WQ_FRIE_FLAGS               6
+#define WQ_FRIE_SECS                7
+#define WQ_FRIE_CRC                 9
+#define WQ_FRIE_FROM                17
+#define WQ_FRIE_NICK                21
+#define WQ_FRIE_GAME                46
 #define WQ_REQ_FR_SRC               4    /* WQ_FR_SRC_* */
 #define WQ_REQ_FRL_WIN              14   /* op 40: the window, 0 = the first (src/netblk.h THE WINDOWS); ops 26, 45, 46 have nothing here */
 #define WQ_FRL_WIN_N                150  /* op 40: a window's entries, at most */
@@ -2462,8 +2474,8 @@
 #define LPOL_F_PRESENCE             $0100
 #define LPOL_F_FRIENDS              $0400  /* the friends: their rows grey, their ops refused (WQ_RM_R_POLICY) */
 #define LPOL_F_MATCH                $0800  /* finding players: open rooms, available, challenges, the quick match */
-/* $FF5300..$FF537F: LFRIEND, 128 B (src/netblk.h, the contract; SRAM_LFRIEND_ADDR in src/link_abi.h): the friend
-   requests and the invitation waiting for this console.  The Link writes +0..+95 (LFR_GEN last); the menu reads it
+/* $FF5300..$FF53FF: LFRIEND, 256 B (src/netblk.h, the contract; SRAM_LFRIEND_ADDR in src/link_abi.h): the friend
+   requests and the invitations waiting for this console.  The Link writes +0..+95 and +128..+191 (LFR_GEN last); the menu reads it
    (valid only with the host area's 'H','S', the magic 'F','R' and the same LFR_GEN before and after its copy) and
    writes only LFR_SEEN_INV / LFR_SEEN_NREQ */
 #define LFRIEND                     $FF5300
@@ -2485,7 +2497,16 @@
 #define LFR_INV_NICK                24   /* char[25] NUL, coded as LR_PEER */
 #define LFR_INV_GAME                49   /* char[37] NUL */
 #define LFR_LREV                    86   /* moves when the friends list or a relation changed: op 40 again (fetch 1) with the screen open */
+#define LFR_CAPS                    87
+#define LFR_NINV                    88
+#define LFR_IGEN                    89
+#define LFR_INV_NEW                 90
 #define LFR_HOST_LEN                96
+#define LFR_REQ_ID                  128
+#define LFR_REQ_NICK                132
+#define LFR_C_INVLIST               $01
+#define LFR_C_REQNICK               $02
+#define LFRIEND_SIZE                256
 #define LFR_SEEN_INV                96   /* the menu's: u32, the LFR_INV_ID it announced last */
 #define LFR_SEEN_NREQ               100  /* the menu's: the LFR_NREQ it announced last */
 #define LFR_SCREEN                  101  /* the menu's: LFR_SCR_*, written when a screen opens, zeroed when it closes and at the menu's boot */

@@ -1154,7 +1154,7 @@
    console as one that cannot be invited (the inviter is told WQ_RM_R_INVUNAVAIL at once).  A menu with the screens
    also looks at the bits in NB_H_CAPS3: a menu newer than the firmware that loaded it (the window before the power
    cycle that a firmware update needs) finds them 0, and tells the user to restart the console instead.
-   EVERY REQUEST of these ops (40..46) and of a room with the flags below has its payload +2..+34 zeroed first, then
+   EVERY REQUEST of these ops (40..46, 50) and of a room with the flags below has its payload +2..+34 zeroed first, then
    its fields written: a field left from an earlier request (a filter) would count.
    THE LISTS.  Op 40 (WIFI_OP_FR_LIST), op 45 (WIFI_OP_MM_ROOMS) and op 46's list (WQ_MMW_LIST) are paged as
    WIFI_OP_LP_GAMES is, with the same answer: request (ops 40 and 45; op 46's below) +2 the page, +3 = 1: from the
@@ -1208,7 +1208,8 @@
                            blocked accounts are never in the other sources.  WQ_FREF_INVIN says the friend's
                            invitation waits for THIS ACCOUNT: it may be for another console of it (the cloud sends
                            one only to consoles whose card has the game), so a menu offers to accept only with
-                           LFRIEND's LFR_INV_PENDING, and otherwise says the invitation is for another console.
+                           LFRIEND's LFR_INV_PENDING (with LFR_C_INVLIST: an entry of op 50 whose WQ_FRIE_FROM is
+                           the friend's WQ_FRE_ID), and otherwise says the invitation is for another console.
      WIFI_OP_FR_FIND  'A'  request +2 (WQ_REQ_FR_NICK) a nickname, char[25] NUL, as typed: ASCII, A-Z a-z 0-9 _ . -
                            (the cloud matches it whole, small and capital letters alike).  OK: +54 (WQ_A_FR_ID)
                            u32 LE the account, +58 (WQ_A_FR_REL) WQ_FRREL_*, +59 (WQ_A_FR_NICK) char[25] the
@@ -1216,7 +1217,7 @@
                            blocked this one.
      WIFI_OP_FR_ACT   'A'  request +2 (WQ_REQ_FR_ACT) WQ_FRA_*, +3 (WQ_REQ_FR_ID) u32 LE: an account (add,
                            accept, refuse, remove, block, unblock) or an invitation (WQ_FRA_INV_REFUSE:
-                           LFRIEND's LFR_INV_ID; WQ_FRA_INV_CANCEL: 0 = this console's own invitation, which
+                           LFRIEND's LFR_INV_ID or an op 50 entry's WQ_FRIE_ID; WQ_FRA_INV_CANCEL: 0 = this console's own invitation, which
                            leaving its room also cancels).  OK: +54 WQ_A_FR_ID and +58 WQ_A_FR_REL as they are
                            after it (0 for an invitation).
      WIFI_OP_FR_ME    'A'  request +2 (WQ_REQ_FR_WHAT) WQ_FRW_READ; WQ_FRW_STATE with +3 a WQ_FRST_*;
@@ -1266,6 +1267,26 @@
                            its place in the order, 1..n, 0 = not marked, +67 0.  The marks and the order are the
                            account's (one list for the quick match and for being available); a game new on the
                            card comes marked, last.
+     WIFI_OP_FR_INVITES 'I'  the invitations and challenges waiting for this console (a host that says LFR_C_INVLIST
+                           in LFRIEND's LFR_CAPS): the ones LFRIEND counts (LFR_NINV), the oldest first, so the first
+                           is LFRIEND's LFR_INV_*.  Paged as THE LISTS (+2 the page; +3 is not read: the host's copy is
+                           the inbox of its last heartbeat, so it answers OK at once, no BUSY), +56 the list's
+                           generation, the same counter as LFRIEND's LFR_IGEN, +57 WQ_LPGF_PARTIAL (the cloud had more
+                           than WQ_FRI_MAX) and nothing else, no window (+14 is not read).  An entry:
+                             +0   4  WQ_FRIE_ID     the invitation's id, u32 LE, never 0: what the accept
+                                                    (WQ_REQ_RM_ID) and the refusal (WQ_FRA_INV_REFUSE) carry; a later
+                                                    invitation has a greater id
+                             +4   1  WQ_FRIE_KIND   its room's kind, WQ_RM_KIND_*
+                             +5   1  WQ_FRIE_ORIGIN LFR_ORG_*
+                             +6   1  WQ_FRIE_FLAGS  LFR_F_QUIET, LFR_F_RELAY as LFR_FLAGS says them; bits 4-5
+                                                    (WQ_FRP_BARS_SHIFT) the estimated quality, 1..3 bars, 0 = not known
+                             +7   2  WQ_FRIE_SECS   the seconds left to answer when the page was answered, u16 LE
+                             +9   8  WQ_FRIE_CRC    the game's CRC32, 8 hex digits in capitals, no NUL
+                             +17  4  WQ_FRIE_FROM   who invites: the account's id, u32 LE (a friend's WQ_FRE_ID)
+                             +21 25  WQ_FRIE_NICK   ... its nickname, coded as LR_PEER
+                             +46 22  WQ_FRIE_GAME   the game's name, 21 characters at most, coded the same way
+                           Every entry is answered as LFRIEND's invitation is (INVITATIONS below: accept, refuse),
+                           with its WQ_FRIE_ID, WQ_FRIE_KIND and WQ_FRIE_CRC in place of LFR_INV_*.
    Their reasons (+53), and the rooms' below: the network's (WQ_GBL_R_NONET, WQ_GBL_R_NOTPAIRED, WQ_GBL_R_NOINET,
    WQ_GBL_R_RATE, WQ_GBL_R_BADARG), WQ_RM_R_NOTALLOWED, WQ_RM_R_POLICY, WQ_RM_R_CONSENT (every public thing: op 45,
    op 40 with WQ_FR_SRC_AVAIL, WQ_MMW_AVAIL, open rooms, challenges, the search), WQ_RM_R_INVISIBLE (the account
@@ -1297,8 +1318,9 @@
                          kind a .gb / .gbc its index has, as WQ_RM_RF_PATH would start LR_PATH), WQ_REQ_RM_ID =
                          LFR_INV_ID.  Accepting is entering: the cloud seats this console in the same
                          transaction.  FAIL WQ_RM_R_INVGONE (cancelled, expired, taken by another console of the
-                         account, its room closed), WQ_RM_R_NOROM, or a room's reason.
-     refuse              WIFI_OP_FR_ACT, WQ_FRA_INV_REFUSE with LFR_INV_ID.
+                         account, its room closed), WQ_RM_R_NOROM, or a room's reason.  Any entry of op 50 is
+                         accepted the same way, with its WQ_FRIE_KIND, WQ_FRIE_CRC and WQ_FRIE_ID.
+     refuse              WIFI_OP_FR_ACT, WQ_FRA_INV_REFUSE with LFR_INV_ID (or an op 50 entry's WQ_FRIE_ID).
    OPEN ROOMS (LR_HC2_MATCH), of both kinds.  WIFI_OP_ROOM_SET with WQ_RM_RF_PUBLIC:
      open                WQ_GBL_MODE_RHOST: a room without a code (LR_CODE empty, LR_F_PUBLIC) that WIFI_OP_MM_ROOMS
                          lists; a room by code is never listed.  The game as a room by code gives it (Link Play:
@@ -2020,10 +2042,13 @@
    cheat.c), LPOL_F_RA reads as RetroAchievements off for that game and LPOL_F_RA_HC as softcore (no
    lock down).  It never writes the block but its magic.  An older firmware or menu ignores the block;
    an older host writes none (magic 0, or zeroed as above).
-   LFRIEND.  SRAM_LFRIEND_ADDR ($FF5300), LFRIEND_SIZE (128) B, BSRAM: what the host's friends and finding players
+   LFRIEND.  SRAM_LFRIEND_ADDR ($FF5300), LFRIEND_SIZE (256) B, BSRAM: what the host's friends and finding players
    have for the menu without a request (a host with LR_HC2_FRIENDS or LR_HC2_MATCH; "Friends and finding players"
-   above): the friend requests waiting and the one invitation (or challenge) waiting for this console.  In the
-   mould of LPOLICY: two writers, by range, and the generation written last.
+   above): the friend requests waiting and the invitations (or challenges) waiting for this console: the oldest
+   one whole here, how many there are and the newest one's id (LFR_C_INVLIST; all of them through op 50), and who
+   asked to be a friend last (LFR_C_REQNICK).  In the mould of LPOLICY: two writers, by range, and the generation
+   written last.  The block was 128 B before LFR_HOST2: a firmware of then zeroes only +0..+127 at its boot, and
+   +128..+255 are free in it.
      +0   2  'F','R'   (LFR_O_MAGIC; the values LFR_MAGIC0/1) host
      +2   1  LFR_O_VERSION: LFRIEND_VERSION (1), the layout; a later one only appends, counts up  host
      +3   1  LFR_GEN   +1 at every publication (0 skipped), written LAST                         host
@@ -2046,7 +2071,17 @@
      +86  1  LFR_LREV        moves (+1, wraps) whenever the friends list or a relation changes in
                              the cloud: a menu with the friends' screen open asks op 40 again, with
                              the fetch, when it moved                                           host
-     +87  9  0                                                                                 host
+     +87  1  LFR_CAPS        LFR_C_*, what this host fills (0 from an older host, which leaves the
+                             fields below 0): LFR_C_INVLIST +88..+93 and op 50, LFR_C_REQNICK
+                             LFR_REQ_ID and LFR_REQ_NICK                                        host
+     +88  1  LFR_NINV        the invitations waiting for this console, the one at LFR_INV included:
+                             op 50's entries (0..WQ_FRI_MAX)                                    host
+     +89  1  LFR_IGEN        the generation of that list (1..255, 0 skipped): it moves when an
+                             invitation comes, goes or changes what it shows, never for the
+                             seconds alone; op 50's +56 says the same counter                   host
+     +90  4  LFR_INV_NEW     the greatest id of the list (the invitation that came last), u32 LE,
+                             0 = none                                                           host
+     +94  2  0                                                                                 host
      +96  4  LFR_SEEN_INV    the menu's: the LFR_INV_ID it announced last (0 = none)            menu
      +100 1  LFR_SEEN_NREQ   the menu's: the LFR_NREQ it announced last                         menu
      +101 1  LFR_SCREEN      the menu's: LFR_SCR_* the screen of these features it has open: 0 none,
@@ -2054,18 +2089,30 @@
                              rooms, the marked games), LFR_SCR_SEARCH; written when it opens one,
                              zeroed when it closes it and at the menu's boot                    menu
      +102 26 0                                                                                 menu
+     +128 4  LFR_REQ_ID      with LFR_C_REQNICK: the account that asked to be a friend last (of the
+                             requests LFR_NREQ counts), u32 LE: what WQ_FRA_ACCEPT / WQ_FRA_REFUSE
+                             carry; 0 = none                                                    host
+     +132 25 LFR_REQ_NICK    ... its nickname, coded as LR_PEER, NUL-terminated; empty = none   host
+     +157 35 0                                                                                 host
+     +192 64 0, nobody's
    The host reads LFR_SCREEN with the rest of the block, at least every 2 s while NETBLK's mode is menu (with its
    look at NETBLK: no request of the cart's), and asks the cloud faster while it is not 0 (the cloud sets the pace).
-   The host owns +0..+95 (LFR_HOST_LEN) and writes them in one VPUT whose last range is +0..+3 (the magic, the
-   version and LFR_GEN): whenever the account's requests or its waiting invitation change, and at least every
-   10 s while an invitation waits (LFR_INV_SECS); it never writes +96..+127.  A reader copies +0..+95 and takes the
+   The host owns +0..+95 (LFR_HOST_LEN) and +128..+191 (LFR_HOST2, LFR_HOST2_LEN) and writes them in one VPUT
+   whose last range is +0..+3 (the magic, the version and LFR_GEN): whenever the account's requests or its waiting
+   invitations change, and at least every 10 s while an invitation waits (LFR_INV_SECS); it never writes +96..+127
+   nor +192..+255.  LFRIEND_VERSION stays 1: a menu takes the block only with the version it knows, and the new
+   fields are told by LFR_CAPS alone.  A reader copies +0..+95 and takes the
    copy only with the magic, a version it knows and the same LFR_GEN before and after.  An answered, cancelled,
    expired invitation, or one another console of the account took: LFR_INV 0.  The menu, in its idle loop (as it
    looks at the ROM index), announces an invitation once per LFR_INV_ID (icon, sound, the first row of the main
    menu) and writes LFR_SEEN_INV, and the requests only when LFR_NREQ grows past LFR_SEEN_NREQ (which it then
    writes, and lowers when LFR_NREQ comes down); a new generation alone (the seconds moving) announces nothing.
-   With a game running nobody reads the block: the host asks RA_SFX for RS_K_INVITE once per LFR_INV_ID (never
-   with LFR_F_QUIET) and the invitation waits for the menu.  Valid only while the host area (NETBLK +448) says
+   A menu that knows LFR_C_INVLIST announces instead once per LFR_INV_NEW (when it is greater than LFR_SEEN_INV,
+   which it then writes with it): an invitation that comes while another waits is announced too, and one that goes
+   never makes an older one announced again; the count is LFR_NINV, and the list op 50 (read again when LFR_IGEN
+   moves).  With LFR_C_REQNICK the requests' notice names LFR_REQ_NICK.
+   With a game running nobody reads the block: the host asks RA_SFX for RS_K_INVITE once per LFR_INV_ID (a host
+   with LFR_C_INVLIST: once per LFR_INV_NEW; never with LFR_F_QUIET) and the invitation waits for the menu.  Valid only while the host area (NETBLK +448) says
    'H','S': the firmware zeroes the whole block at its boot (the menu's bytes too: PSRAM comes up with anything),
    and its magic alone where it zeroes LPOLICY's when the host goes quiet in the menu; the host writes it again when
    it finds the cartridge.  A menu takes a NEW invitation (an LFR_INV_ID it has not announced) only from two copies
@@ -2391,7 +2438,7 @@ _Static_assert(LPOL_O_TEXT + LPOL_TEXT_LEN == LPOLICY_SIZE, "LPOLICY's text ends
 #define NP_K_PCM            3
 _Static_assert(NP_SUB + NP_TEXT_LEN == NOWPLAY_SIZE, "NOWPLAY's second text ends the block");
 /* LFRIEND (SRAM_LFRIEND_ADDR): the friend requests and the invitation waiting for this console */
-#define LFRIEND_SIZE        128
+#define LFRIEND_SIZE        256
 #define LFRIEND_VERSION     1
 #define LFR_MAGIC0          'F'       /* the values at LFR_O_MAGIC */
 #define LFR_MAGIC1          'R'
@@ -2411,7 +2458,17 @@ _Static_assert(NP_SUB + NP_TEXT_LEN == NOWPLAY_SIZE, "NOWPLAY's second text ends
 #define LFR_INV_GAME        49        /* char[LFR_INV_GAME_LEN] */
 #define LFR_INV_GAME_LEN    37
 #define LFR_LREV            86        /* moves when the friends list or a relation changed: op 40 again */
+#define LFR_CAPS            87        /* LFR_C_*: what this host fills (0 from an older one) */
+#define LFR_NINV            88        /* LFR_C_INVLIST: the invitations waiting, op 50's entries */
+#define LFR_IGEN            89        /* ... their list's generation (1..255, 0 skipped), op 50's +56 */
+#define LFR_INV_NEW         90        /* ... u32 LE: the greatest id of the list, 0 = none */
 #define LFR_HOST_LEN        96        /* +0..+95: the host's */
+#define LFR_HOST2           128       /* +128..+191: the host's too */
+#define LFR_HOST2_LEN       64
+#define LFR_REQ_ID          128       /* LFR_C_REQNICK: u32 LE, the account that asked last, 0 = none */
+#define LFR_REQ_NICK        132       /* ... char[WQ_FR_NICK_LEN], coded as LR_PEER */
+#define LFR_C_INVLIST       0x01      /* LFR_CAPS: LFR_NINV, LFR_IGEN, LFR_INV_NEW and op 50 (WIFI_OP_FR_INVITES) */
+#define LFR_C_REQNICK       0x02      /* ... LFR_REQ_ID and LFR_REQ_NICK */
 #define LFR_SEEN_INV        96        /* the menu's: u32, the LFR_INV_ID it announced last */
 #define LFR_SEEN_NREQ       100       /* the menu's: the LFR_NREQ it announced last */
 #define LFR_SCREEN          101       /* the menu's: LFR_SCR_*, the screen open */
@@ -2430,6 +2487,11 @@ _Static_assert(LFR_INV_CRC + 8 == LFR_INV_SECS && LFR_INV_SECS + 2 == LFR_FLAGS 
                && LFR_INV_GAME + LFR_INV_GAME_LEN <= LFR_LREV && LFR_LREV < LFR_HOST_LEN
                && LFR_SEEN_INV == LFR_HOST_LEN && LFR_SEEN_NREQ + 1 == LFR_SCREEN && LFR_SCREEN < LFRIEND_SIZE,
                "LFRIEND's fields: the host's part, then the menu's");
+_Static_assert(LFR_LREV + 1 == LFR_CAPS && LFR_CAPS + 1 == LFR_NINV && LFR_NINV + 1 == LFR_IGEN && LFR_IGEN + 1 == LFR_INV_NEW
+               && LFR_INV_NEW + 4 <= LFR_HOST_LEN && LFR_HOST2 >= LFR_SCREEN + 1 && LFR_REQ_ID == LFR_HOST2
+               && LFR_REQ_NICK == LFR_REQ_ID + 4 && LFR_REQ_NICK + 25 <= LFR_HOST2 + LFR_HOST2_LEN
+               && LFR_HOST2 + LFR_HOST2_LEN <= LFRIEND_SIZE && LFRIEND_SIZE == 256,
+               "LFRIEND's second part: the list's fields in the host's first part, the request's in its second");
 #define WQ_A_LED            88        /* hosts >= 0.7.0, every answer but a scan's: 0 off, 1 on, $FF no driver */
 #define WQ_A_CLOUD          89        /* hosts >= 0.8.0, every answer but a scan's: WQ_CLOUD_* */
 #define WQ_A_CLOUD_CODE     90        /* char[8] NUL: the pairing code (state WQ_CLOUD_PAIRING) */
@@ -3133,6 +3195,24 @@ _Static_assert(WQ_LPG_E_NAME + WQ_LPG_NAME_LEN_C == WQ_LPG_E_NROOMS && WQ_LPG_E_
 #define WQ_MMF_AUTOOFF      0x10      /* two challenges in a row expired unanswered: the cloud turned "available" off */
 #define WQ_A_MML_MARK       51        /* the list: bit i = entry i of the page is marked */
 #define WQ_MMLE_POS         66        /* the list's entry: its place in the order, 1..n, 0 = not marked */
+/* WIFI_OP_FR_INVITES (the invitations waiting, a host with LFRIEND's LFR_C_INVLIST): paged as THE LISTS */
+#define WIFI_OP_FR_INVITES  50        /* a page of the invitations and challenges waiting for this console */
+#define WQ_A_FRI_MAGIC_V    'I'
+#define WQ_FRI_MAX          15        /* the entries the list holds at most (5 pages) */
+#define WQ_FRIE_ID          0         /* u32 LE, never 0; a later invitation has a greater id */
+#define WQ_FRIE_KIND        4         /* WQ_RM_KIND_* */
+#define WQ_FRIE_ORIGIN      5         /* LFR_ORG_* */
+#define WQ_FRIE_FLAGS       6         /* LFR_F_QUIET, LFR_F_RELAY | bars << WQ_FRP_BARS_SHIFT */
+#define WQ_FRIE_SECS        7         /* u16 LE: the seconds left when the page was answered */
+#define WQ_FRIE_CRC         9         /* 8 hex digits in capitals, no NUL */
+#define WQ_FRIE_FROM        17        /* u32 LE: who invites (the account) */
+#define WQ_FRIE_NICK        21        /* char[WQ_FR_NICK_LEN], coded as LR_PEER */
+#define WQ_FRIE_GAME        46        /* char[WQ_FRIE_GAME_LEN] */
+#define WQ_FRIE_GAME_LEN    22
+_Static_assert(WQ_FRIE_SECS + 2 == WQ_FRIE_CRC && WQ_FRIE_CRC + 8 == WQ_FRIE_FROM && WQ_FRIE_FROM + 4 == WQ_FRIE_NICK
+               && WQ_FRIE_NICK + WQ_FR_NICK_LEN == WQ_FRIE_GAME && WQ_FRIE_GAME + WQ_FRIE_GAME_LEN == WQ_LPG_ENT
+               && WQ_FRI_MAX % WQ_LPG_PER == 0 && WQ_FRI_MAX <= WQ_LPG_MAX && (LFR_F_QUIET | LFR_F_RELAY) < (1 << WQ_FRP_BARS_SHIFT),
+               "an entry of op 50 fills a list's 68 bytes; the flags leave bits 4-5 to the bars");
 /* the account's reasons (+53 of these answers, and of a room's), past every room reason */
 #define WQ_FR_R_FIRST       64
 #define WQ_FR_R_NICKPEND    64        /* no nickname chosen yet */

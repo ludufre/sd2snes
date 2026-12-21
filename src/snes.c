@@ -814,10 +814,11 @@ uint8_t menu_main_loop() {
              onboarding tour, which previews the answer before it is saved. While FMV
              audio loops on the DAC the nav blips are suppressed (single DAC) - the
              mailbox is still drained so none queue up for when the clip stops. */
-          if(fx <= 4 && sram_readbyte(SRAM_MENU_CFG_ADDR + offsetof(cfg_t, enable_menu_sfx))
+          if((fx <= 4 || fx == 9) && sram_readbyte(SRAM_MENU_CFG_ADDR + offsetof(cfg_t, enable_menu_sfx))
              && !menu_music_active()) {
             printf("sfx %u\n", fx);
-            menu_sfx_play(menu_sfx_files[fx - 1]);
+            if(fx < 9 || !menu_sfx_play(menu_sfx_files[MENU_SFX_INVITE]))
+              menu_sfx_play(menu_sfx_files[fx < 9 ? fx - 1 : 1]);
           } else if(fx >= 5 && fx <= 8) {
             /* 5..8: Settings previews RetroAchievements unlock sound 1..4 (link.a65 ra_grey_snd),
                whatever "Menu sounds" says: the user asked to hear it.  Not at once: the pick's

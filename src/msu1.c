@@ -906,7 +906,7 @@ static void menusfx_close(void) {
    bank boundary, which the fetcher does not care about (sfxdma.v addresses PSRAM
    as base_r + src_off, one flat 24-bit byte address).
    ======================================================================= */
-#define MENU_SFX_SLOTS   4
+#define MENU_SFX_SLOTS   5
 #define MENU_SFX_WINDOW  0x40000UL  /* the whole free 0xCC0000..0xCFFFFF PSRAM window (0xD70000.. under the tour) */
 typedef struct {
   const char *name;    /* stable static path pointer; 0 = free slot */
@@ -1083,11 +1083,11 @@ static void __attribute__((noinline)) menusfx_fire(const menusfx_slot_t *s) {
                   (unsigned long)s->base, (unsigned long)s->bytelen);
 }
 
-void menu_sfx_play(const char *filename) {
+int menu_sfx_play(const char *filename) {
   /* Resolve the effect's PSRAM slot (lazily preloading its PCM body on first use).
      Absent / bad / no free slot -> stay silent, menu unaffected. */
   menusfx_slot_t *s = menusfx_slot_for(filename);
-  if(!s || s->ready != 1) return;
+  if(!s || s->ready != 1) return 0;
 
   /* Keep FEAT_MSU1 enabled so the MSU volume register the menu set stays live on
      the DAC (the DAC engine + volume path are unchanged; only the dac_buf source
@@ -1095,6 +1095,7 @@ void menu_sfx_play(const char *filename) {
   if(!(current_features & FEAT_MSU1))
     fpga_set_features(current_features | FEAT_MSU1);
   menusfx_fire(s);
+  return 1;
 }
 
 /* The same one-shot with a game running (the RetroAchievements unlock sound, netblk.c): the
