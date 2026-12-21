@@ -45,6 +45,16 @@ ceg_r_empty:
   sec
   rtl
 
+cheat_list_gate:
+  jsr ceg_banks
+  bcc clg_refused
+  jmp @cheat_list_c7
+clg_refused:
+  .as : .xl
+  lda #$04
+  sta @SFX_MAILBOX
+  rtl
+
 ; ce_kbd_field (fileman.a65, wifi.a65): ce_kbd_field_c5.  Refused: carry CLEAR, a cancel.
 ce_kbd_field:
   jsr ceg_banks

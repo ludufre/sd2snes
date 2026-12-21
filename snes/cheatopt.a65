@@ -1,0 +1,823 @@
+.link page $c7
+#include "memmap.i65"
+.link page $c7
+
+#define CO_X        6
+#define CO_Y        11
+#define CO_W        52
+#define CO_MAXBODY  11
+#define CO_MINNOTE  3
+#define CO_NAMEW    44
+#define CO_NOTEW    48
+#define CO_VALX     54
+#define CO_PAUSE    60
+#define CO_STEP     8
+
+co_open_list:
+  php
+  phb
+  phd
+  rep #$30 : .al : .xl
+  pea $0000
+  pld
+  lda @cm_top
+  clc
+  adc @cm_sel
+  sta @co_idx
+  sep #$20 : .as
+  lda #$7e
+  pha
+  plb
+  stz co_notes
+  lda #CE_OP_FETCH
+  jsr co_send
+  cmp #CE_RES_OK
+  bne col_bad
+  jsr co_session
+  bra col_out
+col_bad:
+  .as : .xl
+  lda #$04
+  sta @SFX_MAILBOX
+col_out:
+  .as : .xl
+  pld
+  plb
+  plp
+  rtl
+
+co_open_notes:
+  .as : .xl
+  ldx ce_idx
+  stx co_idx
+  lda #$01
+  sta co_notes
+  jsr co_session
+  rtl
+
+co_send:
+  .as : .xl
+  pha
+  rep #$20 : .al
+  lda co_idx
+  sta @CE_IDX
+  sep #$20 : .as
+  lda #CE_RES_PENDING
+  sta @CE_RESULT
+  pla
+  sta @CE_OP
+  lda #$00
+  sta @SNES_CMD
+  lda #CMD_CHEAT_EDIT
+  sta @MCU_CMD
+cos_ack:
+  .as : .xl
+  lda @SNES_CMD
+  cmp #$55
+  bne cos_ack
+  lda #$00
+  sta @MCU_CMD
+  stz isr_done
+cos_frame:
+  .as : .xl
+  lda isr_done
+  beq cos_frame
+  lda @CE_RESULT
+  rts
+
+co_session:
+  .as : .xl
+  lda window_x
+  pha
+  lda window_y
+  pha
+  lda window_w
+  pha
+  lda window_h
+  pha
+  lda bar_xl
+  pha
+  lda bar_yl
+  pha
+  lda bar_wl
+  pha
+  ldx longptr
+  phx
+  lda longptr+2
+  pha
+  lda #CE_OP_LISTS
+  jsr co_send
+  cmp #CE_RES_OK
+  bne cosn_bad
+  jsr co_setup
+  bcc cosn_bad
+  jsr co_run
+  bra cosn_out
+cosn_bad:
+  .as : .xl
+  lda #$04
+  sta @SFX_MAILBOX
+cosn_out:
+  .as : .xl
+  pla
+  sta longptr+2
+  plx
+  stx longptr
+  pla
+  sta bar_wl
+  pla
+  sta bar_yl
+  pla
+  sta bar_xl
+  pla
+  sta window_h
+  pla
+  sta window_w
+  pla
+  sta window_y
+  pla
+  sta window_x
+  rts
+
+co_setup:
+  .as : .xl
+  rep #$20 : .al
+  stz co_sel
+  stz co_top
+  stz co_base
+  stz co_nn
+  stz co_ntop
+  lda #$ffff
+  sta co_act
+  lda @CHEAT_LISTS_NOPT
+  sta co_nopt
+  sep #$20 : .as
+  stz co_nk
+  lda #CO_NOTEW
+  sta co_w
+  lda co_notes
+  bne csu_notes
+  ldx co_nopt
+  beq csu_notes
+  inx
+  stx co_base
+  stx co_total
+  lda #CO_NAMEW
+  sta co_w
+  rep #$20 : .al
+  lda @CHEAT_LISTS_NNOTE
+  sta co_nn
+  sep #$20 : .as
+  ldx #CO_MAXBODY
+  ldy co_nn
+  beq csu_fit
+  ldx #CO_MAXBODY-1-CO_MINNOTE
+  cpy #CO_MINNOTE
+  bcs csu_fit
+  rep #$20 : .al
+  lda #CO_MAXBODY-1
+  sec
+  sbc co_nn
+  tax
+  sep #$20 : .as
+csu_fit:
+  .as : .xl
+  cpx co_total
+  bcc csu_rows
+  ldx co_total
+csu_rows:
+  .as : .xl
+  txa
+  sta co_rows
+  ldy co_nn
+  beq csu_options
+  eor #$ff
+  clc
+  adc #CO_MAXBODY
+  sta co_nk
+  ldx co_nn
+  cpx #CO_MAXBODY
+  bcs csu_options
+  txa
+  cmp co_nk
+  bcs csu_options
+  sta co_nk
+csu_options:
+  .as : .xl
+  ldx co_idx
+  lda @CHEAT_FLAGS, x
+  bmi csu_on
+  ldx #$0000
+  stx co_act
+  bra csu_ok
+csu_on:
+  .as : .xl
+  rep #$20 : .al
+  lda @CHEAT_LISTS_CUR
+  inc
+  beq csu_onx
+  sta co_act
+  sta co_sel
+csu_onx:
+  .al : .xl
+  sep #$20 : .as
+  bra csu_ok
+csu_notes:
+  .as : .xl
+  rep #$20 : .al
+  lda @CHEAT_LISTS_NNOTE
+  sta co_total
+  cmp #CO_MAXBODY+3
+  bcc csu_few
+  lda #CO_MAXBODY+2
+csu_few:
+  .al : .xl
+  sep #$20 : .as
+  sta co_rows
+  ldx co_total
+  beq csu_none
+csu_ok:
+  .as : .xl
+  jsr co_visible
+  sec
+  rts
+csu_none:
+  .as : .xl
+  clc
+  rts
+
+co_geom:
+  .as : .xl
+  lda #CO_X
+  sta window_x
+  lda #CO_Y
+  sta window_y
+  lda #CO_W
+  sta window_w
+  lda co_notes
+  bne cgm_notes
+  lda #CO_Y+3
+  sta co_y0
+  lda co_rows
+  clc
+  adc #$04
+  ldx co_nn
+  beq cgm_h
+  sec
+  adc co_nk
+cgm_h:
+  .as : .xl
+  sta window_h
+  rts
+cgm_notes:
+  .as : .xl
+  lda #CO_Y+1
+  sta co_y0
+  lda co_rows
+  inc
+  inc
+  sta window_h
+  rts
+
+co_run:
+  .as : .xl
+  jsr co_geom
+  ldx #$0000
+crn_title:
+  .as : .xl
+  lda @CE_NAME, x
+  sta co_title, x
+  beq crn_titled
+  inx
+  cpx #$002e
+  bne crn_title
+  stz co_title, x
+crn_titled:
+  .as : .xl
+  lda #$7e
+  sta window_tbank
+  ldx #!co_title
+  stx window_taddr
+  lda co_title
+  bne crn_open
+  lda #^text_cheat_noname
+  sta window_tbank
+  ldx #!text_cheat_noname
+  stx window_taddr
+crn_open:
+  .as : .xl
+  jsl @ui_call_wopen
+  jsr co_frame
+  jsr co_select
+  jsr co_draw_all
+crn_loop:
+  .as : .xl
+  jsl @bgx_loop_gate
+  lda isr_done
+  beq crn_loop
+  stz isr_done
+  jsl @ui_call_time
+  jsr co_tick
+  jsl @ui_call_pad
+  lda pad_b
+  beq crn_no_b
+  lda #$03
+  sta @SFX_MAILBOX
+  bra crn_close
+crn_no_b:
+  .as : .xl
+  lda pad_a
+  beq crn_no_a
+  jsr co_choose
+  bcc crn_loop
+  bra crn_close
+crn_no_a:
+  .as : .xl
+  lda pad_up
+  beq crn_no_up
+  rep #$20 : .al
+  lda #$ffff
+  bra crn_move
+crn_no_up:
+  .as : .xl
+  lda pad_down
+  beq crn_no_down
+  rep #$20 : .al
+  lda #$0001
+  bra crn_move
+crn_no_down:
+  .as : .xl
+  ldx #$0000
+  lda pad_l
+  bne crn_page
+  inx
+  lda pad_r
+  beq crn_no_page
+crn_page:
+  .as : .xl
+  lda co_nk
+  beq crn_no_page
+  jsr co_notes_page
+  jmp crn_loop
+crn_no_page:
+  .as : .xl
+  lda pad_left
+  beq crn_no_left
+  rep #$20 : .al
+  lda co_rows
+  and #$00ff
+  eor #$ffff
+  inc
+  bra crn_move
+crn_no_left:
+  .as : .xl
+  lda pad_right
+  beq crn_loop
+  rep #$20 : .al
+  lda co_rows
+  and #$00ff
+crn_move:
+  .al : .xl
+  jsr co_move
+  bra crn_loop
+crn_close:
+  .as : .xl
+  ldx #$0000
+  jsr cll_keys
+  jsl @ui_call_wclose
+  rts
+
+co_frame:
+  .as : .xl
+  lda co_notes
+  beq cfr_opts
+  ldx #!text_c7_co_back
+  jmp cll_keys
+cfr_opts:
+  .as : .xl
+  ldx #!text_c7_co_keys
+  jsr cll_keys
+  ldx co_nn
+  beq cfr_head
+  rep #$20 : .al
+  lda co_nk
+  and #$00ff
+  cmp co_nn
+  sep #$20 : .as
+  bcs cfr_head
+  jsr cll_next
+  inc
+  sta print_x
+  ldx #!co_lr
+  stx print_src
+  lda #$c7
+  sta print_bank
+  lda #$04
+  sta print_count
+  jsl @gi_call_hiprint
+  jsl @hint_keys
+  stz print_pal
+  jsr cll_next
+  ldx #!text_c7_co_notes
+  jsr cll_text
+cfr_head:
+  .as : .xl
+  lda #$03
+  sta print_pal
+  lda #CO_Y+1
+  sta print_y
+  lda #CO_X+2
+  ldx #!text_c7_co_option
+  jsr cll_text
+  ldx #!text_c7_co_value
+  jsr c7_str
+  ldx print_src
+  stx longptr
+  lda print_bank
+  sta longptr+2
+  jsr cll_len
+  eor #$ff
+  sec
+  adc #CO_VALX+2
+  sta print_x
+  jsl @gi_call_hiprint
+  lda #CO_Y+2
+  jsr cll_rule
+  ldx co_nn
+  beq cfr_out
+  lda co_y0
+  clc
+  adc co_rows
+  jsr cll_rule
+  jsr co_notes_draw
+cfr_out:
+  .as : .xl
+  stz print_pal
+  rts
+
+co_notes_draw:
+  .as : .xl
+  stz co_row
+cnd_l:
+  .as : .xl
+  lda co_y0
+  sec
+  adc co_rows
+  adc co_row
+  sta print_y
+  lda #CO_X+1
+  sta print_x
+  lda #CO_W-2
+  jsr cll_blank
+  rep #$20 : .al
+  lda co_row
+  and #$00ff
+  clc
+  adc co_ntop
+  cmp co_nn
+  bcs cnd_past
+  adc co_nopt
+  jsr co_tab
+  .as : .xl
+  lda #CO_X+2
+  sta print_x
+  lda #CO_NOTEW
+  sta print_count
+  jsl @gi_call_hiprint
+cnd_past:
+  sep #$20 : .as
+  inc co_row
+  lda co_row
+  cmp co_nk
+  bne cnd_l
+  rts
+
+co_notes_page:
+  .as : .xl
+  rep #$20 : .al
+  txa
+  beq cnp_up
+  lda co_nk
+  and #$00ff
+  clc
+  adc co_ntop
+  cmp co_nn
+  bcs cnp_none
+  bra cnp_set
+cnp_up:
+  .al : .xl
+  lda co_nk
+  and #$00ff
+  eor #$ffff
+  sec
+  adc co_ntop
+  bpl cnp_set
+  lda #$0000
+cnp_set:
+  .al : .xl
+  cmp co_ntop
+  beq cnp_none
+  sta co_ntop
+  sep #$20 : .as
+  lda #$01
+  sta @SFX_MAILBOX
+  jmp co_notes_draw
+cnp_none:
+  .al : .xl
+  sep #$20 : .as
+  rts
+
+co_move:
+  .al : .xl
+  clc
+  adc co_sel
+  bpl cmv_low
+  lda #$0000
+cmv_low:
+  .al : .xl
+  cmp co_total
+  bcc cmv_go
+  lda co_total
+  dec
+cmv_go:
+  .al : .xl
+  cmp co_sel
+  bne cmv_new
+  sep #$20 : .as
+  rts
+cmv_new:
+  .al : .xl
+  pha
+  sep #$20 : .as
+  lda #$01
+  sta @SFX_MAILBOX
+  lda co_x
+  beq cmv_unscrolled
+  stz co_x
+  jsr co_draw_sel
+cmv_unscrolled:
+  .as : .xl
+  plx
+  stx co_sel
+  ldx co_top
+  phx
+  jsr co_visible
+  jsr co_select
+  plx
+  cpx co_top
+  beq cmv_bar
+  jsr co_draw_all
+  rts
+cmv_bar:
+  .as : .xl
+  jsr co_bar
+  rts
+
+co_visible:
+  .as : .xl
+  rep #$20 : .al
+  lda co_rows
+  and #$00ff
+  sta co_rows_w
+  lda co_sel
+  cmp co_top
+  bcc cvi_set
+  sbc co_rows_w
+  bcc cvi_out
+  inc
+  cmp co_top
+  bcc cvi_out
+cvi_set:
+  .al : .xl
+  sta co_top
+cvi_out:
+  .al : .xl
+  sep #$20 : .as
+  rts
+
+co_select:
+  .as : .xl
+  stz co_x
+  lda #CO_PAUSE
+  sta co_wait
+  stz co_len
+  ldx co_sel
+  stx co_item
+  jsr co_ptr
+  ldx print_src
+  stx longptr
+  lda print_bank
+  sta longptr+2
+  jsr cll_len
+  sta co_len
+  rts
+
+co_tick:
+  .as : .xl
+  lda co_w
+  cmp co_len
+  bcs ctk_out
+  dec co_wait
+  bne ctk_out
+  lda #CO_PAUSE
+  sta co_wait
+  lda co_x
+  clc
+  adc co_w
+  cmp co_len
+  bcc ctk_step
+  stz co_x
+  bra ctk_draw
+ctk_step:
+  .as : .xl
+  inc co_x
+  inc
+  cmp co_len
+  bcs ctk_draw
+  lda #CO_STEP
+  sta co_wait
+ctk_draw:
+  .as : .xl
+  jsr co_draw_sel
+ctk_out:
+  .as : .xl
+  rts
+
+co_draw_sel:
+  .as : .xl
+  lda co_sel
+  sec
+  sbc co_top
+  sta co_row
+  jsr co_draw_row
+  rts
+
+co_draw_all:
+  .as : .xl
+  stz co_row
+cda_l:
+  .as : .xl
+  jsr co_draw_row
+  inc co_row
+  lda co_row
+  cmp co_rows
+  bne cda_l
+  jsr co_bar
+  rts
+
+co_bar:
+  .as : .xl
+  lda window_x
+  inc
+  sta bar_xl
+  lda window_w
+  dec
+  dec
+  sta bar_wl
+  lda co_sel
+  sec
+  sbc co_top
+  clc
+  adc co_y0
+  dec
+  sta bar_yl
+  rts
+
+co_draw_row:
+  .as : .xl
+  lda co_y0
+  clc
+  adc co_row
+  sta print_y
+  lda #CO_X+1
+  sta print_x
+  lda #CO_W-2
+  jsr cll_blank
+  rep #$20 : .al
+  lda co_row
+  and #$00ff
+  clc
+  adc co_top
+  sta co_item
+  sep #$20 : .as
+  jsr co_ptr
+  ldx co_item
+  cpx co_sel
+  bne cdr_plain
+  rep #$20 : .al
+  lda co_x
+  and #$00ff
+  clc
+  adc print_src
+  sta print_src
+  sep #$20 : .as
+cdr_plain:
+  .as : .xl
+  cpx co_act
+  bne cdr_print
+  lda #$02
+  sta print_pal
+cdr_print:
+  .as : .xl
+  lda #CO_X+2
+  sta print_x
+  lda co_w
+  sta print_count
+  jsl @gi_call_hiprint
+  ldx co_item
+  beq cdr_out
+  cpx co_base
+  bcs cdr_out
+  jsr co_ptr
+  ldx print_src
+  dex
+  dex
+  dex
+  stx print_src
+  lda #$06
+  sta print_pal
+  lda #CO_VALX
+  sta print_x
+  lda #$02
+  sta print_count
+  jsl @gi_call_hiprint
+cdr_out:
+  .as : .xl
+  stz print_pal
+  rts
+
+co_ptr:
+  .as : .xl
+  rep #$20 : .al
+  lda co_item
+  ldx co_base
+  beq cpt_note
+  dec
+  bmi cpt_off
+  jsr co_tab
+  ldx print_src
+  inx
+  inx
+  inx
+  stx print_src
+  rts
+cpt_note:
+  .al : .xl
+  clc
+  adc co_nopt
+co_tab:
+  .al : .xl
+  asl
+  tax
+  lda @CHEAT_LISTS_TAB, x
+  sta print_src
+  sep #$20 : .as
+  lda #$d8
+  sta print_bank
+  rts
+cpt_off:
+  .al : .xl
+  sep #$20 : .as
+  ldx #!text_c7_co_off
+  jsr c7_str
+  rts
+
+co_choose:
+  .as : .xl
+  ldx co_sel
+  cpx co_base
+  bcs cch_bad
+  dex
+  rep #$20 : .al
+  txa
+  sta @CE_OPT
+  sep #$20 : .as
+  lda #CE_OP_SETOPT
+  jsr co_send
+  cmp #CE_RES_OK
+  beq cch_ok
+  cmp #CE_RES_SAVEFAIL
+  beq cch_nosd
+cch_bad:
+  .as : .xl
+  lda #$04
+  sta @SFX_MAILBOX
+  clc
+  rts
+cch_nosd:
+  .as : .xl
+  lda #$04
+  sta @SFX_MAILBOX
+  ldx #!text_px_msg_cht_save
+  jsl @px_msg
+  .as : .xl
+  sec
+  rts
+cch_ok:
+  .as : .xl
+  lda #$02
+  sta @SFX_MAILBOX
+  sec
+  rts
+
+co_lr   .byt "L/R:", 0

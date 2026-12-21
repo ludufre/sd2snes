@@ -836,49 +836,26 @@
    jsl $c80008, and the shell reads only from here. Written by snes/cheatoverlay.a65
    (ovl_stage_theme), read by snes/igmenu.a65. Lives in the once-free $F48252..$F48FFF
    gap -- above the igmenu Slice-2 scratch ($F48240..$F4824F), clear of OVL_RB
-   ($F48200..$F4823F) and OVL_TMBUF ($F49000..$F499FF) -- now occupied up to $F48397:
+   ($F48200..$F4823F) and OVL_TMBUF ($F49000..$F49AFF) -- now occupied up to $F48397:
    the igmenu HELP-screen / combo-renderer scratch $F48252-$F4825D (igmenu.a65),
-   IGM_THM_* $F48260-$F482D2, ovl_sb_* $F482DE-$F482E7 (cheatlist.i65), OVL_CUR_OFF
-   $F482E8, ig_hdma_mask + BAR scratch $F482F0-$F482FF and theme WRAM/DMA-reg saves
+   IGM_THM_* $F48260-$F482D2, ovl_sb_* $F482DE-$F482E7 (cheatlist.i65),
+   ig_hdma_mask + BAR scratch $F482F0-$F482FF and theme WRAM/DMA-reg saves
    $F48300-$F483A3 (igmenu.a65); then ig_win_x..h $F483A4-A7, tint $F483A8, pos_focus
    $F483AA, pos_slot $F483AC and the guide-picker mh_* block $F483B0-$F483BB
    (manhost.a65), gfk_colon $F483BC-BD (manhost.a65, the ficha footer's key colouring) -- free
-   again from $F483BE, with OVL_NONAME_BUF taking $F483C0-$F483DF. */
+   again from $F483BE. */
 #define IGM_THM_MAGIC               $F48260 /* 1B: $A5 = staged block valid, written LAST by the overlay before the jsl $c80008; 0 = invalid (aborted/never staged) and the shell must fall back to its baked colours. */
 #define IGM_THM_GRAD                $F48261 /* 55B: backdrop gradient blob ([count,lo,hi]* terminated by a 0 count), copied from the THEMED hdma_pal_gi_src. Same 55-byte region size main.a65 DMAs into the hdma_pal WRAM buffer. */
 #define IGM_THM_GRAD_A              $8261   /* 16-bit abs alias of IGM_THM_GRAD for abs,Y reads under DBR=$F4 (igt_grad_build walks two cursors and the 65816 has long,X but NO long,Y). KEEP IN LOCKSTEP with IGM_THM_GRAD above -- same convention as OVL_RB/OVL_TMBUF in cheatlist.i65. */
 #define IGM_THM_MATH                $F48298 /* 19B: colour-math table of the selection BAR, copied RAW from hdma_math_src -- so it already carries the NORMAL bar colour in its COLDATA bytes. */
 #define IGM_THM_BARCOL              $F482AB /* 8B: BAR colours from hdma_bar_color_src -- 4B normal then 4B highlight (active editing). The shell applies a group the way set_bar_color (ui.a65) does: byte i overwrites table offset 2+3*i (2, 5, 8, 11) of its WRAM copy of IGM_THM_MATH. The staged table is RAW, so only the highlight group ever NEEDS patching in. */
 #define IGM_THM_PAL                 $F482B3 /* 32B: four 8-byte (4 colours x BGR555) sub-palettes lifted out of the menu's raw 512B `palette` block: +0 pal0 (text, CGRAM 0-3), +8 pal6 (grey, CGRAM 24-27), +16 pal2 (green, CGRAM 8-11), +24 pal3 (frame, CGRAM 12-15). */
-/* ---- localized "(no name)" placeholder for the in-game cheat list ----
-   The firmware no longer stages a placeholder for a cheat whose YAML carries no
-   name: an empty CHEAT_NAMES entry means "draw the localized placeholder", and the
-   HOST that opened the list stages that string here BEFORE the first list paint
-   (snes/cheatoverlay.a65 resolves it out of the menu's $C1 pool; snes/igmenu.a65
-   indexes its own $C8 table). cheatlist.i65 -- shared source, no host symbols -- only
-   ever READS it. 32 B in the free $F483BC..$F48FFF gap, clear of the mh_* guide-picker
-   block below ($F483B0..$F483BB) and of OVL_TMBUF ($F49000). */
-#define OVL_NONAME_BUF              $F483C0 /* 32 B: NUL-terminated placeholder, font-encoded. */
 /* MCU_PARAM[0..3] across a screen opened from the game info screen (cheats / guides in
    manhost.a65 as mh_pbak, saves.a65, gameopt.a65 -- one at a time). In PSRAM because the
    way there runs gi_dc_restore -> setup_gfx, which zeroes WRAM $7E8000-$7EFFFF: a backup in
    that range came back as 0, and a Recents/Favorites info screen was rebuilt on entry #0. */
 #define GI_PBAK                     $F483B0
-#define OVL_NONAME_A                $83C0   /* 16-bit abs alias of OVL_NONAME_BUF for abs,Y stores under DBR=$F4 (the 65816 has long,X but NO long,Y). KEEP IN LOCKSTEP with OVL_NONAME_BUF -- same convention as OVL_RB/OVL_TMBUF in cheatlist.i65 and IGM_THM_GRAD_A above. */
-#define OVL_NONAME_MAX              32      /* buffer size: at most 31 visible chars + the NUL. */
-/* ---- localized ON/OFF token of each row of the in-game cheat list ----
-   Same contract as OVL_NONAME_BUF: the HOST that opened the list stages both tokens here
-   in its language BEFORE the first list paint (cheatoverlay.a65 via ovl_fill_noname from
-   the menu's pool, igmenu.a65 via igm_fill_noname from its $C8 table), and cheatlist.i65
-   only reads them. Two NUL-terminated font-encoded slots of at most OVL_FLAG_W (4) chars.
-   16 B in the free gap after the cheat editor's ce_* scratch (ends $F48409). */
-#define OVL_FLAG_BUF                $F48410 /* 16 B: ON token at +OVL_FLAG_ON, OFF token at +OVL_FLAG_OFF. */
-#define OVL_FLAG_A                  $8410   /* 16-bit abs alias of OVL_FLAG_BUF for abs,Y stores under DBR=$F4. KEEP IN LOCKSTEP with OVL_FLAG_BUF. */
-#define OVL_FLAG_ON                 0       /* slot offsets inside OVL_FLAG_BUF (8 B each: up to 4 */
-#define OVL_FLAG_OFF                8       /*   chars + NUL, padded so a slot is a pure index)    */
-#define OVL_FLAG_W                  4       /* token width in cells: the Russian OFF is the longest (cheatlist.i65 OVL_FLAG_COL). */
 /* $F48420-$F48425: the in-game GAME OPTIONS screen's scratch (igo_* in snes/igopt.i65). */
-#define OVL_CUR_OFF                 $F482E8 /* 1B: 0 = the cheat list draws its own '>' cursor (the $C0 fail-safe path); 1 = the $C8 shell suppresses it because the BAR marks the selection. Zeroed by the overlay on EVERY open, BEFORE the first list paint (ss_ovl_draw_full_row is the reader) -- PSRAM $F4 is not auto-cleared and survives reopens. The reader does a 16-bit lda + and #$00ff, so $F482E9 is fetched and discarded: keep it unallocated. */
 #define SS_OBC1_GATE                $FF0718 /* OBC1 savestate present flag (firmware-armed = fpga_conf==FPGA_OBC1, on Mk.II and Mk.III -- the OBC1 is purely reactive, no chip halt needed). Handler reads it to decide whether to capture/restore the OBC1 window. Free $FF0701..$FF07FF gap, after SRM_SLOT_STATUS (below the BPS breadcrumbs $FF0720-2E). Lockstep with SS_OBC1_GATE_ADDR in src/memmap.h. */
 #define SS_OBC1_SCRATCH             $F47000 /* PSRAM scratch for the OBC1 window image (2 KB = the SNES-visible $7800-$7FFF window: obc_lower + obc_upper mirror image + the 8 regs). Shares the coprocessor scratch slot (SA-1 IRAM / GSU cache / DSP snapshot); a game is never two chips. Captures/restores the state VISIBLE to the SNES, not the chip's internal BRAM (on Mk.II the unreachable obc_lower[512:1023] never enters the window). */
 #define SS_SDD1_GATE                $FF0719 /* S-DD1 savestate present flag (firmware-armed = fpga_conf==FPGA_SDD1, on Mk.II and Mk.III -- the S-DD1 decompressor FSM is never mid-transfer at an NMI boundary, so no chip halt needed). Handler reads it to decide whether to capture/restore the S-DD1 config block. Free $FF0701..$FF07FF gap, after SS_OBC1_GATE. Lockstep with SS_SDD1_GATE_ADDR in src/memmap.h. */
@@ -895,6 +872,11 @@
 #define CHEAT_ADDR                  $D00000
 #define CHEAT_CODE_STRINGS          $D40000 /* per-code display strings, 12 bytes each. cheat_idx*512 + code_idx*12. Spans banks D4..D7 to leave D0..D3 free for up to 512 cheat records (512 bytes each). */
 #define CHEAT_TITLE                 $D80000 /* 64 bytes: source for the cheat window title, in the cheat region past any plausible cheat count. v2 layout = byte0 $02 (marker, lockstep with SRAM_CHEAT_TITLE_MARKER in src/memmap.h) followed by the ROM basename WITHOUT its extension, NUL-terminated. NO "Cheats for " prefix and NO clipping: cm_compose_title (snes/sysinfo_render.a65) prepends the localized text_cheat and clips to the window width, so neither the language nor the geometry is baked into the firmware. The marker is non-printable on purpose -- an older firmware wrote a ready-made printable title here, and byte0 alone tells the two layouts apart. */
+#define CHEAT_LABELS                $D81000
+#define CHEAT_LISTS_NOPT            $D83000
+#define CHEAT_LISTS_CUR             $D83002
+#define CHEAT_LISTS_NNOTE           $D83004
+#define CHEAT_LISTS_TAB             $D83010
 #define CHEAT_FLAGS                 $FF0500 /* 512 bytes BSRAM mirror of cheat flag byte 0 (cheats 0..511). SNES reads/writes here for instant visual toggle, MCU also keeps it in sync. */
 #define CHEAT_NAMES                 $FF8000 /* in-game cheat overlay: first CHEAT_OVL_MAX names, CHEAT_NAME_LEN bytes each, staged by firmware at game load ($D00000 records are game ROM in-game). 64*64=4KB fills $FF8000..$FF8FFF. Lockstep with SRAM_CHEAT_NAMES_ADDR in src/memmap.h. */
 /* ---- cheat EDITOR request/reply block (snes/cheatedit.a65 in the menu, snes/cheatedit.i65
@@ -911,6 +893,7 @@
 #define CE_IDX                      $FF0802 /* u16 LE: record index for FETCH / REPLACE / DELETE */
 #define CE_FLAGS                    $FF0804 /* u8: bit0 = the name field is authoritative (REPLACE rewrites the description only then, so a >63-char name survives an edit of the codes alone) */
 #define CE_NUMCODES                 $FF0805 /* u8: 1..CE_MAX_CODES */
+#define CE_OPT                      $FF0806
 #define CE_NAME                     $FF0808 /* 64 B: NUL-terminated, 63 visible max (== CHEAT_NAME_LEN) */
 #define CE_CODES                    $FF0848 /* CE_MAX_CODES x CE_CODE_LEN: 9 chars + NUL each, "AAAAAADD" (PAR/raw) or "XXXX-YYYY" (Game Genie, hex alphabet) */
 #define CE_CODE_LEN                 10
@@ -921,6 +904,8 @@
 #define CE_OP_ADD                   2       /* block -> NEW record at index 0 (top of the .yml), ENABLED; everything else shifts up */
 #define CE_OP_REPLACE               3       /* block -> record CE_IDX (enable flag untouched) */
 #define CE_OP_DELETE                4       /* remove record CE_IDX; everything above shifts down */
+#define CE_OP_LISTS                 5
+#define CE_OP_SETOPT                6
 #define CE_RES_PENDING              0
 #define CE_RES_OK                   1
 #define CE_RES_BADCODE              2       /* a code failed the strict parse; nothing changed */

@@ -37,6 +37,7 @@ igmenu_header:
 	.byt "STR1"
 	jmp ss_thumb_render
 
+#define OVL_SHELL
 #include "cheatlist.i65"           ; shared cheat-list layout defines + render/input routines
                                    ; (OWN copy in $C8; SEPARATE link -> no symbol collision)
 #include "trainer_defs.i65"        ; TRAINER tab layout/scratch/macros. Must be in scope
@@ -92,8 +93,7 @@ igmenu_header:
                                    ; (ends $F4817D; reserved gap ends $F4817F)
 
 ; --- Slice 2 scratch (PSRAM $F4, free gap ABOVE OVL_RB $F48200-$F4823F, below OVL_TMBUF
-;     $F49000). Args + temps for ig_recolor; ig_notch_end passes the notch title span from
-;     ig_win_title to ig_draw_window. Always written before read. Accessed @long. Words.
+;     $F49000). Args + temps for ig_recolor. Always written before read. Accessed @long. Words.
 ;     (Defined HERE, before the first use in sst_/svs_draw_slot_row -- snescom resolves
 ;     #define constants in SOURCE order, unlike jsr label targets.) ---
 #define ig_rc_row    $F48240
@@ -103,7 +103,6 @@ igmenu_header:
 #define ig_rc_tmp    $F48248
 #define ig_rc_ei     $F4824A
 #define ig_rc_addr   $F4824C
-#define ig_notch_end $F4824E
 #define sst_moved    $F48250    ; States/Saves: 1 if the cursor/active changed this frame -> repaint
 ; --- HELP screen + combo renderer (ighelp.i65), the rest of the run below IGM_THM_MAGIC
 ;     ($F48260). Words, @long. help_prev_tab is written by help_open before anything reads
@@ -342,7 +341,6 @@ igmenu_header:
 
 ; Master cheat switch status line (CHEATS tab only): between the tab bar (row 1) and the
 ; list body (rows 4..23). LOCALIZED (IGM_SH_MASTER_ON/OFF) and centered at draw time.
-#define IG_MASTER_ROW   3          ; row 2 belongs to the tab boxes' bottom border now
 
 ; ======================================================================
 ;  Entry. Runs in forced blank (the $C0 hook fires BEFORE its unblank).
@@ -356,6 +354,7 @@ igmenu_main:
 	sta @igmenu_prevtab                     ;  close/reopen -- the session gate below inits it once)
 	sta @ce_mode                            ; cheat editor closed: a START-close mid-edit reopens on the list
 	sta @igl_open                           ; the parental lock asks again (lock.i65)
+	sta @ig_latch
 	sta @tr_rowpend                         ; TRAINER: nothing staged for tr_row_dma yet
 	sta @man_list_cursor                    ; GUIDES tab-level cursor (host scratch; the viewer
 	                                        ;   never reads it, so it is NOT in man_state_reset)
@@ -402,14 +401,6 @@ igm_tab_ok:
 	;     re-assert so the bar/footer/body flushes are self-contained) ---
 	sep #$20 : .as
 	lda #$80 : sta @$002115
-	; --- the selection BAR is now the ONLY cursor marker in the shell, so tell the shared cheat
-	;     list to stop drawing its own '>' (cheatlist.i65 gates on this byte). The $C0 overlay
-	;     zeroes it on every open BEFORE its first list paint, so this must be set before ours.
-	;     A BYTE store: $F482E9 is deliberately unallocated (the reader does a 16-bit lda). ---
-	lda #$01 : sta @OVL_CUR_OFF
-	; --- restage the localized "(no name)" in OUR language table: the $C1 overlay
-	;     already staged its own copy, but the shell owns every list paint from here on
-	;     and must not depend on which host ran first. ---
 	jsr igm_fill_noname
 	rep #$30 : .al : .xl
 	jsr ig_theme_init                        ; THEME: menu gradient/palettes + the BAR infrastructure
@@ -422,6 +413,7 @@ igm_tab_ok:
 	;     DBR=$F4 first: ovl_row_clear/ovl_flush_abs address OVL_RB abs,X (same phb pattern
 	;     as igmenu_draw_tabbar -- calling them without it fills a phantom bank and flushes
 	;     whatever that bank held, which painted the rows with DENSER garbage on hardware). ---
+	lda #$2000 : sta @ovl_pal
 	phb
 	pea $f4f4 : plb : plb                   ; DBR = $F4, width-independent (we are in .al here
 	                                        ;   and the code below stays .al -- no sep/rep)
@@ -441,24 +433,15 @@ igm_tab_ok:
 	;     so clear the $C0 Cheats chrome (master row + list) first, then enter that tab. ---
 	lda @active_tab
 	bne igm_open_other
-	; tab 0 (Cheats): we open at the TAB-BAR level, so GREY the list (the $C0 init drew it normal,
-	;   with a cursor). Still in forced blank; ovl_flush_dst=0 (VRAM) from the $C0 init.
 	lda #$2400 : sta @ovl_pal               ; default: greyed (tab-bar level)...
 	lda @igmenu_flags
 	bit #$0002
 	beq igm_open_pal_ok
 	lda #$2000 : sta @ovl_pal               ; ...but START-closed while focused -> straight back in
 igm_open_pal_ok:
-	jsr ig_master_draw                      ; master-switch status, tinted via ovl_pal
-	jsr ss_ovl_draw_rows                    ; repaint the list greyed (no cursor). THIS is also
-	                                        ;   what erases the '>' the $C0 init drew before
-	                                        ;   OVL_CUR_OFF was set: every visible row is rebuilt
-	                                        ;   from a cleared OVL_RB and flushed straight to VRAM,
-	                                        ;   so no extra ovl_scroll_dirty pass is needed (that
-	                                        ;   would only queue a redundant rebuild+DMA a frame later)
+	jsr cl_paint
 	bra igm_open_drawn
 igm_open_other:
-	jsr ig_master_clear                     ; wipe the Cheats master row the $C0 init drew
 	jsr ig_clear_body                       ; clear rows 4-23 (the $C0 Cheats list)
 	lda @active_tab : asl : tax
 	jsr (tab_enter_tbl, x)                  ; draw the restored tab's body
@@ -562,23 +545,12 @@ igmenu_loop:
 	- lda @$004212 : and #$01 : beq -       ; auto-joypad read START (bit0 set)
 	- lda @$004212 : and #$01 : bne -       ; auto-joypad read DONE (bit0 clear)
 	rep #$20 : .al
-	lda @$004218                            ; fresh pad, controller 1...
-	bit #PAD_ID_NOTPAD
-	beq igm_pad1_id
-	lda #$0000
-igm_pad1_id:
-	.al
-	and #$fff0
+	jsr ig_pads
+	ora @ig_latch
 	sta @ovl_cur
-	lda @$00421a                            ; ...merged with controller 2 (see the seed above)
-	bit #PAD_ID_NOTPAD
-	beq igm_pad2_id
 	lda #$0000
-igm_pad2_id:
-	.al
-	and #$fff0
-	ora @ovl_cur
-	sta @ovl_cur
+	sta @ig_latch
+	lda @ovl_cur
 	eor @ovl_pprev
 	and @ovl_cur                            ; (cur ^ prev) & cur = newly pressed
 	sta @ovl_edge
@@ -829,17 +801,21 @@ ig_focus_leave:
 ifl_normal:
 	.al : .xl
 	lda @igmenu_flags : and #$fffd : sta @igmenu_flags   ; clear bit1 (content focus)
+	lda @active_tab
+	bne ifl_blank                                         ; non-Cheats tabs have no grey list
+	lda #$2400 : sta @ovl_pal                            ; greyed (palette 1)
+	lda #$0000 : sta @ovl_mq_xscroll                     ; no marquee shift on the greyed selection
+	jsr cl_build
+ifl_blank:
+	.al : .xl
 	sep #$20 : .as
 	lda #$80 : sta @$002100                              ; force blank (both paths redraw the footer)
 	rep #$30 : .al : .xl
 	lda @active_tab
-	bne ifl_footer                                        ; non-Cheats tabs have no grey list
-	lda #$2400 : sta @ovl_pal                            ; greyed (palette 1); cursor hidden
-	lda #$0000 : sta @ovl_flush_dst                      ; draw straight to VRAM
-	lda #$0000 : sta @ovl_mq_xscroll                     ; no marquee shift on the greyed selection
-	jsr ig_master_draw                                    ; master row (greyed via ovl_pal)
-	jsr ss_ovl_draw_rows                                  ; the list, greyed
+	bne ifl_footer
+	jsr ovl_dma_list
 ifl_footer:
+	.al : .xl
 	jsr igmenu_draw_tabbar                                ; re-tint the bar LIVE (bit1 cleared above)
 	jsr igmenu_draw_footer                                ; tab-bar footer (bit1 cleared above)
 	jsr ig_bar_sync                                       ; BAR back onto the tab capsule, BEFORE
@@ -848,6 +824,27 @@ ifl_footer:
 	lda #$0f : sta @$002100                              ; unblank
 	rep #$30 : .al : .xl
 	plp
+	rts
+
+; ---- both pads, merged -> A(16). ovl_cur is scratch. ----
+ig_pads:
+	.al
+	lda @$004218                            ; fresh pad, controller 1...
+	bit #PAD_ID_NOTPAD
+	beq igm_pad1_id
+	lda #$0000
+igm_pad1_id:
+	.al
+	and #$fff0
+	sta @ovl_cur
+	lda @$00421a                            ; ...merged with controller 2 (see the seed above)
+	bit #PAD_ID_NOTPAD
+	beq igm_pad2_id
+	lda #$0000
+igm_pad2_id:
+	.al
+	and #$fff0
+	ora @ovl_cur
 	rts
 
 ; ---- tab_focus_tbl[1..5]: STATES/SAVES/GUIDES/TRAINER/HELP just take content focus (their input handler
@@ -874,14 +871,13 @@ cheats_focus:
 	php
 	rep #$30 : .al : .xl
 	lda @igmenu_flags : ora #$0002 : sta @igmenu_flags   ; content focus (bit1)
+	lda #$2000 : sta @ovl_pal                            ; focused (palette 0)
+	jsr ss_ovl_mq_reset                                   ; restart marquee for the selection
+	jsr cl_build
 	sep #$20 : .as
 	lda #$80 : sta @$002100                              ; force blank
 	rep #$30 : .al : .xl
-	lda #$2000 : sta @ovl_pal                            ; focused (palette 0), cursor shown
-	lda #$0000 : sta @ovl_flush_dst
-	jsr ig_master_draw
-	jsr ss_ovl_mq_reset                                   ; restart marquee for the selection
-	jsr ss_ovl_draw_rows                                  ; list, normal ('>' suppressed by OVL_CUR_OFF)
+	jsr ovl_dma_list
 	jsr igmenu_draw_tabbar                                ; re-tint the bar GREYED (bit1 set above)
 	jsr igmenu_draw_footer                                ; content-level footer (Cheats list hints)
 	jsr ig_bar_sync                                       ; BAR onto the selected list row
@@ -982,17 +978,9 @@ ig_switch_to:                                   ; A (16-bit) = new tab index
 cheats_enter:                                   ; forced blank: repaint the cheat list
 	php
 	rep #$30 : .al : .xl
-	lda #$0000 : sta @ovl_flush_dst          ; draw straight to VRAM (not OVL_TMBUF)
 	lda #$2400 : sta @ovl_pal                 ; entered at the tab-bar level -> greyed (palette 1)
-	jsr ig_master_draw                        ; master-switch status line (row 2)
 	jsr ss_ovl_mq_reset                       ; restart the marquee for the selection
-	lda @ovl_count
-	beq ce_empty
-	jsr ss_ovl_draw_rows
-	bra ce_done
-ce_empty:
-	jsr ss_ovl_draw_empty
-ce_done:
+	jsr cl_paint
 	plp
 	rts
 
@@ -1001,45 +989,11 @@ ce_done:
 ;      offset 0 of the table whatever follows it), line 1 goes through ch_copy. ----
 #define IGM_CH_NONAME   0
 #define IGM_CH_NONE     1
-#define IGM_CH_FLAG_ON  2       ; per-row ON token, staged into OVL_FLAG_BUF by igm_fill_noname
-#define IGM_CH_FLAG_OFF 3       ; per-row OFF token, same
-
-; ---- "no cheats" message, centered on row 13. LOCALIZED: the text comes out of
-;      igm_cheats_tbl (bank $C8) like every other tab's.
-;      It used to be nine hard-coded ASCII stores in cheatlist.i65 -- that file is
-;      shared source that also assembles into the $C1 overlay host, which cannot reach
-;      a $C8 table, so the string could not be localized while the single-tab fail-safe
-;      existed. With the fail-safe gone the shell is the only host that draws it.
-;      Shape mirrors sst_draw_centered; reuses the STATES transients (sst_lang/sst_tmp)
-;      the same way saves_enter does -- the tabs never run at the same time. ----
-ss_ovl_draw_empty:
-	php
-	phb
-	sep #$20 : .as
-	lda #$f4 : pha : plb                       ; DBR=$F4 (OVL_RB abs writes)
-	lda @CFG_LANGUAGE                          ; $FF01B7
-	cmp #IGM_LANG_COUNT
-	bcc cde_lang_ok
-	lda #$00                                   ; out of range -> English (column 0)
-cde_lang_ok:
-	rep #$30 : .al : .xl
-	and #$00ff
-	sta @sst_lang
-	lda #IGM_CH_NONE
-	jsr ch_strlen                              ; A = encoded length
-	sta @sst_tmp
-	lda #$0040
-	sec : sbc @sst_tmp                         ; 64 - len
-	lsr                                        ; / 2
-	tay                                        ; Y = start column
-	jsr ovl_row_clear                          ; preserves Y
-	lda #IGM_CH_NONE
-	jsr ch_copy                                ; copy string at Y
-	ldx #$000d                                 ; absolute tile row 13
-	jsr ovl_flush_abs
-	plb
-	plp
-	rts
+#define IGM_CH_FLAG_ON  2
+#define IGM_CH_FLAG_OFF 3
+#define IGM_CH_NAME     4
+#define IGM_CH_STATE    5
+#define IGM_CH_OF       6
 
 ; ---- Shell-chrome i18n string indices -- lockstep with SHELL_LABELS in
 ;      gen_igmenu_lang.py. ----
@@ -1208,7 +1162,10 @@ ci_list:
 	lda @ovl_edge : bit #$0080
 	sep #$20 : .as
 	beq ci_no_a
-	jsr ss_ovl_toggle
+	jsr co_key_a
+	bcc ci_no_a
+	plp
+	rts
 ci_no_a:
 	; Y ($4000) -> EDIT the selected cheat; Select ($2000) -> ADD a cheat. Both hand the tab
 	;   to the editor, so nothing below runs this frame.
@@ -1289,7 +1246,7 @@ ci_no_x:
 ;      cannot silently undo it. That sync is why we spin for the ACK before returning:
 ;      leaving the command unread would let the close-time CHEAT_REPROGRAM overwrite
 ;      MCU_CMD first. The spin is bounded (saves_wait_ack) and can never hang the SNES.
-;        CHEAT_MASTER ($FF071A) is the UI mirror: written here, read by ig_master_draw,
+;        CHEAT_MASTER ($FF071A) is the UI mirror: written here, read by cl_top,
 ;      republished by the firmware on every cheat_program. ----
 ig_master_toggle:
 	php
@@ -1298,131 +1255,37 @@ ig_master_toggle:
 	lda @CHEAT_MASTER
 	beq igm_ms_on                             ; currently OFF -> turn ON
 	lda #$00 : sta @CHEAT_MASTER              ; currently ON -> turn OFF
-	jsr ig_master_draw                        ; repaint row 2 while still in vblank
 	lda #$83                                  ; CMD_DISABLE_CHEATS
 	bra igm_ms_send
 igm_ms_on:
 	lda #$01 : sta @CHEAT_MASTER
-	jsr ig_master_draw
 	lda #$82                                  ; CMD_ENABLE_CHEATS
 igm_ms_send:
 	sta @MCU_CMD                              ; FPGA applies it on this very write
 	jsr saves_wait_ack                        ; bounded: MCU clears MCU_CMD when synced
+	rep #$20 : .al
+	lda #$0001
+	sta @cl_title
+	sta @ovl_scroll_dirty
 	plp
 	rts
 
-; ---- master-switch status line, absolute tile row IG_MASTER_ROW (2 -- between the tab
-;      bar on row 1 and the list body on 4..23). Drawn on entering the CHEATS tab and on
-;      every X toggle; ig_master_clear wipes it when leaving the tab, so the line only
-;      ever shows where X actually does something. One full row = one flush, which fits
-;      the vblank budget (the list redraw batches TWO rows per frame). ----
-ig_master_draw:
-	; Localized (igm_shell_tbl): pick ON/OFF and let sh_draw_centered center it. The
-	; old version copied a fixed-width run out of ig_master_str at a fixed column.
-	php
-	rep #$30 : .al : .xl
-	sep #$20 : .as
-	lda @CHEAT_MASTER
-	rep #$30 : .al : .xl
-	and #$00ff
-	beq igm_md_off
-	lda #IGM_SH_MASTER_ON
-	bra igm_md_go
-igm_md_off:
-	lda #IGM_SH_MASTER_OFF
-igm_md_go:
-	ldx #IG_MASTER_ROW
-	jsr sh_draw_centered
-	plp
-	rts
-
-; ---- wipe the status line (leaving the CHEATS tab). Forced blank (ig_switch_to). ----
-ig_master_clear:
-	php
-	phb
-	sep #$20 : .as
-	lda #$f4 : pha : plb
-	rep #$30 : .al : .xl
-	jsr ovl_row_clear                         ; OVL_RB = 64 spaces
-	ldx #IG_MASTER_ROW
-	jsr ovl_flush_abs
-	plb
-	plp
-	rts
-
-; ---- stage the localized "(no name)" the shared cheat list draws for a cheat whose
-;      YAML carries no name. The firmware sends an EMPTY CHEAT_NAMES entry for those and
-;      cheatlist.i65 (shared source, no host symbols) reads the string from
-;      OVL_NONAME_BUF, so each host stages it in its own language before the first paint.
-;      Same shape as help_enter: CFG.language from the CFG BSRAM mirror, clamped, then
-;      one NUL-terminated font-encoded run out of igmenu_lang.i65 (bank $C8). ----
 igm_fill_noname:
 	php
-	phb
-	sep #$20 : .as
-	lda #$f4 : pha : plb                       ; DBR=$F4 (OVL_NONAME_A abs,Y stores)
-	lda @CFG_LANGUAGE                           ; CFG.language 0=EN..4=FR ($FF01B7)
+	rep #$30 : .al : .xl
+	lda @CFG_LANGUAGE
+	and #$00ff
 	cmp #IGM_LANG_COUNT
 	bcc ifn_lang_ok
-	lda #$00                                    ; out of range -> English (column 0)
+	lda #$0000                                 ; out of range -> English (column 0)
 ifn_lang_ok:
-	rep #$30 : .al : .xl
-	and #$00ff
-	asl                                        ; line 0 of igm_cheats_tbl -> lang*2
-	pha                                        ; keep lang*2 for the ON/OFF tokens below
+	.al : .xl
+	asl
 	tax
-	lda @igm_cheats_tbl, x                      ; A = string offset within bank $C8
-	tax
-	ldy #$0000
-	sep #$20 : .as
-ifn_copy:
-	lda @$c80000, x                             ; long,X source byte (bank $C8)
-	beq ifn_done
-	sta OVL_NONAME_A, y                        ; abs,Y (DBR=$F4)
-	inx
-	iny
-	cpy #(OVL_NONAME_MAX-1)
-	bne ifn_copy
-ifn_done:
-	lda #$00
-	sta OVL_NONAME_A, y
-	; the ON/OFF token each row shows, into OVL_FLAG_BUF (cheatlist.i65 only reads it).
-	; Row stride is IGM_LANG_STRIDE words, so line L of this language is at L*16 + lang*2.
-	rep #$30 : .al : .xl
-	pla                                        ; lang*2
-	pha
-	clc : adc #(IGM_CH_FLAG_ON*16)
-	ldy #OVL_FLAG_ON
-	jsr igm_fill_tok
-	pla                                        ; lang*2 (stack balanced again)
-	clc : adc #(IGM_CH_FLAG_OFF*16)
-	ldy #OVL_FLAG_OFF
-	jsr igm_fill_tok
-	plb
+	lda @igm_cheats_tbl+IGM_CH_NONAME*16, x : sta @cl_snone
+	lda @igm_cheats_tbl+IGM_CH_FLAG_ON*16, x : sta @cl_son
+	lda @igm_cheats_tbl+IGM_CH_FLAG_OFF*16, x : sta @cl_soff
 	plp
-	rts
-
-; ---- copy one ON/OFF token into OVL_FLAG_BUF. A(16) = byte index into igm_cheats_tbl,
-;      Y(16) = slot offset (OVL_FLAG_ON/OFF); DBR=$F4. At most OVL_FLAG_W chars + NUL. ----
-igm_fill_tok:
-	tax
-	lda @igm_cheats_tbl, x                      ; A = string offset within bank $C8
-	tax
-	sep #$20 : .as
-ift_copy:
-	lda @$c80000, x                             ; long,X source byte (bank $C8)
-	beq ift_done
-	sta OVL_FLAG_A, y                          ; abs,Y (DBR=$F4)
-	inx
-	iny
-	tya
-	and #$07
-	cmp #OVL_FLAG_W
-	bne ift_copy
-ift_done:
-	lda #$00
-	sta OVL_FLAG_A, y
-	rep #$30 : .al : .xl
 	rts
 
 cheats_tick:
@@ -1432,12 +1295,12 @@ cheats_tick:
 	sep #$20 : .as                            ;   would paint the list over the editor
 	bne ct_done
 	jsr ss_ovl_marquee
+	jsr cl_notes_tick
 ct_done:
 	plp
 	rts
 
 cheats_leave:
-	jsr ig_master_clear                       ; X is CHEATS-only -> so is its status line
 	php
 	rep #$20 : .al
 	lda #$0000 : sta @ce_mode                 ; a tab switch abandons an open editor
@@ -3094,26 +2957,15 @@ ig_tb_next:
 itb_lbl_ok:
 	ldx #TABBAR_ROW
 	jsr ovl_flush_abs
-	; --- recolor the active tab's WHOLE slot (base .. base+11 = cap + label field + cap) to the
-	;     frame cyan: with every tab capsuled, colour is the ONLY active marker. OVL_RB still holds
-	;     the flushed bar row; DBR=$F4. base col = TABBAR_COL0 + active_tab*TABBAR_SLOT. ---
+	ldx #$2c00
 	lda @igm_tab_tint : cmp #$2c00
-	bne itb_no_hl                             ; greyed bar = uniform, no active highlight
-	lda @active_tab : and #$00ff
-	cmp #IGMENU_TABS
-	bcs itb_no_hl                             ; off-bar index (HELP) -> nothing to highlight
-	sta @ovl_cur                              ; tab-bar scratch, dead after the loop
-	asl                                       ; *2
-	clc : adc @ovl_cur                        ; *3
-	asl : asl                                 ; *12 (= TABBAR_SLOT)
-	clc : adc #TABBAR_COL0                    ; base col
-	sta @ig_rc_col
-	clc : adc #TABBAR_SLOT                    ; base + slot (exclusive end -> cols base..base+11)
-	sta @ig_rc_end
-	lda #TABBAR_ROW : sta @ig_rc_row
-	lda #$2c00 : sta @ig_rc_pal
-	jsr ig_recolor
-itb_no_hl:
+	beq itb_hl
+	ldx #$2000
+itb_hl:
+	.al : .xl
+	txa
+	ldx #TABBAR_ROW
+	jsr itb_active
 	; --- row 1's separators in the frame amber, ALL of them (the active-slot recolor above
 	;     already made its own pair amber; repainting all 10 is idempotent). Single-cell VRAM
 	;     writes, row 1: even col -> BG2 entry, odd -> BG1, entry index = 32 + col>>1. ---
@@ -3126,10 +2978,12 @@ igt_sep_l:
 	asl : asl                                 ; *12 (= TABBAR_SLOT)
 	clc : adc #TABBAR_COL0
 	sta @ovl_cur                              ; current col = base (left separator)
-	lda #$0034 : ora @igm_tab_tint            ; WV = (26<<1) | tint
+	lda #$0034                                ; WV = (26<<1) | tint
+	jsr igt_sep_tint
 	jsr igt_sep_cell
 	lda @ovl_cur : clc : adc #(IGM_TAB_FIELD+1) : sta @ovl_cur
-	lda #$0036 : ora @igm_tab_tint            ; EV = (27<<1) | tint
+	lda #$0036                                ; EV = (27<<1) | tint
+	jsr igt_sep_tint
 	jsr igt_sep_cell
 	lda @ovl_rowoff : inc : sta @ovl_rowoff
 	cmp #IGMENU_TABS
@@ -3166,6 +3020,9 @@ igt_top_e:
 	lda @igm_tab_tint : sta @ovl_pal
 	ldx #$0000
 	jsr ovl_flush_abs                         ; row 0 = top borders
+	lda #$2c00
+	ldx #$0000
+	jsr itb_active
 	jsr ovl_row_clear
 	ldy #$0000
 igt_bot_l:
@@ -3194,9 +3051,46 @@ igt_bot_e:
 	bne igt_bot_l
 	ldx #$0002
 	jsr ovl_flush_abs                         ; row 2 = bottom borders
+	lda #$2c00
+	ldx #$0002
+	jsr itb_active
 	lda #$2000 : sta @ovl_pal                 ; restore palette 0 for later draws
 	plb
 	plp
+	rts
+itb_active:
+	.al : .xl
+	sta @ig_rc_pal
+	txa
+	sta @ig_rc_row
+	lda @active_tab : and #$00ff
+	cmp #IGMENU_TABS
+	bcs itb_no_hl                             ; off-bar index (HELP) -> nothing to highlight
+	sta @ovl_cur                              ; tab-bar scratch, dead after the loop
+	asl                                       ; *2
+	clc : adc @ovl_cur                        ; *3
+	asl : asl                                 ; *12 (= TABBAR_SLOT)
+	clc : adc #TABBAR_COL0                    ; base col
+	sta @ig_rc_col
+	clc : adc #TABBAR_SLOT                    ; base + slot (exclusive end -> cols base..base+11)
+	sta @ig_rc_end
+	jsr ig_recolor
+itb_no_hl:
+	.al : .xl
+	rts
+igt_sep_tint:
+	.al : .xl
+	pha
+	lda @ovl_rowoff
+	cmp @active_tab
+	beq igt_st_on
+	pla
+	ora @igm_tab_tint
+	rts
+igt_st_on:
+	.al : .xl
+	pla
+	ora #$2c00
 	rts
 igt_sep_cell:                                 ; A = tilemap entry value; ovl_cur = column (row 1)
 	sta @igm_tab_len                          ; entry value (temp)
@@ -3242,7 +3136,15 @@ ig_ft_content:
 	beq ig_ft_cheats
 	cmp #CE_MODE_KBD
 	beq ig_ft_kbd
+	cmp #CE_MODE_OPTS
+	beq ig_ft_opts
 	lda #IGM_SH_FT_CE_EDIT
+	bra ig_ft_go
+ig_ft_opts:
+	.al : .xl
+	lda @co_notes
+	beq ig_ft_gen3
+	lda #IGM_SH_FT_HELP
 	bra ig_ft_go
 ig_ft_kbd:
 	lda #IGM_SH_FT_CE_KBD
@@ -4004,50 +3906,8 @@ igw_side_l:
 	plp
 	rts
 
-; ---- RETIRED: title notch for the old full-body frame (TL cap + i18n label + TR cap on the
-;      top border). Unreferenced since the frames became content-sized -- the active tab is
-;      already named+highlighted on the tab bar. Kept (like the HELP tab) for a future reuse;
-;      it assumes OVL_RB holds a top-border row, DBR=$F4, .al/.xl, and a col-3 notch. ----
-ig_win_title:
-	php
-	rep #$30 : .al : .xl
-	sep #$20 : .as
-	lda #28 : sta OVL_RB+3                         ; TL cap (left of the title)
-	lda @CFG_LANGUAGE                              ; clamp language 0..IGM_LANG_COUNT-1
-	cmp #IGM_LANG_COUNT
-	bcc iwt_lang_ok
-	lda #$00
-iwt_lang_ok:
-	rep #$30 : .al : .xl
-	and #$00ff
-	sta @igm_tab_lang
-	lda @active_tab
-	and #$00ff
-	asl : asl : asl                               ; tab*8 (IGM_LANG_STRIDE, see he_copy)
-	clc : adc @igm_tab_lang                         ; + lang column
-	asl                                           ; *2 (word index)
-	tax
-	lda @igm_tab_tbl, x                             ; string offset within bank $C8
-	tax                                           ; X = source byte offset
-	ldy #$0004                                    ; dest col 4 (after the TL cap at col 3)
-	sep #$20 : .as
-iwt_copy:
-	lda @$c80000, x                                ; long,X source byte (bank $C8)
-	beq iwt_done
-	sta OVL_RB, y                                 ; abs,Y (DBR=$F4)
-	inx
-	iny
-	cpy #(4+IGM_TAB_FIELD)                        ; cap at col 14 (label <=10 -> cols 4..13)
-	bne iwt_copy
-iwt_done:
-	lda #29 : sta OVL_RB, y                         ; TR cap (right of the title)
-	rep #$30 : .al : .xl
-	tya : sta @ig_notch_end                          ; Slice 2: TR column -> amber recolor span
-	plp
-	rts
-
-; ---- draw the body frame only for the static tabs (Cheats scrolls its list via DMA over
-;      rows 4..23, so it gets no frame in Slice 1). ----
+; ---- draw the body frame only for the static tabs (Cheats draws its own, with its list:
+;      cheatscr.i65).
 ig_frame_if_static:
 	php
 	rep #$30 : .al : .xl
@@ -4166,6 +4026,8 @@ iot_done:
 ; references, no short-branch surprises. Its data tail is followed only by labels.
 #include "trainer.i65"
 #include "cheatedit.i65"           ; cheat EDITOR code (uses tr_nav_repeat / tr_side_repair)
+#include "cheatopt.i65"
+#include "cheatscr.i65"
 #include "lock.i65"                ; the parental lock's keypad
 #include "ighelp.i65"              ; HELP screen (SELECT at the bar) + the pad-combo renderer
 #include "igopt.i65"               ; GAME OPTIONS screen (Y at the bar): the per-game options

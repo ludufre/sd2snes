@@ -20,6 +20,8 @@
 #include "util.h"
 #include "fontname.h"
 #include "sdkgate.h"
+#include "scratch.h"
+#include "cheatopts.h"
 
 extern cfg_t CFG;
 extern sgb_romprops_t sgb_romprops;
@@ -37,9 +39,7 @@ uint8_t wram_index;
 uint8_t enable_mask;
 
 static uint8_t cheat_is_wram_cheat(uint32_t code) {
-  return ((code & 0xfe000000) == 0x7e000000)
-        || (!(code & 0x40000000)
-            && ((code & 0xffff00) < 0x200000));
+  return cheat_code_is_wram(code);
 }
 
 /* Write a code's display string into the PSRAM string region.
@@ -669,13 +669,29 @@ static uint8_t cheat_yml_dirty;
    a junk key that swallowed the Enabled line on the next load. */
 #define CHEAT_NAME_SAVE_MAX (YAML_BUFLEN - 1 - 11)
 
+static void cheat_src_close(int idx, uint32_t end) {
+  uint32_t rec = SRAM_CHEAT_ADDR + 512u * (uint32_t)idx;
+  uint8_t seen = yaml_take_seen();
+  uint8_t flag;
+  sram_writeblock(&end, rec + CHEAT_REC_SRC_OFS + 4, 4);
+  if(!seen) return;
+  flag = sram_readbyte(rec);
+  if(seen & YAML_SEEN_KEY) flag |= CHEAT_FLAG_OPTIONS;
+  if(seen & YAML_SEEN_COMMENT) flag |= CHEAT_FLAG_NOTES;
+  sram_writebyte(flag, rec);
+  sram_writebyte(flag, SRAM_CHEAT_FLAGS_ADDR + (uint32_t)idx);
+}
+
 /* read cheats from YAML file to ROM for menu usage */
 void cheat_yaml_load(uint8_t* romfilename) {
   yaml_token_t token;
   cheat_record_t cheat;
+  cheat_yml_src_t src;
 
   cheat_yaml_title_and_open(romfilename);
   cheat_yml_dirty = 0;
+  memset(&src, 0, sizeof(src));
+  sram_writeblock(&src, SRAM_CHEAT_YML_SRC_ADDR, sizeof(src));
   if(file_res) {
     printf("no cheat list YML found\n");
     sram_writeshort(0, SRAM_NUM_CHEATS);
@@ -685,8 +701,18 @@ void cheat_yaml_load(uint8_t* romfilename) {
   }
   /* read cheat entries */
   int cheat_idx = 0;
+  src.size = src.head = src.tail = f_size(&file_handle);
+  yaml_watch_key("Options");
   while(yaml_next_item()) {
-    if(cheat_idx >= CHEAT_RECORD_MAX) break;   /* records region holds 512; matches menu cap */
+    uint32_t span[2];
+    span[0] = span[1] = yaml_item_offset();
+    if(cheat_idx) cheat_src_close(cheat_idx - 1, span[0]);
+    else          src.head = span[0];
+    yaml_take_seen();
+    if(cheat_idx >= CHEAT_RECORD_MAX) {        /* records region holds 512; matches menu cap */
+      src.tail = span[0];
+      break;
+    }
     int i=0;
     /* Defensive: zero the local cheat record at the start of each
        iteration so a parse failure on any field cannot leak data from
@@ -740,9 +766,13 @@ void cheat_yaml_load(uint8_t* romfilename) {
     printf("  num codes: %d\n", cheat.numpatches);
     for(i=0; i<cheat.numpatches; i++) {
       printf("  - %08lX\n", cheat.patches[i].code);
+      if(cheat_is_wram_cheat(cheat.patches[i].code)) cheat.flags |= CHEAT_FLAG_WRAM;
     }
+    if(yaml_peek_seen() & YAML_SEEN_KEY) cheat_label_load(cheat_idx, &cheat, &token);
+    else cheat_label_clear(cheat_idx);
     /* a single cheat + codes have been read, put in RAM */
     cheat_load_to_menu(cheat_idx, &cheat);
+    sram_writeblock(span, SRAM_CHEAT_ADDR + 512u * (uint32_t)cheat_idx + CHEAT_REC_SRC_OFS, sizeof(span));
     /* Mirror the flag byte to BSRAM so the SNES side has a writable
        memory it can XOR for the visual toggle without an MCU round
        trip. The PSRAM record at $D00000+512*idx remains the canonical
@@ -762,6 +792,8 @@ void cheat_yaml_load(uint8_t* romfilename) {
     }
     cheat_idx++;
   }
+  if(cheat_idx && src.tail == src.size) cheat_src_close(cheat_idx - 1, src.size);
+  sram_writeblock(&src, SRAM_CHEAT_YML_SRC_ADDR, sizeof(src));
   sram_writeshort((uint16_t)cheat_idx, SRAM_NUM_CHEATS);
   /* The resident in-game name window starts at base 0 (the first-64 stage above) for every game. */
   sram_writeshort(0, SRAM_CHEAT_WIN_BASE_ADDR);
@@ -846,63 +878,212 @@ void cheat_stage_names_window(int base) {
    yaml_decode_entities and is shared with the patch metadata writer, so both emit
    exactly the escapes the loader understands. */
 
-/* Write every record to the .yml at `path`.  Split from the path resolution so the
-   editor's cheat_yaml_save_current can reuse it: its frame (cheat_record_t + the
-   code-string scratch, ~430 B) is the deep one, and the two callers each hold only
-   their own 256-byte path buffer above it -- the same depth cheat_yaml_save always
-   had, not more.  Returns 0 when the file was written, non-zero otherwise. */
+static uint8_t cheat_wr_bad;
+
+static void cheat_puts(const char *str) {
+  if(f_puts(str, &file_handle) < 0) cheat_wr_bad = 1;
+}
+
+static int cheat_is_key(const char *p, const char *key) {
+  size_t n = strlen(key);
+  return !strncasecmp(p, key, n) && p[n] == ':';
+}
+
+static void cheat_put_enabled(int first, uint8_t flag) {
+  cheat_puts(first ? "- " : "  ");
+  cheat_puts((flag & CHEAT_FLAG_ENABLE) ? "Enabled: true\n" : "Enabled: false\n");
+}
+
+static void __attribute__((noinline)) cheat_put_name(int idx, int first) {
+  char name[255];
+  sram_readblock(name, SRAM_CHEAT_ADDR + 512u * (uint32_t)idx + 1, sizeof(name) - 1);
+  name[sizeof(name) - 1] = 0;
+  yaml_put_quoted(&file_handle, first ? "- Name: \"" : "  Name: \"", name);
+}
+
+static void __attribute__((noinline)) cheat_put_codes(int idx, int first) {
+  uint32_t rec = SRAM_CHEAT_ADDR + 512u * (uint32_t)idx;
+  int n = sram_readbyte(rec + 255);
+  if(n > CHEAT_NUM_CODES_PER_CHEAT) n = CHEAT_NUM_CODES_PER_CHEAT;
+  cheat_puts(first ? "- Code:\n" : "  Code:\n");
+  for(int i = 0; i < n; i++) {
+    uint32_t code, gg_code;
+    char str_buf[12];
+    int wr;
+    sram_readblock(&code, rec + 256 + 4u * (uint32_t)i, 4);
+    gg_code = cheat_raw2gg(code);
+    if(cheat_read_code_string(idx, i, str_buf) == 0) {
+      /* fallback: slot was never populated, write raw form */
+      f_printf(&file_handle, "  - \"%08lX\"    ", code);
+    } else {
+      /* keep the column for the trailing GG comment aligned: pad
+         the field to 9 visible chars regardless of slen */
+      f_printf(&file_handle, "  - \"%-9s\"   ", str_buf);
+    }
+    if(cheat_is_wram_cheat(code)) {
+      wr = f_printf(&file_handle, "# GG code: N/A (WRAM cheat)\n");
+    } else {
+      wr = f_printf(&file_handle, "# GG code: %04lX-%04lX\n", gg_code >> 16, gg_code & 0xffff);
+    }
+    if(wr < 0) cheat_wr_bad = 1;
+  }
+}
+
+static void __attribute__((noinline)) cheat_put_block(int idx, FIL *old, const uint32_t *span) {
+  char line[YAML_BUFLEN];
+  uint8_t flag = sram_readbyte(SRAM_CHEAT_ADDR + 512u * (uint32_t)idx);
+  uint8_t first = 1, bol = 1, keep = 1, incode = 0, en = 0, cd = 0;
+  f_lseek(old, span[0]);
+  while(f_tell(old) < span[1] && f_gets(line, sizeof(line), old)) {
+    if(bol) {
+      const char *p = line;
+      while(*p == ' ' || (first && *p == '-')) p++;
+      keep = 1;
+      if(incode && p[0] == '-' && p[1] == ' ') {
+        keep = 0;
+      } else if(*p && *p != '#' && *p != '\n') {
+        incode = 0;
+        if(cheat_is_key(p, "Name")) {
+          if(flag & CHEAT_FLAG_E_NAME) {
+            cheat_put_name(idx, first);
+            keep = 0;
+          }
+        } else if(cheat_is_key(p, "Enabled")) {
+          if(!en) cheat_put_enabled(first, flag);
+          en = 1;
+          keep = 0;
+        } else if(cheat_is_key(p, "Code")) {
+          if(!en && !first) {
+            cheat_put_enabled(0, flag);
+            en = 1;
+          }
+          if(flag & CHEAT_FLAG_E_CODES) {
+            cheat_put_codes(idx, first);
+            incode = 1;
+            keep = 0;
+          }
+          cd = 1;
+        }
+      }
+      first = 0;
+    }
+    bol = strchr(line, '\n') != NULL;
+    if(keep) cheat_puts(line);
+  }
+  if(!bol && keep) cheat_puts("\n");
+  if(!en) cheat_put_enabled(0, flag);
+  if(!cd && (flag & CHEAT_FLAG_E_CODES)) cheat_put_codes(idx, 0);
+}
+
+static void __attribute__((noinline)) cheat_copy_head(FIL *old, uint32_t end) {
+  char line[YAML_BUFLEN];
+  uint8_t bol = 1, keep = 1;
+  while(f_tell(old) < end && f_gets(line, sizeof(line), old)) {
+    if(bol) keep = strncmp(line, "---", 3) && strcmp(line, "# Generated by sd2snes\n");
+    bol = strchr(line, '\n') != NULL;
+    if(keep) cheat_puts(line);
+  }
+  if(!bol && keep) cheat_puts("\n");
+}
+
+static void __attribute__((noinline)) cheat_copy_tail(FIL *old, uint32_t from) {
+  uint8_t buf[256];
+  UINT rd, wr;
+  if(f_lseek(old, from)) cheat_wr_bad = 1;
+  while(!cheat_wr_bad) {
+    if(f_read(old, buf, sizeof(buf), &rd)) cheat_wr_bad = 1;
+    if(cheat_wr_bad || !rd) break;
+    if(f_write(&file_handle, buf, rd, &wr) || wr != rd) cheat_wr_bad = 1;
+  }
+}
+
+static void cheat_src_commit(int numcheats, cheat_yml_src_t *src) {
+  uint32_t span[2];
+  for(int i = 0; i < numcheats; i++) {
+    uint32_t rec = SRAM_CHEAT_ADDR + 512u * (uint32_t)i;
+    sram_readblock(span, rec + CHEAT_REC_NEWSRC_OFS, sizeof(span));
+    sram_writeblock(span, rec + CHEAT_REC_SRC_OFS, sizeof(span));
+    sram_writebyte(sram_readbyte(rec) & (uint8_t)~(CHEAT_FLAG_E_NAME | CHEAT_FLAG_E_CODES), rec);
+  }
+  sram_writeblock(src, SRAM_CHEAT_YML_SRC_ADDR, sizeof(*src));
+}
+
+SCRATCH_FITS(FIL, SCRATCH_LEAF_BYTES);
+
+/* Write every record to the .yml at `path`.  Returns 0 when the file was written,
+   non-zero otherwise. */
 static int __attribute__((noinline)) cheat_yaml_write(const char *path) {
-  cheat_record_t cheat;
+  FIL *old = SCRATCH_LEAF(FIL);
+  char tmp[] = CHEAT_TMP_FILE;
+  cheat_yml_src_t src;
+  uint8_t have_old = 0;
+  int wr;
   int numcheats = sram_readshort(SRAM_NUM_CHEATS);
   if(numcheats < 0 || numcheats > CHEAT_RECORD_MAX) numcheats = CHEAT_RECORD_MAX;   /* never walk past the record region */
 
   printf("Cheat YAML file: %s\n", path);
 
-  /* Shared with patchmeta_save: chip-select release, bucket mkdir, attribute clear +
-     unlink, open (with the truncate fallback) and the document header.  A non-zero
-     return means nothing is open -- do not write. */
   /* An error makes the records differ from the card until a write succeeds */
   cheat_yml_dirty = 1;
-  if(yaml_open_write((char*)path)) return -1;
-  /* the last write's result: a full card makes FatFs return FR_OK with a short count
-     (f_write, "disk full"), which f_error never sees, and from there on every write is
-     short -- so the final one failing says the file is incomplete */
-  int wr = 0;
-  for(int cheat_idx = 0; cheat_idx < numcheats; cheat_idx++) {
-    cheat_save_from_menu(cheat_idx, &cheat);
-    /* Emit the Name with HTML entity re-encoding so descriptions
-       containing '"' or '&' survive the round trip. The previous code
-       used f_printf with "%s" which would emit a literal quote into a
-       YAML double-quoted scalar and silently corrupt the file.
-       A description that is empty stays empty (Name: ""): no placeholder
-       was ever substituted on the way in, so none has to be undone here. */
-    yaml_put_quoted(&file_handle, "- Name: \"", cheat.description);
-    f_printf(&file_handle, "  Enabled: %s\n", cheat.flags & CHEAT_FLAG_ENABLE ? "true" : "false");
-    wr = f_printf(&file_handle, "  Code:\n");
-    for(int i = 0; i < cheat.numpatches; i++) {
-      uint32_t gg_code = cheat_raw2gg(cheat.patches[i].code);
-      char str_buf[12];
-      int slen = cheat_read_code_string(cheat_idx, i, str_buf);
-      if(slen == 0) {
-        /* fallback: slot was never populated, write raw form */
-        f_printf(&file_handle, "  - \"%08lX\"    ", cheat.patches[i].code);
-      } else {
-        /* keep the column for the trailing GG comment aligned: pad
-           the field to 9 visible chars regardless of slen */
-        f_printf(&file_handle, "  - \"%-9s\"   ", str_buf);
-      }
-      if(cheat_is_wram_cheat(cheat.patches[i].code)) {
-        wr = f_printf(&file_handle, "# GG code: N/A (WRAM cheat)\n");
-      } else {
-        wr = f_printf(&file_handle, "# GG code: %04lX-%04lX\n", gg_code >> 16, gg_code & 0xffff);
-      }
+  if(!scratch_leaf_take(SCR_CHEATS)) return -1;
+  sram_readblock(&src, SRAM_CHEAT_YML_SRC_ADDR, sizeof(src));
+  FPGA_DESELECT();
+  if(src.size) {
+    FRESULT res = f_open(old, (const TCHAR*)path, FA_READ);
+    if(!res) {
+      have_old = (f_size(old) == src.size);
+      if(!have_old) f_close(old);
+    } else if(res != FR_NO_FILE && res != FR_NO_PATH) {
+      scratch_leaf_drop();
+      return -1;
     }
   }
-  /* a write error (fp->err) or a short last write: the .yml on the card is truncated,
-     and the callers that have a result byte (CHEAT_EDIT_RES_SAVEFAIL) say so */
-  wr = (wr < 0) | f_error(&file_handle);
+  if(yaml_open_write(tmp)) {
+    if(have_old) f_close(old);
+    scratch_leaf_drop();
+    return -1;
+  }
+  cheat_wr_bad = 0;
+  if(have_old) cheat_copy_head(old, src.head);
+  src.head = f_tell(&file_handle);
+  for(int i = 0; i < numcheats && !cheat_wr_bad; i++) {
+    uint32_t rec = SRAM_CHEAT_ADDR + 512u * (uint32_t)i;
+    uint32_t span[2], now[2];
+    sram_readblock(span, rec + CHEAT_REC_SRC_OFS, sizeof(span));
+    now[0] = f_tell(&file_handle);
+    if(have_old && span[1] > span[0]) {
+      cheat_put_block(i, old, span);
+    } else {
+      cheat_put_name(i, 1);
+      cheat_put_enabled(0, sram_readbyte(rec));
+      cheat_put_codes(i, 0);
+    }
+    now[1] = f_tell(&file_handle);
+    sram_writeblock(now, rec + CHEAT_REC_NEWSRC_OFS, sizeof(now));
+  }
+  {
+    uint32_t tail = f_tell(&file_handle);
+    if(have_old && src.tail < src.size) cheat_copy_tail(old, src.tail);
+    src.tail = tail;
+  }
+  src.size = f_tell(&file_handle);
+  wr = cheat_wr_bad | f_error(&file_handle);
+  if(have_old) {
+    wr |= f_error(old);
+    f_close(old);
+  }
+  scratch_leaf_drop();
   file_close();
   wr |= file_res;
+  if(!wr) {
+    path_asset_mkdir((char*)path);
+    f_chmod((const TCHAR*)path, 0, AM_RDO | AM_HID | AM_SYS);
+    f_unlink((const TCHAR*)path);
+    wr = f_rename(tmp, (const TCHAR*)path);
+  } else {
+    f_unlink(tmp);
+  }
+  if(!wr) cheat_src_commit(numcheats, &src);
   cheat_yml_dirty = (wr != 0);
   return wr;
 }

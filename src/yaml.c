@@ -27,6 +27,8 @@ void yaml_file_open(char *filename, uint8_t ff_flags) {
   ystate.state = YAML_PSTATE_NONE;
   ystate.delim = YAML_DELIM_NONE;
   ystate.line_offset = 0;
+  ystate.watch = NULL;
+  ystate.seen = 0;
 }
 
 void yaml_file_close() {
@@ -128,6 +130,7 @@ int yaml_get_next(yaml_token_t *tok) {
       DBG_YAML printf("refilling line buffer... ");
       ystate.line_offset = f_tell(&file_handle);
       line = f_gets(ystate.line, YAML_BUFLEN, &file_handle);
+      if(line && *line == '#' && strncmp(line, YAML_GG_COMMENT, sizeof(YAML_GG_COMMENT) - 1)) ystate.seen |= YAML_SEEN_COMMENT;
       /* truncate comments */
       if(line && *line) {
         char *ptr = line;
@@ -317,6 +320,9 @@ static int yaml_search_core(yaml_token_type type, const char *keystr,
       ystate.parent_offset = item;
       break;
     }
+    if(cand.type == YAML_KEY && ystate.watch && !strcasecmp(ystate.watch, cand.stringvalue)) {
+      ystate.seen |= YAML_SEEN_KEY;
+    }
     if(cand.type == type) {
       if(type == YAML_KEY || type == YAML_STRING) {
         if(!keystr || !keystr[0] || !strcasecmp(keystr, cand.stringvalue)) {
@@ -391,4 +397,27 @@ int yaml_get_value(const char *key, yaml_token_t *tok, yaml_scope scope) {
 
 int yaml_get_itemvalue(const char *key, yaml_token_t *tok) {
   return yaml_get_value(key, tok, YAML_SCOPE_ITEM);
+}
+
+void yaml_watch_key(const char *key) {
+  ystate.watch = key;
+  ystate.seen = 0;
+}
+
+uint8_t yaml_peek_seen(void) {
+  return ystate.seen;
+}
+
+uint8_t yaml_take_seen(void) {
+  uint8_t seen = ystate.seen;
+  ystate.seen = 0;
+  return seen;
+}
+
+uint32_t yaml_item_offset(void) {
+  return ystate.parent_offset - 2;
+}
+
+void yaml_enter_item(uint32_t offset) {
+  ystate.parent_offset = offset + 2;
 }

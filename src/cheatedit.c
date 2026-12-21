@@ -6,6 +6,7 @@
 #include "cheat.h"
 #include "cheatcode.h"
 #include "cheatedit.h"
+#include "cheatopts.h"
 
 #include <string.h>
 
@@ -50,6 +51,7 @@ static void ce_move(int dst, int src) {
   ce_copy_slot(CE_STR(dst), CE_STR(src));
   sram_writebyte(sram_readbyte(SRAM_CHEAT_FLAGS_ADDR + (uint32_t)src),
                  SRAM_CHEAT_FLAGS_ADDR + (uint32_t)dst);
+  cheat_label_move(dst, src);
 }
 
 /* PSRAM-patch ROM mode only (Mk.II SA-1/GSU/CX4): a record's ROM codes may be
@@ -106,10 +108,43 @@ static void NO_INLINE ce_write_codes(int idx, int n) {
                 (uint32_t)(CHEAT_NUM_CODES_PER_CHEAT - n) * CE_STR_SLOT, 0);
   }
   sram_memset(CE_REC(idx) + CE_REC_PATCH_OFS + CE_REC_PATCH_LEN,
-              CE_REC_STRIDE - (CE_REC_PATCH_OFS + CE_REC_PATCH_LEN), 0);
+              CHEAT_REC_SRC_OFS - (CE_REC_PATCH_OFS + CE_REC_PATCH_LEN), 0);
 }
 
 static const char ce_hex[] = "0123456789ABCDEF";
+
+static int ce_codes_same(int idx, int n) {
+  char s[CHEAT_EDIT_CODE_LEN], t[CE_STR_SLOT];
+  if(sram_readbyte(CE_REC(idx) + CE_REC_NPATCH_OFS) != n) return 0;
+  for(int c = 0; c < n; c++) {
+    sram_readblock(s, CE_CODE(c), sizeof(s));
+    s[sizeof(s) - 1] = 0;
+    cheat_read_code_string(idx, c, t);
+    if(strcmp(s, t)) return 0;
+  }
+  return 1;
+}
+
+static void NO_INLINE ce_set_value(int idx, const uint8_t *mask, uint8_t value) {
+  int n = sram_readbyte(CE_REC(idx) + CE_REC_NPATCH_OFS);
+  for(int c = 0; c < n && c < CHEAT_NUM_CODES_PER_CHEAT; c++) {
+    uint32_t code, shown;
+    char s[CE_STR_SLOT];
+    int dash, p = 0;
+    if(!(mask[c >> 3] & (1 << (c & 7)))) continue;
+    sram_readblock(&code, CE_REC(idx) + CE_REC_PATCH_OFS + 4u * (uint32_t)c, 4);
+    code = (code & ~0xffUL) | value;
+    dash = cheat_read_code_string(idx, c, s) >= 9 && s[4] == '-';
+    shown = dash ? cheat_raw2gg(code) : code;
+    for(int d = 0; d < 8; d++) {
+      if(dash && d == 4) s[p++] = '-';
+      s[p++] = ce_hex[(shown >> (28 - 4 * d)) & 0xf];
+    }
+    s[p] = 0;
+    sram_writeblock(&code, CE_REC(idx) + CE_REC_PATCH_OFS + 4u * (uint32_t)c, 4);
+    cheat_write_code_string(idx, c, s);
+  }
+}
 
 /* record idx -> block (name, numcodes, code strings) */
 static void NO_INLINE ce_fetch(int idx) {
@@ -135,7 +170,8 @@ static void NO_INLINE ce_fetch(int idx) {
     sram_writeblock(s, CE_CODE(c), CHEAT_EDIT_CODE_LEN);
   }
   sram_writebyte(n, CE_BLK + CHEAT_EDIT_OFS_NUMCODES);
-  sram_writebyte(0, CE_BLK + CHEAT_EDIT_OFS_FLAGS);
+  sram_writebyte((sram_readbyte(CE_REC(idx)) & CHEAT_FLAG_NOTES) ? CHEAT_EDIT_FLAG_NOTES : 0,
+                 CE_BLK + CHEAT_EDIT_OFS_FLAGS);
 }
 
 int cheat_edit_serve(int in_game) {
@@ -170,7 +206,10 @@ int cheat_edit_serve(int in_game) {
       sram_writebyte(CHEAT_FLAG_ENABLE, CE_REC(0));
       ce_write_name(0);
       ce_write_codes(0, n);
-      sram_writebyte(CHEAT_FLAG_ENABLE, SRAM_CHEAT_FLAGS_ADDR);
+      sram_memset(CE_REC(0) + CHEAT_REC_SRC_OFS, 8, 0);
+      cheat_label_clear(0);
+      sram_writebyte(CHEAT_FLAG_ENABLE | cheat_wram_flag(0), CE_REC(0));
+      sram_writebyte(CHEAT_FLAG_ENABLE | cheat_wram_flag(0), SRAM_CHEAT_FLAGS_ADDR);
       sram_writeshort((uint16_t)(count + 1), SRAM_NUM_CHEATS);
       res = CHEAT_EDIT_RES_OK;
       changed = 1;
@@ -181,9 +220,16 @@ int cheat_edit_serve(int in_game) {
       if(idx < 0 || idx >= count || n < 1 || n > CHEAT_EDIT_MAX_CODES) break;
       if(!ce_codes_valid(n)) { res = CHEAT_EDIT_RES_BADCODE; break; }
       f = ce_unapply(idx);
-      if(flags & CHEAT_EDIT_FLAG_NAME) ce_write_name(idx);
+      if(flags & CHEAT_EDIT_FLAG_NAME) {
+        ce_write_name(idx);
+        f |= CHEAT_FLAG_E_NAME;
+      }
+      if(!ce_codes_same(idx, n)) f |= CHEAT_FLAG_E_CODES;
       ce_write_codes(idx, n);
+      f = (f & (uint8_t)~CHEAT_FLAG_WRAM) | cheat_wram_flag(idx);
       sram_writebyte(f, CE_REC(idx));
+      sram_writebyte(f, SRAM_CHEAT_FLAGS_ADDR + (uint32_t)idx);
+      if(f & CHEAT_FLAG_OPTIONS) cheat_label_refresh(idx);
       res = CHEAT_EDIT_RES_OK;
       changed = 1;
       break;
@@ -199,11 +245,41 @@ int cheat_edit_serve(int in_game) {
       changed = 1;
       break;
 
+    case CHEAT_EDIT_OP_LISTS:
+      if(idx < 0 || idx >= count) break;
+      if(cheat_lists_build(idx)) res = CHEAT_EDIT_RES_OK;
+      break;
+
+    case CHEAT_EDIT_OP_SETOPT: {
+      int opt = sram_readshort(CE_BLK + CHEAT_EDIT_OFS_OPT);
+      uint8_t mask[5], f;
+      int value = 0;
+      if(idx < 0 || idx >= count) break;
+      if(opt != CHEAT_EDIT_OPT_OFF) {
+        value = cheat_lists_value(idx, opt, mask);
+        if(value < 0) break;
+      }
+      f = ce_unapply(idx);
+      if(opt == CHEAT_EDIT_OPT_OFF) {
+        f &= (uint8_t)~CHEAT_FLAG_ENABLE;
+      } else {
+        ce_set_value(idx, mask, (uint8_t)value);
+        cheat_label_option(idx, opt);
+        f |= CHEAT_FLAG_ENABLE | CHEAT_FLAG_E_CODES;
+      }
+      sram_writebyte(f, CE_REC(idx));
+      sram_writebyte(f, SRAM_CHEAT_FLAGS_ADDR + (uint32_t)idx);
+      res = CHEAT_EDIT_RES_OK;
+      changed = 1;
+      break;
+    }
+
     default:
       break;
   }
 
   if(changed) {
+    cheat_lists_drop();
     /* the in-game list reads names from the resident 64-name window: restage it at
        the base the list is showing (slots past the new count come out empty) */
     int base = sram_readshort(SRAM_CHEAT_WIN_BASE_ADDR);

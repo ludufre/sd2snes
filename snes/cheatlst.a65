@@ -1,0 +1,743 @@
+.link page $c7
+#include "memmap.i65"
+.link page $c7
+
+#define CLL_X       2
+#define CLL_Y       9
+#define CLL_W       60
+#define CLL_H       18
+#define CLL_ROWS    11
+#define CLL_ROW0    12
+#define CLL_NAMEX   4
+#define CLL_NAMEW   39
+#define CLL_STATEX  44
+#define CLL_STATEW  16
+#define CLL_PAUSE   60
+#define CLL_STEP    8
+
+cheat_list_c7:
+  php
+  phb
+  phd
+  rep #$30 : .al : .xl
+  pea $0000
+  pld
+  sep #$20 : .as
+  lda #$7e
+  pha
+  plb
+  jsr cll_session
+  pld
+  plb
+  plp
+  rtl
+
+cll_session:
+  .as : .xl
+  lda window_x
+  pha
+  lda window_y
+  pha
+  lda window_w
+  pha
+  lda window_h
+  pha
+  lda bar_xl
+  pha
+  lda bar_yl
+  pha
+  lda bar_wl
+  pha
+  ldx longptr
+  phx
+  lda longptr+2
+  pha
+  stz window_x
+  lda #CLL_Y
+  sta window_y
+  lda #$40
+  sta window_w
+  lda #CLL_H+2
+  sta window_h
+  jsl @ui_call_wpush
+  jsr cll_select
+  jsr cll_full
+  jsr cll_loop
+  jsl @ui_call_wclose
+  pla
+  sta longptr+2
+  plx
+  stx longptr
+  pla
+  sta bar_wl
+  pla
+  sta bar_yl
+  pla
+  sta bar_xl
+  pla
+  sta window_h
+  pla
+  sta window_w
+  pla
+  sta window_y
+  pla
+  sta window_x
+  rts
+
+cll_geom:
+  .as : .xl
+  lda #CLL_X
+  sta window_x
+  lda #CLL_Y
+  sta window_y
+  lda #CLL_W
+  sta window_w
+  lda #CLL_H
+  sta window_h
+  rts
+
+cll_dim:
+  .as : .xl
+  jsr cll_geom
+  jsl @ui_call_greyout
+  rts
+
+cll_full:
+  .as : .xl
+  jsr cll_geom
+  jsl @cm_compose_title
+  .as : .xl
+  jsl @ui_call_wdraw
+  lda #$03
+  sta print_pal
+  lda #CLL_Y+1
+  sta print_y
+  lda #CLL_NAMEX
+  ldx #!text_c7_cl_name
+  jsr cll_text
+  lda #CLL_STATEX
+  ldx #!text_c7_cl_state
+  jsr cll_text
+  lda #CLL_Y+2
+  jsr cll_rule
+  lda #CLL_ROW0+CLL_ROWS
+  jsr cll_rule
+  jsr cll_rows
+  jsr cll_foot
+  ldx #!text_c7_cl_keys
+  jsr cll_keys
+  rts
+
+cll_text:
+  .as : .xl
+  sta print_x
+  lda #$28
+  sta print_count
+cll_text_at:
+  .as : .xl
+  jsr c7_str
+  jsl @gi_call_hiprint
+  rts
+
+cll_rule:
+  .as : .xl
+  sta print_y
+  lda window_x
+  inc
+  sta print_x
+  lda window_w
+  dec
+  dec
+  sta print_count
+  lda #$03
+  sta print_pal
+  ldx #!cll_rule_str
+  stx print_src
+  lda #$c7
+  sta print_bank
+  jsl @gi_call_hiprint
+  rts
+
+cll_blank:
+  .as : .xl
+  sta print_count
+  stz print_pal
+  lda #^space64
+  sta print_bank
+  ldx #!space64
+  stx print_src
+  jsl @gi_call_hiprint
+  rts
+
+cll_keys:
+  .as : .xl
+  phx
+  lda listdisp
+  clc
+  adc #$0a
+  sta print_y
+  stz print_x
+  lda #$28
+  jsr cll_blank
+  plx
+  beq cky_out
+  lda #$02
+  jsr cll_text
+  jsl @hint_keys
+cky_out:
+  .as : .xl
+  rts
+
+cll_rows:
+  .as : .xl
+  stz cll_r
+crw_l:
+  .as : .xl
+  jsr cll_row
+  inc cll_r
+  lda cll_r
+  cmp #CLL_ROWS
+  bne crw_l
+cll_bar:
+  .as : .xl
+  lda #CLL_X+1
+  sta bar_xl
+  lda #CLL_W-2
+  sta bar_wl
+  lda cm_sel
+  clc
+  adc #CLL_ROW0-1
+  sta bar_yl
+  rts
+
+cll_row:
+  .as : .xl
+  lda cll_r
+  clc
+  adc #CLL_ROW0
+  sta print_y
+  lda #CLL_X+1
+  sta print_x
+  lda #CLL_W-2
+  jsr cll_blank
+  rep #$20 : .al
+  lda cll_r
+  and #$00ff
+  clc
+  adc cm_top
+  cmp cm_total
+  bcc clr_have
+  sep #$20 : .as
+  rts
+clr_have:
+  .al : .xl
+  sta cll_idx
+  jsr cll_name
+  sep #$20 : .as
+  ldx cll_idx
+  lda @CHEAT_FLAGS, x
+  sta cll_fl
+  lda [longptr]
+  bne clr_named
+  lda #^text_cheat_noname
+  sta print_bank
+  ldx #!text_cheat_noname
+  bra clr_src
+clr_named:
+  .as : .xl
+  lda longptr+2
+  sta print_bank
+  rep #$20 : .al
+  lda #$0000
+  ldx cll_r
+  cpx cm_sel
+  bne clr_flat
+  lda cm_xscroll
+  and #$00ff
+clr_flat:
+  .al : .xl
+  clc
+  adc longptr
+  tax
+  sep #$20 : .as
+clr_src:
+  .as : .xl
+  stx print_src
+  lda #CLL_NAMEX
+  sta print_x
+  lda #CLL_NAMEW
+  sta print_count
+  jsl @gi_call_hiprint
+  ldx cll_r
+  cpx cm_sel
+  beq clr_sel
+  lda print_over
+  bne clr_dots
+clr_sel:
+  .as : .xl
+  bit cll_fl
+  bvc clr_state
+  lda print_over
+  bne clr_state
+clr_dots:
+  .as : .xl
+  lda print_done
+  cmp #CLL_NAMEW-3
+  bcc clr_dots_x
+  lda #CLL_NAMEW-3
+clr_dots_x:
+  .as : .xl
+  clc
+  adc #CLL_NAMEX
+  sta print_x
+  ldx #!cll_dots
+  stx print_src
+  lda #$c7
+  sta print_bank
+  lda #$03
+  sta print_count
+  jsl @gi_call_hiprint
+clr_state:
+  .as : .xl
+  lda #$06
+  sta print_pal
+  ldx #!text_c7_co_off
+  bit cll_fl
+  bpl clr_word
+  lda #$02
+  sta print_pal
+  rep #$20 : .al
+  lda cll_idx
+  asl
+  asl
+  asl
+  asl
+  clc
+  adc #!CHEAT_LABELS
+  tax
+  sep #$20 : .as
+  lda @$d80000, x
+  bne clr_label
+  ldx #!text_c7_co_on
+clr_word:
+  .as : .xl
+  jsr c7_str
+  bra clr_print
+clr_label:
+  .as : .xl
+  stx print_src
+  lda #$d8
+  sta print_bank
+clr_print:
+  .as : .xl
+  lda #CLL_STATEX
+  sta print_x
+  lda #CLL_STATEW
+  sta print_count
+  jsl @gi_call_hiprint
+  stz print_pal
+  rts
+
+cll_name:
+  .al : .xl
+  pha
+  and #$007f
+  xba
+  asl
+  inc
+  sta longptr
+  pla
+  asl
+  xba
+  sep #$20 : .as
+  clc
+  adc #$d0
+  sta longptr+2
+  rep #$20 : .al
+  rts
+
+cll_select:
+  .as : .xl
+  stz cm_xscroll
+  lda #CLL_PAUSE
+  sta cm_xscroll_wait
+  rep #$20 : .al
+  lda cm_top
+  clc
+  adc cm_sel
+  jsr cll_name
+  sep #$20 : .as
+  jsr cll_len
+  sta cll_l
+  rts
+
+cll_len:
+  .as : .xl
+  ldy #$0000
+cln_l:
+  .as : .xl
+  lda [longptr], y
+  cmp #$02
+  bcc cln_e
+  iny
+  cpy #$00fe
+  bne cln_l
+cln_e:
+  .as : .xl
+  tya
+  rts
+
+cll_tick:
+  .as : .xl
+  lda cll_l
+  cmp #CLL_NAMEW+1
+  bcc clt_out
+  dec cm_xscroll_wait
+  bne clt_out
+  lda #CLL_PAUSE
+  sta cm_xscroll_wait
+  lda cm_xscroll
+  clc
+  adc #CLL_NAMEW
+  cmp cll_l
+  bcc clt_step
+  stz cm_xscroll
+  bra clt_draw
+clt_step:
+  .as : .xl
+  inc cm_xscroll
+  inc
+  cmp cll_l
+  bcs clt_draw
+  lda #CLL_STEP
+  sta cm_xscroll_wait
+clt_draw:
+  .as : .xl
+  lda cm_sel
+  sta cll_r
+  jsr cll_row
+clt_out:
+  .as : .xl
+  rts
+
+cll_foot:
+  .as : .xl
+  lda #CLL_X+1
+  sta print_x
+  lda #CLL_ROW0+CLL_ROWS+1
+  sta print_y
+  lda #CLL_W-2
+  jsr cll_blank
+  inc print_y
+  lda #CLL_W-2
+  jsr cll_blank
+  stz cll_need
+  ldx #$0000
+  ldy #$0000
+clf_l:
+  .as : .xl
+  lda @CHEAT_FLAGS, x
+  bpl clf_next
+  iny
+  and #$04
+  tsb cll_need
+clf_next:
+  .as : .xl
+  inx
+  cpx cm_total
+  bcc clf_l
+  sty cll_idx
+  lda @CFG_ENABLE_INGAME_HOOK
+  bne clf_hooked
+  lda cll_need
+  beq clf_hooked
+  lda #$07
+  sta print_pal
+  lda #CLL_NAMEX
+  sta print_x
+  lda #CLL_W-4
+  sta print_count
+  ldx #!text_c7_cl_hook
+  jsr cll_text_at
+  stz print_pal
+clf_hooked:
+  .as : .xl
+  dec print_y
+  lda #CLL_NAMEX
+  ldx #!text_c7_cl_count
+  jsr cll_text
+  ldx cll_idx
+  jsr cll_number
+  jsr cll_next
+  ldx #!text_c7_cl_of
+  jsr cll_text
+  ldx cm_total
+cll_number:
+  .as : .xl
+  ldy #$0000
+  lda #$20
+  sta cll_num
+  stz cll_num+4
+  rep #$20 : .al
+  txa
+  ldx #$0000
+cnm_h:
+  .al : .xl
+  cmp #$0064
+  bcc cnm_hd
+  sbc #$0064
+  inx
+  bra cnm_h
+cnm_hd:
+  .al : .xl
+  sep #$20 : .as
+  xba
+  txa
+  beq cnm_noh
+  ora #$30
+  sta cll_num, y
+  iny
+cnm_noh:
+  .as : .xl
+  xba
+  ldx #$0000
+cnm_t:
+  .as : .xl
+  cmp #$0a
+  bcc cnm_td
+  sbc #$0a
+  inx
+  bra cnm_t
+cnm_td:
+  .as : .xl
+  pha
+  txa
+  bne cnm_tput
+  cpy #$0000
+  beq cnm_not
+cnm_tput:
+  .as : .xl
+  ora #$30
+  sta cll_num, y
+  iny
+cnm_not:
+  .as : .xl
+  pla
+  ora #$30
+  sta cll_num, y
+  iny
+  lda #$00
+  sta cll_num, y
+  jsr cll_next
+  sta print_x
+  ldx #!cll_num
+  stx print_src
+  lda #$7e
+  sta print_bank
+  lda #$04
+  sta print_count
+  jsl @gi_call_hiprint
+  rts
+
+cll_next:
+  .as : .xl
+  lda print_x
+  clc
+  adc print_done
+  rts
+
+cll_loop:
+  .as : .xl
+  jsl @bgx_loop_gate
+  lda isr_done
+  beq cll_loop
+  stz isr_done
+  jsl @ui_call_time
+  jsr cll_tick
+  jsl @mouse_listmode_cm
+  jsl @ui_call_pad
+  lda pad_b
+  beq cli_no_b
+  lda #$03
+  sta @SFX_MAILBOX
+  rts
+cli_no_b:
+  .as : .xl
+  lda pad_a
+  beq cli_no_a
+  jsr cll_choose
+  bra cll_loop
+cli_no_a:
+  .as : .xl
+  lda pad_y
+  beq cli_no_y
+  jsr cll_under
+  jsl @cheat_edit_existing
+  bra cli_edited
+cli_no_y:
+  .as : .xl
+  lda pad_select
+  beq cli_no_sel
+  jsr cll_under
+  jsl @cheat_edit_new
+cli_edited:
+  .as : .xl
+  bcc cli_again
+  rts
+cli_again:
+  .as : .xl
+  jsr cll_select
+  jsr cll_full
+  bra cll_loop
+cli_no_sel:
+  .as : .xl
+  ldx #$ffff
+  lda pad_up
+  bne cli_move
+  ldx #$0001
+  lda pad_down
+  bne cli_move
+  ldx #(0-CLL_ROWS)
+  lda pad_left
+  bne cli_move
+  ldx #CLL_ROWS
+  lda pad_right
+  bne cli_move
+  ldx #$fe00
+  lda pad_l
+  bne cli_move
+  ldx #$0200
+  lda pad_r
+  bne cli_move
+  jmp cll_loop
+cli_move:
+  .as : .xl
+  jsr cll_move
+  jmp cll_loop
+
+cll_under:
+  .as : .xl
+  jsr cll_dim
+  ldx #$0000
+  jsr cll_keys
+  rts
+
+cll_move:
+  .as : .xl
+  stx cll_idx
+  rep #$20 : .al
+  lda cm_top
+  clc
+  adc cm_sel
+  pha
+  clc
+  adc cll_idx
+  bpl cmo_low
+  lda #$0000
+cmo_low:
+  .al : .xl
+  cmp cm_total
+  bcc cmo_high
+  lda cm_total
+  dec
+cmo_high:
+  .al : .xl
+  sta cll_idx
+  pla
+  cmp cll_idx
+  bne cmo_go
+  sep #$20 : .as
+  rts
+cmo_go:
+  .al : .xl
+  sep #$20 : .as
+  lda #$01
+  sta @SFX_MAILBOX
+  lda cm_xscroll
+  beq cmo_flat
+  stz cm_xscroll
+  lda cm_sel
+  sta cll_r
+  jsr cll_row
+cmo_flat:
+  .as : .xl
+  ldx cm_top
+  phx
+  rep #$20 : .al
+  lda cll_idx
+  cmp cm_top
+  bcs cmo_below
+  sta cm_top
+  bra cmo_top
+cmo_below:
+  .al : .xl
+  sec
+  sbc #CLL_ROWS-1
+  bcc cmo_top
+  cmp cm_top
+  bcc cmo_top
+  sta cm_top
+cmo_top:
+  .al : .xl
+  lda cll_idx
+  sec
+  sbc cm_top
+  sta cm_sel
+  sep #$20 : .as
+  jsr cll_select
+  plx
+  cpx cm_top
+  beq cmo_bar
+  jmp cll_rows
+cmo_bar:
+  .as : .xl
+  jmp cll_bar
+
+cll_choose:
+  .as : .xl
+  rep #$20 : .al
+  lda cm_top
+  clc
+  adc cm_sel
+  tax
+  sep #$20 : .as
+  lda @CHEAT_FLAGS, x
+  and #$40
+  beq cch_toggle
+  jsr cll_dim
+  jsl @co_open_list
+  .as : .xl
+  jsr cll_select
+  jmp cll_full
+cch_toggle:
+  .as : .xl
+  lda #$02
+  sta @SFX_MAILBOX
+  lda @CHEAT_FLAGS, x
+  eor #$80
+  sta @CHEAT_FLAGS, x
+  rep #$20 : .al
+  txa
+  sta @MCU_PARAM
+  lda #$0000
+  sta @MCU_PARAM+2
+  sep #$20 : .as
+  sta @SNES_CMD
+  lda #CMD_TOGGLE_CHT
+  sta @MCU_CMD
+cch_ack:
+  .as : .xl
+  lda @SNES_CMD
+  cmp #$55
+  bne cch_ack
+  lda #$00
+  sta @MCU_CMD
+  lda cm_sel
+  sta cll_r
+  jsr cll_row
+  jmp cll_foot
+
+cll_dots .byt "...", 0
+cll_rule_str
+  .byt 18,18,18,18,18,18,18,18,18,18,18,18,18,18,18,18,18,18,18,18,18,18,18,18,18,18,18,18,18,18
+  .byt 18,18,18,18,18,18,18,18,18,18,18,18,18,18,18,18,18,18,18,18,18,18,18,18,18,18,18,18,18,18,0

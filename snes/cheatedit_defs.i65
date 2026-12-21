@@ -24,8 +24,7 @@
 #define CE_ROW0         7          // first item row
 #define CE_ROWS         14         // items visible: rows 7..20
 #define CE_ROW_MSG      22         // bottom interior row: result messages (editor/keyboard)
-#define CE_LIST_MSG_ROW 24         // result messages while the LIST is up (Cheats has no frame;
-                                   //   ig_clear_body wipes rows 3..24 on the next repaint)
+#define CE_LIST_MSG_ROW 23         // result messages while the LIST is up (its last description row)
 #define CE_COL_LABEL    8
 #define CE_COL_CODE     12
 #define CE_COL_NAME     16         // the "Name:" label may run to col 14 (7 encoded cols)
@@ -58,14 +57,16 @@
 #define IGM_CE_BADCODE      9
 #define IGM_CE_SAVEFAIL     10
 #define IGM_CE_DISCARD      11
+#define IGM_CE_NOTES        12
 
 // ---- modes (ce_mode) ----
 #define CE_MODE_LIST    0
 #define CE_MODE_EDITOR  1
 #define CE_MODE_KBD     2
 #define CE_MODE_CONFIRM 3
+#define CE_MODE_OPTS    4
 
-// ---- scratch (PSRAM $F4, the free gap above OVL_NONAME_BUF $F483C0-DF and below OVL_TMBUF
+// ---- scratch (PSRAM $F4, the free gap above $F483E0 and below OVL_TMBUF
 //      $F49000).  All words, accessed @long.  ce_mode is zeroed by igmenu_main and by
 //      cheats_leave; the rest is written before it is read. ----
 #define ce_mode         $F483E0    // CE_MODE_*: != 0 means the editor owns the CHEATS tab input
@@ -91,4 +92,22 @@
 #define ce_item         $F48406    // item on the row being drawn
 #define ce_tmp3         $F48408
 #define ce_dirty        $F4840A
+#define co_nopt         $F48780
+#define co_base         $F48782
+#define co_total        $F48784
+#define co_act          $F48786
+#define co_item         $F48788
+#define co_x            $F4878A
+#define co_len          $F4878C
+#define co_wait         $F4878E
+#define co_notes        $F48790
+#define co_rsel         $F48792
+#define co_rtop         $F48794
+#define co_tmp          $F48796
+#define co_rows         $F487C0
+#define co_nk           $F487C2
+#define co_nn           $F487C4
+#define co_ntop         $F487C6
+#define co_y0           $F487C8
+#define co_w            $F487CA
 #define ce_cfkind       $F4840C

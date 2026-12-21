@@ -23,19 +23,17 @@
 //     is H-scrolled $00fc against BG2 = 0 to interleave the columns (menu's hi-res
 //     alignment). Rows are built into a 64-byte PSRAM scratch line (OVL_RB) then
 //     de-interleaved to the two tilemaps (ovl_flush_abs). Row/col are tile units.
-#define OVL_LIST_ROW0   4        // first cheat row (absolute tile row)
-#define OVL_ROWS        20       // visible cheat rows (4..23)
-#define OVL_CURSOR_COL  2        // '>' logical column (even -> BG2)
-#define OVL_NAME_COL    3        // name start logical column
-#define OVL_NAME_MAX    53       // name chars shown (cols 3..55 -- one block further left
-                                 //   since the '>' cursor retired; gap 56, flag at 57)
-#define OVL_FLAG_COL    57       // localized ON/OFF token at logical cols 57..60 (up to
-                                 //   OVL_FLAG_W chars, memmap.i65), read from OVL_FLAG_BUF
-#define OVL_SB_COL      62       // scrollbar cell (even -> BG2 entry 31), right of the flag.
-                                 // Same column ig_draw_window (igmenu.a65) uses for a frame's
-                                 // RIGHT border -- no clash only because the Cheats tab never
-                                 // gets a frame (ig_frame_if_static skips tab 0). Window-2 edge
-                                 // mask clips px 253+, so the thumb glyph loses its last pixel.
+#define OVL_BODY_ROW0   3
+#define OVL_BODY_ROWS   22
+#define OVL_LIST_ROW0   6        // first cheat row (absolute tile row)
+#define OVL_ROWS        15       // visible cheat rows (6..20)
+#define OVL_NOTE_ROW    22
+#define OVL_NAME_COL    4        // name start logical column
+#define OVL_NAME_MAX    39       // name chars shown (cols 4..42)
+#define OVL_FLAG_COL    44       // the state: OFF, ON or the option in use (cols 44..59)
+#define OVL_FLAG_W      16
+#define OVL_SB_COL      61       // scrollbar cell, inside the frame's right side
+#define OVL_EDGE_COL    62
 #define OVL_BG2_MAP     $5000    // BG2 tilemap VRAM word base (even columns)
 #define OVL_BG1_MAP     $5800    // BG1 tilemap VRAM word base (odd columns)
 // 64-byte per-row line buffer in PSRAM bank $F4 ($F48200). Built by ovl_build_*
@@ -59,10 +57,8 @@
 #define ovl_rep_cnt  $F48114     // auto-repeat countdown for held Up/Down
 #define ovl_win_tmp  $F48116     // scratch: tentative new base while sliding the name window
 #define ovl_pal      $F48118     // list tilemap palette base: $2000 = FOCUSED (palette 0, normal),
-                                 //   $2400 = GREYED (palette 1) when the tab bar has focus. Also
-                                 //   gates the cursor '>' (drawn only when == $2000). The host's
-                                 //   pre-draw sets $2000 (focused); the $C8 igmenu shell
-                                 //   drives it from the two-level focus state.
+                                 //   $2400 = GREYED (palette 1) when the tab bar has focus.
+                                 //   The $C8 igmenu shell drives it from the two-level focus state.
 // NOTE: nothing in the overlay may trigger a savestate
 // stage while it is open. load_backup_state reads the .state into $F00000 and it is
 // 0x50000 bytes long, i.e. $F00000..$F4FFFF -- which swallows EVERY overlay backup
@@ -80,16 +76,16 @@
 // then DMA the buffer to VRAM in the NEXT vblank (2 GP-DMAs, fast). Full redraw in
 // one frame, NO overrun, NO flash, scroll paced only by the auto-repeat.
 #define OVL_TMBUF    $9000       // tilemap-entry buffer, 16-bit abs offset (DBR=$F4)
-                                 // [BG2: OVL_ROWS*32 words][BG1: OVL_ROWS*32 words]
-                                 // = $9000..$99FF ($F49000, clear of OVL_RB at $8200)
-#define ovl_flush_dst $F4811A    // 0 = ovl_flush writes VRAM (initial draw), 1 = OVL_TMBUF
+                                 // [BG2: OVL_BODY_ROWS*32 words][BG1: OVL_BODY_ROWS*32 words]
+                                 // = $9000..$9AFF ($F49000, clear of OVL_RB at $8200)
+#define OVL_BG1_OFS  (OVL_BODY_ROWS*64)
 #define ovl_scroll_dirty $F4811C // 1 = list scrolled, rebuild OVL_TMBUF this frame
 #define ovl_dma_pending  $F4811E // 1 = OVL_TMBUF built, DMA it to VRAM next vblank
 // Horizontal name marquee for the SELECTED row (same behaviour as the file browser's
 // long-filename scroll): if the selected cheat name is wider than the display, slide it
 // left one char every OVL_MQ_STEP frames until the tail shows, pause, slide back, repeat.
 // Reuses the DMA rebuild pipeline: a marquee step just bumps ovl_mq_xscroll + marks the
-// list dirty ss_ovl_draw_full_row shifts ONLY the selected row's name by that offset.
+// list dirty: the row builder shifts ONLY the selected row's name by that offset.
 #define ovl_mq_xscroll $F48120   // current horizontal char offset of the selected name
 #define ovl_mq_wait    $F48122   // frames left before the next marquee step
 #define ovl_mq_state   $F48124   // 1 = sliding forward (left), 2 = sliding back (right)
@@ -97,15 +93,11 @@
 #define OVL_MQ_INIT 40           // frames paused at each end (mirrors the browser's $28)
 #define OVL_MQ_STEP 16           // frames between char steps  (mirrors the browser's $10)
 // Vertical scroll indicator (logical column OVL_SB_COL), the in-game analogue of the
-// browser's listsel_scrollbar: ovl_sb_calc derives the thumb span ONCE per list rebuild
-// and ss_ovl_draw_full_row stamps one cell per row (glyph 16 = track, 17 = thumb) while
-// it is building OVL_RB, then ovl_sb_recolor repaints that cell in the frame palette after
-// the flush. Nothing is drawn when the whole list fits (ovl_sb_on = 0) --
-// ovl_row_clear already left that column blank, so a non-scrolling list shows no bar.
+// browser's listsel_scrollbar: ovl_sb_calc derives the thumb span ONCE per list rebuild and
+// the row builder (cheatscr.i65) stamps one cell per row (glyph 16 = track, 17 = thumb).
+// Nothing is drawn when the whole list fits (ovl_sb_on = 0).
 // State block $F482DE..$F482E7: the free gap above the overlay's IGM_THM_* theme hand-off
-// (which ends at $F482D2) and directly BELOW OVL_CUR_OFF ($F482E8) -- memmap.i65 documents
-// that layout ("OVL_CUR_OFF sits past the cheat-list scrollbar scratch"), so keep this block
-// under $F482E8 when adding to it.
+// (which ends at $F482D2).
 #define ovl_sb_max   $F482DE     // scratch: maxscroll = count - visible (ovl_sb_calc only;
                                  //   the divide needs its divisor in memory -- no spare reg)
 #define ovl_sb_on    $F482E0     // byte flag: 1 = draw the bar (written/read as a word,
@@ -113,11 +105,22 @@
 #define ovl_sb_pos   $F482E2     // first thumb cell (screen row, inclusive)
 #define ovl_sb_end   $F482E4     // one past the last thumb cell (= pos + thumb)
 #define ovl_sb_thumb $F482E6     // thumb height in cells (>= 1)
-// OVL_CUR_OFF ($F482E8, 1B) gates the '>' cursor below: 0 = draw it (the host's pre-draw),
-// 1 = the $C8 shell suppresses it because the selection BAR marks the row. It is NOT defined
-// here -- it is a SHARED address, defined once in memmap.i65 (which both includers pull in
-// before this file) and zeroed by the overlay dispatch on every open. Defining it locally too
-// would fork the source of truth for an address another object writes.
+#define cl_snone     $F487A0
+#define cl_son       $F487A2
+#define cl_soff      $F487A4
+#define cl_desc      $F487A6
+#define cl_asked     $F487A8
+#define cl_rest      $F487AA
+#define cl_title     $F487AC
+#define cl_row       $F487AE
+#define cl_fl        $F487B0
+#define cl_tpal      $F487B2
+#define cl_spal      $F487B4
+#define cl_pal       $F487B6
+#define cl_end       $F487B8
+#define ig_latch     $F487BA
+#define CL_REST      20
+#ifdef OVL_SHELL
 // ---- ovl_row_clear: fill the OVL_RB line buffer (64 bytes) with space ($20).
 //      Assumes DBR=$F4 (OVL_RB is absolute-addressed). ----
 ovl_row_clear:
@@ -173,100 +176,38 @@ ovl_fa_od:
 	plp
 	rts
 
-// ---- ovl_flush_buf: like ovl_flush_abs, but de-interleave OVL_RB into OVL_TMBUF
-//      (PSRAM) instead of VRAM, for the DMA scroll pipeline. X = absolute tile row.
-//      list_row = X - OVL_LIST_ROW0 BG2 entries -> OVL_TMBUF[list_row*32], BG1 ->
-//      OVL_TMBUF[OVL_ROWS*32 + list_row*32] (both laid out contiguously per BG so the
-//      whole list DMAs in one shot per tilemap). Assumes DBR=$F4. .al/.xl. ----
-ovl_flush_buf:                                 // X = absolute tile row
-	php
-	rep #$30 : .al : .xl
-	txa
-	sec : sbc #OVL_LIST_ROW0                 // list_row (0..visible-1)
-	asl : asl : asl : asl : asl : asl        // list_row * 64 bytes
-	sta @ovl_rowoff                          // BG2 dest byte offset in OVL_TMBUF
-	// BG2 (even cols) -> OVL_TMBUF + list_row*64
-	tay                                      // Y = OVL_TMBUF dest byte offset
-	ldx #$0000                               // X = OVL_RB even byte index
-ovl_fb_ev:
-	lda OVL_RB, x                            // abs,X (DBR=$F4) low byte = glyph
-	and #$00ff
-	asl
-	ora @ovl_pal
-	sta OVL_TMBUF, y                         // abs,Y (DBR=$F4): tilemap entry word
-	inx : inx
-	iny : iny
-	cpx #$0040
-	bne ovl_fb_ev
-	// BG1 (odd cols) -> OVL_TMBUF + OVL_ROWS*64 + list_row*64
-	lda @ovl_rowoff
-	clc : adc #(OVL_ROWS*64)                 // BG1 region base
-	tay
-	ldx #$0001                               // X = OVL_RB odd byte index
-ovl_fb_od:
-	lda OVL_RB, x
-	and #$00ff
-	asl
-	ora @ovl_pal
-	sta OVL_TMBUF, y
-	inx : inx
-	iny : iny
-	cpx #$0041
-	bne ovl_fb_od
-	plp
-	rts
-
-// ---- ovl_dma_list: DMA the built OVL_TMBUF to the VRAM list region (2 GP-DMAs on
+// ---- ovl_dma_list: DMA the built OVL_TMBUF to the VRAM body region (2 GP-DMAs on
 //      ch0: BG2 + BG1). Must run in vblank/forced blank. ch0 is covered by the
 //      overlay's ch0/ch1 snapshot+restore. ----
 ovl_dma_list:
 	php
-	rep #$20 : .al
-	lda @ovl_visible                          // visible==0: size field 0 = 64KB DMA -> guard
-	bne +
+	rep #$30 : .al : .xl
+	ldx #OVL_TMBUF
+	lda #(OVL_BG2_MAP + OVL_BODY_ROW0*32)
+	jsr ovl_dma_map
+	ldx #(OVL_TMBUF + OVL_BG1_OFS)
+	lda #(OVL_BG1_MAP + OVL_BODY_ROW0*32)
+	jsr ovl_dma_map
 	plp
 	rts
-+	sep #$20 : .as
-	rep #$10 : .xl
-	lda #$80 : sta @$002115                   // VRAM inc +1 word (after high byte)
-	// --- BG2: OVL_TMBUF -> VRAM $5000 + OVL_LIST_ROW0*32 ---
-	rep #$20 : .al
-	lda #(OVL_BG2_MAP + OVL_LIST_ROW0*32) : sta @$002116
+
+ovl_dma_map:
+	.al : .xl
+	sta @$002116
+	txa
+	sta @$004302
+	lda #$1801 : sta @$004300
+	lda #OVL_BG1_OFS : sta @$004305
 	sep #$20 : .as
-	lda #$01 : sta @$004300                    // ch0: 2 regs ($2118/9), A->B, A inc
-	lda #$18 : sta @$004301                    // B = $2118
-	rep #$20 : .al
-	lda #OVL_TMBUF : sta @$004302              // A addr low ($F49000)
-	sep #$20 : .as
-	lda #$f4 : sta @$004304                    // A bank $F4
-	rep #$20 : .al
-	lda @ovl_visible
-	asl : asl : asl : asl : asl : asl          // visible*64 bytes = visible*32 words
-	sta @$004305
-	sep #$20 : .as
-	lda #$01 : sta @$00420b                     // trigger ch0 (BG2)
-	// --- BG1: OVL_TMBUF + OVL_ROWS*64 -> VRAM $5800 + OVL_LIST_ROW0*32 ---
-	rep #$20 : .al
-	lda #(OVL_BG1_MAP + OVL_LIST_ROW0*32) : sta @$002116
-	sep #$20 : .as
-	lda #$01 : sta @$004300
-	lda #$18 : sta @$004301
-	rep #$20 : .al
-	lda #(OVL_TMBUF + OVL_ROWS*64) : sta @$004302
-	sep #$20 : .as
+	lda #$80 : sta @$002115
 	lda #$f4 : sta @$004304
+	lda #$01 : sta @$00420b
 	rep #$20 : .al
-	lda @ovl_visible
-	asl : asl : asl : asl : asl : asl
-	sta @$004305
-	sep #$20 : .as
-	lda #$01 : sta @$00420b                     // trigger ch0 (BG1)
-	plp
 	rts
 
 // ---- ovl_sb_calc: derive the scrollbar thumb span for the CURRENT viewport. Port of the
 //      browser's listsel_scrollbar math (snes/filesel.a65), split so only the arithmetic runs
-//      once per list rebuild while the per-row cell stamping rides ss_ovl_draw_full_row.
+//      once per list rebuild while the per-row cell stamping rides the row builder.
 //      Inputs: ovl_visible (H), ovl_count (N, up to CHEAT_LIST_MAX so 16-bit throughout),
 //      ovl_top. Outputs: ovl_sb_on / ovl_sb_pos / ovl_sb_end / ovl_sb_thumb. Pure CPU math on
 //      PSRAM state -- no VRAM/PPU touch, safe in any context (active display or blank).
@@ -282,7 +223,7 @@ ovl_sb_calc:
 	                                       //   subtraction below from wrapping to $FFFF)
 	cmp @ovl_count
 	bcs osb_off                            // H >= N -> the whole list fits, no bar
-	// thumb = (H*H)/N, clamped to >= 1. H <= OVL_ROWS (20) -> H*H <= 400, fits 16-bit.
+	// thumb = (H*H)/N, clamped to >= 1. H <= OVL_ROWS (15) -> H*H <= 225, fits 16-bit.
 	// The square is a repeated add (no HW multiply on the 65816).
 	tay                                    // Y = H (add loop count; LDY has no long form)
 	lda #$0000                             // A = running product H*H
@@ -313,7 +254,7 @@ osb_thok:
 	sta @ovl_sb_max
 	// pos = top * (H - thumb) / maxscroll, FLOOR division (as in listsel_scrollbar: floor
 	// keeps the thumb from bottoming out a step early; a near-top band that floors to 0 is
-	// bumped to cell 1 below). Product <= (N-H)*(H-1) <= 492*19 = 9348 -> fits 16-bit.
+	// bumped to cell 1 below). Product <= (N-H)*(H-1) <= 497*14 = 6958 -> fits 16-bit.
 	lda @ovl_visible
 	sec : sbc @ovl_sb_thumb                // A = H - thumb (>= 0)
 	tay                                    // Y = add loop count
@@ -360,324 +301,7 @@ osb_off:
 	plp
 	rts
 
-// ---- ovl_sb_recolor: re-stamp the scrollbar cell of the row that was JUST flushed in
-//      palette 3 -- the window-frame colour ig_draw_window paints its borders with, which
-//      is also what the menu's own scrollbars hiprint in (draw_window's palette). The flush
-//      paints the WHOLE line in ovl_pal, so this one odd cell is rewritten afterwards rather
-//      than branching inside the two 32-entry flush loops -- every other screen of the shell
-//      runs through those, and the bar is the only cell that wants a palette of its own.
-//      Only the FOCUSED list ($2000) gets the frame colour: greyed ($2400, tab bar has focus)
-//      the bar greys along with the rows whose viewport it marks.
-//      Y (16-bit) = list screen row 0..visible-1; the glyph is read back out of OVL_RB, so
-//      this must run AFTER the row is built and flushed. Honours ovl_flush_dst exactly like
-//      the flush: VRAM entry (initial draw) or the OVL_TMBUF word the DMA pipeline uploads.
-//      Assumes DBR=$F4 and, on the VRAM path, $2115=$80 (same assumption as ovl_flush_abs --
-//      it runs right after it, with the same register file). .al/.xl. Clobbers A/X/Y. ----
-ovl_sb_recolor:
-	php
-	rep #$30 : .al : .xl
-	lda OVL_RB+OVL_SB_COL                   // abs (DBR=$F4): the cell's glyph in the low byte
-	and #$00ff
-	asl                                     // glyph N lives at tile 2N (as the flush does)
-	pha                                     // stash the tile index
-	lda @ovl_pal
-	cmp #$2000
-	bne osr_pal_grey
-	pla
-	ora #$2c00                              // FOCUSED -> palette 3 + priority, as hiprint builds it
-	bra osr_pal_done
-osr_pal_grey:
-	// The tab bar owns focus: the whole list is greyed (ovl_pal = $2400) and the bar greys with
-	// it -- it marks the ROWS' viewport, so it follows them rather than the chrome.
-	pla
-	ora @ovl_pal
-osr_pal_done:
-	pha                                     // stash the tilemap entry
-	lda @ovl_flush_dst
-	bne osr_buf
-	// VRAM: BG2 entry (OVL_LIST_ROW0 + row)*32 + 31 (logical col 62 is even -> BG2 entry 31)
-	tya
-	clc : adc #OVL_LIST_ROW0
-	asl : asl : asl : asl : asl             // row * 32 (tilemap entries per row)
-	clc : adc #(OVL_BG2_MAP+31)
-	sta @$002116
-	pla
-	sta @$002118
-	plp
-	rts
-osr_buf:
-	// OVL_TMBUF: BG2 region, list_row*64 + OVL_SB_COL (byte offset; one word per column)
-	tya
-	asl : asl : asl : asl : asl : asl       // list_row * 64
-	clc : adc #OVL_SB_COL
-	tay
-	pla
-	sta OVL_TMBUF, y                        // abs,Y (DBR=$F4)
-	plp
-	rts
-
-// ---- ovl_build_list_to_buf: build ALL visible rows' tilemap entries into OVL_TMBUF
-//      (via draw_full_row with ovl_flush_dst=1). Runs in active display (no vblank
-//      limit). Sets DBR=$F4. ----
-ovl_build_list_to_buf:
-	php
-	phb
-	sep #$20 : .as
-	lda #$f4 : pha : plb                       // DBR=$F4
-	rep #$30 : .al : .xl
-	jsr ovl_sb_calc                            // refresh the scrollbar span for this viewport
-	lda #$0001 : sta @ovl_flush_dst
-	ldy #$0000
-ovl_blb_loop:
-	tya : cmp @ovl_visible
-	bcs ovl_blb_done
-	jsr ss_ovl_draw_full_row                  // builds OVL_RB + flush (to buf per ovl_flush_dst)
-	iny
-	bra ovl_blb_loop
-ovl_blb_done:
-	lda #$0000 : sta @ovl_flush_dst
-	plb
-	plp
-	rts
-
-// ---- draw all visible cheat rows (caller is in forced blank) ----
-ss_ovl_draw_rows:
-	php
-	phb
-	sep #$20 : .as
-	lda #$f4 : pha : plb                    // DBR = $F4 (OVL_RB absolute)
-	rep #$30 : .al : .xl
-	jsr ovl_sb_calc                         // refresh the scrollbar span for this viewport
-	ldy #$0000
-ss_ovl_dr_loop:
-	tya : cmp @ovl_visible
-	bcs ss_ovl_dr_done
-	jsr ss_ovl_draw_full_row               // preserves Y
-	iny
-	bra ss_ovl_dr_loop
-ss_ovl_dr_done:
-	plb
-	plp
-	rts
-
-// ---- build one full row into OVL_RB and flush it. Y (16-bit) = list screen row
-//      0..visible-1. Assumes DBR=$F4. Preserves Y. ----
-ss_ovl_draw_full_row:
-	php
-	rep #$30 : .al : .xl
-	phy                                     // save the screen row
-	jsr ovl_row_clear                       // OVL_RB = 64 spaces
-	// cursor '>' if this screen row is the selected one
-	ply : phy                               // peek Y = screen row
-	tya
-	cmp @ovl_selrow
-	bne ss_ovl_dfr_nocur
-	lda @ovl_pal : cmp #$2000               // cursor '>' only when the list is FOCUSED
-	bne ss_ovl_dfr_nocur                    //   (greyed / tab-bar level -> no selection marker)
-	lda @OVL_CUR_OFF : and #$00ff           // ...and only when the '>' is not suppressed
-	bne ss_ovl_dfr_nocur                    //   (the $C8 shell draws its own selection bar)
-	sep #$20 : .as
-	lda #$3e : sta OVL_RB+OVL_CURSOR_COL    // '>'
-	rep #$30 : .al : .xl
-ss_ovl_dfr_nocur:
-	// idx = ovl_top + screen row
-	ply : phy
-	tya
-	cmp @ovl_selrow                         // is this the selected (marquee) row?
-	php                                     // stash the "selected?" flag (Z)
-	clc : adc @ovl_top
-	sta @ovl_idx                            // absolute cheat index (used for CHEAT_FLAGS below)
-	// name: chars from CHEAT_NAMES+(idx-CHEAT_WIN_BASE)*CHEAT_NAME_LEN (long,X) into
-	// OVL_RB+OVL_NAME_COL (abs,Y; there is no long,Y). CHEAT_NAMES is a 64-entry SLIDING window;
-	// ss_ovl_mq_reset->ovl_ensure_window (before this rebuild) keeps idx-CHEAT_WIN_BASE in [0,64).
-	sec : sbc @CHEAT_WIN_BASE               // window-relative slot (flags safe: "selected?" is on stack)
-	asl : asl : asl : asl : asl : asl       // * 64 (CHEAT_NAME_LEN) = name offset within the window
-	plp                                     // restore "selected?" flag
-	bne ss_ovl_dfr_off                      // not the selected row -> no marquee shift
-	clc : adc @ovl_mq_xscroll               // selected row -> slide the name by the marquee offset
-ss_ovl_dfr_off:
-	tax                                     // X = name source byte offset
-	ldy #OVL_NAME_COL                       // Y = OVL_RB dest column
-	sep #$20 : .as
-	lda @CHEAT_NAMES, x
-	bne ss_ovl_dfr_name                     // a real name -> copy it
-	// EMPTY entry: the firmware no longer stages a placeholder for a cheat whose YAML
-	// carries no name, so draw the localized one the HOST staged in OVL_NONAME_BUF
-	// before its first list paint. Restarting the source index at 0 is safe: an empty
-	// name has ovl_mq_len 0, so the marquee is idle and X carries no shift.
-	ldx #$0000
-ss_ovl_dfr_noname:
-	lda @OVL_NONAME_BUF, x
-	beq ss_ovl_dfr_name_done
-	sta OVL_RB, y                           // abs,Y (DBR=$F4)
-	inx
-	iny
-	cpy #(OVL_NAME_COL+OVL_NAME_MAX)
-	bne ss_ovl_dfr_noname
-	bra ss_ovl_dfr_name_done
-ss_ovl_dfr_name:
-	lda @CHEAT_NAMES, x
-	beq ss_ovl_dfr_name_done
-	sta OVL_RB, y                           // abs,Y (DBR=$F4)
-	inx
-	iny
-	cpy #(OVL_NAME_COL+OVL_NAME_MAX)
-	bne ss_ovl_dfr_name
-ss_ovl_dfr_name_done:
-	// flag at OVL_FLAG_COL from the BSRAM mirror: the localized ON or OFF token the HOST
-	// staged in OVL_FLAG_BUF, copied up to its NUL -- the rest stays ovl_row_clear's space
-	rep #$30 : .al : .xl
-	lda @ovl_idx : tax
-	sep #$20 : .as
-	lda @CHEAT_FLAGS, x
-	bpl ss_ovl_dfr_tok_off
-	ldx #OVL_FLAG_ON                        // ON token slot
-	bra ss_ovl_dfr_tok
-ss_ovl_dfr_tok_off:
-	ldx #OVL_FLAG_OFF                       // OFF token slot
-ss_ovl_dfr_tok:
-	ldy #OVL_FLAG_COL
-ss_ovl_dfr_tok_l:
-	lda @OVL_FLAG_BUF, x
-	beq ss_ovl_dfr_flush
-	sta OVL_RB, y                           // abs,Y (DBR=$F4)
-	inx
-	iny
-	cpy #(OVL_FLAG_COL+OVL_FLAG_W)
-	bne ss_ovl_dfr_tok_l
-ss_ovl_dfr_flush:
-	rep #$30 : .al : .xl
-	// scrollbar cell at OVL_SB_COL: glyph 17 (thumb) when pos <= row < end, else 16 (track).
-	// Raw glyph CODE into OVL_RB -- the flush turns it into (glyph<<1)|ovl_pal like any other
-	// column, and ovl_sb_recolor then rewrites that one cell in palette 3 (the frame colour).
-	// ovl_sb_calc (run once per rebuild) already gated the whole bar off when the list
-	// fits, in which case the space ovl_row_clear left stands.
-	lda @ovl_sb_on : and #$00ff
-	beq ss_ovl_dfr_nosb
-	ply : phy                               // peek screen row (0..visible-1), still saved
-	tya
-	cmp @ovl_sb_pos
-	bcc ss_ovl_dfr_sbtrack                  // row < pos -> track
-	cmp @ovl_sb_end
-	bcs ss_ovl_dfr_sbtrack                  // row >= end -> track
-	sep #$20 : .as
-	lda #17 : sta OVL_RB+OVL_SB_COL         // thumb
-	rep #$30 : .al : .xl
-	bra ss_ovl_dfr_nosb
-ss_ovl_dfr_sbtrack:
-	sep #$20 : .as
-	lda #16 : sta OVL_RB+OVL_SB_COL         // track
-	rep #$30 : .al : .xl
-ss_ovl_dfr_nosb:
-	ply : phy                               // peek screen row (keep it saved)
-	tya
-	clc : adc #OVL_LIST_ROW0
-	tax                                     // X = absolute tile row
-	lda @ovl_flush_dst                      // 0 = VRAM (initial draw), 1 = OVL_TMBUF (scroll)
-	beq ss_ovl_dfr_vram
-	jsr ovl_flush_buf                       // clobbers X/Y
-	bra ss_ovl_dfr_fdone
-ss_ovl_dfr_vram:
-	jsr ovl_flush_abs                       // clobbers X/Y
-ss_ovl_dfr_fdone:
-	lda @ovl_sb_on : and #$00ff
-	beq ss_ovl_dfr_done                     // no bar -> the flushed blank cell stands
-	ply : phy                               // peek screen row (still saved)
-	jsr ovl_sb_recolor                      // the bar cell wears the frame palette, not ovl_pal
-ss_ovl_dfr_done:
-	ply                                     // restore screen row -> Y
-	plp
-	rts
-
-// ---- single-cell cursor / flag writes for cheap in-loop updates (a full-row
-//      build+flush is too heavy to spam every frame in mode 5). These write one
-//      tilemap entry each straight to VRAM (long, DBR-agnostic). Entry values are
-//      pre-shifted: glyph G -> (G<<1)|$2000 ('>' $3e->$207c, space $20->$2040,
-//      O $4f->$209e, N $4e->$209c, F $46->$208c). The cursor sits at OVL_CURSOR_COL
-//      (=2, even -> BG2 entry 1); the flag's OVL_FLAG_W cells from OVL_FLAG_COL (=57: cols
-//      57..60 -> BG1 e28, BG2 e29, BG1 e29, BG2 e30) are picked per column by parity. ----
-ss_ovl_draw_cursor:                            // Y = screen row -> draw '>'
-	php
-	rep #$30 : .al : .xl
-	tya
-	clc : adc #OVL_LIST_ROW0
-	asl : asl : asl : asl : asl             // abs row * 32
-	clc : adc #(OVL_BG2_MAP+1)              // cursor cell (col 2 -> BG2 entry 1)
-	sta @$002116
-	lda #$207c : sta @$002118               // '>' entry
-	plp
-	rts
-
-ss_ovl_erase_cursor:                           // Y = screen row -> erase cursor
-	php
-	rep #$30 : .al : .xl
-	tya
-	clc : adc #OVL_LIST_ROW0
-	asl : asl : asl : asl : asl
-	clc : adc #(OVL_BG2_MAP+1)
-	sta @$002116
-	lda #$2040 : sta @$002118                // space entry
-	plp
-	rts
-
-ss_ovl_draw_flag:                              // Y = screen row -> redraw the ON/OFF token
-	php
-	rep #$30 : .al : .xl
-	tya
-	clc : adc #OVL_LIST_ROW0
-	asl : asl : asl : asl : asl
-	sta @ovl_rowoff                          // abs row * 32
-	tya
-	clc : adc @ovl_top
-	tax
-	sep #$20 : .as
-	lda @CHEAT_FLAGS, x                      // sign bit set = ON
-	bmi ss_odf_on
-	ldx #OVL_FLAG_OFF
-	bra ss_odf_go
-ss_odf_on:
-	ldx #OVL_FLAG_ON
-ss_odf_go:
-	ldy #OVL_FLAG_COL                        // Y = logical column, OVL_FLAG_W cells
-ss_odf_l:
-	lda @OVL_FLAG_BUF, x
-	beq ss_odf_sp
-	inx                                      // advance only while inside the token
-	bra ss_odf_put
-ss_odf_sp:
-	lda #$20                                 // past its NUL: blank the rest of the field
-ss_odf_put:
-	pha                                      // glyph (8-bit)
-	rep #$20 : .al
-	tya
-	lsr                                      // carry = odd column (BG1), A = entry in the row
-	bcs ss_odf_bg1
-	clc : adc #OVL_BG2_MAP
-	bra ss_odf_addr
-ss_odf_bg1:
-	clc : adc #OVL_BG1_MAP
-ss_odf_addr:
-	clc : adc @ovl_rowoff
-	sta @$002116
-	sep #$20 : .as
-	pla
-	rep #$20 : .al
-	and #$00ff
-	asl                                      // glyph G -> tile 2G
-	ora #$2000                               // palette 0, priority (focused list)
-	sta @$002118
-	sep #$20 : .as
-	iny
-	cpy #(OVL_FLAG_COL+OVL_FLAG_W)
-	bne ss_odf_l
-	plp
-	rts
-
-// ss_ovl_draw_empty ("no cheats") moved to igmenu.a65: it is now LOCALIZED, and a
-// localized string has to be read out of igm_cheats_tbl in bank $C8 -- which this file
-// cannot do, being shared source that also assembles into the $C1 overlay host.
-// There is no list title or footer here: the shell covers row 1 with the tab bar and
-// paints its own footer on row 25, per focus level and per tab.
+#endif
 // ---- sliding name window: CHEAT_NAMES holds only CHEAT_OVL_MAX (64) names, for the absolute
 //      range [CHEAT_WIN_BASE, +64). If the current visible span leaves that window, ask the MCU
 //      (CMD_CHEAT_NAMES_WINDOW) to restage a re-centred window from the $D00000 records and spin
@@ -685,7 +309,7 @@ ss_odf_addr:
 //      only 64 names are resident. Called at the TOP of ss_ovl_mq_reset (every selection change).
 //      Zero MCU traffic when the list fits the window (<=64 cheats) -> identical to the old path.
 //      Self-contained (extraction guard: @long targets, only jsr among itself). ----
-#define OVL_WIN_MARGIN     22        // (CHEAT_OVL_MAX-OVL_ROWS)/2 headroom each side; avoids thrash
+#define OVL_WIN_MARGIN     24        // (CHEAT_OVL_MAX-OVL_ROWS)/2 headroom each side; avoids thrash
 #define OVL_WIN_TIMEOUT_HI $0010     // bounded ACK spin (same bound as MN_TIMEOUT_HI); never hangs
 ovl_ensure_window:
 	php
@@ -763,11 +387,12 @@ ss_ovl_mq_reset:
 	lda #$0000 : sta @ovl_mq_xscroll
 	lda #$0001 : sta @ovl_mq_state           // slide forward first
 	lda #OVL_MQ_INIT : sta @ovl_mq_wait      // pause before it starts moving
+	lda #CL_REST : sta @cl_rest
 	lda @ovl_count
 	bne ss_ovl_mqr_hascheats
 	sta @ovl_mq_len                          // empty list -> len 0 -> marquee stays idle
-	plp                                      // (also keeps the rebuild/DMA off: visible==0
-	rts                                      //  would make ovl_dma_list a 0-length = 64KB DMA)
+	plp
+	rts
 ss_ovl_mqr_hascheats:
 	// len = strlen(CHEAT_NAMES[((ovl_top+ovl_selrow)-CHEAT_WIN_BASE) * CHEAT_NAME_LEN]) capped
 	//   CHEAT_NAME_LEN-1. ovl_ensure_window (run above) made the selection resident -> slot in [0,64).
@@ -790,6 +415,7 @@ ss_ovl_mqr_done:
 	plp
 	rts
 
+#ifdef OVL_SHELL
 // ---- marquee tick (runs once per frame in the input loop). If the selected name is
 //      wider than the display, pace ovl_mq_wait then advance ovl_mq_xscroll one char
 //      (ping-pong 0..len-NAME_MAX..0) and mark the list dirty so the rebuild redraws
@@ -901,7 +527,7 @@ ss_ovl_page_up:                                // Left = one page up
 	php
 	rep #$30 : .al : .xl
 	lda @ovl_count
-	beq ss_ovl_pu_empty                     // empty list -> no dirty (visible==0 DMA guard)
+	beq ss_ovl_pu_empty                     // empty list -> nothing to move
 	lda @ovl_top
 	sec : sbc @ovl_visible
 	bcs ss_ovl_pu_store                     // top >= visible -> no underflow
@@ -923,7 +549,7 @@ ss_ovl_page_down:                              // Right = one page down
 	php
 	rep #$30 : .al : .xl
 	lda @ovl_count
-	beq ss_ovl_pd_empty                     // empty list -> no dirty (visible==0 DMA guard)
+	beq ss_ovl_pd_empty                     // empty list -> nothing to move
 	cmp #(OVL_ROWS+1)
 	bcc ss_ovl_pd_short                     // whole list fits -> jump cursor to the last
 	// count > visible: new top = min(top + visible, count - visible)
@@ -983,7 +609,7 @@ ss_ovl_end_empty:
 	plp
 	rts
 
-// ---- A: toggle the selected cheat (instant BSRAM flip + redraw its row) ----
+// ---- A: toggle the selected cheat (instant BSRAM flip + rebuild) ----
 ss_ovl_toggle:
 	php
 	rep #$30 : .al : .xl
@@ -1001,8 +627,9 @@ ss_ovl_toggle:
 	lda #$01
 	sta @ovl_dirty
 	rep #$30 : .al : .xl
-	lda @ovl_selrow : tay
-	jsr ss_ovl_draw_flag                     // single-cell ON/OFF update
+	lda #$0001
+	sta @cl_title
+	sta @ovl_scroll_dirty
 ss_ovl_tog_done:
 	plp
 	rts
@@ -1055,6 +682,4 @@ ss_ovl_nv_none:
 ss_ovl_nv_done:
 	plp
 	rts
-
-
-
+#endif

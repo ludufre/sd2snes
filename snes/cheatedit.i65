@@ -96,19 +96,6 @@ ce_draw_centered:
 	php
 	rep #$30 : .al : .xl
 	phx
-	jsr ce_center_row
-	plx
-	jsr tr_side_repair
-	plp
-	rts
-
-// ---- the same without the side cells: the LIST has no frame, and the editor's geometry is
-//      still in ig_win_x/w after it closes (two stray border cells on CE_LIST_MSG_ROW).
-//      A(16) = string index, X = absolute tile row, DBR = $F4. ----
-ce_center_row:
-	php
-	rep #$30 : .al : .xl
-	phx
 	pha
 	jsr ovl_row_clear
 	pla : pha
@@ -121,8 +108,10 @@ ce_center_row:
 	tay
 	pla
 	jsr ce_copy
-	plx
+	plx : phx
 	jsr ovl_flush_abs
+	plx
+	jsr tr_side_repair
 	plp
 	rts
 
@@ -164,6 +153,15 @@ ce_send:
 	php
 	sep #$20 : .as
 	rep #$10 : .xl
+	jsr ce_fire
+	jsr ce_wait_ack
+	lda @CE_RESULT
+	plp
+	.as                                        // plp restores the caller's widths; every caller
+	rts                                        //   is 8-bit here (they cmp the result as a byte)
+
+ce_fire:
+	.as : .xl
 	pha
 	rep #$20 : .al
 	lda @ce_idx : sta @CE_IDX
@@ -175,11 +173,7 @@ ce_send:
 	sta @CE_OP                                 // the op is the MCU's gate: written last
 	lda #CMD_CHEAT_EDIT
 	sta @MCU_CMD
-	jsr ce_wait_ack
-	lda @CE_RESULT
-	plp
-	.as                                        // plp restores the caller's widths; every caller
-	rts                                        //   is 8-bit here (they cmp the result as a byte)
+	rts
 
 // ---- bounded spin until the MCU clears MCU_CMD.  Four times the viewer's bound: an ADD
 //      may move 511 slots of records and the save rewrites the whole .yml.  Never hangs. ----
@@ -257,7 +251,7 @@ coe_go:
 	rep #$30 : .al : .xl
 	lda #IGM_CE_NOSUP
 	ldx #CE_LIST_MSG_ROW
-	jsr ce_center_row
+	jsr ce_draw_centered
 	plb
 	bra coe_done
 coe_ok:
@@ -360,20 +354,12 @@ cctl_pos_done:
 	jsr ss_ovl_mq_reset                        // slides the 64-name window + restarts the marquee
 cctl_paint:
 	jsr ce_enter_mode                          // nothing pending from the editor either
+	lda #$2000 : sta @ovl_pal
+	jsr cl_build
 	sep #$20 : .as
 	lda #$80 : sta @$002100
 	rep #$30 : .al : .xl
-	jsr ig_clear_body
-	lda #$2000 : sta @ovl_pal
-	lda #$0000 : sta @ovl_flush_dst
-	jsr ig_master_draw
-	lda @ovl_count
-	beq cctl_empty
-	jsr ss_ovl_draw_rows
-	bra cctl_footer
-cctl_empty:
-	jsr ss_ovl_draw_empty
-cctl_footer:
+	jsr ovl_dma_list
 	jsr igmenu_draw_footer
 	lda @ce_changed
 	cmp #$0002
@@ -385,7 +371,7 @@ cctl_footer:
 	rep #$30 : .al : .xl
 	lda #IGM_CE_SAVEFAIL
 	ldx #CE_LIST_MSG_ROW
-	jsr ce_center_row
+	jsr ce_draw_centered
 	plb
 cctl_nomsg:
 	rep #$30 : .al : .xl
@@ -406,6 +392,10 @@ ce_items:
 	tax
 	lda @ce_isnew
 	bne cei_new
+	inx
+	lda @CE_FLAGS
+	bit #$0002
+	beq cei_new
 	inx
 cei_new:
 	txa
@@ -497,16 +487,11 @@ cdi_name_d:
 	rep #$30 : .al : .xl
 	jmp cdi_flush
 cdi_noname:
-	ldx #$0000
-cdi_nn_l:
-	lda OVL_NONAME_A, x                        // the localized "(no name)" the list uses
-	beq cdi_name_d
-	sta OVL_RB, y
-	inx
-	iny
-	cpx #(OVL_NONAME_MAX-1)
-	bne cdi_nn_l
-	bra cdi_name_d
+	rep #$30 : .al : .xl
+	lda @cl_snone
+	tax
+	jsr cl_str
+	jmp cdi_flush
 cdi_notname:
 	cmp @ce_n
 	bcc cdi_code
@@ -519,7 +504,16 @@ cdi_notname:
 	jsr ce_copy
 	jmp cdi_flush
 cdi_delete:
+	.al : .xl
+	cmp #$0003
+	beq cdi_notes
 	lda #IGM_CE_DELETE
+	ldy #CE_COL_LABEL
+	jsr ce_copy
+	jmp cdi_flush
+cdi_notes:
+	.al : .xl
+	lda #IGM_CE_NOTES
 	ldy #CE_COL_LABEL
 	jsr ce_copy
 	jmp cdi_flush
@@ -664,6 +658,14 @@ cea_notname:
 	plp
 	rts
 cea_delete:
+	.al : .xl
+	cmp #$0003
+	bne cea_del
+	jsr co_open_notes
+	plp
+	rts
+cea_del:
+	.al : .xl
 	lda #$0000 : sta @ce_cfkind
 	lda #CE_MODE_CONFIRM : sta @ce_mode
 	jsr ce_draw_confirm
@@ -1605,7 +1607,14 @@ ce_input:
 	beq cein_kbd
 	cmp #CE_MODE_CONFIRM
 	beq cein_cf
+	cmp #CE_MODE_OPTS
+	beq cein_co
 	jsr ce_ed_input
+	plp
+	rts
+cein_co:
+	.al : .xl
+	jsr co_input
 	plp
 	rts
 cein_kbd:
@@ -1628,6 +1637,8 @@ cheats_back:
 	beq cheb_kbd
 	cmp #CE_MODE_CONFIRM
 	beq cheb_cf
+	cmp #CE_MODE_OPTS
+	beq cheb_co
 	lda @ce_dirty
 	beq cheb_close
 	lda #$0001 : sta @ce_cfkind
@@ -1640,6 +1651,12 @@ cheb_close:
 	.al : .xl
 	lda #$0000 : sta @ce_changed               // editor: back to the list, nothing saved
 	jsr ce_close_to_list
+	plp
+	sec
+	rts
+cheb_co:
+	.al : .xl
+	jsr co_back
 	plp
 	sec
 	rts
@@ -1678,9 +1695,18 @@ igb_ce:
 	lda @ce_mode
 	cmp #CE_MODE_KBD
 	beq igbce_key
-	lda @ce_sel
+	lda @ce_mode
+	eor #CE_MODE_OPTS
+	bne igbce_item
+	lda @co_y0
+	bra igbce_base
+igbce_item:
+	.al : .xl
+	lda #CE_ROW0
+igbce_base:
+	.al : .xl
+	clc : adc @ce_sel
 	sec : sbc @ce_top
-	clc : adc #CE_ROW0
 	sta @ig_bar_row
 	lda #CE_INT_COL : sta @ig_bar_xl
 	lda #CE_INT_W : sta @ig_bar_wl

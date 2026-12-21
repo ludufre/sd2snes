@@ -1,0 +1,547 @@
+cl_begin:
+	.al : .xl
+	jsr ovl_row_clear
+	sep #$20 : .as
+	lda #26 : sta OVL_RB+1
+	lda #27 : sta OVL_RB+OVL_EDGE_COL
+	rep #$20 : .al
+	rts
+
+cl_hline:
+	.al : .xl
+	pha
+	jsr cl_begin
+	pla
+	ldx #$0002
+	sep #$20 : .as
+clh_l:
+	.as : .xl
+	sta OVL_RB, x
+	inx
+	cpx #OVL_EDGE_COL
+	bne clh_l
+	rep #$20 : .al
+	rts
+
+cl_corners:
+	.al : .xl
+	sep #$20 : .as
+	sta OVL_RB+1
+	inc
+	sta OVL_RB+OVL_EDGE_COL
+	rep #$20 : .al
+	rts
+
+cl_out_frame:
+	.al : .xl
+	ldx #$2c00
+	stx !cl_spal
+	stx !cl_tpal
+cl_out:
+	.al : .xl
+	sec : sbc #OVL_BODY_ROW0
+	asl : asl : asl : asl : asl : asl
+	tay
+	ldx #$0000
+	lda !cl_tpal : sta !cl_pal
+	lda #OVL_FLAG_COL
+	jsr cl_seg
+	lda !cl_spal : sta !cl_pal
+	lda #(OVL_FLAG_COL+OVL_FLAG_W)
+	jsr cl_seg
+	lda !cl_tpal : sta !cl_pal
+	lda #$0040
+	jsr cl_seg
+	tya
+	sec : sbc #$0040
+	tay
+	lda OVL_TMBUF+OVL_BG1_OFS, y
+	and #$03ff
+	ora #$2c00
+	sta OVL_TMBUF+OVL_BG1_OFS, y
+	lda OVL_TMBUF+OVL_EDGE_COL, y
+	and #$03ff
+	ora #$2c00
+	sta OVL_TMBUF+OVL_EDGE_COL, y
+	rts
+cl_seg:
+	.al : .xl
+	sta !cl_end
+cls_l:
+	.al : .xl
+	lda OVL_RB, x
+	and #$00ff
+	asl
+	ora !cl_pal
+	sta OVL_TMBUF, y
+	lda OVL_RB+1, x
+	and #$00ff
+	asl
+	ora !cl_pal
+	sta OVL_TMBUF+OVL_BG1_OFS, y
+	inx : inx
+	iny : iny
+	cpx !cl_end
+	bne cls_l
+	rts
+
+cl_str:
+	.al : .xl
+	sep #$20 : .as
+clx_l:
+	.as : .xl
+	lda @$c80000, x
+	beq clx_d
+	sta OVL_RB, y
+	inx
+	iny
+	cpy #OVL_EDGE_COL
+	bne clx_l
+clx_d:
+	.as : .xl
+	rep #$20 : .al
+	rts
+
+cl_put:
+	.al : .xl
+	sep #$20 : .as
+	sta OVL_RB, y
+	rep #$20 : .al
+	iny
+	rts
+
+cl_num:
+	.al : .xl
+	sta @tr_dec_lo
+	lda #$0000 : sta @tr_dec_hi
+	dec
+	sta @tr_padx
+	jsr tr_put_dec
+	rts
+
+cl_count:
+	.al : .xl
+	phy
+	ldx #$0000
+	txy
+	sep #$20 : .as
+clc_l:
+	.as : .xl
+	lda @CHEAT_FLAGS, x
+	bpl clc_n
+	iny
+clc_n:
+	.as : .xl
+	inx
+	cpx !ovl_count
+	bne clc_l
+	rep #$20 : .al
+	tya
+	ply
+	rts
+
+cl_top:
+	.al : .xl
+	lda #24
+	jsr cl_hline
+	lda #20
+	jsr cl_corners
+	ldy #$0003
+	lda #28
+	jsr cl_put
+	lda @CHEAT_MASTER
+	and #$00ff
+	beq clt_off
+	lda #IGM_SH_MASTER_ON
+	bra clt_go
+clt_off:
+	.al : .xl
+	lda #IGM_SH_MASTER_OFF
+clt_go:
+	.al : .xl
+	jsr sh_copy
+	lda !ovl_count
+	beq clt_end
+	lda #$0020
+	jsr cl_put
+	lda #$0028
+	jsr cl_put
+	jsr cl_count
+	jsr cl_num
+	lda #IGM_CH_OF
+	jsr ch_copy
+	lda !ovl_count
+	jsr cl_num
+	lda #$0029
+	jsr cl_put
+clt_end:
+	.al : .xl
+	lda #29
+	jsr cl_put
+	lda #OVL_BODY_ROW0
+	jsr cl_out_frame
+	rts
+
+cl_list_row:
+	.al : .xl
+	jsr cl_begin
+	lda !ovl_pal : sta !cl_tpal
+	lda #$2400 : sta !cl_spal
+	lda !cl_row
+	cmp !ovl_visible
+	bcc clw_have
+	jmp clw_flush
+clw_have:
+	.al : .xl
+	clc : adc !ovl_top
+	sta !ovl_idx
+	tax
+	lda @CHEAT_FLAGS, x
+	and #$00ff
+	sta !cl_fl
+	lda !ovl_idx
+	sec : sbc @CHEAT_WIN_BASE
+	asl : asl : asl : asl : asl : asl
+	tax
+	ldy #OVL_NAME_COL
+	lda @CHEAT_NAMES, x
+	and #$00ff
+	bne clw_named
+	ldx !cl_snone
+	jsr cl_str
+	bra clw_opts
+clw_named:
+	.al : .xl
+	lda !cl_row
+	cmp !ovl_selrow
+	bne clw_flat
+	txa
+	clc : adc !ovl_mq_xscroll
+	tax
+clw_flat:
+	.al : .xl
+	sep #$20 : .as
+clw_l:
+	.as : .xl
+	lda @CHEAT_NAMES, x
+	beq clw_d
+	sta OVL_RB, y
+	inx
+	iny
+	cpy #(OVL_NAME_COL+OVL_NAME_MAX)
+	bne clw_l
+	lda @CHEAT_NAMES, x
+	beq clw_d
+	lda #$40
+	sta !cl_fl+1
+clw_d:
+	.as : .xl
+	rep #$20 : .al
+clw_opts:
+	.al : .xl
+	lda !cl_fl
+	and #$4040
+	beq clw_state
+	lda !ovl_pal
+	cmp #$2000
+	bne clw_dots
+	lda !cl_row
+	cmp !ovl_selrow
+	bne clw_dots
+	lda !ovl_mq_len
+	cmp #(OVL_NAME_MAX+1)
+	bcs clw_state
+clw_dots:
+	.al : .xl
+	cpy #(OVL_NAME_COL+OVL_NAME_MAX-3)
+	bcc clw_dots_x
+	ldy #(OVL_NAME_COL+OVL_NAME_MAX-3)
+clw_dots_x:
+	.al : .xl
+	jsr cl_dots
+clw_state:
+	.al : .xl
+	ldy #OVL_FLAG_COL
+	lda !cl_fl
+	and #$0080
+	bne clw_on
+	ldx !cl_soff
+	jsr cl_str
+	bra clw_bar
+clw_on:
+	.al : .xl
+	lda !ovl_pal
+	cmp #$2000
+	bne clw_label
+	lda #$2800 : sta !cl_spal
+clw_label:
+	.al : .xl
+	lda !ovl_idx
+	asl : asl : asl : asl
+	clc : adc #!CHEAT_LABELS
+	tax
+	sep #$20 : .as
+	lda @$d80000, x
+	bne clw_lb
+	rep #$20 : .al
+	ldx !cl_son
+	jsr cl_str
+	bra clw_bar
+clw_lb:
+	.as : .xl
+	sta OVL_RB, y
+	inx
+	iny
+	cpy #(OVL_FLAG_COL+OVL_FLAG_W)
+	beq clw_lbd
+	lda @$d80000, x
+	bne clw_lb
+clw_lbd:
+	.as : .xl
+	rep #$20 : .al
+clw_bar:
+	.al : .xl
+	lda !ovl_sb_on
+	and #$00ff
+	beq clw_flush
+	ldx #16
+	lda !cl_row
+	cmp !ovl_sb_pos
+	bcc clw_track
+	cmp !ovl_sb_end
+	bcs clw_track
+	inx
+clw_track:
+	.al : .xl
+	txa
+	sep #$20 : .as
+	sta OVL_RB+OVL_SB_COL
+	rep #$20 : .al
+clw_flush:
+	.al : .xl
+	lda !cl_row
+	clc : adc #OVL_LIST_ROW0
+	jmp cl_out
+
+cl_dots:
+	.al : .xl
+	lda #$002e
+	jsr cl_put
+	lda #$002e
+	jsr cl_put
+	lda #$002e
+	jmp cl_put
+
+cl_note_row:
+	.al : .xl
+	jsr cl_begin
+	lda #$2000
+	sta !cl_tpal
+	sta !cl_spal
+	cmp !ovl_pal
+	bne cln_flush
+	lda !ovl_top
+	clc : adc !ovl_selrow
+	cmp !cl_desc
+	bne cln_flush
+	lda !cl_row
+	cmp @CHEAT_LISTS_NNOTE
+	bcs cln_flush
+	adc @CHEAT_LISTS_NOPT
+	asl
+	tax
+	lda @CHEAT_LISTS_TAB, x
+	tax
+	ldy #OVL_NAME_COL
+	sep #$20 : .as
+cln_l:
+	.as : .xl
+	lda @$d80000, x
+	beq cln_d
+	sta OVL_RB, y
+	inx
+	iny
+	cpy #(OVL_EDGE_COL-4)
+	bne cln_l
+cln_d:
+	.as : .xl
+	rep #$20 : .al
+	lda !cl_row
+	beq cln_flush
+	lda @CHEAT_LISTS_NNOTE
+	cmp #$0003
+	bcc cln_flush
+	iny
+	jsr cl_dots
+cln_flush:
+	.al : .xl
+	lda !cl_row
+	clc : adc #OVL_NOTE_ROW
+	jmp cl_out
+
+cl_body:
+	.al : .xl
+	jsr ovl_sb_calc
+	lda !cl_title
+	beq clb_rows
+	lda #$0000 : sta !cl_title
+	jsr cl_top
+clb_rows:
+	.al : .xl
+	lda #$0000
+clb_l:
+	.al : .xl
+	sta !cl_row
+	jsr cl_list_row
+	lda !cl_row
+	inc
+	cmp #OVL_ROWS
+	bne clb_l
+	lda !ovl_count
+	bne clb_notes
+	jsr cl_begin
+	lda #IGM_CH_NONE
+	jsr ch_strlen
+	eor #$ffff
+	clc : adc #$0041
+	lsr
+	tay
+	lda #IGM_CH_NONE
+	jsr ch_copy
+	lda !ovl_pal
+	sta !cl_tpal
+	sta !cl_spal
+	lda #13
+	jsr cl_out
+clb_notes:
+	.al : .xl
+	lda #$0000
+	sta !cl_row
+	jsr cl_note_row
+	lda #$0001
+	sta !cl_row
+	jmp cl_note_row
+
+ovl_build_list_to_buf:
+	php
+	phb
+	rep #$30 : .al : .xl
+	pea $f4f4 : plb : plb
+	jsr cl_body
+	plb
+	plp
+	rts
+
+cl_build:
+	php
+	phb
+	rep #$30 : .al : .xl
+	pea $f4f4 : plb : plb
+	lda #$0301 : sta !ig_win_x
+	lda #$163e : sta !ig_win_w
+	lda #$ffff
+	sta !cl_desc
+	sta !cl_asked
+	lda #CL_REST : sta !cl_rest
+	lda #$0001 : sta !cl_title
+	lda @CFG_LANGUAGE
+	and #$00ff
+	cmp #IGM_LANG_COUNT
+	bcc clu_lang
+	lda #$0000
+clu_lang:
+	.al : .xl
+	sta !sst_lang
+	lda #25
+	jsr cl_hline
+	lda #22
+	jsr cl_corners
+	lda #(OVL_BODY_ROW0+OVL_BODY_ROWS-1)
+	jsr cl_out_frame
+	lda #18
+	jsr cl_hline
+	lda #(OVL_LIST_ROW0-1)
+	jsr cl_out_frame
+	lda #(OVL_NOTE_ROW-1)
+	jsr cl_out_frame
+	jsr cl_begin
+	ldy #OVL_NAME_COL
+	lda #IGM_CH_NAME
+	jsr ch_copy
+	ldy #OVL_FLAG_COL
+	lda #IGM_CH_STATE
+	jsr ch_copy
+	lda #(OVL_LIST_ROW0-2)
+	jsr cl_out_frame
+	jsr cl_body
+	plb
+	plp
+	rts
+
+cl_paint:
+	jsr cl_build
+	jmp ovl_dma_list
+
+cl_notes_tick:
+	php
+	rep #$30 : .al : .xl
+	lda @ovl_count
+	beq clk_out
+	lda @ovl_top
+	clc : adc @ovl_selrow
+	cmp @cl_asked
+	beq clk_out
+	tax
+	lda @CHEAT_FLAGS, x
+	and #$0020
+	beq clk_out
+	lda @cl_rest
+	beq clk_go
+	dec
+	sta @cl_rest
+	bra clk_out
+clk_go:
+	.al : .xl
+	txa
+	sta @cl_asked
+	sta @ce_idx
+	sep #$20 : .as
+	lda #CE_OP_LISTS
+	jsr ce_fire
+	ldy #$0000
+clk_wait:
+	.as : .xl
+	lda @MCU_CMD
+	beq clk_acked
+	dey
+	beq clk_out
+	lda @$004212
+	and #$01
+	bne clk_wait
+	rep #$20 : .al
+	jsr ig_pads
+	pha
+	sep #$20 : .as
+	lda @$004212
+	lsr
+	rep #$20 : .al
+	pla
+	bcs clk_next
+	ora @ig_latch
+	sta @ig_latch
+clk_next:
+	.al : .xl
+	sep #$20 : .as
+	bra clk_wait
+clk_acked:
+	.as : .xl
+	lda @CE_RESULT
+	cmp #CE_RES_OK
+	bne clk_out
+	rep #$30 : .al : .xl
+	lda @cl_asked : sta @cl_desc
+	lda #$0001 : sta @ovl_scroll_dirty
+clk_out:
+	rep #$30 : .al : .xl
+	plp
+	rts

@@ -295,18 +295,6 @@ ss_ovl_clr1:
 	bne ss_ovl_clr1
 	sep #$20 : .as
 
-	; --- the list palette base MUST be set before the FIRST flush: every list draw below
-	;     uses the shared ovl_flush_abs -> `ora @ovl_pal`. $F4 PSRAM is stale
-	;     (clear_wram does not zero it), so a stale value would tint the title/list. The list is
-	;     pre-drawn here FOCUSED = palette 0; the $C8 shell re-drives ovl_pal from its focus state. ---
-	rep #$20 : .al
-	lda #$2000 : sta @ovl_pal
-	sep #$20 : .as
-	; --- the localized "(no name)" and ON/OFF tokens the shared list draws MUST be staged
-	;     before the first list paint (cheatlist.i65 only reads OVL_NONAME_BUF/OVL_FLAG_BUF,
-	;     and $F4 PSRAM comes up stale). Runs on EVERY overlay open, ahead of the $C8 shell. ---
-	jsl @ovl_fill_noname
-
 	; --- init overlay state ---
 	rep #$30 : .al : .xl
 	lda @NUM_CHEATS                       ; count = min(NUM_CHEATS, CHEAT_LIST_MAX). The name
@@ -352,11 +340,6 @@ ss_ovl_pos_zero:
 	sta @ovl_selrow
 ss_ovl_pos_done:
 	lda #$0000
-	sta @ovl_flush_dst                     ; draw straight to VRAM (initial draw). MUST
-	                                       ; precede ss_ovl_draw_rows: these live in PSRAM
-	                                       ; ($F4), which clear_wram does NOT zero, so a
-	                                       ; stale nonzero here would send the first draw
-	                                       ; into OVL_TMBUF (blank list) instead of VRAM.
 	sta @ovl_scroll_dirty                  ; no scroll rebuild pending
 	sta @ovl_dma_pending                   ; no DMA pending
 	sta @ovl_mq_xscroll                    ; marquee at the left too (same PSRAM stale risk)
@@ -364,29 +347,7 @@ ss_ovl_pos_done:
 	sta @ovl_pprev                         ; opening combo isn't read as fresh edges
 	sep #$20 : .as
 	lda #$00 : sta @ovl_dirty
-	; Cursor ownership, cleared UNCONDITIONALLY and BEFORE the first list paint
-	; (ss_ovl_draw_rows below) -- ss_ovl_draw_full_row (cheatlist.i65) reads it.
-	; The pre-drawn list needs to see 0 (it draws its own '>'; the $C8 shell sets 1
-	; when its selection bar takes over), and PSRAM $F4 is not auto-cleared, so
-	; cold-boot garbage or a 1 left by a previous shell session would hide the
-	; cursor on the very first paint.
-	sta @OVL_CUR_OFF                       ; A is still #$00 (snescom has no long stz)
-
-	; --- ensure the name window is resident BEFORE the first draw. ss_ovl_mq_reset calls
-	;     ovl_ensure_window, which slides the 64-name window; the window-relative name reads in
-	;     ss_ovl_draw_rows depend on CHEAT_WIN_BASE being current (on a reopen after
-	;     scrolling past 64 it can be nonzero). Mirrors cheats_enter's order in the igmenu shell. ---
 	jsr ss_ovl_mq_reset                    ; slide the window + measure the first name for the marquee
-	; --- pre-draw the list for the shell to open on top of. The empty-list message is
-	;     NOT drawn here any more: it is localized now and lives in $C8, and the shell's
-	;     cheats_enter draws it (this pre-draw is under forced blank and the shell
-	;     repaints the body of whatever tab it opens on). ---
-	rep #$20 : .al
-	lda @ovl_count
-	sep #$20 : .as
-	beq ss_ovl_init_drawn
-	jsr ss_ovl_draw_rows
-ss_ovl_init_drawn:
 	rep #$20 : .al
 	lda #$0000 : sta @ovl_rep_cnt          ; no auto-repeat pending yet
 	sep #$20 : .as

@@ -36,7 +36,7 @@
 #include <stdint.h>
 
 #define SCRATCH_FRAME_BYTES  1044
-#define SCRATCH_LEAF_BYTES   564
+#define SCRATCH_LEAF_BYTES   (sizeof(void *) > 4 ? 600 : 564)
 
 /* words, not bytes: the overlaid structs need 4-byte alignment on every build */
 extern uint32_t scratch_frame[SCRATCH_FRAME_BYTES / 4];
@@ -59,7 +59,8 @@ enum {
   SCR_DIRINDEX,
   SCR_GAMEOPT,
   SCR_FDS,          /* the FDS save's paths (fdsmk2.c, card overlay 7) */
-  SCR_BGSPC
+  SCR_BGSPC,
+  SCR_CHEATS
 };
 
 /* 1 = taken; 0 = someone else holds it (logged), caller takes its failure path */

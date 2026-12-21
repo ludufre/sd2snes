@@ -72,7 +72,13 @@ typedef struct _yaml_state {
   yaml_parse_state state;
   char     line[YAML_BUFLEN+1];
   char     *delim;
+  const char *watch;
+  uint8_t  seen;
 } yaml_state_t;
+
+#define YAML_SEEN_COMMENT         (0x01)
+#define YAML_SEEN_KEY             (0x02)
+#define YAML_GG_COMMENT           ("# GG code")
 
 void yaml_file_open(char *filename, uint8_t ff_flags);
 void yaml_file_close(void);
@@ -91,6 +97,12 @@ int yaml_next_item(void);
 int yaml_get_value(const char *key, yaml_token_t *tok, yaml_scope scope);
 /* retrieve value from within current item only */
 int yaml_get_itemvalue(const char *key, yaml_token_t *tok);
+
+void yaml_watch_key(const char *key);
+uint8_t yaml_take_seen(void);
+uint8_t yaml_peek_seen(void);
+uint32_t yaml_item_offset(void);
+void yaml_enter_item(uint32_t offset);
 
 /* Write s into an open file as the body of a double-quoted YAML scalar, with
    '"' -> &quot; and '&' -> &amp;.  Both are mandatory: an unescaped quote ends

@@ -187,21 +187,22 @@ MANUAL_LABELS = [
 ]
 
 # The CHEATS tab strings, IN INDEX ORDER. Lockstep with the IGM_CH_* indices in
-# snes/igmenu.a65. Line 0 stays first because igm_fill_noname indexes it directly as
-# igm_cheats_tbl[lang] (line 0 is at offset 0 whatever comes after), while line 1 is
-# read through ch_copy/ch_strlen, which do take a line index.
+# snes/igmenu.a65.
 CHEATS_LABELS = [
     "text_igm_cheat_noname",  # 0 placeholder for a cheat whose YAML carries no name
     "text_igm_ch_none",       # 1 centered message when the ROM has no cheats at all
-    "text_igm_cheat_on",      # 2 per-row ON token, staged into OVL_FLAG_BUF (memmap.i65)
-    "text_igm_cheat_off",     # 3 per-row OFF token, same
+    "text_igm_cheat_on",
+    "text_igm_cheat_off",
+    "text_igm_ch_name",
+    "text_igm_ch_state",
+    "text_igm_ch_of",
 ]
 
-# The placeholder is copied into OVL_NONAME_BUF (32 B, see memmap.i65) and drawn in the
-# list's name column; cap it well inside both. The empty-list message is centered on a
+# The placeholder is drawn in the list's name column; cap it well inside. The empty-list message is centered on a
 # 64-column row by ch_draw_centered, so it only needs to stay well short of that.
 CHEATS_LABEL_MAX = {"text_igm_cheat_noname": 24, "text_igm_ch_none": 40,
-                    "text_igm_cheat_on": 4, "text_igm_cheat_off": 4}   # OVL_FLAG_W cells
+                    "text_igm_cheat_on": 16, "text_igm_cheat_off": 16,   # OVL_FLAG_W cells
+                    "text_igm_ch_name": 39, "text_igm_ch_state": 16, "text_igm_ch_of": 6}
 
 # Shell chrome shared by every tab, IN INDEX ORDER. Lockstep with the IGM_SH_* indices
 # in snes/igmenu.a65. These were hard-coded ASCII in igmenu.a65 until the Russian
@@ -251,6 +252,7 @@ CHEATEDIT_LABELS = [
     "text_igm_ce_badcode",      # 9 a code the firmware refused (centered)
     "text_igm_ce_savefail",     # 10 the card refused the .yml (centered under the list)
     "text_igm_ce_discard",
+    "text_igm_ce_notes",
 ]
 
 # Editor geometry (cheatedit_defs.i65): interior 52 columns; the Name label runs from col 8
@@ -263,6 +265,7 @@ CHEATEDIT_LABEL_MAX["text_igm_ce_name"] = 7
 SHELL_LABEL_MAX = {lbl: 56 for lbl in SHELL_LABELS}
 # the keypad row puts two blanks and 19 columns of slots ("* * * _ ...", up to 10) after its prompt
 SHELL_LABEL_MAX["text_igm_lock_enter"] = SHELL_LABEL_MAX["text_igm_lock_wrong"] = 42
+SHELL_LABEL_MAX["text_igm_master_on"] = SHELL_LABEL_MAX["text_igm_master_off"] = 36
 # the tab bar's footer plus " X:RA": the row is 64 columns and the edge mask takes one at each end
 SHELL_LABEL_MAX["text_igm_ft_tab_ra"] = 60
 
@@ -450,9 +453,29 @@ def main():
                  f"sites in snes/igmenu.a65 (grep IGM_LANG_SHIFT).")
     padded_order = lang_order + ["en"] * (IGM_LANG_STRIDE - nlang)
 
-    def emit_table(table_name, str_prefix, labels):
-        """Emit `<table_name>[line*IGM_LANG_STRIDE + lang] -> 16-bit $C8 offset` plus the
-        NUL-terminated font-encoded source strings (labels `<str_prefix><li>_<lang>`)."""
+    def raw_bytes(args):
+        raw = []
+        for p in bc.split_args(args):
+            if p.startswith('"'):
+                raw += [ord(c) for c in p[1:-1]]
+            elif p != "0":
+                raw.append(int(p, 0))
+        return bytes(raw)
+
+    texts = {}
+    for lbl in all_labels:
+        for lang in lang_order:
+            args = args_for(lbl, lang)
+            texts.setdefault(raw_bytes(args), args)
+    where, pool = {}, []
+    for raw in sorted(texts, key=lambda r: (-len(r), r)):
+        if raw not in where:
+            name = f"igm_p{len(pool)}"
+            pool.append(f"{name} .byt {texts[raw]}")
+            for n in range(len(raw) + 1):
+                where.setdefault(raw[n:], f"{name}+{n}" if n else name)
+
+    def emit_table(table_name, labels):
         lines = [
             f"// {table_name}[line*IGM_LANG_STRIDE + lang] = 16-bit offset within bank $C8",
             "// of the NUL-terminated font-encoded string. igmenu.a65: lda @<tbl>,x : tax",
@@ -461,13 +484,9 @@ def main():
             "are dead padding (aliased to EN) that keeps the row index a pure shift.",
             f"{table_name}:",
         ]
-        for li in range(len(labels)):
-            row = " : ".join(f".word {str_prefix}{li}_{lang}" for lang in padded_order)
+        for lbl in labels:
+            row = " : ".join(f".word {where[raw_bytes(args_for(lbl, lang))]}" for lang in padded_order)
             lines.append(f"  {row}")
-        lines.append("")
-        for li, lbl in enumerate(labels):
-            for lang in lang_order:
-                lines.append(f"{str_prefix}{li}_{lang} .byt {args_for(lbl, lang)}")
         lines.append("")
         return lines
 
@@ -494,18 +513,19 @@ def main():
         f"#define IGM_LANG_SHIFT {IGM_LANG_SHIFT}",
         "",
     ]
-    out += emit_table("igm_help_tbl", "igm_s", HELP_LABELS)
-    out += emit_table("igm_keys_tbl", "igm_k", KEYS_LABELS)
-    out += emit_table("igm_states_tbl", "igm_sts", STATES_LABELS)
-    out += emit_table("igm_saves_tbl", "igm_sv", SAVES_LABELS)
-    out += emit_table("igm_tab_tbl", "igm_tb", TAB_LABELS)
-    out += emit_table("igm_manual_tbl", "igm_mn", MANUAL_LABELS)
-    out += emit_table("igm_cheats_tbl", "igm_ch", CHEATS_LABELS)
-    out += emit_table("igm_shell_tbl", "igm_sh", SHELL_LABELS)
-    out += emit_table("igm_trainer_tbl", "igm_tr", TRAINER_LABELS)
-    out += emit_table("igm_cheatedit_tbl", "igm_ce", CHEATEDIT_LABELS)
-    out += emit_table("igm_gopt_tbl", "igm_go", GOPT_LABELS)
-    out += emit_table("igm_ra_tbl", "igm_ra", RA_LABELS)
+    out += emit_table("igm_help_tbl", HELP_LABELS)
+    out += emit_table("igm_keys_tbl", KEYS_LABELS)
+    out += emit_table("igm_states_tbl", STATES_LABELS)
+    out += emit_table("igm_saves_tbl", SAVES_LABELS)
+    out += emit_table("igm_tab_tbl", TAB_LABELS)
+    out += emit_table("igm_manual_tbl", MANUAL_LABELS)
+    out += emit_table("igm_cheats_tbl", CHEATS_LABELS)
+    out += emit_table("igm_shell_tbl", SHELL_LABELS)
+    out += emit_table("igm_trainer_tbl", TRAINER_LABELS)
+    out += emit_table("igm_cheatedit_tbl", CHEATEDIT_LABELS)
+    out += emit_table("igm_gopt_tbl", GOPT_LABELS)
+    out += emit_table("igm_ra_tbl", RA_LABELS)
+    out += pool
 
     out_path.write_text("\n".join(out) + "\n")
     print(f"generated {out_path}: HELP {len(HELP_LABELS)} + KEYS {len(KEYS_LABELS)} "

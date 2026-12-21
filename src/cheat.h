@@ -27,6 +27,11 @@
 #define CHEAT_BASEDIR   ("/sd2snes/cheats/")
 
 #define CHEAT_FLAG_ENABLE (0x80)
+#define CHEAT_FLAG_OPTIONS (0x40)
+#define CHEAT_FLAG_NOTES   (0x20)
+#define CHEAT_FLAG_E_NAME  (0x10)
+#define CHEAT_FLAG_E_CODES (0x08)
+#define CHEAT_FLAG_WRAM    (0x04)
 #define CHEAT_NUM_CODES_PER_CHEAT (40)
 /* WRAM cheats are emitted as a 6-byte LDA/STA/RTS chain starting at
    SNESCMD_WRAM_CHEATS; the chain must stay below the next snescmd vector
@@ -42,6 +47,16 @@
    toggled off by restoring the byte. */
 #define CHEAT_REC_ORIG_OFS    (416)
 #define CHEAT_REC_APPLIED_OFS (456)
+#define CHEAT_REC_SRC_OFS     (496)
+#define CHEAT_REC_NEWSRC_OFS  (504)
+
+#define CHEAT_TMP_FILE ("/sd2snes/cheats/~cheats.tmp")
+
+typedef struct {
+  uint32_t head;
+  uint32_t tail;
+  uint32_t size;
+} cheat_yml_src_t;
 
 /* Apply/restore ROM codes directly into the loaded ROM image in PSRAM.
    Active only on builds/cores without the FPGA cheat comparators (mk2 SA-1);
@@ -83,6 +98,12 @@ typedef struct __attribute__ ((__packed__)) _cheat_record {
   uint8_t numpatches;
   cheat_patch_record_t patches[40];
 } cheat_record_t;
+
+static inline uint8_t cheat_code_is_wram(uint32_t code) {
+  return ((code & 0xfe000000) == 0x7e000000)
+        || (!(code & 0x40000000)
+            && ((code & 0xffff00) < 0x200000));
+}
 
 /* deploy all cheats to SNES code / FPGA */
 void cheat_program(void);

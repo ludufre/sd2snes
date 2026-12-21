@@ -83,7 +83,7 @@ SRC += cli.c ymodem.c rle.c zx0.c msu1.c crc16.c
 SRC += nesave.c cfg.c cheat.c yaml.c savestate.c sgb.c gbc.c sms.c atari.c nes.c nes_chr.c hwinfo.c gameinfo.c igmenu.c manual.c
 # Shared helpers: menu command handlers, file->PSRAM streaming, string/path
 # utilities and the YAML sidecar writer.
-SRC += menucmd.c psram_io.c strutil.c yamlw.c trainer.c cheatcode.c cheatedit.c scratch.c cjkglyph.c qoa.c
+SRC += menucmd.c psram_io.c strutil.c yamlw.c trainer.c cheatcode.c cheatedit.c cheatopts.c scratch.c cjkglyph.c qoa.c
 SRC += dirindex.c themereg.c fontname.c patchname.c nowplay.c
 # Per-game options (the .opt sidecar): today the 1CHIP transient fix per game.
 SRC += gameopt.c

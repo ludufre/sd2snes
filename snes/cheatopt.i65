@@ -1,0 +1,662 @@
+#define CO_W            48
+#define CO_NAMEW        44
+#define CO_VALX         54
+#define CO_MAXROWS      18
+#define CO_MINNOTE      4
+#define CO_PAUSE        60
+#define CO_STEP         8
+
+co_key_a:
+	php
+	rep #$30 : .al : .xl
+	lda @ovl_count
+	beq cka_toggle
+	lda @ovl_top
+	clc : adc @ovl_selrow
+	tax
+	sep #$20 : .as
+	lda @CHEAT_FLAGS, x
+	and #$40
+	bne cka_opts
+cka_toggle:
+	.as : .xl
+	jsr ss_ovl_toggle
+	plp
+	clc
+	rts
+cka_opts:
+	.as : .xl
+	rep #$30 : .al : .xl
+	txa
+	sta @ce_idx
+	lda #$0000
+	sta @ce_isnew
+	sta @ce_changed
+	sta @ce_dirty
+	sta @co_notes
+	jsr ce_lang_get
+	sep #$20 : .as
+	lda #CE_OP_FETCH
+	jsr ce_send
+	cmp #CE_RES_OK
+	bne cka_out
+	jsr co_load
+cka_out:
+	.as : .xl
+	plp
+	sec
+	rts
+
+co_open_notes:
+	php
+	rep #$30 : .al : .xl
+	lda @ce_sel : sta @co_rsel
+	lda @ce_top : sta @co_rtop
+	lda #$0001 : sta @co_notes
+	jsr co_load
+	plp
+	rts
+
+co_load:
+	php
+	sep #$20 : .as
+	rep #$10 : .xl
+	lda #CE_OP_LISTS
+	jsr ce_send
+	cmp #CE_RES_OK
+	beq cld_ok
+	plp
+	rts
+cld_ok:
+	.as : .xl
+	rep #$30 : .al : .xl
+	lda #$0000
+	sta @co_base
+	sta @co_nk
+	sta @co_nn
+	sta @co_ntop
+	lda #CO_W : sta @co_w
+	lda @CHEAT_LISTS_NOPT : sta @co_nopt
+	beq cld_plain
+	lda @co_notes
+	bne cld_plain
+	lda #CO_NAMEW : sta @co_w
+	lda @co_nopt : inc
+	sta @co_base
+	sta @co_total
+	lda @CHEAT_LISTS_NNOTE : sta @co_nn
+	beq cld_max
+	cmp #CO_MINNOTE
+	bcc cld_few
+	lda #CO_MINNOTE
+cld_few:
+	.al : .xl
+	eor #$ffff
+	clc : adc #CO_MAXROWS
+	bra cld_rows
+cld_plain:
+	.al : .xl
+	lda @CHEAT_LISTS_NNOTE : sta @co_total
+cld_max:
+	.al : .xl
+	lda #CO_MAXROWS
+cld_rows:
+	.al : .xl
+	cmp @co_total
+	bcc cld_fit
+	lda @co_total
+cld_fit:
+	.al : .xl
+	sta @co_rows
+	lda @co_nn
+	beq cld_total
+	lda #(CO_MAXROWS-1)
+	sec : sbc @co_rows
+	cmp @co_nn
+	bcc cld_nk
+	lda @co_nn
+cld_nk:
+	.al : .xl
+	sta @co_nk
+cld_total:
+	.al : .xl
+	lda @co_total
+	bne cld_any
+	plp
+	rts
+cld_any:
+	.al : .xl
+	lda #$0000
+	sta @ce_sel
+	sta @ce_top
+	dec
+	sta @co_act
+	lda @co_base
+	beq cld_show
+	lda @ce_idx
+	tax
+	lda @CHEAT_FLAGS, x
+	and #$0080
+	bne cld_on
+	sta @co_act
+	bra cld_show
+cld_on:
+	.al : .xl
+	lda @CHEAT_LISTS_CUR
+	inc
+	beq cld_show
+	sta @co_act
+	sta @ce_sel
+	jsr co_visible
+cld_show:
+	.al : .xl
+	jsr ce_enter_mode
+	lda #CE_MODE_OPTS : sta @ce_mode
+	jsr co_select
+	jsr co_draw_screen
+	plp
+	rts
+
+co_visible:
+	php
+	rep #$30 : .al : .xl
+	lda @ce_sel
+	cmp @ce_top
+	bcc cov_set
+	sbc @co_rows
+	bcc cov_out
+	inc
+	cmp @ce_top
+	bcc cov_out
+cov_set:
+	.al : .xl
+	sta @ce_top
+cov_out:
+	.al : .xl
+	plp
+	rts
+
+co_select:
+	php
+	rep #$30 : .al : .xl
+	lda #$0000
+	sta @co_x
+	sta @co_len
+	lda #CO_PAUSE : sta @co_wait
+	lda @ce_sel
+	jsr co_ptr
+	bcc cos_out
+	ldy #$0000
+	sep #$20 : .as
+cos_l:
+	.as : .xl
+	lda @$d80000, x
+	beq cos_e
+	inx
+	iny
+	bra cos_l
+cos_e:
+	.as : .xl
+	rep #$30 : .al : .xl
+	tya
+	sta @co_len
+cos_out:
+	.al : .xl
+	plp
+	rts
+
+co_ptr:
+	.al : .xl
+	sta @co_item
+	lda @co_base
+	beq cop_note
+	lda @co_item
+	beq cop_none
+	dec
+	jsr cop_tab
+	inx : inx : inx
+	sec
+	rts
+cop_none:
+	.al : .xl
+	clc
+	rts
+cop_note:
+	.al : .xl
+	lda @co_item
+	clc : adc @co_nopt
+cop_tab:
+	.al : .xl
+	asl
+	tax
+	lda @CHEAT_LISTS_TAB, x
+	tax
+	sec
+	rts
+
+co_rule:
+	.al : .xl
+	pha
+	jsr ovl_row_clear
+	ldx #CE_INT_COL
+	sep #$20 : .as
+	lda #18
+cor_rl:
+	.as : .xl
+	sta OVL_RB, x
+	inx
+	cpx #(CE_INT_COL+CE_INT_W)
+	bne cor_rl
+	rep #$20 : .al
+	plx
+	rts
+
+co_flush_frame:
+	.al : .xl
+	lda #$2c00 : sta @ovl_pal
+	phx
+	jsr ovl_flush_abs
+	lda #$2000 : sta @ovl_pal
+	plx
+	jmp tr_side_repair
+
+co_draw_screen:
+	php
+	phb
+	sep #$20 : .as
+	lda #$80 : sta @$002100
+	lda #$f4 : pha : plb
+	rep #$30 : .al : .xl
+	jsr ig_clear_body
+	jsr ce_geom
+	lda @co_nk
+	beq cod_bare
+	inc
+cod_bare:
+	.al : .xl
+	clc : adc @co_rows
+	adc #$0004
+	sep #$20 : .as
+	sta @ig_win_h
+	eor #$ff
+	sec : adc #22
+	lsr
+	clc : adc #$03
+	sta @ig_win_y
+	rep #$20 : .al
+	and #$00ff
+	clc : adc #$0003
+	sta @co_y0
+	jsr ig_draw_window
+	jsr ovl_row_clear
+	ldx #$0000
+	sep #$20 : .as
+cod_len:
+	.as : .xl
+	lda @CE_NAME, x
+	beq cod_lend
+	inx
+	cpx #CE_INT_W
+	bne cod_len
+cod_lend:
+	.as : .xl
+	rep #$30 : .al : .xl
+	txa
+	eor #$ffff
+	sec : adc #CE_INT_W
+	lsr
+	clc : adc #CE_INT_COL
+	tay
+	ldx #$0000
+	sep #$20 : .as
+cod_name:
+	.as : .xl
+	lda @CE_NAME, x
+	beq cod_named
+	sta OVL_RB, y
+	inx
+	iny
+	cpx #CE_INT_W
+	bne cod_name
+cod_named:
+	.as : .xl
+	rep #$30 : .al : .xl
+	lda @co_y0
+	dec : dec
+	tax
+	jsr co_flush_frame
+	lda @co_y0
+	dec
+	jsr co_rule
+	jsr co_flush_frame
+	lda #$0000
+cod_rows:
+	.al : .xl
+	sta @ce_row
+	jsr co_draw_row
+	lda @ce_row : inc
+	cmp @co_rows
+	bne cod_rows
+	lda @co_nk
+	beq cod_done
+	lda @co_y0
+	clc : adc @co_rows
+	jsr co_rule
+	lda @co_nk
+	cmp @co_nn
+	bcs cod_nolr
+	lda #$2f4c : sta OVL_RB+CO_VALX-3
+	lda #$2052 : sta OVL_RB+CO_VALX-1
+	sep #$20 : .as
+	lda #$20 : sta OVL_RB+CO_VALX-4
+	rep #$20 : .al
+cod_nolr:
+	.al : .xl
+	jsr co_flush_frame
+	lda #$0000
+cod_notes:
+	.al : .xl
+	sta @ce_row
+	jsr co_draw_note
+	lda @ce_row : inc
+	cmp @co_nk
+	bne cod_notes
+cod_done:
+	.al : .xl
+	jsr igmenu_draw_footer
+	jsr ig_bar_sync
+	sep #$20 : .as
+	lda #$0f : sta @$002100
+	plb
+	plp
+	rts
+
+co_draw_note:
+	.al : .xl
+	jsr ovl_row_clear
+	lda @co_ntop
+	clc : adc @ce_row
+	cmp @co_nn
+	bcs con_flush
+	adc @co_nopt
+	jsr cop_tab
+	ldy #CE_COL_LABEL
+	sep #$20 : .as
+con_l:
+	.as : .xl
+	lda @$d80000, x
+	beq con_d
+	sta OVL_RB, y
+	inx
+	iny
+	cpy #(CE_COL_LABEL+CO_W)
+	bne con_l
+con_d:
+	.as : .xl
+	rep #$20 : .al
+con_flush:
+	.al : .xl
+	lda @co_y0
+	sec : adc @co_rows
+	adc @ce_row
+	tax
+	phx
+	jsr ovl_flush_abs
+	plx
+	jmp tr_side_repair
+
+co_draw_row:
+	php
+	rep #$30 : .al : .xl
+	jsr ovl_row_clear
+	lda @ce_top
+	clc : adc @ce_row
+	jsr co_ptr
+	ldy #CE_COL_LABEL
+	bcs cor_text
+	lda @cl_soff
+	tax
+	jsr cl_str
+	bra cor_copied
+cor_text:
+	.al : .xl
+	lda @co_base
+	beq cor_noval
+	lda @$d80000-3, x
+	sta OVL_RB+CO_VALX
+cor_noval:
+	.al : .xl
+	tya
+	clc : adc @co_w
+	sta @co_tmp
+	lda @co_item
+	cmp @ce_sel
+	bne cor_start
+	txa
+	clc : adc @co_x
+	tax
+cor_start:
+	.al : .xl
+	sep #$20 : .as
+cor_l:
+	.as : .xl
+	lda @$d80000, x
+	beq cor_end
+	sta OVL_RB, y
+	inx
+	iny
+	cpy !co_tmp
+	bne cor_l
+cor_end:
+	.as : .xl
+	rep #$20 : .al
+cor_copied:
+	.al : .xl
+	lda @co_item
+	cmp @co_act
+	bne cor_flush
+	lda #$2800 : sta @ovl_pal
+cor_flush:
+	.al : .xl
+	lda @ce_row
+	clc : adc @co_y0
+	sta @ig_rc_row
+	tax
+	jsr ovl_flush_abs
+	lda #$2000 : sta @ovl_pal
+	lda #CO_VALX : sta @ig_rc_col
+	lda #(CO_VALX+2) : sta @ig_rc_end
+	lda #$2400 : sta @ig_rc_pal
+	lda @co_base
+	beq cor_side
+	jsr ig_recolor
+cor_side:
+	.al : .xl
+	lda @ig_rc_row
+	tax
+	jsr tr_side_repair
+	plp
+	rts
+
+co_redraw_sel:
+	php
+	phb
+	sep #$20 : .as
+	lda #$f4 : pha : plb
+	rep #$30 : .al : .xl
+	lda @ce_sel
+	sec : sbc @ce_top
+	sta @ce_row
+	jsr co_draw_row
+	plb
+	plp
+	rts
+
+co_input:
+	php
+	rep #$30 : .al : .xl
+	jsr tr_nav_repeat
+	cmp #$0001
+	beq coi_up
+	cmp #$0002
+	beq coi_down
+	lda @ovl_edge
+	bit #$0080
+	bne coi_a
+	bit #$0200
+	bne coi_left
+	bit #$0100
+	bne coi_right
+	ldx #$0000
+	bit #$0020
+	bne coi_page
+	inx
+	bit #$0010
+	bne coi_page
+	jsr co_tick
+	plp
+	rts
+coi_page:
+	.al : .xl
+	lda @co_nk
+	beq coi_paged
+	txa
+	beq coi_pgup
+	lda @co_ntop
+	clc : adc @co_nk
+	cmp @co_nn
+	bcs coi_paged
+	bra coi_pgset
+coi_pgup:
+	.al : .xl
+	lda @co_ntop
+	sec : sbc @co_nk
+	bcs coi_pgset
+	lda #$0000
+coi_pgset:
+	.al : .xl
+	cmp @co_ntop
+	beq coi_paged
+	sta @co_ntop
+	jsr co_draw_screen
+coi_paged:
+	.al : .xl
+	plp
+	rts
+coi_up:
+	.al : .xl
+	lda #$ffff
+	bra coi_move
+coi_down:
+	.al : .xl
+	lda #$0001
+	bra coi_move
+coi_left:
+	.al : .xl
+	lda #$0000
+	sec : sbc @co_rows
+	bra coi_move
+coi_right:
+	.al : .xl
+	lda @co_rows
+coi_move:
+	.al : .xl
+	clc : adc @ce_sel
+	bpl coi_low
+	lda #$0000
+coi_low:
+	.al : .xl
+	cmp @co_total
+	bcc coi_go
+	lda @co_total
+	dec
+coi_go:
+	.al : .xl
+	cmp @ce_sel
+	beq coi_out
+	pha
+	lda @co_x
+	beq coi_flat
+	lda #$0000 : sta @co_x
+	jsr co_redraw_sel
+coi_flat:
+	.al : .xl
+	pla
+	sta @ce_sel
+	lda @ce_top
+	pha
+	jsr co_visible
+	jsr co_select
+	pla
+	cmp @ce_top
+	beq coi_out
+	jsr co_draw_screen
+coi_out:
+	.al : .xl
+	plp
+	rts
+coi_a:
+	.al : .xl
+	lda @ce_sel
+	cmp @co_base
+	bcs coi_out
+	dec
+	sta @CE_OPT
+	sep #$20 : .as
+	lda #CE_OP_SETOPT
+	jsr ce_send
+	jsr ce_result
+	plp
+	rts
+
+co_tick:
+	php
+	rep #$30 : .al : .xl
+	lda @co_w
+	cmp @co_len
+	bcs cot_out
+	lda @co_wait
+	dec
+	sta @co_wait
+	bne cot_out
+	lda #CO_PAUSE : sta @co_wait
+	lda @co_x
+	clc : adc @co_w
+	cmp @co_len
+	bcc cot_step
+	lda #$0000 : sta @co_x
+	bra cot_draw
+cot_step:
+	.al : .xl
+	inc
+	cmp @co_len
+	bcs cot_end
+	lda #CO_STEP : sta @co_wait
+cot_end:
+	.al : .xl
+	lda @co_x : inc : sta @co_x
+cot_draw:
+	.al : .xl
+	jsr co_redraw_sel
+cot_out:
+	.al : .xl
+	plp
+	rts
+
+co_back:
+	php
+	rep #$30 : .al : .xl
+	lda @co_notes
+	bne cob_editor
+	lda #$0000 : sta @ce_changed
+	jsr ce_close_to_list
+	plp
+	rts
+cob_editor:
+	.al : .xl
+	lda @co_rsel : sta @ce_sel
+	lda @co_rtop : sta @ce_top
+	lda #CE_MODE_EDITOR : sta @ce_mode
+	jsr ce_draw_screen
+	plp
+	rts

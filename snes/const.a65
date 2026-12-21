@@ -611,8 +611,6 @@ mdesc_filesel_context_cheats .byt "View, enable or disable cheats from this ROM'
 text_filesel_context_gameinfo .byt "Game info", 0
 mdesc_filesel_context_gameinfo .byt "Show this ROM's info screen (cover, screenshot and metadata) before playing", 0
 
-text_cheat_yes  .byt "Yes ", 0
-text_cheat_no   .byt "No  ", 0
 text_cheat_none_title .byt "Cheats", 0
 text_cheat_none_msg   .byt "No cheats found for this ROM", 0
 ; cheat editor (snes/cheatedit.a65): the translated labels it needs; everything else it
@@ -921,10 +919,10 @@ text_cheat      .byt "Cheats for ", 0
 ; gets text_igm_cheat_noname staged into OVL_NONAME_BUF by whichever host opened it.
 text_igm_ch_none      .byt "No cheats", 0
 text_igm_ft_tab       .byt "<>:TAB A:OPEN Y:OPTIONS SEL:HELP B:CLOSE", 0
-text_igm_ft_cheats    .byt "A:ON/OFF Y:EDIT SEL:ADD X:CHEATS B:BACK", 0
+text_igm_ft_cheats    .byt "A:CHOOSE Y:EDIT SEL:ADD X:CHEATS B:BACK", 0
 text_igm_ft_generic   .byt "A:SELECT B:BACK", 0
-text_igm_master_on    .byt "CHEATS: ON", 0
-text_igm_master_off   .byt "CHEATS: OFF", 0
+text_igm_master_on    .byt "Cheats: on", 0
+text_igm_master_off   .byt "Cheats: off", 0
 text_igm_ft_ce_edit   .byt "A:EDIT SEL:ADD CODE Y:REMOVE B:BACK", 0
 text_igm_ft_ce_kbd    .byt "A:TYPE Y:DELETE SEL:SPACE X:OK B:CANCEL", 0
 text_igm_ft_help      .byt "B:BACK START:CLOSE", 0
@@ -963,15 +961,14 @@ text_igm_ce_full         .byt "The cheat list is full", 0
 text_igm_ce_badcode      .byt "Invalid code", 0
 text_igm_ce_savefail     .byt "Could not write the cheats file", 0
 text_igm_ce_discard      .byt "Discard changes?", 0
+text_igm_ce_notes        .byt "DESCRIPTION", 0
 text_cheat_noname .byt "(no name)", 0
 text_igm_cheat_noname .byt "(no name)", 0
-; ON/OFF token of each row of the in-game cheat list (at most 4 cells, OVL_FLAG_W). Two
-; copies for the same reason as the placeholder above: the $C0 overlay stages
-; text_cheat_flag_* from this pool, the $C8 igmenu stages text_igm_cheat_* from its table.
-text_cheat_flag_on .byt "ON", 0
-text_cheat_flag_off .byt "OFF", 0
 text_igm_cheat_on .byt "ON", 0
 text_igm_cheat_off .byt "OFF", 0
+text_igm_ch_name .byt "NAME", 0
+text_igm_ch_state .byt "STATE", 0
+text_igm_ch_of .byt " of ", 0
 text_ips_header .byt "Patches", 0
 text_ips_nopatch .byt "[No patch]", 0
 
@@ -1033,15 +1030,12 @@ cheat_win_y     .byt 11
 cheat_win_w     .byt 52
 cheat_win_h     .byt 16
 
-cheat_tab_head  .byt "Description                              Enabled", 0
 ; Hint line drawn over the bottom border row.
 ; Tile $19 (decimal 25) = window_sh (south horizontal bar), drawn in
 ; palette 3 so it reads as one continuous frame with the corner tiles.
 ; The text in the middle stays in palette 0 (white). cheat_tab_hint_bars
 ; is sized for the longer (left) side; the draw routine prints just 7
 ; of these for the right side.
-cheat_tab_hint_bars .byt 25,25,25,25,25,25,25,25,0
-cheat_tab_hint_text .byt " A:On/Off  Y:Edit  Sel:Add  B:Exit", 0
 
 text_spcid      .byt "SNES-SPC700"
 text_easter_egg  .byt "Traduzido por Luan Freitas (@ludufre)", 0
@@ -1826,6 +1820,19 @@ text_c7_as_dir1         .byt "Cover, description and cheats of every", 0
 text_c7_as_dir2         .byt "game here and in the subfolders?", 0
 text_c7_as_box          .byt "Downloading from the cloud", 0
 text_c7_as_keys         .byt "B: cancel", 0
+text_c7_co_keys         .byt "A:Choose B:Back", 0
+text_c7_co_back         .byt "B:Back", 0
+text_c7_co_notes        .byt "Description", 0
+text_c7_co_off          .byt "Off", 0
+text_c7_co_on           .byt "On", 0
+text_c7_co_option       .byt "Option", 0
+text_c7_co_value        .byt "Value", 0
+text_c7_cl_name         .byt "Name", 0
+text_c7_cl_state        .byt "State", 0
+text_c7_cl_count        .byt "On: ", 0
+text_c7_cl_of           .byt " of ", 0
+text_c7_cl_hook         .byt "Turn the in-game hook on: some of these need it", 0
+text_c7_cl_keys         .byt "A:Choose Y:Edit Sel:Add B:Exit", 0
 text_c7_as_listing      .byt "Looking for the games", 127, 128, 0
 text_c7_as_paused       .byt "Waiting for the cartridge", 127, 128, 0
 text_c7_as_cxling       .byt "Cancelling", 127, 128, 0

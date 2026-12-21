@@ -44,7 +44,7 @@
 ; '.link page' wins and they emit no bytes).  Same pattern as memtest.a65.
 .link page $c5
 
-#define CE_LIST_ROWS    10      /* == CHEATS_PER_SCREEN in cheatmenu.a65 */
+#define CE_LIST_ROWS    11      /* == CLL_ROWS in cheatlst.a65 */
 #define CE_ROWS         12      /* editor items visible: window_y+2 .. window_y+13 */
 #define CE_COL_LABEL    8       /* window_x + 2 */
 #define CE_COL_CODE     12
@@ -273,34 +273,6 @@ ce_after_clamp:
 ce_after_bar:
   .al
   sep #$20 : .as
-  lda window_y
-  clc
-  adc #$03
-  clc
-  adc cm_sel
-  sta bar_yl
-  ; after a DELETE, rows cm_visible..CE_LIST_ROWS-1 held cheats that are gone: blank
-  ; them (the caller's redraw only paints the rows that still exist).  Never after an
-  ; ADD: the list only grew -- and from the empty popup the list window is not even
-  ; open yet, so those rows would be the browser's, outside the popup.
-  lda ce_isnew
-  bne ce_after_done
-  lda cm_visible
-  sta ce_row
-ce_after_blank:
-  lda ce_row
-  cmp #CE_LIST_ROWS
-  bcs ce_after_done
-  lda window_y
-  clc
-  adc #$04
-  clc
-  adc ce_row
-  sta print_y
-  jsr ce_blank_list_row
-  inc ce_row
-  bra ce_after_blank
-ce_after_done:
   rts
 
 ; blank the interior of the row in print_y (window_x+1, CE_BLANK_W columns)
@@ -477,8 +449,11 @@ ce_items:
   pha
   lda ce_isnew
   bne +
+  lda @CE_FLAGS
+  lsr
+  lsr
   pla
-  inc
+  adc #$01
   rts
 + pla
   rts
@@ -599,6 +574,8 @@ ce_dr_notname:
   stx print_src
   bra ce_dr_action
 ce_dr_delete:
+  cmp #$03
+  beq ce_dr_notes
   lda #^text_filesel_context_delete_file
   sta print_bank
   ldx #!text_filesel_context_delete_file
@@ -610,6 +587,11 @@ ce_dr_action:
   sta print_count
   jsl @gi_call_hiprint
   rts
+ce_dr_notes:
+  .as : .xl
+  ldx #!text_c7_co_notes
+  jsl @c7f_str
+  bra ce_dr_action
 ce_dr_code:
   ; "#NN" then the code string out of the block
   lda ce_item                 ; 1..n == the human number
@@ -731,7 +713,13 @@ ce_ed_act:
   sbc ce_n
   cmp #$01
   beq ce_do_save
+  cmp #$03
+  beq ce_act_notes
   jmp ce_do_delete
+ce_act_notes:
+  .as : .xl
+  jsl @co_open_notes
+  bra ce_act_repaint
 ce_act_code:
   dec                         ; code index (ce_kbd_code reads only the low byte of X)
   tax

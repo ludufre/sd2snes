@@ -305,6 +305,10 @@
 #define SRAM_CHEAT_TITLE_ADDR        (0xD80000L) /* 64 bytes: cheat window title source, in the cheat region past any plausible cheat count. v2 layout = SRAM_CHEAT_TITLE_MARKER, then the ROM basename WITHOUT its extension, NUL-terminated (62 chars max). No prefix and no clipping: the menu prepends its own localized "Cheats for " and does the width clipping, so neither the language nor the window geometry is baked in here. */
 #define SRAM_CHEAT_TITLE_MARKER      (0x02)      /* first byte of the v2 title. Non-printable on purpose: an older firmware wrote a printable "Cheats for ..." string, so the menu can tell the two layouts apart by looking at byte 0 alone. Lockstep with snes/cheatmenu.a65. */
 #define SRAM_CHEAT_YML_PATH_ADDR     (0xD80100L) /* 256 B, MCU-ONLY (the SNES never reads it): the resolved SD path of the cheat .yml the LAST cheat_yaml_load() opened (or tried to). Written by cheat_yaml_title_and_open, read back by cheat_yaml_save_current, which is how an add/edit/delete served in-game or from the cheat list rewrites the very file the list came from without re-resolving the sidecar source (browser path = the ROM, recents/favorites path = the patch of a patched entry). Empty string when path_asset() could not build the name. Sits after the 64-byte CHEAT_TITLE; $D9 is the next user. */
+#define SRAM_CHEAT_YML_SRC_ADDR      (0xD80040L)
+#define SRAM_CHEAT_LABELS_ADDR       (0xD81000L)
+#define SRAM_CHEAT_LISTS_ADDR        (0xD83000L)
+#define SRAM_CHEAT_LISTS_END         (0xD90000L)
 #define SRAM_MSU_PACK_ADDR           (0xD80200L) /* 256 B, MCU-ONLY (the SNES never reads it): the MSU-1 pack the running game plays, picked in the pre-boot pack list or carried by a Recents/Favorites entry -- the full SD path of that pack's .msu WITHOUT the extension ("<dir>/<pack folder>/<msu stem>"), to which msu1_check appends ".msu" and each track "-<n>.pcm". Valid only while msu_pack_key (msu1.c) matches the path of the ROM being loaded, so a game booted any other way (USB, Link) never inherits it. Game mode, like the cheat .yml path before it. */
 #define SRAM_MSUPACK_LIST_ADDR       (0xDA8000L) /* the pre-boot MSU-1 pack list (msupack.c; layout MSUPACK_* in msupack.h): the dialog's title, row 0 and rows, which the menu READS (lockstep with MSUPACK_TITLE/ROW0/NAMES in snes/memmap.i65), then the display order and the staged pack paths, MCU-only. Menu mode, 32 KB right above the patch scan scratch (SRAM_IPS_SCRATCH_ADDR, <= 254*129 B), which it must never reach. */
 #define SRAM_CHEAT_EDIT_ADDR         (0xFF0800L) /* 512 B request/reply block of the cheat EDITOR (add / edit / delete from the menu cheat list AND the in-game CHEATS tab), served on SNES_CMD_CHEAT_EDIT by cheat_edit_serve (src/cheatedit.c). The block IS the payload and ALSO the editor's working buffer on the SNES side (MCU_PARAM is 12 bytes; the SNES can write $FF in both modes -- menu mapper: $F0-$FF saveram; in-game: IS_PATCH). Layout (CHEAT_EDIT_OFS_* in cheatedit.h, lockstep with CE_* in snes/memmap.i65): +0 op, +1 result, +2 idx u16 LE, +4 flags (bit0 = name changed), +5 numcodes, +8 name[64] NUL-terminated, +72 codes[40][10] (9 chars + NUL) -> ends at +472. Takes the free $FF0800..$FF0BFF range below the savestate diagnostics at $FF0C00. */
@@ -789,6 +793,11 @@ _Static_assert(SRAM_IPS_SCRATCH_ADDR + 254L * 129L <= SRAM_MSUPACK_LIST_ADDR && 
                "the MSU-1 pack list (32 KB) sits between the patch scan scratch and the directory table");
 _Static_assert(SRAM_CHEAT_TITLE_ADDR + 64 <= SRAM_CHEAT_YML_PATH_ADDR,
                "CHEAT_TITLE (64 B) must stay below CHEAT_YML_PATH");
+_Static_assert(SRAM_CHEAT_TITLE_ADDR + 64 <= SRAM_CHEAT_YML_SRC_ADDR && SRAM_CHEAT_YML_SRC_ADDR + 12 <= SRAM_CHEAT_YML_PATH_ADDR,
+               "CHEAT_YML_SRC (12 B) must sit between CHEAT_TITLE and CHEAT_YML_PATH");
+_Static_assert(SRAM_CHEAT_LABELS_ADDR >= SRAM_MSU_PACK_ADDR + 256 && SRAM_CHEAT_LABELS_ADDR + 512 * 16 <= SRAM_CHEAT_LISTS_ADDR
+               && SRAM_CHEAT_LISTS_END <= SRAM_IPS_TEXT_ADDR,
+               "CHEAT_LABELS (8 KB) and CHEAT_LISTS must sit between the MSU-1 pack path and the patch list text");
 _Static_assert(SRAM_CHEAT_NAMES_ADDR + 64 * 64 <= SRAM_MANUAL_GUIDES_ADDR,
                "CHEAT_NAMES (64 names x 64 B) must stay below MANUAL_GUIDES");
 _Static_assert(SRAM_MANUAL_GUIDES_ADDR + 260 <= SRAM_SCRATCHPAD,

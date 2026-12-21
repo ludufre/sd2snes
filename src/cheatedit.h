@@ -21,8 +21,12 @@
              editor shows survives an edit of the codes alone).  The enable flag is
              untouched.
      DELETE  record idx removed, everything above it shifted down.
+     LISTS   idx -> the options and the notes of the record in SRAM_CHEAT_LISTS_ADDR
+             (cheatopts.h), read from the .yml.
+     SETOPT  idx, opt -> the value of that option in the codes it applies to, the cheat
+             on; CHEAT_EDIT_OPT_OFF = the cheat off.  Needs the record's LISTS first.
 
-   After ADD/REPLACE/DELETE the caller persists the list with
+   After ADD/REPLACE/DELETE/SETOPT the caller persists the list with
    cheat_yaml_save_current() -- called as a SIBLING, never nested, so the stack depth
    is max(edit, save) and not their sum.  The result byte is written before the ACK;
    the SNES pre-zeroes it, so 0 after the ACK == an old firmware that ACKed an
@@ -42,6 +46,7 @@
 #define CHEAT_EDIT_OFS_IDX       (2)   /* u16 LE */
 #define CHEAT_EDIT_OFS_FLAGS     (4)
 #define CHEAT_EDIT_OFS_NUMCODES  (5)
+#define CHEAT_EDIT_OFS_OPT       (6)   /* u16 LE */
 #define CHEAT_EDIT_OFS_NAME      (8)   /* [CHEAT_EDIT_NAME_LEN] NUL-terminated */
 #define CHEAT_EDIT_OFS_CODES     (72)  /* [CHEAT_EDIT_MAX_CODES][CHEAT_EDIT_CODE_LEN] */
 #define CHEAT_EDIT_NAME_LEN      (64)  /* 63 visible + NUL == CHEAT_NAME_INGAME_LEN */
@@ -54,8 +59,13 @@
 #define CHEAT_EDIT_OP_ADD        (2)
 #define CHEAT_EDIT_OP_REPLACE    (3)
 #define CHEAT_EDIT_OP_DELETE     (4)
+#define CHEAT_EDIT_OP_LISTS      (5)
+#define CHEAT_EDIT_OP_SETOPT     (6)
+
+#define CHEAT_EDIT_OPT_OFF       (0xFFFF)
 
 /* flags */
+#define CHEAT_EDIT_FLAG_NOTES    (0x02)
 #define CHEAT_EDIT_FLAG_NAME     (0x01) /* REPLACE: the name field is authoritative */
 
 /* result */
@@ -70,7 +80,7 @@
    $FF0500 toggles are folded into the records first, and the cheats are re-deployed
    (cheat_program + cheat_rom_psram_apply) before returning.  Returns 1 when the record
    set changed (the caller must persist it), 0 otherwise.  Always writes the result byte and
-   clears the op.  Bounded; no SD access. */
+   clears the op.  Bounded; only LISTS reads the card. */
 int cheat_edit_serve(int in_game);
 
 #endif
