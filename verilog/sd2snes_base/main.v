@@ -1357,7 +1357,11 @@ end
 
 assign SNES_DATA = (r213f_enable & ~SNES_PARD) ? (r213f_forceread ? 8'bZ : r213fr)
                    :(r2100_enable & ~SNES_PAWR & `R2100_DRIVE) ? r2100r
+`ifdef MK2
                    :(((~SNES_READ & ((~SNES_SNOOPPAWR_DATA_OE & ~SNES_SNOOPPARD_DATA_OE) | ~SNES_ROMSEL_EARLY)))
+`else
+                   :(((~SNES_READ & ((~SNES_SNOOPPAWR_DATA_OE & ~SNES_SNOOPPARD_DATA_OE) | ~SNES_ROMSEL_EARLY | msu_enable)))
+`endif
                                 & ~(r2100_enable & ~SNES_PAWR & ~`R2100_DRIVE & ~IS_ROM & ~IS_WRITABLE))
                                 ? (srtc_enable ? SRTC_SNES_DATA_OUT
                                   :msu_enable ? MSU_SNES_DATA_OUT
@@ -2018,7 +2022,11 @@ assign SNES_DATABUS_OE =
  *  a) the SNES wants to read
  *  b) we want to force a value on the bus
  */
+`ifdef MK2
 assign SNES_DATABUS_DIR = ((~SNES_READ & ((~SNES_SNOOPPAWR_DATA_OE & ~SNES_SNOOPPARD_DATA_OE) | ROM_HIT)) | (~SNES_PARD & (r213f_enable)))
+`else
+assign SNES_DATABUS_DIR = ((~SNES_READ & ((~SNES_SNOOPPAWR_DATA_OE & ~SNES_SNOOPPARD_DATA_OE) | ROM_HIT | msu_enable)) | (~SNES_PARD & (r213f_enable)))
+`endif
                            ? (1'b1 ^ (r213f_forceread & r213f_enable & ~SNES_PARD)
                                    ^ (r2100_enable & ~SNES_PAWR & ~`R2100_DRIVE & ~IS_ROM & ~IS_WRITABLE))
                            : ((~SNES_PAWR & r2100_enable) ? `R2100_DRIVE

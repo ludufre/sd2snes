@@ -1890,10 +1890,9 @@ assign SNES_DATABUS_OE = msu_enable & ~(SNES_READ_narrow & SNES_WRITE) ? 1'b0 :
 // captures the byte -- same as gsu.  Missing a served-source term makes those DMAs
 // read float (garbled graphics in normal gameplay -- the CX4 audit lesson).
 //
-// KNOWN GAP, deliberately NOT fixed here: msu_enable and snescmd_enable are also
-// FPGA-served sources but are absent from the guard, so a DMA whose source is the
-// MSU data port ($2001) or snescmd, running concurrently with a snooped B-bus
-// write, would read float.  This patch is kept byte-for-byte the shape already
+// KNOWN GAP, deliberately NOT fixed here: snescmd_enable is also an FPGA-served
+// source but is absent from the guard, so a DMA whose source is snescmd, running
+// concurrently with a snooped B-bus write, would read float.  This patch is kept byte-for-byte the shape already
 // hardware-validated on the other four cores (gsu/cx4/obc1/sdd1), which carry the
 // exact same omission -- it is a fleet-wide follow-up, not a regression introduced
 // by the mk2 snoop terms above.
@@ -1903,7 +1902,7 @@ assign SNES_DATABUS_OE = msu_enable & ~(SNES_READ_narrow & SNES_WRITE) ? 1'b0 :
 `ifdef MK2
 assign SNES_DATABUS_DIR = ((~SNES_READ & ((~rs_snoop_pawr_oe) | ROM_HIT | sa1_data_enable | msu_enable
 `else
-assign SNES_DATABUS_DIR = ((~SNES_READ & ((~SNES_SNOOPPAWR_DATA_OE & ~SNES_SNOOPPARD_DATA_OE) | ROM_HIT | sa1_data_enable
+assign SNES_DATABUS_DIR = ((~SNES_READ & ((~SNES_SNOOPPAWR_DATA_OE & ~SNES_SNOOPPARD_DATA_OE) | ROM_HIT | sa1_data_enable | msu_enable
 `endif
 `ifdef SA1_SS_ACTIVE
                                           | sa1_ss_enable  // savestate window read -> drive FPGA->SNES; write falls through (DIR=0)
