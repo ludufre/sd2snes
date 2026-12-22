@@ -678,6 +678,8 @@ rxsr_kbd:
   ldx #!text_rx_prompt
   jsr rx_str
   jsr rx_pre
+  lda #$a3
+  sta @ce_kvar
   lda #RX_KBDMAX
   ldx #!RIXS_BLK+RIXS_QUERY
   jsl @wf_kbd_far

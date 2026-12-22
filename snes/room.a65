@@ -121,6 +121,7 @@
 #define RM_GOSHOW   60          /* frames in STARTING with the lobby on the screen, before it goes dark */
 #define RM_GOSLOW   150         /* ... with the slow-game warning on it (rm_slow): the Link waits 4 s before
                                    its BOOT then, and 150 frames are 2.5 s NTSC, 3 s PAL, and the ramp */
+#define RFL_LOBH    16
 #define RM_LOBH     7           /* the lobby's lines */
 #define RM_SLOWMS   20          /* a round trip above this, in a game that says LR_F_ALTERN, gets the warning (RMKF_USER) */
 #define RM_NAMECAP  20          /* the lobby shows this much of the other player's name */
@@ -1180,6 +1181,13 @@ rm_menu:
   jsr rm_cov_off
   ldx #!RM_SAVE
   jsr lk_back
+  lda !RM_KD+RMK_KIND
+  cmp #WQ_RM_KIND_LINKPLAY
+  bne rm_menu_gb
+  jsl @rfl_menu
+  rts
+rm_menu_gb:
+  .as : .xl
   rep #$20 : .al
   lda #RM_T_TABLEN-1
   ldx #!rm_t_tab
@@ -1191,7 +1199,8 @@ rm_menu:
   ldx #!RM_TAB
   jsr lk_tab_fix
   jsr rm_kv_fix
-  jsl @rn_rows
+  ldx #!RM_TAB
+  stx !RM_TABP
   lda window_x
   inc
   inc
@@ -1531,11 +1540,22 @@ rm_code_f:
   sta @WIFI_BLK+WQ_REQ_GBL_CODE, x
   dex
   bpl rm_code_f
+  lda !RM_KD+RMK_KIND
+  cmp #WQ_RM_KIND_LINKPLAY
+  bne rm_code_gb
+  jsl @rfl_kbd
+  .as : .xl
+  bra rm_code_k
+rm_code_gb:
+  .as : .xl
   ldx #!text_link_gbl_kcode
   jsr ra_pre_str
+  lda #$a5
+  sta @ce_kvar
   lda #WQ_GBL_CODE_LEN-1    ; six characters and the NUL
   ldx #!WIFI_BLK+WQ_REQ_GBL_CODE
   jsl @wf_kbd_far
+rm_code_k:
   .as : .xl
   php
   ldx #WQ_GBL_CODE_LEN-2
@@ -1626,7 +1646,7 @@ rm_req:
   sta @WIFI_BLK+WQ_REQ_GBL_MODE
   lda !RM_KD+RMK_KIND
   sta @WIFI_BLK+WQ_REQ_RM_KIND
-  lda @LROOM+LR_POLICY
+  jsl @rfl_pol
   sta @WIFI_BLK+WQ_REQ_RM_POLICY
   ldy #RM_OFFMAX
   lda !RM_MODE
@@ -1934,6 +1954,13 @@ rm_pop2_w:
 ; ======================================================================
 rm_win_open:
   .as : .xl
+  cmp #RFL_LOBH
+  bne rm_win_open_n
+  jsr rm_geom
+  jsl @rfl_wopen
+  rts
+rm_win_open_n:
+  .as : .xl
   jsr rm_geom
   lda #$ff
   sta bar_xl
@@ -2170,6 +2197,11 @@ rm_lobby_dr:
   jsr rm_draw
 rm_lobby_k:
   .as : .xl
+  jsl @rfl_loop
+  bcc rm_lobby_k1
+  jmp rm_lobby_shut
+rm_lobby_k1:
+  .as : .xl
   lda pad_a
   beq rm_lobby_kb
   jsl @rn_cana
@@ -2219,6 +2251,7 @@ rm_lobby_ask:
   jsl @fmf_confirm          ; carry SET = Yes ("No" comes first)
   .as : .xl
   bcs rm_lobby_shut
+  stz !RM_DRAWN
 rm_lobby_next:
   .as : .xl
   jmp rm_lobby_l

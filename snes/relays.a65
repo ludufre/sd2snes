@@ -1,0 +1,1021 @@
+.link page $c7
+#include "memmap.i65"
+.link page $c7
+
+#define RLX_LIST    SV_SCHED
+#define RLX_NEW     SV_SCHED+416
+#define RLX_V       SV_SCHED+832
+#define RLX_SEQ     RLX_V+0
+#define RLX_WAIT    RLX_V+1
+#define RLX_TO      RLX_V+2
+#define RLX_CMD     RLX_V+4
+#define RLX_PAGE    RLX_V+6
+#define RLX_PEND    RLX_V+7
+#define RLX_HAVE    RLX_V+8
+#define RLX_OUT     RLX_V+9
+#define RLX_ROW     RLX_V+11
+#define RLX_IDX     RLX_V+12
+#define RLX_TOT     RLX_V+14
+#define RLX_T       RLX_V+16
+#define RLX_W       RLX_V+18
+#define RLX_H       RLX_V+20
+#define RLX_HN      RLX_V+30
+#define RLX_KEEP    RLX_V+40
+#define RLX_SAVE    RLX_V+64
+#define RLX_BUF     RLX_V+80
+
+#define RLH_STATE   0
+#define RLH_N       1
+#define RLH_DONE    2
+#define RLH_GEN     4
+#define RLH_PN      5
+#define RLH_WHEN    6
+#define RLH_LEN     10
+
+#define RLX_X       4
+#define RLX_Y       9
+#define RLX_WW      56
+#define RLX_WH      18
+#define RLX_ROW0    14
+#define RLX_ROWS    5
+#define RLX_NAMEX   7
+#define RLX_NAMEW   25
+#define RLX_VALX    32
+#define RLX_VALW    25
+#define RLX_FOOTY   20
+#define RLX_FOOTX   7
+#define RLX_FOOTW   50
+#define RLX_ANSMAX  600
+#define RLX_FAST    60
+#define RLX_SLOW    180
+#define RLX_GRACE   5
+
+rlx_h_open:
+  php
+  phb
+  phd
+  jsl @fmf_env
+  .as : .xl
+  ldx #!RLX_SAVE
+  jsl @px4_keep
+  .as : .xl
+  jsr rlx_open
+  ldx #!RLX_SAVE
+  jsl @px4_back
+  .as : .xl
+  pld
+  plb
+  plp
+  rtl
+
+rlx_open:
+  .as : .xl
+  ldx cm_top
+  phx
+  ldx cm_sel
+  phx
+  ldx longptr
+  phx
+  lda longptr+2
+  pha
+  ldx #$0000
+rlx_rop_z:
+  .as : .xl
+  stz !RLX_SEQ, x
+  inx
+  cpx #$0040
+  bne rlx_rop_z
+  ldx #$0000
+  stx cm_top
+  stx cm_sel
+  stx !RLX_TOT
+  jsr rlx_push
+  jsr rlx_frame
+  jsr rlx_look
+  jsr rlx_loop
+  jsl @ui_call_wclose
+  pla
+  sta longptr+2
+  plx
+  stx longptr
+  plx
+  stx cm_sel
+  plx
+  stx cm_top
+  lda !RLX_OUT
+  bne rlx_rop_msg
+  rts
+rlx_rop_msg:
+  .as : .xl
+  cmp #$02
+  beq rlx_rop_old
+  cmp #$03
+  beq rlx_rop_fail
+  jmp asx_noans
+rlx_rop_fail:
+  .as : .xl
+  jmp asx_fail
+rlx_rop_old:
+  .as : .xl
+  ldx #!text_link_rm_r19
+  jsl @px4_str
+  .as : .xl
+  jmp asx_popb
+
+rlx_push:
+  .as : .xl
+  stz window_x
+  lda #RLX_Y
+  sta window_y
+  lda #$40
+  sta window_w
+  lda #$14
+  sta window_h
+  jsl @ui_call_wpush
+  rts
+
+rlx_geom:
+  .as : .xl
+  lda #RLX_X
+  sta window_x
+  lda #RLX_Y
+  sta window_y
+  lda #RLX_WW
+  sta window_w
+  lda #RLX_WH
+  sta window_h
+  rts
+
+rlx_frame:
+  .as : .xl
+  jsr rlx_geom
+  ldx #!mtext_c7_rl_row
+  jsr c7_str
+  sep #$20 : .as
+  ldx print_src
+  stx window_taddr
+  lda print_bank
+  sta window_tbank
+  jsl @ui_call_wdraw
+  lda #$ff
+  sta bar_xl
+  sta bar_yl
+  sta bar_wl
+  lda #RLX_ROW0-2
+  sta print_y
+  lda #$06
+  sta print_pal
+  ldx #!text_c7_rl_name
+  jsr rlx_name
+  ldx #!text_c7_rl_lat
+  jsr rlx_value
+  jsr rlx_rowsall
+  jsr rlx_desc
+  ldx #!text_c7_rl_keys
+  jsr cll_keys
+  rts
+
+rlx_begin:
+  .as : .xl
+  pha
+  ldx #$0000
+  lda #$20
+rlx_rbg_l:
+  .as : .xl
+  sta !RLX_BUF, x
+  inx
+  cpx #$003f
+  bne rlx_rbg_l
+  stz !RLX_BUF, x
+  pla
+  rts
+
+rlx_len:
+  .as : .xl
+  ldy #$0000
+rlx_rln_l:
+  .as : .xl
+  lda [longptr], y
+  cmp #$02
+  bcc rlx_rln_o
+  iny
+  cpy #$003f
+  bne rlx_rln_l
+rlx_rln_o:
+  .as : .xl
+  rts
+
+rlx_src:
+  .as : .xl
+  jsr c7_str
+  sep #$20 : .as
+  ldx print_src
+  stx longptr
+  lda print_bank
+  sta longptr+2
+  rts
+
+rlx_name:
+  .as : .xl
+  jsr rlx_src
+rlx_name_lp:
+  .as : .xl
+  jsr rlx_begin
+  ldx #$0000
+  jsr rlx_cat
+  lda #RLX_NAMEX
+  sta print_x
+  lda #RLX_NAMEW
+rlx_putbuf:
+  .as : .xl
+  sta print_count
+  ldx #!RLX_BUF
+rlx_out:
+  .as : .xl
+  stx print_src
+  lda #$7e
+  sta print_bank
+  lda @CJK_LANG_CUR
+  beq rlx_out_p
+  lda print_pal
+  cmp #$05
+  beq rlx_out_y
+  cmp #$07
+  bne rlx_out_p
+rlx_out_y:
+  .as : .xl
+  lda #$01
+  sta print_pal
+rlx_out_p:
+  .as : .xl
+  jsl @gi_call_hiprint
+  rts
+
+rlx_value:
+  .as : .xl
+  jsr rlx_src
+rlx_value_lp:
+  .as : .xl
+  jsr rlx_len
+  sty !RLX_W
+  jsr rlx_begin
+  rep #$20 : .al
+  lda #RLX_VALW
+  sec
+  sbc !RLX_W
+  bcs rlx_rvl_ok
+  lda #$0000
+rlx_rvl_ok:
+  .al : .xl
+  tax
+  sep #$20 : .as
+  jsr rlx_cat
+  lda #RLX_VALX
+  sta print_x
+  lda #RLX_VALW
+  bra rlx_putbuf
+
+rlx_cat:
+  .as : .xl
+  ldy #$0000
+rlx_rct_l:
+  .as : .xl
+  lda [longptr], y
+  cmp #$02
+  bcc rlx_rct_o
+  cpx #$003e
+  bcs rlx_rct_o
+  sta !RLX_BUF, x
+  inx
+  iny
+  bra rlx_rct_l
+rlx_rct_o:
+  .as : .xl
+  rts
+
+rlx_rowsall:
+  .as : .xl
+  stz !RLX_ROW
+rlx_rra_l:
+  .as : .xl
+  jsr rlx_row
+  inc !RLX_ROW
+  lda !RLX_ROW
+  cmp #RLX_ROWS
+  bne rlx_rra_l
+  rts
+
+rlx_row:
+  .as : .xl
+  lda !RLX_ROW
+  clc
+  adc #RLX_ROW0
+  sta print_y
+  clc
+  lda !RLX_ROW
+  adc cm_top
+  sta !RLX_IDX
+  stz !RLX_IDX+1
+  cmp !RLX_TOT
+  bcc rlx_rrd_have
+  stz print_pal
+  jsr rlx_begin
+  lda #RLX_FOOTX
+  sta print_x
+  lda #RLX_FOOTW
+  jmp rlx_putbuf
+rlx_rrd_have:
+  .as : .xl
+  stz print_pal
+  lda !RLX_IDX
+  jsr rlx_ent
+  rep #$20 : .al
+  txa
+  clc
+  adc #!RLX_LIST+2
+  sta longptr
+  sep #$20 : .as
+  lda #$7e
+  sta longptr+2
+  phx
+  jsr rlx_name_lp
+  plx
+  rep #$20 : .al
+  lda !RLX_LIST, x
+  bne rlx_rrd_some
+  sep #$20 : .as
+  lda #$06
+  sta print_pal
+  ldx #!text_c7_rl_none
+  jmp rlx_value
+rlx_rrd_some:
+  .al : .xl
+  cmp #WQ_RL_MS_WAIT
+  bne rlx_rrd_ms
+  sep #$20 : .as
+  lda #$03
+  sta print_pal
+  ldx #!text_c7_rl_wait
+  jmp rlx_value
+rlx_rrd_ms:
+  .al : .xl
+  ldy #$0002
+  cmp #$0050
+  bcc rlx_rrd_col
+  dey
+  cmp #$00c8
+  bcc rlx_rrd_col
+  ldy #$0007
+rlx_rrd_col:
+  .al : .xl
+  pha
+  sep #$20 : .as
+  tya
+  sta print_pal
+  rep #$20 : .al
+  pla
+  ldx #$0000
+  jsr rlx_num
+  .as : .xl
+  lda #$20
+  sta !RLX_KEEP, x
+  lda #$6d
+  sta !RLX_KEEP+1, x
+  lda #$73
+  sta !RLX_KEEP+2, x
+  stz !RLX_KEEP+3, x
+  ldx #!RLX_KEEP
+  stx longptr
+  lda #$7e
+  sta longptr+2
+  jmp rlx_value_lp
+
+rlx_num:
+  .al : .xl
+  sta !RLX_W
+  sep #$20 : .as
+  stz !RLX_T+1
+  ldy #$0000
+rlx_rnm_d:
+  .as : .xl
+  lda #$30
+  sta !RLX_T
+  rep #$20 : .al
+rlx_rnm_s:
+  .al : .xl
+  phx
+  tyx
+  lda !RLX_W
+  sec
+  sbc @rlx_pow, x
+  plx
+  bcc rlx_rnm_p
+  sta !RLX_W
+  sep #$20 : .as
+  inc !RLX_T
+  inc !RLX_T+1
+  rep #$20 : .al
+  bra rlx_rnm_s
+rlx_rnm_p:
+  .al : .xl
+  sep #$20 : .as
+  cpy #$0008
+  beq rlx_rnm_put
+  lda !RLX_T+1
+  beq rlx_rnm_next
+rlx_rnm_put:
+  .as : .xl
+  lda !RLX_T
+  sta !RLX_KEEP, x
+  inx
+rlx_rnm_next:
+  .as : .xl
+  iny
+  iny
+  cpy #$000a
+  bne rlx_rnm_d
+  rts
+
+rlx_pow .word 10000, 1000, 100, 10, 1
+
+rlx_ent:
+  .as : .xl
+  sta @$004202
+  lda #WQ_RL_ENT_LEN
+  sta @$004203
+  rep #$20 : .al
+  nop
+  nop
+  lda @$004216
+  tax
+  sep #$20 : .as
+  rts
+
+rlx_foot:
+  .as : .xl
+  jsr rlx_begin
+  ldx #$0000
+  lda #$03
+  sta print_pal
+  lda !RLX_PEND
+  bne rlx_rft_test
+  lda !RLX_H+RLH_STATE
+  cmp #WQ_RLS_TEST
+  beq rlx_rft_test
+  cmp #WQ_RLS_ROOM
+  beq rlx_rft_room
+  cmp #WQ_RLS_FAILED
+  beq rlx_rft_fail
+  lda !RLX_H+RLH_N
+  beq rlx_rft_new
+  lda #$06
+  sta print_pal
+  lda !RLX_H+RLH_WHEN+1
+  bne rlx_rft_when
+  jmp rlx_rft_put
+rlx_rft_when:
+  .as : .xl
+  jsr rlx_when
+  jmp rlx_rft_put
+rlx_rft_room:
+  .as : .xl
+  ldy #!text_c7_rl_room
+  bra rlx_rft_warn
+rlx_rft_fail:
+  .as : .xl
+  ldy #!text_c7_rl_fail
+rlx_rft_warn:
+  .as : .xl
+  lda #$07
+  sta print_pal
+  bra rlx_rft_one
+rlx_rft_new:
+  .as : .xl
+  stz print_pal
+  ldy #!text_c7_rl_new
+rlx_rft_one:
+  .as : .xl
+  jsr rlx_catx
+  bra rlx_rft_put
+rlx_rft_test:
+  .as : .xl
+  lda !RLX_H+RLH_N
+  beq rlx_rft_soon
+  lda !RLX_H+RLH_STATE
+  cmp #WQ_RLS_TEST
+  beq rlx_rft_count
+rlx_rft_soon:
+  .as : .xl
+  ldy #!text_c7_rl_wait
+  bra rlx_rft_one
+rlx_rft_count:
+  .as : .xl
+  ldy #!text_c7_rl_test
+  jsr rlx_catx
+  lda !RLX_H+RLH_DONE
+  inc
+  cmp !RLX_H+RLH_N
+  bcc rlx_rft_x
+  lda !RLX_H+RLH_N
+rlx_rft_x:
+  .as : .xl
+  jsr rlx_dec
+  ldy #!text_c7_cl_of
+  jsr rlx_catx
+  lda !RLX_H+RLH_N
+  jsr rlx_dec
+  lda #$7f
+  sta !RLX_BUF, x
+  inx
+  inc
+  sta !RLX_BUF, x
+rlx_rft_put:
+  .as : .xl
+  lda #RLX_FOOTY
+  sta print_y
+  lda #RLX_FOOTX
+  sta print_x
+  lda #RLX_FOOTW
+  jsr rlx_putbuf
+  stz print_pal
+  rts
+
+rlx_catx:
+  .as : .xl
+  phx
+  tyx
+  jsr rlx_src
+  plx
+  jmp rlx_cat
+
+rlx_dec:
+  .as : .xl
+  cmp #10
+  bcc rlx_rdc_o
+  pha
+  lda #$31
+  sta !RLX_BUF, x
+  inx
+  pla
+  sec
+  sbc #10
+rlx_rdc_o:
+  .as : .xl
+  ora #$30
+  sta !RLX_BUF, x
+  inx
+  rts
+
+rlx_when:
+  .as : .xl
+  ldy #!text_c7_rl_when
+  jsr rlx_catx
+  phx
+  lda cur_lang
+  rep #$20 : .al
+  and #$00ff
+  tax
+  sep #$20 : .as
+  lda @time_date_sep, x
+  sta !RLX_T
+  plx
+  lda !RLX_T
+  bmi rlx_rwh_dm
+  lda !RLX_H+RLH_WHEN+1
+  jsr rlx_two
+  jsr rlx_sep
+  lda !RLX_H+RLH_WHEN
+  bra rlx_rwh_hm
+rlx_rwh_dm:
+  .as : .xl
+  lda !RLX_H+RLH_WHEN
+  jsr rlx_two
+  jsr rlx_sep
+  lda !RLX_H+RLH_WHEN+1
+rlx_rwh_hm:
+  .as : .xl
+  jsr rlx_two
+  inx
+  lda !RLX_H+RLH_WHEN+2
+  jsr rlx_two
+  lda #$3a
+  sta !RLX_BUF, x
+  inx
+  lda !RLX_H+RLH_WHEN+3
+rlx_two:
+  .as : .xl
+  ldy #$0030
+rlx_rtw_l:
+  .as : .xl
+  cmp #10
+  bcc rlx_rtw_o
+  sbc #10
+  iny
+  bra rlx_rtw_l
+rlx_rtw_o:
+  .as : .xl
+  pha
+  tya
+  sta !RLX_BUF, x
+  inx
+  pla
+  ora #$30
+  sta !RLX_BUF, x
+  inx
+  rts
+rlx_sep:
+  .as : .xl
+  lda !RLX_T
+  and #$3f
+  sta !RLX_BUF, x
+  inx
+  rts
+
+rlx_desc:
+  .as : .xl
+  lda #$06
+  sta print_pal
+  ldx #!text_c7_rl_da1
+  lda #23
+  jsr rlx_rds_line
+  ldx #!text_c7_rl_da2
+  lda #24
+rlx_rds_line:
+  .as : .xl
+  sta print_y
+  phx
+  jsr rlx_begin
+  ply
+  ldx #$0000
+  jsr rlx_catx
+  lda #RLX_FOOTX
+  sta print_x
+  lda #RLX_FOOTW
+  jmp rlx_putbuf
+
+rlx_draw:
+  .as : .xl
+  jsr rlx_rowsall
+  jmp rlx_foot
+
+rlx_look:
+  .as : .xl
+  stz !RLX_PAGE
+  lda #WQ_RL_LOOK
+rlx_send:
+  .as : .xl
+  sta !RLX_CMD
+  ldx #WQ_REQ_LEN-1
+  lda #$00
+rlx_rsn_z:
+  .as : .xl
+  sta @WIFI_BLK+WQ_REQ, x
+  dex
+  bpl rlx_rsn_z
+  lda !RLX_CMD
+  sta @WIFI_BLK+WQ_REQ_RL_CMD
+  lda !RLX_PAGE
+  sta @WIFI_BLK+WQ_REQ_RL_PAGE
+  lda #WIFI_OP_RELAYS
+  sta @WIFI_BLK+WQ_OP
+  lda #CMD_WIFI_GET
+  jsr asx_cmd
+  bcs rlx_rsn_ok
+  stz !RLX_WAIT
+  ldx #RLX_FAST
+  stx !RLX_TO
+  lda !RLX_HAVE
+  bne rlx_rsn_o
+  lda #$03
+  sta !RLX_OUT
+rlx_rsn_o:
+  .as : .xl
+  rts
+rlx_rsn_ok:
+  .as : .xl
+  lda @WIFI_BLK+WQ_SEQ
+  sta !RLX_SEQ
+  lda #$01
+  sta !RLX_WAIT
+  ldx #RLX_ANSMAX
+  stx !RLX_TO
+  rts
+
+rlx_net:
+  .as : .xl
+  ldx !RLX_TO
+  beq rlx_rnt_due
+  dex
+  stx !RLX_TO
+  lda !RLX_WAIT
+  bne rlx_rnt_look
+  rts
+rlx_rnt_due:
+  .as : .xl
+  lda !RLX_WAIT
+  beq rlx_rnt_ask
+  lda !RLX_HAVE
+  bne rlx_rnt_ask
+  lda #$01
+  sta !RLX_OUT
+  rts
+rlx_rnt_ask:
+  .as : .xl
+  jmp rlx_look
+rlx_rnt_look:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS_SEQ
+  cmp !RLX_SEQ
+  bne rlx_rnt_o
+  lda @WIFI_BLK+WQ_ANS_STATUS
+  cmp #WIFI_ST_OK
+  bcc rlx_rnt_o
+  beq rlx_rnt_ok
+  cmp #WIFI_ST_HOSTBUSY
+  bne rlx_rnt_bad
+  lda !RLX_CMD
+  beq rlx_rnt_busy
+  lda #$04
+  sta @SFX_MAILBOX
+rlx_rnt_busy:
+  .as : .xl
+  stz !RLX_WAIT
+  ldx #RLX_FAST
+  stx !RLX_TO
+rlx_rnt_o:
+  .as : .xl
+  rts
+rlx_rnt_bad:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS+WQ_A_RL_MAGIC
+  cmp #WQ_RL_MAGIC
+  beq rlx_rnt_refused
+  lda #$02
+  sta !RLX_OUT
+  lda !RLX_HAVE
+  beq rlx_rnt_badx
+  inc !RLX_OUT
+rlx_rnt_badx:
+  .as : .xl
+  rts
+rlx_rnt_refused:
+  .as : .xl
+  lda !RLX_CMD
+  beq rlx_rnt_ok
+  ora #$80
+  sta !RLX_CMD
+  lda #$04
+  sta @SFX_MAILBOX
+  bra rlx_rnt_take
+rlx_rnt_ok:
+  .as : .xl
+  lda !RLX_CMD
+  cmp #WQ_RL_TEST
+  bne rlx_rnt_take
+  lda #RLX_GRACE
+  sta !RLX_PEND
+rlx_rnt_take:
+  .as : .xl
+  stz !RLX_WAIT
+  lda !RLX_PAGE
+  bne rlx_rnt_more
+  ldx #RLH_LEN-1
+rlx_rnt_h:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS+WQ_A_RL_STATE, x
+  sta !RLX_HN, x
+  dex
+  bpl rlx_rnt_h
+  lda !RLX_CMD
+  cmp #WQ_RL_TEST+$80
+  bne rlx_rnt_st
+  lda !RLX_HN+RLH_STATE
+  bne rlx_rnt_st
+  lda #WQ_RLS_FAILED
+  sta !RLX_HN+RLH_STATE
+rlx_rnt_st:
+  .as : .xl
+  lda !RLX_HN+RLH_N
+  cmp #WQ_RL_MAX+1
+  bcc rlx_rnt_copy
+  lda #WQ_RL_MAX
+  sta !RLX_HN+RLH_N
+  bra rlx_rnt_copy
+rlx_rnt_more:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS+WQ_A_RL_GEN
+  cmp !RLX_HN+RLH_GEN
+  bne rlx_rnt_again
+  lda @WIFI_BLK+WQ_ANS+WQ_A_RL_N
+  cmp !RLX_HN+RLH_N
+  beq rlx_rnt_copy
+rlx_rnt_again:
+  .as : .xl
+  ldx #$000a
+  stx !RLX_TO
+  rts
+rlx_rnt_copy:
+  .as : .xl
+  jsr rlx_take
+  inc !RLX_PAGE
+  lda !RLX_PAGE
+  asl
+  asl
+  asl
+  sec
+  sbc !RLX_PAGE
+  cmp !RLX_HN+RLH_N
+  bcs rlx_rnt_all
+  lda #WQ_RL_LOOK
+  jmp rlx_send
+rlx_rnt_all:
+  .as : .xl
+  jmp rlx_commit
+
+rlx_take:
+  .as : .xl
+  lda !RLX_PAGE
+  asl
+  asl
+  asl
+  sec
+  sbc !RLX_PAGE
+  sta !RLX_IDX
+  stz !RLX_T
+rlx_rtk_l:
+  .as : .xl
+  lda !RLX_IDX
+  cmp !RLX_HN+RLH_N
+  bcs rlx_rtk_o
+  jsr rlx_ent
+  phx
+  lda !RLX_T
+  jsr rlx_ent
+  ply
+  lda #WQ_RL_ENT_LEN
+  sta !RLX_W
+rlx_rtk_c:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS+WQ_A_RL_ENT, x
+  jsr rlx_clean
+  sta !RLX_NEW, y
+  inx
+  iny
+  dec !RLX_W
+  bne rlx_rtk_c
+  lda #$00
+  sta !RLX_NEW-1, y
+  inc !RLX_IDX
+  inc !RLX_T
+  lda !RLX_T
+  cmp #WQ_RL_PAGE_N
+  bne rlx_rtk_l
+rlx_rtk_o:
+  .as : .xl
+  rts
+
+rlx_clean:
+  .as : .xl
+  pha
+  lda !RLX_W
+  cmp #WQ_RL_ENT_LEN-1
+  bcs rlx_rcl_raw
+  pla
+  beq rlx_rcl_o
+  cmp #$20
+  bcc rlx_rcl_bad
+  cmp #$f1
+  bcc rlx_rcl_o
+rlx_rcl_bad:
+  .as : .xl
+  lda #$3f
+rlx_rcl_o:
+  .as : .xl
+  rts
+rlx_rcl_raw:
+  .as : .xl
+  pla
+  rts
+
+rlx_commit:
+  .as : .xl
+  ldx #$0000
+rlx_rcm_l:
+  .as : .xl
+  lda !RLX_NEW, x
+  sta !RLX_LIST, x
+  inx
+  cpx #WQ_RL_MAX*WQ_RL_ENT_LEN
+  bne rlx_rcm_l
+  ldx #RLH_LEN-1
+rlx_rcm_h:
+  .as : .xl
+  lda !RLX_HN, x
+  sta !RLX_H, x
+  dex
+  bpl rlx_rcm_h
+  lda !RLX_H+RLH_N
+  sta !RLX_TOT
+  lda #$01
+  sta !RLX_HAVE
+  lda !RLX_TOT
+  sec
+  sbc #RLX_ROWS
+  bcs rlx_rcm_top
+  lda #$00
+rlx_rcm_top:
+  .as : .xl
+  cmp cm_top
+  bcs rlx_rcm_see
+  sta cm_top
+rlx_rcm_see:
+  .as : .xl
+  ldx #RLX_FAST
+  lda !RLX_H+RLH_STATE
+  cmp #WQ_RLS_TEST
+  bne rlx_rcm_quiet
+  stz !RLX_PEND
+  bra rlx_rcm_to
+rlx_rcm_quiet:
+  .as : .xl
+  lda !RLX_PEND
+  beq rlx_rcm_slow
+  lda !RLX_CMD
+  cmp #WQ_RL_TEST
+  beq rlx_rcm_to
+  dec !RLX_PEND
+  bne rlx_rcm_to
+rlx_rcm_slow:
+  .as : .xl
+  ldx #RLX_SLOW
+rlx_rcm_to:
+  .as : .xl
+  stx !RLX_TO
+  jmp rlx_draw
+
+rlx_loop:
+  .as : .xl
+  lda !RLX_OUT
+  beq rlx_rlp_on
+  rts
+rlx_rlp_on:
+  .as : .xl
+  jsl @bgx_loop_gate
+  lda isr_done
+  beq rlx_rlp_on
+  stz isr_done
+  jsl @ui_call_time
+  jsr rlx_net
+  jsl @mouse_listmode_cm
+  jsl @ui_call_pad
+  jsl @fmf_env
+  .as : .xl
+  lda pad_b
+  beq rlx_rlp_no_b
+  lda #$03
+  sta @SFX_MAILBOX
+  stz !RLX_OUT
+  rts
+rlx_rlp_no_b:
+  .as : .xl
+  lda !RLX_HAVE
+  bne rlx_rlp_has
+  jmp rlx_loop
+rlx_rlp_has:
+  .as : .xl
+  lda pad_a
+  beq rlx_rlp_no_a
+  lda #$02
+  sta @SFX_MAILBOX
+  stz !RLX_PAGE
+  lda #WQ_RL_TEST
+  jsr rlx_send
+  jmp rlx_loop
+rlx_rlp_no_a:
+  .as : .xl
+  lda pad_up
+  beq rlx_rlp_no_u
+  lda cm_top
+  beq rlx_rlp_again
+  dec
+  bra rlx_rlp_move
+rlx_rlp_no_u:
+  .as : .xl
+  lda pad_down
+  beq rlx_rlp_again
+  lda cm_top
+  clc
+  adc #RLX_ROWS
+  cmp !RLX_TOT
+  bcs rlx_rlp_again
+  lda cm_top
+  inc
+rlx_rlp_move:
+  .as : .xl
+  sta cm_top
+  lda #$01
+  sta @SFX_MAILBOX
+  jsr rlx_rowsall
+rlx_rlp_again:
+  .as : .xl
+  jmp rlx_loop

@@ -1,0 +1,2569 @@
+.link page $c7
+#include "memmap.i65"
+.link page $c7
+
+#define RM_PICK     RM_VARS+1
+#define RM_ST       RM_VARS+6
+#define RM_PEERON   RM_VARS+7
+#define RM_DRAWN    RM_VARS+8
+#define RM_EXP      RM_VARS+16
+#define RMK_KIND    0
+
+#define LK_WY       C4_SCR+247
+#define RLX_V       SV_SCHED+832
+#define RLX_SEQ     RLX_V+0
+#define RLX_WAIT    RLX_V+1
+#define RLX_TO      RLX_V+2
+#define RLX_PAGE    RLX_V+6
+#define RLX_OUT     RLX_V+9
+#define RLX_KEEP    RLX_V+40
+#define RLX_BUF     RLX_V+80
+#define RFL_V       SV_SCHED+1024
+#define RFL_SCR     RFL_V+0
+#define RFL_PAL     RFL_V+1
+#define RFL_RLEN    RFL_V+2
+#define RFL_RPAL    RFL_V+3
+#define RFL_SEL     RFL_V+4
+#define RFL_HAVE    RFL_V+5
+#define RFL_COL     RFL_V+6
+#define RFL_STEP    RFL_V+7
+#define RFL_I       RFL_V+8
+#define RFL_T       RFL_V+9
+#define RFL_NUM     RFL_V+10
+#define RFL_SECS    RFL_V+12
+#define RFL_FAR1    RFL_V+14
+#define RFL_WARN    RFL_V+15
+#define RFL_NM      RFL_V+16
+#define RFL_A       RFL_V+48
+#define RFL_MN      RFL_V+92
+#define RFL_MIDS    RFL_V+93
+#define RFL_MV      RFL_V+99
+#define RFL_MPUB    RFL_V+100
+#define RFL_RSV     RFL_V+101
+#define RFL_NLIM    RFL_V+102
+#define RFL_RB      RFL_V+104
+#define RFL_GAME    RFL_V+156
+#define RFL_GCRC    RFL_V+208
+#define RFL_GMAG    RFL_V+216
+#define RFL_KEYS    RFL_V+218
+#define RFL_KICK    RFL_V+221
+#define RFL_KSEL    RFL_V+222
+#define RFL_AUTO    RFL_V+223
+#define RFL_WHO     RFL_V+224
+
+#define RFA_ASK     0
+#define RFA_ME      1
+#define RFA_PEER    2
+#define RFA_SECS    3
+#define RFA_DELAY   4
+#define RFA_RTT     5
+#define RFA_FAR     7
+#define RFA_MS      8
+#define RFA_NAME    18
+#define RFA_LEN     42
+
+#define RFS_WAIT    1
+#define RFS_TEST    2
+#define RFS_ASK     3
+#define RFS_PEER    4
+#define RFS_LOBBY   5
+#define RFS_MATCH   6
+#define RFS_NONE    $ff
+
+#define RFM_QUICK   0
+#define RFM_OPEN    1
+#define RFM_MAKE    2
+#define RFM_JOIN    3
+#define RFM_MEAS    4
+
+#define RFL_X0      7
+#define RFL_COLS    50
+#define RFL_NMAX    24
+#define RFL_POLL    60
+#define RFL_ANSMAX  180
+#define RFL_SMAX    5
+
+rfl_islp:
+  .as : .xl
+  pha
+  lda !RM_KD+RMK_KIND
+  cmp #WQ_RM_KIND_LINKPLAY
+  bne rflp_no
+  pla
+  sec
+  rts
+rflp_no:
+  .as : .xl
+  pla
+  clc
+  rts
+
+rfl_isn:
+  .as : .xl
+  lda !RM_COPY+LR_HCAPS2
+  and #LR_HC2_SEATS
+  beq rflp_n
+  lda !RM_COPY+LR_NSEATS
+  cmp #$03
+  bcc rflp_n
+  cmp #RFL_SMAX+1
+  bcs rflp_n
+  sec
+  rts
+rflp_n:
+  .as : .xl
+  clc
+  rts
+
+rfl_pol:
+  .as : .xl
+  jsr rfl_islp
+  bcs rflpo_lp
+  lda @LROOM+LR_POLICY
+  rtl
+rflpo_lp:
+  .as : .xl
+  lda @LROOM+LR_HCAPS2
+  and #LR_HC2_RELAYS
+  beq rflpo_a
+  lda #WQ_RM_POL_ASK
+  rtl
+rflpo_a:
+  .as : .xl
+  lda #WQ_RM_POL_AUTO
+  rtl
+
+rfl_farq:
+  .as : .xl
+  lda !RFL_HAVE
+  beq rflfq_no
+  lda !RFL_A+RFA_FAR
+  beq rflfq_no
+  sec
+  rtl
+rflfq_no:
+  .as : .xl
+  clc
+  rtl
+
+rfl_push:
+  .as : .xl
+  jsr rlx_push
+  jmp rlx_geom
+
+rfl_title:
+  .as : .xl
+  jsr c7_str
+  sep #$20 : .as
+  ldx print_src
+  stx window_taddr
+  lda print_bank
+  sta window_tbank
+  jsl @ui_call_wdraw
+  jsl @fmf_env
+  .as : .xl
+  rts
+
+rfl_nobar:
+  .as : .xl
+  lda #$ff
+  sta bar_xl
+  sta bar_yl
+  sta bar_wl
+  rts
+rfl_bar:
+  .as : .xl
+  dec
+  sta bar_yl
+  lda #RFL_X0-1
+  sta bar_xl
+  lda #RFL_COLS+2
+  sta bar_wl
+  rts
+
+rfl_wopen:
+  .as : .xl
+  stz !RFL_HAVE
+  stz !RFL_SEL
+  stz !RFL_KEYS+2
+  stz !RFL_KICK
+  stz !RFL_AUTO
+  stz !RLX_WAIT
+  stz !RLX_OUT
+  ldx #$000a
+  stx !RLX_TO
+  lda #RFS_NONE
+  sta !RFL_SCR
+  jsr rfl_nobar
+  jsr rfl_game
+  jsr rfl_push
+  ldx #!text_c7_rm_t2
+  jsr rfl_title
+  rtl
+
+rfl_game:
+  .as : .xl
+  lda !RM_INV
+  cmp #RM_INV_HOST
+  bcc rflg_own
+  cmp #RM_INV_PUBLIC+1
+  bcs rflg_own
+  lda !RFL_GMAG
+  cmp #$5a
+  bne rflg_none
+  ldx #$0007
+rflg_c:
+  .as : .xl
+  lda !RM_CRC, x
+  cmp !RFL_GCRC, x
+  bne rflg_none
+  dex
+  bpl rflg_c
+  rts
+rflg_none:
+  .as : .xl
+  stz !RFL_GAME
+  stz !RFL_GMAG
+  rts
+rflg_own:
+  .as : .xl
+  lda !RM_BYCRC
+  cmp #$01
+  bne rflg_path
+  lda !RN_RIXP
+  cmp #$01
+  bne rflg_none
+rflg_path:
+  .as : .xl
+  ldx #$0000
+  ldy #$0000
+rflg_s:
+  .as : .xl
+  lda @LROOM+LR_PATH, x
+  beq rflg_e
+  cmp #$2f
+  bne rflg_s2
+  txy
+  iny
+rflg_s2:
+  .as : .xl
+  inx
+  cpx #$00ff
+  bne rflg_s
+rflg_e:
+  .as : .xl
+  tyx
+  ldy #$0000
+  stz !RFL_T
+rflg_n:
+  .as : .xl
+  lda @LROOM+LR_PATH, x
+  beq rflg_d
+  cmp #$2e
+  bne rflg_n2
+  pha
+  tya
+  sta !RFL_T
+  pla
+rflg_n2:
+  .as : .xl
+  jsr rfl_clean
+  sta !RFL_GAME, y
+  inx
+  iny
+  cpy #$0032
+  bne rflg_n
+rflg_d:
+  .as : .xl
+  lda #$00
+  sta !RFL_GAME, y
+  lda !RFL_T
+  beq rflg_k
+  rep #$20 : .al
+  and #$00ff
+  tay
+  sep #$20 : .as
+  lda #$00
+  sta !RFL_GAME, y
+rflg_k:
+  .as : .xl
+  ldx #$0007
+rflg_kc:
+  .as : .xl
+  lda !RM_CRC, x
+  sta !RFL_GCRC, x
+  dex
+  bpl rflg_kc
+  lda #$5a
+  sta !RFL_GMAG
+  rts
+
+rfl_clean:
+  .as : .xl
+  cmp #$20
+  bcc rflcl_q
+  cmp #$f1
+  bcc rflcl_o
+rflcl_q:
+  .as : .xl
+  lda #$3f
+rflcl_o:
+  .as : .xl
+  rts
+
+rfl_new:
+  .as : .xl
+  stz !RFL_RLEN
+rfl_left:
+  .as : .xl
+  jsr rlx_begin
+  stz !RFL_PAL
+  stz !RFL_RSV
+  ldx #$0000
+  rts
+
+rfl_setr:
+  .as : .xl
+  sta !RFL_RPAL
+  txa
+  sta !RFL_RLEN
+  txy
+  ldx #$0000
+rflsr_l:
+  .as : .xl
+  lda !RLX_BUF, x
+  sta !RFL_RB, x
+  inx
+  cpx #$0032
+  bne rflsr_l
+  bra rfl_left
+
+rfl_put:
+  .as : .xl
+  pha
+  lda #RFL_X0
+  sta !RFL_COL
+  pla
+rfl_putc:
+  .as : .xl
+  sta print_y
+  lda !RFL_COL
+  sta print_x
+  lda !RFL_PAL
+  sta print_pal
+  lda #RFL_X0+RFL_COLS
+  sec
+  sbc !RFL_COL
+  sec
+  sbc !RFL_RLEN
+  jsr rlx_putbuf
+  lda !RFL_RLEN
+  beq rflpt_o
+  sta print_count
+  lda #RFL_X0+RFL_COLS
+  sec
+  sbc !RFL_RLEN
+  sta print_x
+  lda !RFL_RPAL
+  sta print_pal
+  ldx #!RFL_RB
+  jsr rlx_out
+rflpt_o:
+  .as : .xl
+  stz print_pal
+  rts
+
+rfl_seg:
+  .as : .xl
+  sta print_pal
+  lda !RFL_COL
+  sta print_x
+  txa
+  pha
+  clc
+  adc !RFL_COL
+  sta !RFL_COL
+  pla
+  jmp rlx_putbuf
+
+rfl_blank:
+  .as : .xl
+  pha
+  jsr rfl_new
+  pla
+  jmp rfl_put
+
+rfl_lbl:
+  .as : .xl
+  phx
+  tyx
+  jsr rlx_src
+  plx
+rfl_cat:
+  .as : .xl
+  ldy #$0000
+rflct_l:
+  .as : .xl
+  lda [longptr], y
+  cmp #$02
+  bcc rflct_o
+  cpx #$003d
+  bcs rflct_o
+  cmp #CJK_LEAD0
+  bcs rflct_cjk
+  cmp #$25
+  beq rflct_nm
+  cmp #$23
+  beq rflct_no
+  sta !RLX_BUF, x
+  inx
+  iny
+  bra rflct_l
+rflct_cjk:
+  .as : .xl
+  sta !RLX_BUF, x
+  inx
+  iny
+  lda [longptr], y
+  sta !RLX_BUF, x
+  inx
+  iny
+  bra rflct_l
+rflct_nm:
+  .as : .xl
+  phy
+  lda !RFL_RSV
+  sta !RFL_NLIM
+rflct_rl:
+  .as : .xl
+  iny
+  lda [longptr], y
+  cmp #$02
+  bcc rflct_rf
+  inc !RFL_NLIM
+  bra rflct_rl
+rflct_rf:
+  .as : .xl
+  lda #RFL_COLS
+  sec
+  sbc !RFL_NLIM
+  sta !RFL_NLIM
+  ldy #$0000
+rflct_nl:
+  .as : .xl
+  lda !RFL_NM, y
+  beq rflct_nd
+  txa
+  cmp !RFL_NLIM
+  bcs rflct_nd
+  lda !RFL_NM, y
+  sta !RLX_BUF, x
+  inx
+  iny
+  bra rflct_nl
+rflct_nd:
+  .as : .xl
+  ply
+  iny
+  bra rflct_l
+rflct_no:
+  .as : .xl
+  phy
+  rep #$20 : .al
+  lda !RFL_NUM
+  jsr rfl_dec
+  .as : .xl
+  ply
+  iny
+  bra rflct_l
+rflct_o:
+  .as : .xl
+  rts
+
+rfl_name:
+  .as : .xl
+  ldy #$0000
+rflnm_l:
+  .as : .xl
+  lda !RFL_NM, y
+  beq rflnm_o
+  cpx #$003d
+  bcs rflnm_o
+  sta !RLX_BUF, x
+  inx
+  iny
+  bra rflnm_l
+rflnm_o:
+  .as : .xl
+  rts
+
+rfl_dec:
+  .al : .xl
+  phx
+  ldx #$0000
+  jsr rlx_num
+  .as : .xl
+  stz !RLX_KEEP, x
+  plx
+  ldy #$0000
+rfldc_l:
+  .as : .xl
+  lda !RLX_KEEP, y
+  beq rfldc_o
+  sta !RLX_BUF, x
+  inx
+  iny
+  bra rfldc_l
+rfldc_o:
+  .as : .xl
+  rts
+
+rfl_ms:
+  .al : .xl
+  jsr rfl_dec
+  .as : .xl
+  lda #$20
+  sta !RLX_BUF, x
+  inx
+  lda #$6d
+  sta !RLX_BUF, x
+  inx
+  lda #$73
+  sta !RLX_BUF, x
+  inx
+  rts
+
+rfl_mmss:
+  .as : .xl
+  rep #$20 : .al
+  lda !RFL_SECS
+  ldy #$0000
+rflmm_l:
+  .al : .xl
+  cmp #60
+  bcc rflmm_s
+  sbc #60
+  iny
+  bra rflmm_l
+rflmm_s:
+  .al : .xl
+  pha
+  tya
+  jsr rfl_dec
+  .as : .xl
+  lda #$3a
+  sta !RLX_BUF, x
+  inx
+  rep #$20 : .al
+  pla
+  sep #$20 : .as
+  jmp rlx_two
+
+rfl_line:
+  .as : .xl
+  phy
+  pha
+  jsr rfl_new
+  lda !RFL_WARN
+  sta !RFL_PAL
+  pla
+  ply
+  pha
+  jsr rfl_lbl
+  pla
+  jmp rfl_put
+
+rfl_nmlbl:
+  .as : .xl
+  jsr rlx_src
+  ldy #$0000
+rflnl_l:
+  .as : .xl
+  lda [longptr], y
+  cmp #$02
+  bcc rflnl_o
+  sta !RFL_NM, y
+  iny
+  cpy #RFL_NMAX
+  bne rflnl_l
+rflnl_o:
+  .as : .xl
+  lda #$00
+  sta !RFL_NM, y
+  rts
+
+rfl_nmpeer:
+  .as : .xl
+  ldy #$0000
+rflnp_l:
+  .as : .xl
+  lda !RM_COPY+LR_PEER, y
+  beq rflnp_e
+  jsr rfl_clean
+  sta !RFL_NM, y
+  iny
+  cpy #$0014
+  bne rflnp_l
+rflnp_e:
+  .as : .xl
+  lda #$00
+  sta !RFL_NM, y
+  cpy #$0000
+  bne rflnp_o
+  ldx #!text_c7_rm_plr
+  jmp rfl_nmlbl
+rflnp_o:
+  .as : .xl
+  rts
+
+rfl_nmsrv:
+  .as : .xl
+  ldy #$0000
+rflns_l:
+  .as : .xl
+  lda !RFL_A+RFA_NAME, y
+  beq rflns_e
+  jsr rfl_clean
+  sta !RFL_NM, y
+  iny
+  cpy #RFL_NMAX-1
+  bne rflns_l
+rflns_e:
+  .as : .xl
+  lda #$00
+  sta !RFL_NM, y
+  rts
+
+rfl_nmseat:
+  .as : .xl
+  ldx #$0000
+rflnt_f:
+  .as : .xl
+  lda @RN_NAMES+LR_NN_PLACE, x
+  cmp !RFL_I
+  beq rflnt_hit
+  rep #$20 : .al
+  txa
+  clc
+  adc #LR_NN_ENT
+  tax
+  sep #$20 : .as
+  cpx #LR_NN_MAX*LR_NN_ENT
+  bcc rflnt_f
+  stz !RFL_NM
+  rts
+rflnt_hit:
+  .as : .xl
+  ldy #$0000
+rflnt_l:
+  .as : .xl
+  lda @RN_NAMES+LR_NN_NAME, x
+  beq rflnt_o
+  jsr rfl_clean
+  sta !RFL_NM, y
+  inx
+  iny
+  cpy #$000e
+  bne rflnt_l
+rflnt_o:
+  .as : .xl
+  lda #$00
+  sta !RFL_NM, y
+  rts
+
+rfl_bitof:
+  .as : .xl
+  phx
+  rep #$20 : .al
+  and #$0007
+  tax
+  sep #$20 : .as
+  lda @rfl_bits, x
+  plx
+  rts
+rfl_bits .byt $01, $02, $04, $08, $10, $20, $40, $80
+
+rfl_screen:
+  .as : .xl
+  cmp !RFL_SCR
+  beq rflsc_o
+  sta !RFL_SCR
+  stz !RFL_SEL
+  jsr rfl_nobar
+  lda #10
+rflsc_l:
+  .as : .xl
+  pha
+  jsr rfl_blank
+  pla
+  inc
+  cmp #26
+  bne rflsc_l
+rflsc_o:
+  .as : .xl
+  rts
+
+rfl_head:
+  .as : .xl
+  jsr rfl_new
+  rep #$20 : .al
+  lda !RFL_SECS
+  sep #$20 : .as
+  beq rflhd_g
+  ldy #!text_c7_rm_exp
+  jsr rfl_lbl
+  jsr rfl_mmss
+  lda #$06
+  jsr rfl_setr
+rflhd_g:
+  .as : .xl
+  lda #$06
+  sta !RFL_PAL
+  ldy #$0000
+rflhd_l:
+  .as : .xl
+  lda !RFL_GAME, y
+  beq rflhd_p
+  sta !RLX_BUF, x
+  inx
+  iny
+  cpy #$0032
+  bne rflhd_l
+rflhd_p:
+  .as : .xl
+  lda #10
+  jsr rfl_put
+  lda #RFL_X0
+  sta !RFL_COL
+  stz !RFL_I
+rflhd_s:
+  .as : .xl
+  jsr rfl_left
+  lda !RFL_I
+  asl
+  rep #$20 : .al
+  and #$00ff
+  phx
+  tax
+  lda @rfl_steps, x
+  tay
+  plx
+  sep #$20 : .as
+  jsr rfl_lbl
+  lda #12
+  sta print_y
+  lda !RFL_I
+  cmp !RFL_STEP
+  beq rflhd_w
+  lda #$06
+  bcs rflhd_c
+  lda #$02
+  bra rflhd_c
+rflhd_w:
+  .as : .xl
+  lda #$00
+rflhd_c:
+  .as : .xl
+  jsr rfl_seg
+  inc !RFL_I
+  lda !RFL_I
+  cmp #$03
+  beq rflhd_o
+  jsr rfl_left
+  lda #$3e
+  sta !RLX_BUF+2
+  ldx #$0005
+  lda #$06
+  jsr rfl_seg
+  bra rflhd_s
+rflhd_o:
+  .as : .xl
+  rts
+rfl_steps .word !text_c7_rm_s1, !text_c7_rm_s2, !text_c7_rm_s3
+
+rfl_code:
+  .as : .xl
+  jsr rfl_new
+  ldy #!text_c7_rm_code
+  jsr rfl_lbl
+  inx
+  inx
+  cpx #$0009
+  bcs rflcd_w
+  ldx #$0009
+rflcd_w:
+  .as : .xl
+  lda #RFL_X0
+  sta !RFL_COL
+  lda #14
+  sta print_y
+  lda #$00
+  jsr rfl_seg
+  jsr rfl_left
+  ldy #$0000
+rflcd_l:
+  .as : .xl
+  lda !RM_COPY+LR_CODE, y
+  beq rflcd_o
+  jsr rfl_clean
+  sta !RLX_BUF, x
+  inx
+  inx
+  inx
+  iny
+  cpy #WQ_GBL_CODE_LEN-1
+  bne rflcd_l
+rflcd_o:
+  .as : .xl
+  lda #$02
+  jmp rfl_seg
+
+rfl_seat:
+  .as : .xl
+  pha
+  sta print_y
+  phx
+  ldx #$0000
+rflst_s:
+  .as : .xl
+  lda !RLX_BUF, x
+  pha
+  inx
+  cpx #$0003
+  bne rflst_s
+  lda !RFL_I
+  clc
+  adc #$31
+  sta !RLX_BUF
+  lda #$20
+  sta !RLX_BUF+1
+  sta !RLX_BUF+2
+  lda #RFL_X0
+  sta !RFL_COL
+  ldx #$0003
+  lda #$06
+  jsr rfl_seg
+  ldx #$0002
+rflst_r:
+  .as : .xl
+  pla
+  sta !RLX_BUF, x
+  dex
+  bpl rflst_r
+  plx
+  pla
+  jmp rfl_putc
+
+rfl_meno:
+  .as : .xl
+  stz !RFL_I
+  lda !RM_COPY+LR_MODE
+  cmp #WQ_GBL_MODE_RJOIN
+  bne rflmn_o
+  inc !RFL_I
+rflmn_o:
+  .as : .xl
+  rts
+
+rfl_pairrow:
+  .as : .xl
+  lda !RFL_I
+  clc
+  adc #14
+  rts
+
+rfl_netr:
+  .as : .xl
+  cmp #WQ_RR_NET_OK
+  beq rflnr_ok
+  cmp #WQ_RR_NET_BAD
+  beq rflnr_bad
+  lda !RFL_SCR
+  cmp #RFS_TEST
+  bne rflnr_none
+  lda !RFL_STEP
+  cmp #$01
+  bne rflnr_rdy
+  ldy #!text_c7_rm_tst
+  jsr rfl_lbl
+  lda #$03
+  jmp rfl_setr
+rflnr_rdy:
+  .as : .xl
+  ldy #!text_c7_rm_rdy
+  bra rflnr_g
+rflnr_ok:
+  .as : .xl
+  ldy #!text_c7_rm_ok
+rflnr_g:
+  .as : .xl
+  jsr rfl_lbl
+  lda #$02
+  jmp rfl_setr
+rflnr_bad:
+  .as : .xl
+  ldy #!text_c7_rm_bad
+  jsr rfl_lbl
+  lda #$01
+  jmp rfl_setr
+rflnr_none:
+  .as : .xl
+  jmp rfl_left
+
+rfl_pair:
+  .as : .xl
+  jsr rfl_meno
+  jsr rfl_new
+  lda !RFL_HAVE
+  beq rflpr_nm
+  lda !RFL_A+RFA_ME
+rflpr_nm:
+  .as : .xl
+  jsr rfl_netr
+  lda #$02
+  sta !RFL_PAL
+  ldy #!text_c7_rm_you
+  jsr rfl_lbl
+  jsr rfl_pairrow
+  jsr rfl_seat
+  lda !RFL_I
+  eor #$01
+  sta !RFL_I
+  jsr rfl_new
+  lda !RFL_SCR
+  cmp #RFS_PEER
+  bne rflpr_pn
+  ldy #!text_c7_rm_dec
+  jsr rfl_lbl
+  lda #$03
+  jsr rfl_setr
+  bra rflpr_pr
+rflpr_pn:
+  .as : .xl
+  lda !RFL_HAVE
+  beq rflpr_pm
+  lda !RFL_A+RFA_PEER
+rflpr_pm:
+  .as : .xl
+  jsr rfl_netr
+rflpr_pr:
+  .as : .xl
+  jsr rfl_nmpeer
+  jsr rfl_left
+  lda !RFL_SCR
+  cmp #RFS_ASK
+  bne rflpr_pw
+  lda !RFL_HAVE
+  beq rflpr_pw
+  lda !RFL_A+RFA_PEER
+  cmp #WQ_RR_NET_BAD
+  bne rflpr_pw
+  lda #$01
+  sta !RFL_PAL
+rflpr_pw:
+  .as : .xl
+  jsr rfl_name
+  jsr rfl_pairrow
+  jmp rfl_seat
+
+rfl_draw:
+  .as : .xl
+  ldx #$0000
+  stx !RFL_SECS
+  stz !RFL_WARN
+  stz !RFL_STEP
+  lda !RM_COPY+LR_STATE
+  cmp #WQ_RM_ST_MATCHED
+  bne rfldr_n
+  jmp rfl_d_match
+rfldr_n:
+  .as : .xl
+  jsr rfl_isn
+  bcc rfldr_2
+  jmp rfl_d_lobby
+rfldr_2:
+  .as : .xl
+  lda !RM_ST
+  cmp #WQ_RM_ST_STARTING
+  beq rfldr_s2
+  lda !RM_COPY+LR_PHASE
+  cmp #10
+  bcs rfldr_s2
+  lda !RFL_HAVE
+  beq rfldr_na
+  lda !RFL_A+RFA_ASK
+  cmp #WQ_RR_ASK_ME
+  bne rfldr_np
+  jmp rfl_d_ask
+rfldr_np:
+  .as : .xl
+  cmp #WQ_RR_ASK_PEER
+  bne rfldr_na
+  lda !RM_COPY+LR_MODE
+  cmp #WQ_GBL_MODE_RJOIN
+  bne rfldr_s1
+  jmp rfl_d_peer
+rfldr_na:
+  .as : .xl
+  lda !RM_PEERON
+  bne rfldr_s1
+  lda !RM_COPY+LR_MODE
+  cmp #WQ_GBL_MODE_RJOIN
+  beq rfldr_s1
+  jmp rfl_d_wait
+rfldr_s2:
+  .as : .xl
+  inc !RFL_STEP
+rfldr_s1:
+  .as : .xl
+  inc !RFL_STEP
+  ; fall through
+
+rfl_d_test:
+  .as : .xl
+  lda #RFS_TEST
+  jsr rfl_screen
+  jsr rfl_head
+  jsr rfl_pair
+  jsr rfl_status
+  lda #18
+  jsr rfl_putst
+  jsr rfl_path
+  lda #19
+  jsr rfl_put
+  lda !RFL_STEP
+  cmp #$01
+  bne rfldt_na
+  lda !RM_COPY+LR_PATHK
+  bne rfldt_na
+  lda #$06
+  sta !RFL_WARN
+  ldy #!text_c7_rm_au
+  lda #23
+  jsr rfl_line
+  bra rfldt_k
+rfldt_na:
+  .as : .xl
+  lda #23
+  jsr rfl_blank
+rfldt_k:
+  .as : .xl
+  ldx #!text_c7_rm_kb
+  lda !RM_ST
+  cmp #WQ_RM_ST_STARTING
+  bne rfldt_kk
+  ldx #$0000
+rfldt_kk:
+  .as : .xl
+  jmp rfl_foot
+
+rfl_putst:
+  .as : .xl
+  pha
+  lda #$03
+  sta !RFL_PAL
+  lda !RFL_STEP
+  cmp #$02
+  bne rflps_p
+  lda #$02
+  sta !RFL_PAL
+rflps_p:
+  .as : .xl
+  pla
+  jmp rfl_put
+
+rfl_status:
+  .as : .xl
+  jsr rfl_new
+  lda !RFL_STEP
+  cmp #$02
+  beq rflss_go
+  lda !RM_COPY+LR_PHASE
+  cmp #7
+  bcs rflss_ms
+  lda !RFL_HAVE
+  beq rflss_na
+  lda !RFL_A+RFA_ASK
+  bne rflss_srv
+rflss_na:
+  .as : .xl
+  ldy #!text_c7_rm_td
+  lda !RM_COPY+LR_PATHK
+  cmp #WQ_RM_PATH_RELAY
+  beq rflss_srv
+  jsr rfl_isn
+  bcs rflss_srv
+  lda !RM_COPY+LR_POLICY_NOW
+  cmp #WQ_RM_POL_RELAY
+  beq rflss_srv
+  bra rflss_l
+rflss_srv:
+  .as : .xl
+  ldy #!text_c7_rm_tr
+rflss_l:
+  .as : .xl
+  ldx #$0000
+  jmp rfl_lbl
+rflss_ms:
+  .as : .xl
+  ldx #!text_link_rm_meas
+  bra rflss_4
+rflss_go:
+  .as : .xl
+  ldx #!text_link_rm_go
+rflss_4:
+  .as : .xl
+  jsl @px4_str
+  .as : .xl
+  ldx print_src
+  stx longptr
+  lda print_bank
+  sta longptr+2
+  ldx #$0000
+  jmp rlx_cat
+
+rfl_path:
+  .as : .xl
+  jsr rfl_new
+  ldy #!text_c7_rm_pd
+  lda !RM_COPY+LR_PATHK
+  bne rflpa_y
+  rts
+rflpa_y:
+  .as : .xl
+  cmp #WQ_RM_PATH_RELAY
+  bne rflpa_l
+  lda #$01
+  sta !RFL_PAL
+  ldy #!text_c7_rm_ps
+rflpa_l:
+  .as : .xl
+  jsr rfl_lbl
+  rep #$20 : .al
+  lda !RM_COPY+LR_RTT
+  bne rflpa_ms
+  sep #$20 : .as
+  rts
+rflpa_ms:
+  .al : .xl
+  inx
+  inx
+  jmp rfl_ms
+
+rfl_secexp:
+  .as : .xl
+  ldx !RM_EXP
+  stx !RFL_SECS
+  rts
+rfl_secask:
+  .as : .xl
+  lda !RFL_A+RFA_SECS
+  sta !RFL_SECS
+  stz !RFL_SECS+1
+  rts
+
+rfl_d_wait:
+  .as : .xl
+  lda #RFS_WAIT
+  jsr rfl_screen
+  jsr rfl_secexp
+  jsr rfl_head
+  lda !RM_COPY+LR_CODE
+  beq rfldw_nc
+  jsr rfl_code
+  bra rfldw_s
+rfldw_nc:
+  .as : .xl
+  lda #14
+  sta !LK_WY
+  jsl @fr_rm_l0
+  .as : .xl
+rfldw_s:
+  .as : .xl
+  stz !RFL_I
+  jsr rfl_new
+  ldy #!text_c7_rm_rdy
+  jsr rfl_lbl
+  lda #$02
+  jsr rfl_setr
+  lda #$02
+  sta !RFL_PAL
+  ldy #!text_c7_rm_you
+  jsr rfl_lbl
+  lda #16
+  jsr rfl_seat
+  inc !RFL_I
+  jsr rfl_new
+  lda #$06
+  sta !RFL_PAL
+  ldy #!text_c7_rm_wt
+  jsr rfl_lbl
+  lda #17
+  jsr rfl_seat
+  lda !RM_COPY+LR_CODE
+  beq rfldw_nh
+  ldy #!text_c7_rm_c1
+  lda #23
+  jsr rfl_line
+rfldw_nh:
+  .as : .xl
+  lda #$06
+  sta !RFL_WARN
+  ldy #!text_c7_rm_c2
+  lda #24
+  jsr rfl_line
+  ldx #!text_c7_rm_kb
+  jmp rfl_foot
+
+rfl_d_ask:
+  .as : .xl
+  inc !RFL_STEP
+  lda #RFS_ASK
+  jsr rfl_screen
+  jsr rfl_secask
+  jsr rfl_head
+  jsr rfl_pair
+  jsr rfl_why
+  stz !RFL_WARN
+  ldy #!text_c7_rm_bst
+  lda #18
+  jsr rfl_line
+  lda #$02
+  jsr rfl_srvln
+  ldy #!text_c7_rm_o1
+  lda #21
+  jsr rfl_line
+  ldy #!text_c7_rm_o2
+  lda #22
+  jsr rfl_line
+  lda !RFL_SEL
+  clc
+  adc #21
+  jsr rfl_bar
+  ldx #!text_c7_rm_kas
+  jmp rfl_foot
+
+rfl_why:
+  .as : .xl
+  jsr rfl_nmpeer
+  lda #$01
+  sta !RFL_WARN
+  ldy #!text_c7_rm_b0
+  lda !RFL_A+RFA_ME
+  cmp #WQ_RR_NET_BAD
+  bne rflda_p
+  ldy #!text_c7_rm_b1
+  lda !RFL_A+RFA_PEER
+  cmp #WQ_RR_NET_BAD
+  bne rflda_w
+  ldy #!text_c7_rm_b3
+  bra rflda_w
+rflda_p:
+  .as : .xl
+  lda !RFL_A+RFA_PEER
+  cmp #WQ_RR_NET_BAD
+  bne rflda_w
+  ldy #!text_c7_rm_b2
+rflda_w:
+  .as : .xl
+  lda #17
+  jsr rfl_line
+  rts
+
+rfl_srvln:
+  .as : .xl
+  pha
+  jsr rfl_nmsrv
+  jsr rfl_new
+  pla
+  sta !RFL_PAL
+  inx
+  inx
+  jsr rfl_name
+  rep #$20 : .al
+  lda !RFL_A+RFA_RTT
+  beq rflda_nr
+  cmp #WQ_RL_MS_WAIT
+  beq rflda_nr
+  inx
+  inx
+  jsr rfl_ms
+  .as : .xl
+rflda_nr:
+  .xl
+  sep #$20 : .as
+  jsr rfl_delay
+  lda #19
+  jmp rfl_put
+
+rfl_delay:
+  .as : .xl
+  lda !RFL_A+RFA_DELAY
+  beq rfldl_o
+  sta !RFL_NUM
+  stz !RFL_NUM+1
+  ldy #!text_c7_rm_dly
+  jmp rfl_lbl
+rfldl_o:
+  .as : .xl
+  rts
+
+rfl_d_peer:
+  .as : .xl
+  inc !RFL_STEP
+  lda #RFS_PEER
+  jsr rfl_screen
+  jsr rfl_secask
+  jsr rfl_head
+  jsr rfl_pair
+  jsr rfl_why
+  jsr rfl_nmpeer
+  lda #$03
+  sta !RFL_WARN
+  ldy #!text_c7_rm_dcd
+  lda #18
+  jsr rfl_line
+  lda #$06
+  jsr rfl_srvln
+  ldx #!text_c7_rm_kb
+  jmp rfl_foot
+
+rfl_d_match:
+  .as : .xl
+  lda #RFS_MATCH
+  jsr rfl_screen
+  lda #14
+  sta !LK_WY
+  jsl @mm_lobm
+  .as : .xl
+  ldx #!text_c7_rm_kb
+  jmp rfl_foot
+
+rfl_taken:
+  .as : .xl
+  lda !RM_COPY+LR_NPRES
+  beq rfltk_l
+  and !RM_COPY+LR_NSEATED
+  rts
+rfltk_l:
+  .as : .xl
+  lda !RM_COPY+LR_NSEATED
+  rts
+
+rfl_count:
+  .as : .xl
+  jsr rfl_taken
+  ldx #$0000
+rflcn_l:
+  .as : .xl
+  lsr
+  bcc rflcn_0
+  inx
+rflcn_0:
+  .as : .xl
+  cmp #$00
+  bne rflcn_l
+  stx !RFL_NUM
+  rts
+
+rfl_d_lobby:
+  .as : .xl
+  lda !RM_ST
+  cmp #WQ_RM_ST_STARTING
+  bne rfldb_1
+  inc !RFL_STEP
+  bra rfldb_2
+rfldb_1:
+  .as : .xl
+  lda !RM_COPY+LR_NFLAGS
+  and #LR_NF_STARTED
+  beq rfldb_0
+rfldb_2:
+  .as : .xl
+  inc !RFL_STEP
+  bra rfldb_s
+rfldb_0:
+  .as : .xl
+  jsr rfl_secexp
+rfldb_s:
+  .as : .xl
+  lda #RFS_LOBBY
+  jsr rfl_screen
+  jsr rfl_nobar
+  jsr rfl_head
+  lda !RM_COPY+LR_CODE
+  beq rfldb_nc
+  jsr rfl_code
+rfldb_nc:
+  .as : .xl
+  stz !RFL_WARN
+  lda #$ff
+  sta !RFL_FAR1
+  stz !RFL_I
+rfldb_l:
+  .as : .xl
+  jsr rfl_lseat
+  inc !RFL_I
+  lda !RFL_I
+  cmp !RM_COPY+LR_NSEATS
+  bcc rfldb_l
+  jsr rfl_ksel
+  lda !RFL_KICK
+  beq rfldb_nk
+  jmp rfl_d_kick
+rfldb_nk:
+  .as : .xl
+  lda #23
+  jsr rfl_blank
+  lda !RFL_STEP
+  beq rfldb_srv
+  jsr rfl_status
+  lda #22
+  jsr rfl_putst
+  jsr rfl_path
+  lda #24
+  jsr rfl_put
+  ldx #!text_c7_rm_kb
+  lda !RM_ST
+  cmp #WQ_RM_ST_STARTING
+  bne rfldb_sk
+  ldx #$0000
+rfldb_sk:
+  .as : .xl
+  jmp rfl_foot
+rfldb_srv:
+  .as : .xl
+  lda !RFL_FAR1
+  bmi rfldb_ok
+  sta !RFL_I
+  lda #$05
+  sta !RFL_WARN
+  ldy #!text_c7_rm_fme
+  lda !RFL_I
+  cmp !RM_COPY+LR_SEAT
+  beq rfldb_fl
+  jsr rfl_nmseat
+  ldy #!text_c7_rm_far
+rfldb_fl:
+  .as : .xl
+  lda #22
+  jsr rfl_line
+  bra rfldb_opt
+rfldb_ok:
+  .as : .xl
+  jsr rfl_new
+  lda !RFL_HAVE
+  beq rfldb_sp
+  lda !RFL_A+RFA_NAME
+  beq rfldb_sp
+  lda !RFL_WARN
+  sta !RFL_PAL
+  jsr rfl_nmsrv
+  ldx #$0000
+  lda #25
+  sta !RFL_RSV
+  ldy #!text_c7_rm_srv
+  jsr rfl_lbl
+  jsr rfl_delay
+rfldb_sp:
+  .as : .xl
+  lda #22
+  jsr rfl_put
+rfldb_opt:
+  .as : .xl
+  stz !RFL_WARN
+  jsr rfl_count
+  lda !RM_COPY+LR_NFLAGS
+  and #LR_NF_MASTER
+  beq rfldb_gst
+  jsl @rn_cana
+  .as : .xl
+  bcs rfldb_can
+  lda #$06
+  sta !RFL_WARN
+  ldy #!text_c7_rm_mor
+  lda !RFL_NUM
+  cmp #$02
+  bcc rfldb_ol
+  ldy #!text_c7_rm_go
+rfldb_ol:
+  .as : .xl
+  lda #24
+  jsr rfl_line
+  bra rfldb_bar
+rfldb_gst:
+  .as : .xl
+  lda #$06
+  sta !RFL_WARN
+  ldy #!text_c7_rm_hst
+  lda #24
+  jsr rfl_line
+  ldx #!text_c7_rm_kb
+  jmp rfl_foot
+rfldb_can:
+  .as : .xl
+  ldy #!text_c7_rm_go
+  lda #24
+  jsr rfl_line
+rfldb_bar:
+  .as : .xl
+  lda !RFL_SEL
+  beq rfldb_b0
+  clc
+  adc #16
+  jsr rfl_bar
+  ldx #!text_c7_rm_kkr
+  jmp rfl_foot
+rfldb_b0:
+  .as : .xl
+  jsl @rn_cana
+  .as : .xl
+  ldx #!text_c7_rm_kbh
+  bcc rfldb_bf
+  lda #24
+  jsr rfl_bar
+  ldx #!text_c7_rm_kst
+rfldb_bf:
+  .as : .xl
+  jmp rfl_foot
+
+rfl_d_kick:
+  .as : .xl
+  lda !RFL_SEL
+  sta !RFL_I
+  jsr rfl_nmseat
+  lda #$01
+  sta !RFL_WARN
+  ldy #!text_c7_rm_kq
+  lda #22
+  jsr rfl_line
+  stz !RFL_WARN
+  ldy #!text_c7_rm_k1
+  lda #23
+  jsr rfl_line
+  ldy #!text_c7_rm_k2
+  lda #24
+  jsr rfl_line
+  lda !RFL_KSEL
+  clc
+  adc #23
+  jsr rfl_bar
+  ldx #!text_c7_rm_kkc
+  jmp rfl_foot
+
+rfl_inseat:
+  .as : .xl
+  jsr rfl_bitof
+  sta !RFL_T
+  jsr rfl_taken
+  and !RFL_T
+  rts
+
+rfl_ksel:
+  .as : .xl
+  lda !RFL_STEP
+  bne rflks_z
+  lda !RM_COPY+LR_NFLAGS
+  and #LR_NF_MASTER
+  beq rflks_z
+  lda !RFL_SEL
+  beq rflks_f
+  jsr rfl_inseat
+  beq rflks_c
+  lda !RFL_AUTO
+  beq rflks_k
+  lda !RFL_SEL
+  cmp !RFL_FAR1
+  beq rflks_k
+rflks_c:
+  .as : .xl
+  stz !RFL_SEL
+  stz !RFL_AUTO
+rflks_f:
+  .as : .xl
+  stz !RFL_KICK
+  lda !RFL_FAR1
+  beq rflks_o
+  bmi rflks_o
+  sta !RFL_SEL
+  lda #$01
+  sta !RFL_AUTO
+rflks_o:
+  .as : .xl
+  rts
+rflks_k:
+  .as : .xl
+  lda !RFL_KICK
+  beq rflks_o
+  lda !RFL_SEL
+  sta !RFL_I
+  jsr rfl_nmseat
+  ldy #$0000
+rflks_l:
+  .as : .xl
+  lda !RFL_NM, y
+  cmp !RFL_WHO, y
+  bne rflks_n
+  cmp #$00
+  beq rflks_o
+  iny
+  cpy #$000f
+  bne rflks_l
+  rts
+rflks_z:
+  .as : .xl
+  stz !RFL_SEL
+  stz !RFL_AUTO
+rflks_n:
+  .as : .xl
+  stz !RFL_KICK
+  rts
+
+rfl_kdown:
+  .as : .xl
+  lda !RFL_SEL
+  bne rflkd_l
+  jsl @rn_cana
+  .as : .xl
+  bcs rflkd_o
+  lda #$00
+rflkd_l:
+  .as : .xl
+  inc
+  cmp #RFL_SMAX
+  bcs rflkd_e
+  pha
+  jsr rfl_inseat
+  beq rflkd_n
+  pla
+  bra rfl_kset
+rflkd_n:
+  .as : .xl
+  pla
+  bra rflkd_l
+rflkd_e:
+  .as : .xl
+  jsl @rn_cana
+  .as : .xl
+  bcc rflkd_o
+  lda #$00
+  bra rfl_kset
+rflkd_o:
+  .as : .xl
+  rts
+
+rfl_kup:
+  .as : .xl
+  lda !RFL_SEL
+  bne rflku_l
+  lda #RFL_SMAX
+rflku_l:
+  .as : .xl
+  dec
+  beq rflkd_o
+  pha
+  jsr rfl_inseat
+  beq rflku_n
+  pla
+  bra rfl_kset
+rflku_n:
+  .as : .xl
+  pla
+  bra rflku_l
+
+rfl_kset:
+  .as : .xl
+  sta !RFL_SEL
+  stz !RFL_AUTO
+  lda #$01
+rfl_ksnd:
+  .as : .xl
+  sta @SFX_MAILBOX
+  stz !RM_DRAWN
+  rts
+
+rfl_lkeys:
+  .as : .xl
+  lda !RFL_STEP
+  bne rflkd_o
+  lda !RM_COPY+LR_NFLAGS
+  and #LR_NF_MASTER
+  beq rflkd_o
+  lda !RFL_KICK
+  bne rfllk_q
+  lda pad_down
+  beq rfllk_u
+  jmp rfl_kdown
+rfllk_u:
+  .as : .xl
+  lda pad_up
+  beq rfllk_s
+  jmp rfl_kup
+rfllk_s:
+  .as : .xl
+  lda !RFL_SEL
+  beq rfllk_o
+  stz pad_a
+  lda pad_y
+  beq rfllk_o
+  stz pad_y
+  lda !RFL_SEL
+  sta !RFL_I
+  jsr rfl_nmseat
+  lda !RFL_NM
+  beq rfllk_o
+  ldy #$000e
+rfllk_c:
+  .as : .xl
+  lda !RFL_NM, y
+  sta !RFL_WHO, y
+  dey
+  bpl rfllk_c
+  lda #$01
+  sta !RFL_KICK
+  stz !RFL_KSEL
+  lda #$02
+  bra rfl_ksnd
+rfllk_o:
+  .as : .xl
+  rts
+rfllk_q:
+  .as : .xl
+  lda pad_b
+  bne rfllk_x
+  lda pad_a
+  bne rfllk_a
+  lda pad_up
+  ora pad_down
+  beq rfllk_o
+  lda pad_up
+  beq rfllk_d
+  lda #$00
+  bra rfllk_t
+rfllk_d:
+  .as : .xl
+  lda #$01
+rfllk_t:
+  .as : .xl
+  cmp !RFL_KSEL
+  beq rfllk_o
+  sta !RFL_KSEL
+  lda #$01
+  jmp rfl_ksnd
+rfllk_a:
+  .as : .xl
+  stz pad_a
+  lda !RFL_KSEL
+  bne rfllk_x
+  lda !RFL_SEL
+  sta !RLX_PAGE
+  lda #WQ_RL_REMOVE
+  jsr rfl_sendp
+  lda !RLX_WAIT
+  beq rfllk_o
+  stz !RFL_KICK
+  lda #$02
+  jmp rfl_ksnd
+rfllk_x:
+  .as : .xl
+  stz pad_b
+  stz !RFL_KICK
+  lda #$03
+  jmp rfl_ksnd
+
+rfl_lseat:
+  .as : .xl
+  jsr rfl_new
+  jsr rfl_taken
+  sta !RFL_T
+  lda !RFL_I
+  jsr rfl_bitof
+  and !RFL_T
+  bne rflls_in
+  lda #$06
+  sta !RFL_PAL
+  ldy #!text_c7_rm_free
+  jsr rfl_lbl
+  jmp rflls_put
+rflls_in:
+  .as : .xl
+  lda !RFL_HAVE
+  bne rflls_hv
+  jmp rflls_nm
+rflls_hv:
+  .as : .xl
+  lda !RFL_I
+  asl
+  rep #$20 : .al
+  and #$00ff
+  tay
+  lda !RFL_A+RFA_MS, y
+  beq rflls_un
+  cmp #WQ_RL_MS_WAIT
+  bne rflls_ms
+rflls_un:
+  .al : .xl
+  sep #$20 : .as
+  bra rflls_nm
+rflls_ms:
+  .al : .xl
+  pha
+  ldx #$0000
+  jsr rfl_ms
+  .as : .xl
+  rep #$20 : .al
+  pla
+  cmp #$0050
+  sep #$20 : .as
+  bcs rflls_yel
+  lda !RFL_I
+  cmp !RM_COPY+LR_SEAT
+  beq rflls_grn
+  lda #$00
+  bra rflls_sr
+rflls_grn:
+  .as : .xl
+  lda #$02
+  bra rflls_sr
+rflls_yel:
+  .as : .xl
+  lda !RFL_WARN
+  ora #$01
+  sta !RFL_WARN
+  lda #$01
+rflls_sr:
+  .as : .xl
+  sta !RFL_T
+  lda !RFL_I
+  jsr rfl_bitof
+  and !RFL_A+RFA_FAR
+  beq rflls_sp
+  lda #$05
+  sta !RFL_T
+  lda !RFL_FAR1
+  bpl rflls_sp
+  lda !RFL_I
+  sta !RFL_FAR1
+rflls_sp:
+  .as : .xl
+  lda !RFL_T
+  jsr rfl_setr
+  lda !RFL_T
+  sta !RFL_PAL
+rflls_nm:
+  .as : .xl
+  lda !RFL_I
+  cmp !RM_COPY+LR_SEAT
+  bne rflls_ot
+  lda !RFL_PAL
+  cmp #$05
+  beq rflls_y
+  lda #$02
+  sta !RFL_PAL
+rflls_y:
+  .as : .xl
+  ldx #$0000
+  ldy #!text_c7_rm_you
+  jsr rfl_lbl
+  bra rflls_put
+rflls_ot:
+  .as : .xl
+  jsr rfl_nmseat
+  ldx #$0000
+  jsr rfl_name
+rflls_put:
+  .as : .xl
+  lda !RFL_I
+  clc
+  adc #16
+  jmp rfl_seat
+
+rfl_foot:
+  .as : .xl
+  cpx !RFL_KEYS
+  bne rflft_d
+  lda !RFL_KEYS+2
+  cmp !RFL_SCR
+  beq rflft_o
+rflft_d:
+  .as : .xl
+  stx !RFL_KEYS
+  lda !RFL_SCR
+  sta !RFL_KEYS+2
+  stz print_pal
+  jsr cll_keys
+rflft_o:
+  .as : .xl
+  sec
+  rtl
+
+rfl_loop:
+  .as : .xl
+  jsr rfl_islp
+  bcs rfllp_go
+  clc
+  rtl
+rfllp_go:
+  .as : .xl
+  jsr rfl_net
+  lda !RFL_SCR
+  cmp #RFS_ASK
+  beq rfllp_ask
+  cmp #RFS_LOBBY
+  bne rfllp_no
+  jsr rfl_lkeys
+rfllp_no:
+  .as : .xl
+  clc
+  rtl
+rfllp_ask:
+  .as : .xl
+  lda !RFL_SEL
+  beq rfllp_dn
+  lda pad_up
+  beq rfllp_a
+  bra rfllp_mv
+rfllp_dn:
+  .as : .xl
+  lda pad_down
+  beq rfllp_a
+rfllp_mv:
+  .as : .xl
+  lda !RFL_SEL
+  eor #$01
+  sta !RFL_SEL
+  stz !RM_DRAWN
+  lda #$01
+  sta @SFX_MAILBOX
+rfllp_a:
+  .as : .xl
+  lda pad_a
+  beq rfllp_no
+  stz pad_a
+  lda !RFL_SEL
+  bne rfllp_lv
+  lda #$02
+  sta @SFX_MAILBOX
+  lda #WQ_RL_YES
+  jsr rfl_send
+  clc
+  rtl
+rfllp_lv:
+  .as : .xl
+  lda #$03
+  sta @SFX_MAILBOX
+  sec
+  rtl
+
+rfl_send:
+  .as : .xl
+  stz !RLX_PAGE
+rfl_sendp:
+  .as : .xl
+  jsr rlx_send
+  stz !RLX_OUT
+  lda !RLX_WAIT
+  beq rflsn_o
+  ldx #RFL_ANSMAX
+  stx !RLX_TO
+rflsn_o:
+  .as : .xl
+  rts
+
+rfl_net:
+  .as : .xl
+  lda !RM_COPY+LR_HCAPS2
+  and #LR_HC2_RELAYS
+  beq rflnt_x
+  lda !RM_ST
+  cmp #WQ_RM_ST_STARTING
+  beq rflnt_x
+  lda !RM_COPY+LR_STATE
+  cmp #WQ_RM_ST_MATCHED
+  beq rflnt_x
+  jsr rfl_isn
+  bcc rflnt_two
+  lda !RM_COPY+LR_NFLAGS
+  and #LR_NF_STARTED
+  bne rflnt_x
+  bra rflnt_go
+rflnt_two:
+  .as : .xl
+  lda !RM_COPY+LR_PHASE
+  cmp #10
+  bcs rflnt_x
+  lda !RM_PEERON
+  bne rflnt_go
+  lda !RM_COPY+LR_MODE
+  cmp #WQ_GBL_MODE_RJOIN
+  beq rflnt_go
+rflnt_x:
+  .as : .xl
+  lda !RFL_HAVE
+  beq rflnt_xo
+  stz !RFL_HAVE
+  stz !RM_DRAWN
+rflnt_xo:
+  .as : .xl
+  rts
+rflnt_go:
+  .as : .xl
+  lda !RLX_WAIT
+  bne rflnt_look
+rflnt_to:
+  .as : .xl
+  ldx !RLX_TO
+  beq rflnt_ask
+  dex
+  stx !RLX_TO
+  rts
+rflnt_ask:
+  .as : .xl
+  lda #WQ_RL_ROOM
+  jmp rfl_send
+rflnt_look:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS_SEQ
+  cmp !RLX_SEQ
+  bne rflnt_to
+  lda @WIFI_BLK+WQ_ANS_STATUS
+  cmp #WIFI_ST_OK
+  bcc rflnt_to
+  stz !RLX_WAIT
+  ldx #RFL_POLL
+  stx !RLX_TO
+  cmp #WIFI_ST_HOSTBUSY
+  beq rflnt_xo
+  lda @WIFI_BLK+WQ_ANS+WQ_A_RL_MAGIC
+  cmp #WQ_RL_MAGIC
+  bne rflnt_xo
+  ldx #RFA_LEN-1
+rflnt_c:
+  .as : .xl
+  lda @WIFI_BLK+WQ_ANS+WQ_A_RR_ASK, x
+  cmp !RFL_A, x
+  beq rflnt_same
+  sta !RFL_A, x
+  stz !RM_DRAWN
+rflnt_same:
+  .as : .xl
+  dex
+  bpl rflnt_c
+  lda !RFL_HAVE
+  bne rflnt_co
+  inc !RFL_HAVE
+  stz !RM_DRAWN
+rflnt_co:
+  .as : .xl
+  rts
+
+rfl_menu:
+  .as : .xl
+  stz !RM_PICK
+  lda #$7e
+  pha
+  plb
+  ldx cm_top
+  phx
+  ldx cm_sel
+  phx
+  ldx longptr
+  phx
+  lda longptr+2
+  pha
+  ldx #$0000
+  stx cm_top
+  stx cm_sel
+  stz !RFL_MPUB
+  stz !RFL_MN
+  lda @LROOM+LR_HCAPS2
+  and #LR_HC2_MATCH
+  beq rflmu_c
+  lda !MM_GAME
+  cmp #$a5
+  bne rflmu_c
+  lda #$01
+  sta !RFL_MPUB
+  lda #RFM_QUICK
+  jsr rfl_madd
+  lda #RFM_OPEN
+  jsr rfl_madd
+rflmu_c:
+  .as : .xl
+  lda !RFL_MN
+  sta cm_sel
+  lda #RFM_MAKE
+  jsr rfl_madd
+  lda #RFM_JOIN
+  jsr rfl_madd
+  lda @LROOM+LR_HCAPS2
+  and #LR_HC2_RELAYS
+  beq rflmu_v
+  lda #RFM_MEAS
+  jsr rfl_madd
+rflmu_v:
+  .as : .xl
+  stz !RFL_MV
+  lda !RN_S
+  cmp #$03
+  bcc rflmu_o
+  inc !RFL_MV
+rflmu_o:
+  .as : .xl
+  stz !RM_INV
+  stz !RFL_GAME
+  lda !RN_GOT
+  beq rflmu_ng
+  jsr rfl_game
+rflmu_ng:
+  .as : .xl
+  jsr rfl_mopen
+  jsr rfl_mloop
+  jsl @ui_call_wclose
+  jsl @fmf_env
+  .as : .xl
+  pla
+  sta longptr+2
+  plx
+  stx longptr
+  plx
+  stx cm_sel
+  plx
+  stx cm_top
+  rtl
+
+rfl_kbd:
+  .as : .xl
+  jsl @fmf_env
+  .as : .xl
+  jsr rfl_nobar
+  jsr rfl_game
+  jsr rfl_push
+  ldx #!text_c7_rm_join
+  jsr rfl_title
+  jsr rfl_gline
+  lda #$06
+  sta !RFL_WARN
+  ldy #!text_c7_rm_fmt
+  lda #23
+  jsr rfl_line
+  stz print_pal
+  ldx #!text_c7_rm_kk
+  jsr cll_keys
+  lda #$a6
+  sta @ce_kvar
+  lda #$00
+  sta @ce_dirty
+  lda #WQ_GBL_CODE_LEN-1
+  ldx #!WIFI_BLK+WQ_REQ_GBL_CODE
+  jsl @ce_kbd_field
+  php
+  jsl @fmf_env
+  .as : .xl
+  jsr rlx_geom
+  jsl @ui_call_wclose
+  jsl @fmf_env
+  .as : .xl
+  plp
+  rtl
+
+rfl_madd:
+  .as : .xl
+  pha
+  lda !RFL_MN
+  rep #$20 : .al
+  and #$00ff
+  tax
+  sep #$20 : .as
+  pla
+  sta !RFL_MIDS, x
+  inc !RFL_MN
+  rts
+
+rfl_gline:
+  .as : .xl
+  jsr rfl_new
+  lda #$06
+  sta !RFL_PAL
+  ldy #$0000
+rflmd_g:
+  .as : .xl
+  lda !RFL_GAME, y
+  beq rflmd_gp
+  sta !RLX_BUF, x
+  inx
+  iny
+  cpy #$0032
+  bne rflmd_g
+rflmd_gp:
+  .as : .xl
+  lda #10
+  jsr rfl_put
+  rts
+
+rfl_mopen:
+  .as : .xl
+  jsr rfl_push
+  ldx #!text_c7_rm_t1
+  jsr rfl_title
+  lda #RFS_NONE
+  sta !RFL_SCR
+rfl_mdraw:
+  .as : .xl
+  jsr rfl_gline
+  stz !RFL_I
+rflmd_l:
+  .as : .xl
+  jsr rfl_mrow
+  inc !RFL_I
+  lda !RFL_I
+  cmp !RFL_MN
+  bne rflmd_l
+  lda cm_sel
+  jsr rfl_mrowy
+  jsr rfl_bar
+  lda #$06
+  sta !RFL_WARN
+  jsr rfl_mid
+  cmp #RFM_MAKE
+  bne rflmd_h1
+  ldy #!text_c7_rm_hp
+  lda !RFL_MV
+  cmp #$02
+  beq rflmd_hm
+  ldy #!text_c7_rm_h1
+rflmd_hm:
+  .as : .xl
+  lda #23
+  jsr rfl_line
+  lda !RFL_MPUB
+  bne rflmd_h2
+  lda !RN_S
+  cmp #$03
+  bcs rflmd_h2
+  bra rflmd_hb
+rflmd_h2:
+  .as : .xl
+  ldy #!text_c7_rm_h2
+  lda #24
+  jsr rfl_line
+  bra rflmd_hk
+rflmd_h1:
+  .as : .xl
+  asl
+  rep #$20 : .al
+  and #$00ff
+  tax
+  lda @rfl_mhelp, x
+  tay
+  sep #$20 : .as
+  lda #23
+  jsr rfl_line
+rflmd_hb:
+  .as : .xl
+  lda #24
+  jsr rfl_blank
+rflmd_hk:
+  .as : .xl
+  jsr rfl_mid
+  ldx #!text_c7_rm_kgo
+  cmp #RFM_MAKE
+  bne rflmd_k
+  ldx #!text_c7_rm_kmk
+rflmd_k:
+  .as : .xl
+  stz print_pal
+  jsr cll_keys
+  ldx #$0000
+  stx !RFL_KEYS
+  rts
+rfl_mhelp .word !text_c7_rm_hq, !text_c7_rm_ho, !text_c7_rm_h1, !text_c7_rm_hc, !text_c7_rm_hm
+rfl_mtext .word !text_c7_rm_quick, !text_c7_rm_open, !text_c7_rm_make, !text_c7_rm_join, !mtext_c7_rl_row
+rfl_mvals .word !text_c7_rm_v2, !text_c7_rm_vn, !text_c7_rm_vp
+
+rfl_mid:
+  .as : .xl
+  lda cm_sel
+rfl_midof:
+  .as : .xl
+  rep #$20 : .al
+  and #$00ff
+  tax
+  sep #$20 : .as
+  lda !RFL_MIDS, x
+  rts
+
+rfl_mrowy:
+  .as : .xl
+  pha
+  jsr rfl_midof
+  cmp #RFM_MEAS
+  beq rflmy_m
+  pla
+  clc
+  adc #12
+  rts
+rflmy_m:
+  .as : .xl
+  pla
+  lda #18
+  rts
+
+rfl_mrow:
+  .as : .xl
+  jsr rfl_new
+  lda !RFL_I
+  jsr rfl_midof
+  ldx #$0000
+  cmp #RFM_OPEN
+  beq rflmr_open
+  cmp #RFM_MAKE
+  bne rflmr_left
+  lda !RN_S
+  sta !RFL_NUM
+  stz !RFL_NUM+1
+  lda !RFL_MV
+  asl
+  rep #$20 : .al
+  and #$00ff
+  tax
+  lda @rfl_mvals, x
+  tay
+  sep #$20 : .as
+  ldx #$0000
+  bra rflmr_rt
+rflmr_open:
+  .as : .xl
+  lda !mm_gnr
+  sta !RFL_NUM
+  stz !RFL_NUM+1
+  ldy #!text_c7_rm_now
+  cmp #$00
+  bne rflmr_rt
+  ldy #!text_c7_rm_none
+  jsr rfl_lbl
+  lda #$06
+  jsr rfl_setr
+  bra rflmr_left
+rflmr_rt:
+  .as : .xl
+  jsr rfl_lbl
+  lda !RFL_MPUB
+  bne rflmr_rs
+  lda !RN_S
+  cmp #$03
+  bcs rflmr_rs
+  dex
+  dex
+  lda #$20
+  sta !RLX_BUF
+rflmr_rs:
+  .as : .xl
+  lda #$01
+  jsr rfl_setr
+rflmr_left:
+  .as : .xl
+  lda !RFL_I
+  jsr rfl_midof
+  asl
+  rep #$20 : .al
+  and #$00ff
+  tax
+  lda @rfl_mtext, x
+  tay
+  sep #$20 : .as
+  ldx #$0000
+  jsr rfl_lbl
+  stz !RFL_PAL
+  lda !RFL_I
+  jsr rfl_midof
+  cmp #RFM_MEAS
+  beq rflmr_p
+  lda @LROOM+LR_FLAGS
+  and #LR_F_PAIRED
+  bne rflmr_p
+  lda #$06
+  sta !RFL_PAL
+rflmr_p:
+  .as : .xl
+  lda !RFL_I
+  jsr rfl_mrowy
+  jmp rfl_put
+
+rfl_mloop:
+  .as : .xl
+  jsl @bgx_loop_gate
+  lda isr_done
+  beq rfl_mloop
+  stz isr_done
+  jsl @ui_call_time
+  jsl @mouse_listmode_cm
+  jsl @ui_call_pad
+  jsl @fmf_env
+  .as : .xl
+  lda pad_b
+  beq rflml_a
+  lda #$03
+  sta @SFX_MAILBOX
+  rts
+rflml_a:
+  .as : .xl
+  lda pad_a
+  beq rflml_up
+  jmp rfl_mpick
+rflml_up:
+  .as : .xl
+  lda pad_up
+  beq rflml_dn
+  lda cm_sel
+  bne rflml_u1
+  lda !RFL_MN
+rflml_u1:
+  .as : .xl
+  dec
+  bra rflml_mv
+rflml_dn:
+  .as : .xl
+  lda pad_down
+  beq rflml_lr
+  lda cm_sel
+  inc
+  cmp !RFL_MN
+  bcc rflml_mv
+  lda #$00
+rflml_mv:
+  .as : .xl
+  sta cm_sel
+rflml_red:
+  .as : .xl
+  lda #$01
+  sta @SFX_MAILBOX
+  jsr rfl_mdraw
+  jmp rfl_mloop
+rflml_lr:
+  .as : .xl
+  lda pad_left
+  ora pad_right
+  bne rflml_lr1
+  jmp rfl_mloop
+rflml_lr1:
+  .as : .xl
+  jsr rfl_mid
+  cmp #RFM_MAKE
+  beq rflml_lr2
+  jmp rfl_mloop
+rflml_lr2:
+  .as : .xl
+  lda !RFL_MV
+  sta !RFL_T
+  lda pad_left
+  bne rflml_lf
+rflml_rt:
+  .as : .xl
+  lda !RFL_T
+  inc
+  cmp #$03
+  bcc rflml_rs
+  lda #$00
+rflml_rs:
+  .as : .xl
+  sta !RFL_T
+  jsr rfl_mvok
+  bcc rflml_rt
+  bra rflml_set
+rflml_lf:
+  .as : .xl
+  lda !RFL_T
+  bne rflml_l1
+  lda #$03
+rflml_l1:
+  .as : .xl
+  dec
+  sta !RFL_T
+  jsr rfl_mvok
+  bcc rflml_lf
+rflml_set:
+  .as : .xl
+  lda !RFL_T
+  cmp !RFL_MV
+  bne rflml_new
+  jmp rfl_mloop
+rflml_new:
+  .as : .xl
+  sta !RFL_MV
+  bra rflml_red
+
+rfl_mvok:
+  .as : .xl
+  lda !RFL_T
+  beq rflmv_y
+  cmp #$02
+  beq rflmv_p
+  lda !RN_S
+  cmp #$03
+  rts
+rflmv_p:
+  .as : .xl
+  lda !RFL_MPUB
+  cmp #$01
+  rts
+rflmv_y:
+  .as : .xl
+  sec
+  rts
+
+rfl_mpick:
+  .as : .xl
+  lda #$02
+  sta @SFX_MAILBOX
+  jsr rfl_mid
+  cmp #RFM_QUICK
+  bne rflmp_1
+  jsl @mm_h_gquick
+  jmp rflmp_back
+rflmp_1:
+  .as : .xl
+  cmp #RFM_OPEN
+  bne rflmp_2
+  jsl @mm_h_gjoin
+  jmp rflmp_back
+rflmp_2:
+  .as : .xl
+  cmp #RFM_MEAS
+  bne rflmp_3
+  jsl @rlx_h_open
+  jmp rflmp_back
+rflmp_3:
+  .as : .xl
+  cmp #RFM_JOIN
+  bne rflmp_4
+  lda #$02
+  sta !RM_PICK
+  rts
+rflmp_4:
+  .as : .xl
+  lda !RFL_MV
+  cmp #$02
+  beq rflmp_pub
+  asl
+  inc
+  sta !RM_PICK
+  rts
+rflmp_pub:
+  .as : .xl
+  jsl @ui_call_wclose
+  jsl @fmf_env
+  .as : .xl
+  jsl @mm_h_gopen
+  .as : .xl
+  jsl @fmf_env
+  .as : .xl
+  jsr rfl_mopen
+  jmp rfl_mloop
+rflmp_back:
+  .as : .xl
+  jsl @fmf_env
+  .as : .xl
+  jsr rlx_geom
+  jsr rfl_mdraw
+  jmp rfl_mloop

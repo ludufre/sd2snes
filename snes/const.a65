@@ -1486,18 +1486,12 @@ text_link_rm_r33b       .byt "Nothing was changed. Try again.", 0
 ; $C4 and $C5 have no room left for them
 text_lk3_rm35          .byt "Update the cartridge's firmware", 0
 text_lk3_rm36          .byt "Different video standards (PAL and NTSC)", 0
-text_lk5_players       .byt "Players:", 0
-text_lk5_you           .byt "You", 0
-text_lk5_k_ns          .byt "A: start  B: leave the room", 0
-text_lk5_nwait         .byt "Waiting for players", 0
-text_lk5_nhost         .byt "Waiting for the room's creator to start", 0
 text_lk5_rm42          .byt "The room's creator left. The match is over.", 0
 text_lk5_rm43          .byt "You lost the connection and left the match.", 0
 text_lk5_rm44          .byt "The room needs at least 2 players.", 0
 text_lk5_rm45          .byt "The match started without you.", 0
 text_lk5_rm46          .byt "It took too long. Please try again.", 0
-text_lk5_mk2           .byt "Create a room for 2", 0
-text_lk5_mkn           .byt "Create a room for up to #", 0
+; the submenu of a game with seats (roomn.a65 rn_rows): its two create rows; '#' is the game's seats (one digit)
 ; Settings > Link > Link Play (lpgames.a65): the row (its text the same in every language) and its
 ; description, and the popup of a list with no game.  The window's title is text_link_rm_title, the
 ; list's rows and descriptions the Link's names (and "CRC32", which no language changes).
@@ -1652,18 +1646,12 @@ text_fr_r70             .byt "You are friends already, or asked already", 0
 text_fr_r71             .byt "That request or invitation is gone", 0
 mtext_mp_quick          .byt "Quick match", 0
 mdesc_mp_quick          .byt "Looks for an open room, a player looking too or one available, in your marked games", 0
-mdesc_mp_gquick         .byt "Looks for an open room, a player looking too or one available, for this game", 0
 text_mp_rooms           .byt "Open rooms", 0
 mdesc_mp_rooms          .byt "Rooms with no code that anyone with the game can enter", 0
 text_mp_avail           .byt "I am available:", 0
 mdesc_mp_avail          .byt "Y: my games and IP. Others can challenge you", 0
 mtext_mp_players        .byt "Players", 127, 128, 0
 mdesc_mp_players        .byt "Who is available now, and your last opponents in public matches", 0
-text_mp_gopen           .byt "Create an open room", 0
-mdesc_mp_gopen          .byt "A room with no code: anyone with this game can enter it", 0
-text_mp_gjoin           .byt "Enter an open room", 0
-mdesc_mp_gjoin          .byt "The open rooms of this game", 0
-text_mp_gcode           .byt "Create a room with a code", 0
 text_mp_cs_t            .byt "Public matches", 0
 mdesc_mp_cs             .byt "In public matches, players you do not know see your nickname. In a direct match the other player may see your IP address. Hiding it, every match goes through the server, with a little more delay.", 0
 text_mp_cs_ok           .byt "I accept", 0
@@ -1703,6 +1691,7 @@ text_mp_r49             .byt "Accept the public matches screen first", 0
 text_mp_r50             .byt "Someone hides the IP: no server for this room", 0
 text_mp_r53             .byt "You are Invisible: change it in Friends", 0
 text_mp_r54             .byt "The other player cancelled. Looking again", 127, 128, 0
+text_mp_r55             .byt "The room's creator removed you", 0
 text_link_rm_r34        .byt "This game is not on the card any more", 0
 ; the room's reason 37, WQ_RM_R_POLICY (room.a65 rm_reason_pop: then the policy's own text, lpolicy.a65)
 text_link_rm_r37        .byt "Turned off by the Link's server", 0
@@ -1854,6 +1843,86 @@ text_c7_as_e5           .byt "The Link is out of memory", 0
 text_c7_as_e6           .byt "The download stopped", 0
 text_c7_as_e7           .byt "No game here", 0
 text_c7_as_e8           .byt "The Link is busy: try again", 0
+mtext_c7_rl_row         .byt "Measure Servers", 0
+text_c7_rl_name         .byt "Server", 0
+text_c7_rl_lat          .byt "Latency", 0
+text_c7_rl_wait         .byt "measuring", 127, 128, 0
+text_c7_rl_none         .byt "no answer", 0
+text_c7_rl_test         .byt "Testing ", 0
+text_c7_rl_when         .byt "Measured on ", 0
+text_c7_rl_fail         .byt "The test did not work: A tries again", 0
+text_c7_rl_room         .byt "A room is open: no test now", 0
+text_c7_rl_new          .byt "Not measured yet: A measures them all", 0
+text_c7_rl_da1          .byt "The server is chosen by itself in every match,", 0
+text_c7_rl_da2          .byt "by the time of all the players in the room.", 0
+text_c7_rl_keys         .byt "A:Measure again B:Back", 0
+text_c7_rm_t1           .byt "Play online", 0
+text_c7_rm_quick        .byt "Quick match", 0
+text_c7_rm_open         .byt "Open rooms", 0
+text_c7_rm_now          .byt "# now", 0
+text_c7_rm_none         .byt "none now", 0
+text_c7_rm_make         .byt "Create a room", 0
+text_c7_rm_v2           .byt "< 2 players >", 0
+text_c7_rm_vn           .byt "< up to # players >", 0
+text_c7_rm_vp           .byt "< open to all >", 0
+text_c7_rm_join         .byt "Join with a code", 0
+text_c7_rm_hq           .byt "Looks for someone who wants this game now.", 0
+text_c7_rm_ho           .byt "The rooms of this game that anyone may enter.", 0
+text_c7_rm_h1           .byt "Opens a room and shows the code for your friends.", 0
+text_c7_rm_hp           .byt "Opens a room any player may enter, with no code.", 0
+text_c7_rm_h2           .byt "Left and right change the number of players.", 0
+text_c7_rm_hc           .byt "Type the code the other player gave you.", 0
+text_c7_rm_hm           .byt "Shows the latency to each server.", 0
+text_c7_rm_fmt          .byt "Code: 6 letters or digits, no I O 0 1", 0
+text_c7_rm_kk           .byt "A:Type Y:Delete X:Join B:Back", 0
+text_c7_rm_kgo          .byt "A:Select B:Back", 0
+text_c7_rm_kmk          .byt "A:Create B:Back", 0
+text_c7_rm_t2           .byt "Room", 0
+text_c7_rm_exp          .byt " closes in ", 0
+text_c7_rm_s1           .byt "Players", 0
+text_c7_rm_s2           .byt "Connection", 0
+text_c7_rm_s3           .byt "Match", 0
+text_c7_rm_code         .byt "Code", 0
+text_c7_rm_you          .byt "You", 0
+text_c7_rm_plr          .byt "the other player", 0
+text_c7_rm_rdy          .byt "ready", 0
+text_c7_rm_wt           .byt "waiting", 127, 128, 0
+text_c7_rm_free         .byt "free", 0
+text_c7_rm_tst          .byt "testing", 127, 128, 0
+text_c7_rm_ok           .byt "network ok", 0
+text_c7_rm_bad          .byt "restricted network", 0
+text_c7_rm_dec          .byt "deciding", 127, 128, 0
+text_c7_rm_c1           .byt "Give the code to the other player.", 0
+text_c7_rm_c2           .byt "The connection is tested as soon as they enter.", 0
+text_c7_rm_td           .byt "Testing the direct connection", 127, 128, 0
+text_c7_rm_tr           .byt "Connecting through the server", 127, 128, 0
+text_c7_rm_au           .byt "If it works, the game starts by itself.", 0
+text_c7_rm_pd           .byt "Direct connection", 0
+text_c7_rm_ps           .byt "Through the server", 0
+text_c7_rm_b1           .byt "Your network takes no direct connection.", 0
+text_c7_rm_b2           .byt "%: this network takes no direct connection.", 0
+text_c7_rm_b3           .byt "Neither network takes a direct connection.", 0
+text_c7_rm_b0           .byt "No direct connection between the two.", 0
+text_c7_rm_bst          .byt "The best server for the two of you:", 0
+text_c7_rm_dly          .byt "   Delay: # frames", 0
+text_c7_rm_o1           .byt "Play through the server", 0
+text_c7_rm_o2           .byt "Close the room", 0
+text_c7_rm_srv          .byt "Server: %", 0
+text_c7_rm_far          .byt "% is too far from the other players.", 0
+text_c7_rm_fme          .byt "You are too far from the other players.", 0
+text_c7_rm_go           .byt "Start with # players", 0
+text_c7_rm_mor          .byt "Waiting for players", 127, 128, 0
+text_c7_rm_hst          .byt "The room's creator starts the match.", 0
+text_c7_rm_kb           .byt "B:Leave the room", 0
+text_c7_rm_kas          .byt "A:Select B:Close the room", 0
+text_c7_rm_kst          .byt "A:Start B:Close the room", 0
+text_c7_rm_dcd          .byt "% decides if the server is used.", 0
+text_c7_rm_kbh          .byt "B:Close the room", 0
+text_c7_rm_kkr          .byt "Y:Remove player B:Close the room", 0
+text_c7_rm_kq           .byt "Remove % from the room?", 0
+text_c7_rm_k1           .byt "Remove", 0
+text_c7_rm_k2           .byt "Cancel", 0
+text_c7_rm_kkc          .byt "A:Select B:Cancel", 0
 ; ---- Popups through ui.a65 msg_popup / patches.a65 px_msg (this pool, bank $C5: $C0-$C3 have no room),
 ;      48 columns at most: a picked theme the firmware refuses (theme.c theme_pick: themeask.a65, filesel.a65
 ;      select_theme) -- 2 for a file that reads as an official firmware's .skin -- and a cheat list whose

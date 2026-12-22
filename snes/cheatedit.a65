@@ -67,6 +67,13 @@
 #define CEK_ALN_BASE    32      /* alnum rows start 32 bytes into ce_kbd_keys */
 #define CEK_STRIDE      16      /* bytes per alnum key row in the table */
 #define CEK_BLANK_W     42
+#define CEK_CAP_SKIP    32
+#define CEK_VAR         $a3
+#define CEK_ROOM        6
+#define CER_COL         19
+#define CER_ROW         15
+#define CER_FIELD       13
+#define CER_SLOT        24
 /* "update the firmware" popup */
 #define CEP_X           12
 #define CEP_Y           13
@@ -1098,6 +1105,17 @@ ce_kbd_open:                  ; the file manager comes in here: its caller alrea
   sta ce_kpos                 ; the text cursor starts at the end
   stz ce_kview
   stz ce_krep
+  lda ce_kmode
+  cmp #CEK_ROOM
+  bne ce_kbd_box
+  jsr ce_kbd_draw_keys
+  jsr cer_grey
+  jsr ce_kbd_draw_field
+  jsr ce_kbd_bar
+  stz ce_hlon
+  jmp ce_kbd_loop
+ce_kbd_box:
+  .as : .xl
   lda #CEK_X
   sta window_x
   lda #CEK_Y
@@ -1190,9 +1208,14 @@ ce_kbd_out:
   lda ce_hlon
   beq +
   jsl @ce_hl_off
-+ lda #CEK_H
++ lda ce_kmode
+  cmp #CEK_ROOM
+  beq ce_kbd_nobox
+  lda #CEK_H
   sta window_h
   jsl @ui_call_wclose
+ce_kbd_nobox:
+  .as : .xl
   pla
   sta bar_wl
   pla
@@ -1228,7 +1251,15 @@ ce_kbd_field_c5:
   rol
   inc                       ; 1 = names, 2 = a password
   sta ce_kmode
-  jsr ce_kbd_open
+  lda ce_kvar
+  stz ce_kvar
+  sec
+  sbc #CEK_VAR
+  cmp #$04
+  bcs +
+  adc #$03
+  sta ce_kmode
++ jsr ce_kbd_open
   pld
   plb
   plp
@@ -1259,6 +1290,15 @@ ce_kbd_nrows:
   bne +
   lda #CEK_HEX_ROWS
   rts
++ cmp #$03
+  bcc +
+  beq ckn_srch
+  lda #$03
+  rts
+ckn_srch:
+  .as
+  lda #$05
+  rts
 + lda #CEK_ALN_ROWS
   rts
 
@@ -1269,7 +1309,112 @@ ce_kbd_toprow:
   bne +
   lda #CEK_HEX_ROW
   rts
-+ lda #CEK_ALN_ROW0
++ cmp #CEK_ROOM
+  beq ckt_room
+  lda #CEK_ALN_ROW0
+  rts
+ckt_room:
+  .as
+  lda #CER_ROW
+  rts
+
+ce_kbd_rowy:
+  .as : .xl
+  sta ce_tmp
+  lda ce_kmode
+  cmp #CEK_ROOM
+  bne ckry_a
+  asl ce_tmp
+ckry_a:
+  .as : .xl
+  jsr ce_kbd_toprow
+  clc
+  adc ce_tmp
+  rts
+
+ce_kbd_col:
+  .as : .xl
+  lda ce_kmode
+  cmp #CEK_ROOM
+  beq ckc_room
+  lda #CEK_KEY_COL
+  rts
+ckc_room:
+  .as : .xl
+  lda #CER_COL
+  rts
+
+cer_grey:
+  .as : .xl
+  ldx #$0000
+cerg_l:
+  .as : .xl
+  phx
+  lda @cer_dead, x
+  sta print_x
+  lda @cer_dead+1, x
+  sta print_y
+  lda @cer_dead+2, x
+  ldy #$0006
+  jsr cer_put
+  plx
+  inx
+  inx
+  inx
+  cpx #$000c
+  bne cerg_l
+  rts
+
+cer_put:
+  .as : .xl
+  sta ce_linebuf
+  stz ce_linebuf+1
+  tya
+  sta print_pal
+  lda #$7e
+  sta print_bank
+  ldx #!ce_linebuf
+  stx print_src
+  lda #$01
+  sta print_count
+  jsl @gi_call_hiprint
+  rts
+
+cer_field:
+  .as : .xl
+  stz ce_tmp3
+  lda #CER_SLOT
+  sta ce_tmp3+1
+cerf_l:
+  .as : .xl
+  lda ce_tmp3+1
+  sta print_x
+  lda #CER_FIELD
+  sta print_y
+  ldy #$0006
+  lda ce_tmp3
+  cmp ce_klen
+  lda #$5f
+  bcs cerf_p
+  rep #$20 : .al
+  lda ce_tmp3
+  and #$00ff
+  clc
+  adc ce_kfield
+  tax
+  sep #$20 : .as
+  lda @$ff0000, x
+  ldy #$0002
+cerf_p:
+  .as : .xl
+  jsr cer_put
+  inc ce_tmp3+1
+  inc ce_tmp3+1
+  inc ce_tmp3+1
+  inc ce_tmp3
+  lda ce_tmp3
+  cmp ce_kmax
+  bcc cerf_l
   rts
 
 ; X(16) = table byte offset of the current row (hex base 0, alnum base CEK_ALN_BASE)
@@ -1286,6 +1431,17 @@ ce_kbd_rowbase:
   rep #$20 : .al
   lda ce_tmp
   clc : adc #CEK_ALN_BASE
+  sta ce_tmp
+  sep #$20 : .as
+  lda ce_kmode
+  cmp #$03
+  bcc ckrb_hex
+  lda ce_krow
+  cmp #$02
+  bcc ckrb_hex
+  rep #$20 : .al
+  lda ce_tmp
+  clc : adc #CEK_CAP_SKIP
   sta ce_tmp
   sep #$20 : .as
 ckrb_hex:
@@ -1308,8 +1464,30 @@ ce_kbd_rowlen:
   plp
   rts
 ckrl_aln:
+  cmp #$03
+  bcs ckrl_var
   lda @ce_kbd_aln_len, x
   plp
+  rts
+ckrl_var:
+  .as : .xl
+  jsr ce_kbd_varx
+  lda @ce_kbd_var_len, x
+  plp
+  rts
+
+ce_kbd_varx:
+  .as : .xl
+  sec
+  sbc #$03
+  asl
+  asl
+  asl
+  adc ce_krow
+  rep #$20 : .al
+  and #$00ff
+  tax
+  sep #$20 : .as
   rts
 
 ; A = the glyph under the cursor
@@ -1372,6 +1550,23 @@ ce_kbd_put:
   lda ce_klen
   cmp ce_kmax
   bcc +
+  lda ce_kmode
+  cmp #CEK_ROOM
+  bne ckp_full
+  lda ce_dirty
+  bne ckp_full
+  ldx ce_kfield
+ckp_new:
+  .as : .xl
+  lda #$00
+  sta @$ff0000, x
+  inx
+  dec ce_klen
+  bne ckp_new
+  stz ce_kpos
+  bra +
+ckp_full:
+  .as : .xl
   pla
   lda #$04                    ; full
   sta @SFX_MAILBOX
@@ -1409,10 +1604,37 @@ ckp_put:
 
 ce_kbd_type:
   jsr ce_kbd_char
+  sta ce_tmp
+  lda ce_kmode
+  cmp #CEK_ROOM
+  bne ckty_ok
+  ldx #$0009
+ckty_l:
+  .as : .xl
+  lda @cer_dead+2, x
+  cmp ce_tmp
+  beq ckty_no
+  dex
+  dex
+  dex
+  bpl ckty_l
+ckty_ok:
+  .as : .xl
+  lda ce_tmp
   jmp ce_kbd_put
 
+ckty_no:
+  .as : .xl
+  lda #$04
+  sta @SFX_MAILBOX
+  rts
+
 ce_kbd_space:
+  .as : .xl
   lda ce_kmode
+  cmp #CEK_ROOM
+  beq ckty_no
+  cmp #$00
   bne +
   rts                         ; no spaces in a code
 + lda #$20
@@ -1482,6 +1704,13 @@ ce_kpos_byte:
 ; L/R move the text cursor one character; held, they repeat (after 18 frames, every 4).
 ; Carry set = L or R is down (this frame belongs to them).
 ce_kbd_lr:
+  .as : .xl
+  lda ce_kmode
+  cmp #CEK_ROOM
+  bne cklr_go
+  clc
+  rts
+cklr_go:
   .as : .xl
   lda pad1mem
   and #$30                    ; L ($20) / R ($10), held
@@ -1650,6 +1879,13 @@ ce_ok_bad:
 ; the field row: blank, then the part of the text the view shows (the cursor is the second
 ; bar, kbdcur.a65, on column CEK_FIELD_COL + ce_kpos - ce_kview)
 ce_kbd_draw_field:
+  .as : .xl
+  lda ce_kmode
+  cmp #CEK_ROOM
+  bne cdf_box
+  jmp cer_field
+cdf_box:
+  .as : .xl
   lda #CEK_FIELD_ROW
   sta print_y
   lda #CEK_X
@@ -1740,9 +1976,8 @@ ce_kdk_l:
   jsr ce_kbd_rowbase          ; X = table offset (uses ce_krow)
   pla
   jsr ce_kbd_build_row        ; X = offset, A = len
-  jsr ce_kbd_toprow           ; A = tile row of row 0
-  clc
-  adc ce_row
+  lda ce_row
+  jsr ce_kbd_rowy
   sta print_y
   jsr ce_kbd_print_row
   inc ce_row
@@ -1775,7 +2010,7 @@ ce_kbd_build_row:
 
 ; print ce_linebuf at (CEK_KEY_COL, print_y), ce_tmp2 chars
 ce_kbd_print_row:
-  lda #CEK_KEY_COL
+  jsr ce_kbd_col
   sta print_x
   lda #$7e
   sta print_bank
@@ -1789,16 +2024,16 @@ ce_kbd_print_row:
 
 ; the bar marks the key under the cursor: one cell, two columns apart
 ce_kbd_bar:
-  lda ce_kcol
-  asl
+  jsr ce_kbd_col
   clc
-  adc #CEK_KEY_COL
+  adc ce_kcol
+  clc
+  adc ce_kcol
   sta bar_xl
   lda #$01
   sta bar_wl
-  jsr ce_kbd_toprow           ; A = tile row of key-grid row 0
-  clc
-  adc ce_krow
+  lda ce_krow
+  jsr ce_kbd_rowy
   dec                         ; bar_yl is the row above the text row
   sta bar_yl
   rts
@@ -1886,6 +2121,8 @@ ce_kbd_keys:
   .byt "'!?()/:+=*#<>", 0,0,0
   ; the rest of printable ASCII (a WiFi password takes any of it): @ $ % & ^ ~ [ ] { } \ | " ` ;
   .byt $40, $24, $25, $26, $5e, $7e, $5b, $5d, $7b, $7d, $5c, $7c, $22, $60, $3b, 0
+cer_dead:
+  .byt 35, 15, "I", 21, 17, "O", 19, 19, "0", 21, 19, "1"
 ce_kbd_hex_len:
   .byt 10, 7
 ce_kbd_aln_len:

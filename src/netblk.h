@@ -940,7 +940,9 @@
                                   the payload sends, is the link cable.
      +11    1  WQ_REQ_RM_POLICY   WQ_RM_POL_*: how the two sides may reach each other (automatic:
                                   directly when the two networks allow it, through the relay
-                                  otherwise; only directly; only through the relay)
+                                  otherwise; only directly; only through the relay; WQ_RM_POL_ASK, to
+                                  a host with LR_HC2_RELAYS: automatic, and the players are asked before
+                                  the relay)
      +12    9  WQ_REQ_RM_CRC      Link Play: the CRC32 of the ROM to play, 8 hex digits and a NUL,
                                   GI_CRC's text as SNES_CMD_LINK_GAME left it (the file's bytes
                                   without a copier header).  The host picks the game by it and
@@ -1582,6 +1584,46 @@
               OBJ palettes for CGRAM 128.., the BLOCKMAP w_spr x h_spr B, then h_spr x 1024 B of 4bpp
               tiles in a 16-wide name grid), WQ_PX_COV_W x WQ_PX_COV_H sprites, 8 palettes at most.
               A USB PUT pads to 512 B, hence the 8 KB.
+   The Link Play relays (a host that says LR_HC2_RELAYS in LROOM's LR_HCAPS2).  When two consoles
+   cannot reach each other directly the match goes through a relay; the host measures the round trip
+   to each (UDP, or TCP to one without UDP) and keeps the results; the cloud picks the relay of each
+   room by the round trips of everybody in it.  One op, WIFI_OP_RELAYS, answered at once (the
+   measurement runs on; the menu asks again to follow it).
+   The request: +2 (WQ_REQ_RL_CMD) WQ_RL_LOOK, WQ_RL_TEST (measure them all again; FAIL while a room
+   is open), WQ_RL_ROOM (the open room's path, below), WQ_RL_YES (this player accepts the relay
+   offered; FAIL when nothing is asked) or WQ_RL_REMOVE (the lobby's creator takes a player out of it, before
+   the match; FAIL when it cannot); +3 (WQ_REQ_RL_PAGE) the page answered, WQ_RL_PAGE_N relays each
+   (WQ_RL_REMOVE: the player's place, 1..).
+   The answer, in an OK and in a FAIL (a FAIL without the 'L' is a host that does not know the op):
+     +52    1  'L' (WQ_A_RL_MAGIC)
+     +53    1  WQ_A_RL_STATE      WQ_RLS_*
+     +54    1  WQ_A_RL_N          the relays, all the pages (WQ_RL_MAX at most)
+     +55    1  WQ_A_RL_DONE       ... measured so far in the test that runs; = N when none does
+     +56    1  0
+     +57    1  WQ_A_RL_GEN        changes when the list or its order does
+     +58    1  WQ_A_RL_PN         the relays in this page
+     +59    4  WQ_A_RL_WHEN       when they were measured, the console's local time: day, month, hour,
+                                  minute; month 0 = not known
+     +63  182  WQ_A_RL_ENT        WQ_RL_PAGE_N entries of WQ_RL_ENT_LEN B, the lowest latency first
+                                  (in the list's order while a test runs):
+                                    +0  2  the latency in ms, low byte first; WQ_RL_MS_NONE = no
+                                           answer, WQ_RL_MS_WAIT = not measured yet
+                                    +2 24  its name, coded as LR_PEER, NUL-terminated
+   THE ROOM'S PATH (WQ_RL_ROOM, WQ_RL_YES and WQ_RL_REMOVE), after the 'L':
+     +53    1  WQ_A_RR_ASK        WQ_RR_ASK_*: the two players have no direct path and the relay is
+                                  offered (only to a menu that opened the room with WQ_RM_POL_ASK): _ME, the
+                                  room's creator, who decides; _PEER, the other, who waits (the creator: said yes)
+     +54    1  WQ_A_RR_ME         WQ_RR_NET_*: this console's network
+     +55    1  WQ_A_RR_PEER       WQ_RR_NET_*: the other's, in a room of two
+     +56    1  WQ_A_RR_SECS       the seconds left to answer
+     +57    1  WQ_A_RR_DELAY      the delay foreseen, in frames; 0 = not known
+     +58    2  WQ_A_RR_RTT        the round trip between the two through the relay offered, in ms
+     +60    1  WQ_A_RR_FAR        a lobby: the places too far from the others, a bit each; not 0 =
+                                  the room cannot start
+     +61   10  WQ_A_RR_MS         a lobby: each place's round trip to the relay, in ms, two bytes;
+                                  WQ_RL_MS_WAIT = not known
+     +71   24  WQ_A_RR_NAME       the relay offered (a lobby: the one it would use), as LR_PEER; empty = none
+
    Themes from the cloud (Browser settings > Themes, a host that says LR_HC2_THEMES in LROOM's
    LR_HCAPS2).  The Studio's gallery of menu themes (the cloud's GET /api/catalog/link/themes and
    /api/catalog/link/themes/<id>, open, no token), listed in the menu and fetched to the card one
@@ -2964,7 +3006,8 @@ _Static_assert(WQ_A_BSX_ORIG + WQ_A_BSX_VAL_LEN < WQ_A_BSX_LIST, "the speed row'
 #define WQ_RM_POL_AUTO      0         /* WQ_REQ_RM_POLICY, WQ_A_RM_POLICY, LR_POLICY, LR_POLICY_NOW */
 #define WQ_RM_POL_DIRECT    1
 #define WQ_RM_POL_RELAY     2
-#define WQ_RM_POL_LAST      2
+#define WQ_RM_POL_ASK       3
+#define WQ_RM_POL_LAST      3
 #define WQ_A_RM_KIND        65        /* the kind answered: a menu takes the answer only with the one it asked for */
 #define WQ_A_RM_PHASE       66
 #define WQ_A_RM_PATH        67        /* WQ_RM_PATH_* */
@@ -3039,7 +3082,8 @@ _Static_assert(WQ_A_BSX_ORIG + WQ_A_BSX_VAL_LEN < WQ_A_BSX_LIST, "the speed row'
 #define WQ_RM_R_INVEXISTS   52        /* an invitation: one between the two, or one for that account, is alive already */
 #define WQ_RM_R_INVISIBLE   53        /* this account is Invisible: no public match (the state is changed in the friends' screen) */
 #define WQ_RM_R_PEERSKIP    54        /* the quick match: the other player cancelled the match found in its countdown (back to looking) */
-#define WQ_RM_R_LAST        54
+#define WQ_RM_R_REMOVED     55        /* a lobby: the player who created the room took this one out of it */
+#define WQ_RM_R_LAST        55
 #define WQ_RM_R_UNKNOWN     WQ_GBL_R_UNKNOWN   /* 255: a reason the host has no code for */
 _Static_assert(WQ_REQ_GBL_CODE + WQ_GBL_CODE_LEN <= WQ_REQ_RM_KIND && WQ_REQ_RM_POLICY < WQ_REQ_RM_CRC
                && WQ_REQ_RM_CRC + WQ_RM_CRC_LEN <= WQ_REQ_RM_FLAGS && WQ_REQ_RM_FLAGS < WQ_REQ_PASS,
@@ -3059,7 +3103,8 @@ _Static_assert(WQ_GBL_MODE_RSTART == WQ_GBL_MODE_LAST + 1 && WQ_GBL_MODE_RGAME =
 _Static_assert(WQ_GBL_MODE_RSEARCH == WQ_GBL_MODE_RGAME + 1 && WQ_RM_MODE_LAST == WQ_GBL_MODE_RSEARCH
                && WQ_RM_ST_SEARCH == WQ_RM_ST_ENDED + 1 && WQ_RM_ST_MATCHED == WQ_RM_ST_LAST
                && WQ_RM_R_PUBCLOSED == WQ_RM_R_TIMEOUT + 1 && WQ_RM_R_INVISIBLE == WQ_RM_R_INVEXISTS + 1
-               && WQ_RM_R_PEERSKIP == WQ_RM_R_INVISIBLE + 1 && WQ_RM_R_PEERSKIP == WQ_RM_R_LAST
+               && WQ_RM_R_PEERSKIP == WQ_RM_R_INVISIBLE + 1 && WQ_RM_R_REMOVED == WQ_RM_R_PEERSKIP + 1
+               && WQ_RM_R_REMOVED == WQ_RM_R_LAST
                && !(WQ_RM_RF_PUBLIC & (WQ_RM_RF_PATH | WQ_RM_RF_BYCRC | WQ_RM_RF_INVITE | WQ_RM_RF_NMENU | WQ_RM_RF_LOBBY))
                && WQ_REQ_RM_FLAGS + 1 == WQ_REQ_RM_ID && WQ_REQ_RM_ID + 4 == WQ_REQ_RM_SACT && WQ_REQ_RM_SACT < WQ_REQ_PASS
                && !(WQ_GBLF_INVITE & (WQ_GBLF_PAIRED | WQ_GBLF_NOGAME | WQ_GBLF_ALTERN | WQ_GBLF_RIXPATH))
@@ -3531,6 +3576,52 @@ _Static_assert(PXP_FILE + 16 + 8 * 32 + WQ_PX_COV_W * WQ_PX_COV_H + WQ_PX_COV_H 
 
 /* Themes from the cloud: WIFI_OP_THEME_LIST / _GET (the request's fields are offsets in the block, the
    answer's in its payload), and the THEMELIST block (in SRAM_PATCHLIST_ADDR's bank) */
+#define WIFI_OP_RELAYS      52        /* the Link Play relays: their latency, a test, the one chosen (WQ_REQ_RL_*) */
+#define WQ_REQ_RL_CMD       2
+#define WQ_REQ_RL_PAGE      3
+#define WQ_RL_LOOK          0
+#define WQ_RL_TEST          1
+#define WQ_RL_ROOM          2
+#define WQ_RL_YES           3
+#define WQ_RL_REMOVE        4
+#define WQ_RL_LAST          4
+#define WQ_RL_MAX           16
+#define WQ_RL_PAGE_N        7
+#define WQ_A_RL_MAGIC       52        /* 'L', in an OK and in a FAIL */
+#define WQ_A_RL_STATE       53
+#define WQ_A_RL_N           54
+#define WQ_A_RL_DONE        55
+#define WQ_A_RL_GEN         57
+#define WQ_A_RL_PN          58
+#define WQ_A_RL_WHEN        59        /* day, month, hour, minute */
+#define WQ_A_RL_ENT         63
+#define WQ_RL_ENT_LEN       26
+#define WQ_RLE_MS           0         /* u16 */
+#define WQ_RLE_NAME         2         /* char[WQ_RL_NAME_LEN] NUL */
+#define WQ_RL_NAME_LEN      24
+#define WQ_A_RR_ASK         53
+#define WQ_A_RR_ME          54
+#define WQ_A_RR_PEER        55
+#define WQ_A_RR_SECS        56
+#define WQ_A_RR_DELAY       57
+#define WQ_A_RR_RTT         58
+#define WQ_A_RR_FAR         60
+#define WQ_A_RR_MS          61
+#define WQ_A_RR_NAME        71
+#define WQ_RR_ASK_NONE      0
+#define WQ_RR_ASK_ME        1
+#define WQ_RR_ASK_PEER      2
+#define WQ_RR_NET_UNK       0
+#define WQ_RR_NET_OK        1
+#define WQ_RR_NET_BAD       2
+#define WQ_RL_MS_NONE       0
+#define WQ_RL_MS_WAIT       0xFFFF
+#define WQ_RLS_IDLE         0         /* measured (N relays), or none known yet (N 0) */
+#define WQ_RLS_TEST         1         /* a test runs */
+#define WQ_RLS_FAILED       2         /* the last test reached none: the results are the earlier ones */
+#define WQ_RLS_ROOM         3         /* a room is open: no test now */
+_Static_assert(WQ_A_RL_WHEN + 4 == WQ_A_RL_ENT && WQ_RLE_NAME + WQ_RL_NAME_LEN == WQ_RL_ENT_LEN
+               && WQ_A_RL_ENT + WQ_RL_PAGE_N * WQ_RL_ENT_LEN <= 260, "the relays' page fits the answer");
 #define WIFI_OP_THEME_LIST  47        /* a window of the cloud's themes (WQ_REQ_TH_*) into THEMELIST */
 #define WIFI_OP_THEME_GET   48        /* one theme onto the card (WQ_REQ_TH_ID; "" = cancel) */
 #define WIFI_OP_THEME_PREVIEW 51      /* one theme's picture (WQ_REQ_TH_ID) into THEMEPIC */
@@ -3765,6 +3856,7 @@ _Static_assert(CVL_RECS + (long)CV_MAX * CVR_SIZEOF <= CLOUDVER_SIZE, "CLOUDVER 
 #define LR_HC2_SEATS        0x04      /* ... it keeps lobbies of 3 to 5 players (LR_N*, WQ_GBL_MODE_RSTART) */
 #define LR_HC2_PXFIND       0x10      /* ... its WIFI_OP_PATCH_LIST takes WQ_PX_CAP_FIND (a search, short titles) */
 #define LR_HC2_THEMES       0x20      /* ... it answers WIFI_OP_THEME_LIST / WIFI_OP_THEME_GET (themes from the cloud) */
+#define LR_HC2_RELAYS       0x40      /* ... it measures the Link Play relays and keeps the one chosen (WIFI_OP_RELAYS) */
 #define LR_HC2_ASSETS       0x80      /* ... it puts the cloud's files for the card's games on the card (WIFI_OP_ASSETS) */
 #define LR_NSEATS           88        /* host: the lobby's seats (3..5); 0 = a room of two, or none */
 #define LR_NSEATED          89        /* host: the places taken, bit k = place k */

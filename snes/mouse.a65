@@ -695,6 +695,8 @@ mpw_out:
 #define MOUSE_CEK_COL     12
 #define MOUSE_CEK_HEXROW  16
 #define MOUSE_CEK_ALNROW  15
+#define MOUSE_CER_COL     19
+#define MOUSE_CER_MODE    6
 mouse_kbd_word:
   .as : .xl
   jsr mouse_b_word
@@ -725,9 +727,11 @@ mkw_put:
   sta @ce_krow
   lda @mouse_raw+1
   sta @ce_kcol
-  asl                            ; the bar: ce_kbd_bar's own placement
+  jsr mkk_col                    ; the bar: ce_kbd_bar's own placement
   clc
-  adc #MOUSE_CEK_COL
+  adc @ce_kcol
+  clc
+  adc @ce_kcol
   sta @bar_xl
   lda #$01
   sta @bar_wl
@@ -745,6 +749,12 @@ mkw_out:
   rep #$20 : .al
   lda @mouse_tmp
   rts
+
+ce_kbd_var_len:
+  .byt 13, 13, 14, 13, 15, 0, 0, 0
+  .byt 13, 13, 13, 0, 0, 0, 0, 0
+  .byt 13, 13, 10, 0, 0, 0, 0, 0
+  .byt 13, 13, 10
 
 ; mouse_kbd_key: carry set when the pointer is on a key of the editor's keyboard.
 mouse_kbd_key:
@@ -766,14 +776,45 @@ mkk_aln:
   bcc mkk_no
   cmp #$07                       ; seven rows of letters and symbols (CEK_ALN_ROWS)
   bcs mkk_no
+  pha
+  lda @ce_kmode
+  cmp #MOUSE_CER_MODE
+  beq mkk_room
+  cmp #$03
+  bcc mkk_rowp
+  beq mkk_srch
+  pla
+  cmp #$03
+  bcs mkk_no
+  bra mkk_row
+mkk_room:
+  .as : .xl
+  pla
+  lsr
+  bcs mkk_no
+  cmp #$03
+  bcs mkk_no
+  bra mkk_row
+mkk_srch:
+  .as : .xl
+  pla
+  cmp #$05
+  bcs mkk_no
+  bra mkk_row
+mkk_rowp:
+  .as : .xl
+  pla
 mkk_row:
   .as : .xl
   sta @mouse_raw
   lda @mouse_x
   lsr
   lsr
+  sta @mouse_raw+1
+  jsr mkk_col
+  eor #$ff
   sec
-  sbc #MOUSE_CEK_COL
+  adc @mouse_raw+1
   bcc mkk_no
   lsr                            ; the key (or the gap after it)
   sta @mouse_raw+1
@@ -788,6 +829,21 @@ mkk_row:
   bra mkk_len
 mkk_alnlen:
   .as : .xl
+  cmp #$03
+  bcc mkk_alnl
+  sbc #$03
+  asl
+  asl
+  asl
+  adc @mouse_raw
+  rep #$20 : .al
+  and #$00ff
+  tax
+  sep #$20 : .as
+  lda @ce_kbd_var_len, x
+  bra mkk_len
+mkk_alnl:
+  .as : .xl
   lda @ce_kbd_aln_len, x
 mkk_len:
   .as : .xl
@@ -799,6 +855,18 @@ mkk_len:
 mkk_no:
   .as : .xl
   clc
+  rts
+
+mkk_col:
+  .as : .xl
+  lda @ce_kmode
+  cmp #MOUSE_CER_MODE
+  beq mkkc_room
+  lda #MOUSE_CEK_COL
+  rts
+mkkc_room:
+  .as : .xl
+  lda #MOUSE_CER_COL
   rts
 
 ; mouse_value_word: a value dialog (menu.a65). Right click = B; a left click -- or the list

@@ -1285,6 +1285,8 @@ fr_add:
   .as : .xl
   ldx #!text_fr_prompt
   jsr fr_pre
+  lda #$a4
+  sta @ce_kvar
   lda #FR_KBDMAX
   ldx #!FR_KBD
   jsl @wf_kbd_far
@@ -2421,6 +2423,7 @@ fr_t_rsn:
  .byt  WQ_RM_R_RELAYREQ : .word !text_mp_r50
  .byt  WQ_RM_R_INVISIBLE : .word !text_mp_r53
  .byt  WQ_RM_R_PEERSKIP : .word !text_mp_r54
+ .byt  WQ_RM_R_REMOVED : .word !text_mp_r55
  .byt  WQ_FR_R_NICKPEND : .word !text_fr_r64
  .byt  WQ_FR_R_NOTFOUND : .word !text_fr_r65
  .byt  WQ_FR_R_FULL : .word !text_fr_r66

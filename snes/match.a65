@@ -583,133 +583,6 @@ mm_bycrc:
   sta @MM_GAME
   rts
 
-mm_rows:
-  .as : .xl
-  ldx #!RM_TAB
-  stx !RM_TABP
-  lda @MM_GAME
-  cmp #$a5
-  beq mm_mro_1
-  rtl
-mm_mro_1:
-  .as : .xl
-  lda !RM_KD+RMK_KIND
-  cmp #WQ_RM_KIND_LINKPLAY
-  beq mm_mro_2
-  rtl
-mm_mro_2:
-  .as : .xl
-  ldx #$0003
-mm_mro_h:
-  .as : .xl
-  lda !RM_TAB, x
-  sta !mm_rmtab, x
-  dex
-  bpl mm_mro_h
-  ldy #!mm_rmtab+4
-  sty !LPG_TP
-  ldx #!mdesc_mp_gquick
-  jsr fr_descl
-  ldx #!mtext_mp_quick
-  jsr fr_str
-  ldx #!mm_h_gquick-1
-  jsr mm_wrow
-  ldx #!mdesc_mp_gopen
-  jsr fr_descl
-  ldx #!text_mp_gopen
-  jsr fr_str
-  ldx #!mm_h_gopen-1
-  jsr mm_wrow
-  lda !mm_gnr
-  bne mm_mro_j
-  jmp mm_mro_rows
-mm_mro_j:
-  .as : .xl
-  ldx #!mdesc_mp_gjoin
-  jsr fr_descl
-  ldx #$0000
-  ldy #!text_mp_gjoin
-  jsr mm_cat
-  jsr fr_sp
-  lda #$28
-  jsr fr_ch
-  lda !mm_gnr
-  jsr fr_dec
-  lda #$29
-  jsr fr_ch
-  ldx #$002f
-mm_mro_jt:
-  .as : .xl
-  lda !fr_line, x
-  sta !mm_gjtxt, x
-  dex
-  bpl mm_mro_jt
-  ldx #!mm_gjtxt
-  stx print_src
-  lda #^mm_gjtxt
-  sta print_bank
-  ldx #!mm_h_gjoin-1
-  jsr mm_wrow
-mm_mro_rows:
-  .as : .xl
-  ldx #!RM_TAB+4
-mm_mro_r:
-  .as : .xl
-  lda !$0000, x
-  beq mm_mro_end
-  ldy !LPG_TP
-  lda #MENU_ENTRY_SIZE
-  sta !mm_t
-mm_mro_c:
-  .as : .xl
-  lda !$0000, x
-  sta !$0000, y
-  inx
-  iny
-  dec !mm_t
-  bne mm_mro_c
-  sty !LPG_TP
-  cpx #!RM_TAB+4+MENU_ENTRY_SIZE
-  bne mm_mro_r
-  lda !RN_S
-  bne mm_mro_r
-  phx
-  ldx #!text_mp_gcode
-  jsr fr_str
-  rep #$20 : .al
-  lda !LPG_TP
-  sec
-  sbc #MENU_ENTRY_SIZE-1
-  tax
-  lda print_src
-  sta !$0000, x
-  sep #$20 : .as
-  lda print_bank
-  sta !$0002, x
-  plx
-  bra mm_mro_r
-mm_mro_end:
-  .as : .xl
-  ldy !LPG_TP
-  lda #$00
-  sta !$0000, y
-  ldx #!mm_rmtab
-  stx !RM_TABP
-mm_mro_o:
-  .as : .xl
-  rtl
-
-; mm_wrow: a row of the submenu's (mm_t_fix, handler X + 1, text print_src, description fr_desc) at
-; $7E:LPG_TP
-mm_wrow:
-  .as : .xl
-  phx
-  ldx #!mm_t_fix
-  jsr fr_rowtpl
-  plx
-  stx !LPG_ROWBUF+4
-  jmp fr_ch_put
-
 ; ======================================================================
 ;  The rows' handlers (show_menu MTYPE_FUNC: any DBR/DP in, rtl out), over the Link Play list or a
 ;  game's room submenu.
@@ -1673,12 +1546,7 @@ mm_rop:
   .as : .xl
   lda #WQ_RM_KIND_LINKPLAY
   sta @WIFI_BLK+WQ_REQ_RM_KIND
-  lda @LROOM+LR_POLICY
-  cmp #WQ_RM_POL_RELAY+1
-  bcc mm_mrp_p
-  lda #WQ_RM_POL_AUTO
-mm_mrp_p:
-  .as : .xl
+  jsl @rfl_pol
   sta @WIFI_BLK+WQ_REQ_RM_POLICY
   phy
   ldx #!text_ra_asking
@@ -2414,11 +2282,6 @@ mm_mlb_3:
   lda #$05
   jsl @rm4_blank
   .as : .xl
-  ldx #$0000
-  ldy #!text_link_rm_k_lp
-  jsr mm_catc
-  lda #$06
-  jsr mm_rput
   sec
   rtl
 ; mm_rput: fr_line as the room window's line A (room.a65 rm_put, palette LK_PAL)

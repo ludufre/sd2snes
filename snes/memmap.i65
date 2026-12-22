@@ -1348,6 +1348,42 @@
 #define WQ_RIX_E_MENU               5    /* the indexing screen did not come (or went away) */
 #define WQ_RIX_E_CARTFW             6    /* the cart's firmware reads no index in parts: the Link writes none */
 #define WQ_RIX_POLL_FR              90   /* frames: the indexing screen asks WIFI_OP_ROMIDX this often (WQ_RIX_POLL_MS 2000 at most) */
+#define WIFI_OP_RELAYS              52
+#define WQ_REQ_RL_CMD               2
+#define WQ_REQ_RL_PAGE              3
+#define WQ_RL_LOOK                  0
+#define WQ_RL_TEST                  1
+#define WQ_RL_ROOM                  2
+#define WQ_RL_YES                   3
+#define WQ_RL_REMOVE                4
+#define WQ_RL_MAX                   16
+#define WQ_RL_PAGE_N                7
+#define WQ_A_RL_MAGIC               52
+#define WQ_RL_MAGIC                 $4C
+#define WQ_A_RL_STATE               53
+#define WQ_A_RL_N                   54
+#define WQ_A_RL_GEN                 57
+#define WQ_A_RL_ENT                 63
+#define WQ_RL_ENT_LEN               26
+#define WQ_RL_NAME_LEN              24
+#define WQ_RL_MS_WAIT               $FFFF
+#define WQ_RLS_IDLE                 0
+#define WQ_RLS_TEST                 1
+#define WQ_RLS_FAILED               2
+#define WQ_RLS_ROOM                 3
+#define WQ_A_RR_ASK                 53
+#define WQ_A_RR_ME                  54
+#define WQ_A_RR_PEER                55
+#define WQ_A_RR_SECS                56
+#define WQ_A_RR_DELAY               57
+#define WQ_A_RR_RTT                 58
+#define WQ_A_RR_FAR                 60
+#define WQ_A_RR_MS                  61
+#define WQ_A_RR_NAME                71
+#define WQ_RR_ASK_ME                1
+#define WQ_RR_ASK_PEER              2
+#define WQ_RR_NET_OK                1
+#define WQ_RR_NET_BAD               2
 #define WIFI_OP_ASSETS              49   /* the cloud's files for the card's games (src/netblk.h "Cloud assets", a Link with LR_HC2_ASSETS) */
 #define WQ_REQ_AS_CMD               2    /* WQ_AS_CMD_* */
 #define WQ_REQ_AS_KINDS             3    /* START: WQ_AS_K_* */
@@ -2248,6 +2284,7 @@
 #define WQ_RM_POL_AUTO              0
 #define WQ_RM_POL_DIRECT            1
 #define WQ_RM_POL_RELAY             2
+#define WQ_RM_POL_ASK               3
 #define WQ_A_RM_KIND                65   /* the kind answered: take the answer only with the kind asked for */
 #define WQ_A_RM_PHASE               66
 #define WQ_A_RM_PATH                67   /* WQ_RM_PATH_* */
@@ -2313,7 +2350,8 @@
 #define WQ_RM_R_INVEXISTS           52   /* an invitation between the two (or one for that account) is alive already */
 #define WQ_RM_R_INVISIBLE           53   /* this account is Invisible: no public match (open rooms, the quick match, available, a challenge) */
 #define WQ_RM_R_PEERSKIP            54   /* the quick match: the other player cancelled the match found in its countdown */
-#define WQ_RM_R_LAST                54
+#define WQ_RM_R_REMOVED             55
+#define WQ_RM_R_LAST                55
 #define WQ_RM_R_UNKNOWN             255  /* = WQ_GBL_R_UNKNOWN: a reason the Link has no code for */
 /* $FF43F8..$FF43FF: RA_SFX (src/netblk.h), the RetroAchievements unlock sound's mailbox between the Link and
    the firmware; the menu never touches it.  Lockstep with SRAM_RA_SFX_ADDR in src/memmap.h (a reservation). */
@@ -2832,6 +2870,7 @@
 #define C7_BANK_MAGIC               $C70000
 #define C6_BANK_MAGIC               $C60000 /* "LNK6": bank $C6 is the menu's (const_lang_c6.a65: the pool of bank $C4's strings; then romsrch.a65 / lpglist.a65), checked by c4_bank_ok with $C4's and $C5's; the guide viewer's 2x page takes the whole bank (MANUAL_ZTILES_A / _B) */
 #define LR_HC2_THEMES               $20
+#define LR_HC2_RELAYS               $40
 #define WIFI_OP_THEME_LIST          47
 #define WIFI_OP_THEME_GET           48
 #define WQ_REQ_TH_OFFSET            2
