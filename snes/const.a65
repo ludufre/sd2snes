@@ -1814,6 +1814,26 @@ text_c7_as_keys         .byt "B: cancel", 0
 text_c7_co_keys         .byt "A:Choose B:Back", 0
 text_c7_co_back         .byt "B:Back", 0
 text_c7_co_notes        .byt "Description", 0
+mtext_c7_bm_row         .byt "Bluetooth mouse", 127, 128, 0
+mdesc_c7_bm_row         .byt "Pairs a Bluetooth mouse with the sd2snes+ Link, to play Mario Paint", 0
+text_c7_bm_title        .byt "Bluetooth mouse", 0
+text_c7_bm_none         .byt "No mouse paired", 0
+text_c7_bm_wait         .byt "One moment", 127, 128, 0
+text_c7_bm_srch         .byt "Searching: put the mouse in pairing mode", 0
+text_c7_bm_conn         .byt "Connecting", 0
+text_c7_bm_ready        .byt "Connected", 0
+text_c7_bm_e1           .byt "No mouse found", 0
+text_c7_bm_e2           .byt "The mouse did not connect", 0
+text_c7_bm_e3           .byt "Not during an online room or match", 0
+text_c7_bm_e4           .byt "The Link is short of memory now", 0
+text_c7_bm_use          .byt "Use the mouse", 0
+text_c7_bm_speed        .byt "Speed", 0
+text_c7_bm_pair         .byt "Pair a mouse", 0
+text_c7_bm_stop         .byt "Stop searching", 0
+text_c7_bm_forget       .byt "Forget the mouse", 0
+text_c7_bm_d1           .byt "Works in Mario Paint: the Link connects the", 0
+text_c7_bm_d2           .byt "mouse when the game opens. Bluetooth LE only.", 0
+text_c7_bm_keys         .byt "A:Choose B:Back", 0
 text_c7_co_off          .byt "Off", 0
 text_c7_co_on           .byt "On", 0
 text_c7_co_option       .byt "Option", 0

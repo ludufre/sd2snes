@@ -1729,6 +1729,28 @@
 #define LR_LEDLVL                   87   /* with LR_HC2_LEDBRIGHT: the LED brightness level, 1..WQ_LEDB_LEVELS; 0 = no LED driver */
 #define LR_HC2_FRIENDS              $01  /* LR_HCAPS2: the Link has the friends (ops 40..43, LFRIEND, WQ_RM_RF_INVITE; src/netblk.h "Friends and finding players") */
 #define LR_HC2_MATCH                $08  /* LR_HCAPS2: ... finding players (ops 45, 46, WQ_RM_RF_PUBLIC, WQ_GBL_MODE_RSEARCH, LR_S_*, WQ_LPGF_COUNTS) */
+#define LR_HCAPS3                   93
+#define LR_HC3_BTMOUSE              $01
+#define WIFI_OP_BTMOUSE             53
+#define WQ_REQ_BM_CMD               2
+#define WQ_REQ_BM_VAL               3
+#define WQ_BM_LOOK                  0
+#define WQ_BM_PAIR                  1
+#define WQ_BM_CANCEL                2
+#define WQ_BM_FORGET                3
+#define WQ_BM_ON                    4
+#define WQ_BM_SPEED                 5
+#define WQ_BM_MAGIC                 $4D
+#define WQ_A_BM_MAGIC               52
+#define WQ_A_BM_STATE               53
+#define WQ_BM_NAME_LEN              24
+#define WQ_BMS_OFF                  0
+#define WQ_BMS_SEARCH               1
+#define WQ_BMS_CONNECT              2
+#define WQ_BMS_READY                3
+#define WQ_BMF_ON                   $01
+#define WQ_BMF_PAIRED               $02
+#define WQ_BME_MEMORY               4
 #define LR_HC2_LEDBRIGHT            $02  /* LR_HCAPS2: the Link answers WIFI_OP_LED_BRIGHT and keeps LR_LEDLVL */
 #define LR_HC2_SEATS                $04  /* LR_HCAPS2: the Link keeps lobbies of 3 to 5 players (LR_N*, WQ_GBL_MODE_RSTART) */
 #define LR_HC2_PXFIND               $10  /* LR_HCAPS2: its WIFI_OP_PATCH_LIST takes WQ_PX_CAP_FIND (a search, short titles) */

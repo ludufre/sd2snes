@@ -1059,6 +1059,7 @@ lho_ans:
   jsr bx_row
   jsr lpg_row               ; Link Play, its games (lpgames.a65)
   jsl @rx_row_far           ; Index ROMs (romsrch.a65, bank $C6): a Link with the card's ROM index
+  jsl @btm_row_far
   jsr ck_row
   jsl @fw_row_far           ; Firmware updates (fwdl.a65, bank $C3)
   jsr lpol_fwrow            ; ... which says "Update required" when the Link's policy says so

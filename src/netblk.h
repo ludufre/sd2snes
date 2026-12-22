@@ -1912,7 +1912,8 @@
                                0 = no LED driver
      +88   5  LR_N*            host (with LR_HC2_SEATS): a lobby of 3 to 5 players ("Rooms of 3 to 5
                                players", above); 0 in a room of two
-     +93   3  0
+     +93   1  LR_HCAPS3   LR_HC3_*, more of what the host does; 0 = an older host
+     +94   2  0
      +96   1  LR_SEEN          menu: the LR_RES_GEN it has shown the user
      +97   1  LR_POLICY        menu: the policy the user chose (the row's own byte)
      +98   1  LR_RIXSEEN       menu: the LR_GEN of the last LR_RIX_WANT its browser opened the
@@ -3622,6 +3623,37 @@ _Static_assert(PXP_FILE + 16 + 8 * 32 + WQ_PX_COV_W * WQ_PX_COV_H + WQ_PX_COV_H 
 #define WQ_RLS_ROOM         3         /* a room is open: no test now */
 _Static_assert(WQ_A_RL_WHEN + 4 == WQ_A_RL_ENT && WQ_RLE_NAME + WQ_RL_NAME_LEN == WQ_RL_ENT_LEN
                && WQ_A_RL_ENT + WQ_RL_PAGE_N * WQ_RL_ENT_LEN <= 260, "the relays' page fits the answer");
+#define WIFI_OP_BTMOUSE     53        /* the host's Bluetooth mouse (WQ_REQ_BM_*), a host with LR_HC3_BTMOUSE */
+#define WQ_REQ_BM_CMD       2         /* WQ_BM_* */
+#define WQ_REQ_BM_VAL       3         /* ... its value (WQ_BM_ON: 0 or 1; WQ_BM_SPEED: 1..WQ_A_BM_SPEEDS) */
+#define WQ_BM_LOOK          0
+#define WQ_BM_PAIR          1         /* look for a mouse; one found takes the place of the one known */
+#define WQ_BM_CANCEL        2         /* stop looking (also: 10 s without a request) */
+#define WQ_BM_FORGET        3
+#define WQ_BM_ON            4
+#define WQ_BM_SPEED         5
+#define WQ_BM_LAST          5
+#define WQ_A_BM_MAGIC       52        /* 'M', in an OK and in a FAIL */
+#define WQ_A_BM_STATE       53        /* WQ_BMS_* */
+#define WQ_A_BM_FLAGS       54        /* WQ_BMF_* */
+#define WQ_A_BM_SPEED       55
+#define WQ_A_BM_SPEEDS      56
+#define WQ_A_BM_ERR         57        /* WQ_BME_*: how the last search ended */
+#define WQ_A_BM_SECS        58        /* the seconds the search has left */
+#define WQ_A_BM_NAME        59        /* the mouse known, ASCII, NUL-terminated; empty = none */
+#define WQ_BM_NAME_LEN      24
+#define WQ_BMS_OFF          0         /* Bluetooth is off: no game that takes the mouse runs, and nobody pairs one */
+#define WQ_BMS_SEARCH       1
+#define WQ_BMS_CONNECT      2
+#define WQ_BMS_READY        3
+#define WQ_BMF_ON           0x01      /* the mouse is wanted */
+#define WQ_BMF_PAIRED       0x02
+#define WQ_BME_NONE         0
+#define WQ_BME_NOTFOUND     1
+#define WQ_BME_FAILED       2
+#define WQ_BME_BUSY         3         /* a room or a match has the radio */
+#define WQ_BME_MEMORY       4
+_Static_assert(WQ_A_BM_NAME + WQ_BM_NAME_LEN <= WQ_A_LED, "the Bluetooth mouse's answer keeps a STATUS one's LED");
 #define WIFI_OP_THEME_LIST  47        /* a window of the cloud's themes (WQ_REQ_TH_*) into THEMELIST */
 #define WIFI_OP_THEME_GET   48        /* one theme onto the card (WQ_REQ_TH_ID; "" = cancel) */
 #define WIFI_OP_THEME_PREVIEW 51      /* one theme's picture (WQ_REQ_TH_ID) into THEMEPIC */
@@ -3863,6 +3895,8 @@ _Static_assert(CVL_RECS + (long)CV_MAX * CVR_SIZEOF <= CLOUDVER_SIZE, "CLOUDVER 
 #define LR_NPRES            90        /* host: the session's players as the master fixed them; 0 before the start */
 #define LR_NFLAGS           91        /* host: LR_NF_* */
 #define LR_NCUT             92        /* host: the players cut from the session, at its end */
+#define LR_HCAPS3           93        /* host: LR_HC3_*, more of what the host does (0 = an older host) */
+#define LR_HC3_BTMOUSE      0x01      /* LR_HCAPS3: the host answers WIFI_OP_BTMOUSE (a Bluetooth mouse for Mario Paint) */
 #define LR_NF_MASTER        0x01      /* LR_NFLAGS: this console created the room (place 0) */
 #define LR_NF_STARTED       0x02      /* ... the cloud took the start */
 #define LR_NF_CANSTART      0x04      /* ... the master may start: two or more in */

@@ -1176,11 +1176,18 @@ sme_noskip:
 show_menu_scroll_calc:
   php
   sep #$20 : .as
-  lda w_numentries
+  lda #25
+  sec
+  sbc @window_y
   cmp #MENU_VISMAX+1
-  bcc smsc_fits
-  lda #MENU_VISMAX          ; overflow -> clamp visible rows, enable scrolling
+  bcc smsc_cap
+  lda #MENU_VISMAX
+smsc_cap:
   sta menu_vis
+  lda w_numentries
+  cmp menu_vis
+  bcc smsc_fits
+  beq smsc_fits
   lda #$01
   sta menu_scroll_active
   bra smsc_clamp

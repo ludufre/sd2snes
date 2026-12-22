@@ -240,7 +240,7 @@ fwq_loop:
   adc #MENU_ENTRY_SIZE
   tay
   sep #$20 : .as
-  cpy #!LINK_TAB+4+11*MENU_ENTRY_SIZE
+  cpy #!LINK_TAB+4+12*MENU_ENTRY_SIZE
   bcc fwq_loop
 fwq_out:
   .as : .xl
