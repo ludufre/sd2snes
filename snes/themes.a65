@@ -1,6 +1,6 @@
-.link page $c7
+.link page $c5
 #include "memmap.i65"
-.link page $c7
+.link page $c5
 
 #define WF_ANS      $7E9A00
 #define WA_LEN      272
@@ -60,7 +60,7 @@ th_pre:
 
 th_pop:
   .as : .xl
-  jsr c7_str
+  jsl @c7f_str
   lda #$04
 th_popb:
   .as : .xl
@@ -72,7 +72,7 @@ th_popb:
 
 th_popok:
   .as : .xl
-  jsr c7_str
+  jsl @c7f_str
   lda #$02
   bra th_popb
 
@@ -233,7 +233,7 @@ th_copy:
 
 th_boxl:
   .as : .xl
-  jsr c7_str
+  jsl @c7f_str
 th_boxp:
   .as : .xl
   rep #$20 : .al
@@ -263,7 +263,7 @@ th_boxp:
   lda #$00
   jsr th_bline
   ldx #!text_c7_th_bcancel
-  jsr c7_str
+  jsl @c7f_str
   lda #$02
   jmp th_bline
 
@@ -401,7 +401,7 @@ th_br_row:
   lda #MENU_ENTRY_SIZE-1
   ldx #!th_t_brrow
   phb
-  mvn $7e, $c7
+  mvn $7e, $c5
   plb
   sep #$20 : .as
   ldx #!mtext_c7_th_row
@@ -416,7 +416,7 @@ th_br_row:
 th_rowstr:
   .as : .xl
   phy
-  jsr c7_str
+  jsl @c7f_str
   ply
 th_rowput:
   .as : .xl
@@ -448,7 +448,7 @@ th_br_open:
   lda #TH_BLEN-1
   ldx #!th_bt
   phb
-  mvn $7e, $c7
+  mvn $7e, $c5
   plb
   sep #$20 : .as
   ldx #!mtext_c7_th_row
@@ -656,7 +656,7 @@ thfe_ok:
   jsr th_took
   bne thfe_build
   ldx #!text_c7_th_empty
-  jsr c7_str
+  jsl @c7f_str
   jsr th_pre
   jsl @fmf_popup
   .as : .xl
@@ -957,7 +957,7 @@ thk_nd:
   lda !TH_TW
   beq thk_w
   ldx #!text_c7_th_anim
-  jsr c7_str
+  jsl @c7f_str
   rep #$20 : .al
   lda print_src
   sta print_ptr
@@ -998,7 +998,7 @@ thk_o:
 th_title:
   .as : .xl
   ldx #!text_c7_th_title
-  jsr c7_str
+  jsl @c7f_str
   lda !TH_LFL
   and #WQ_THF_L_SORT
   bne thti_c
@@ -1020,7 +1020,7 @@ thti_c:
   lda @th_stab, x
   tax
   sep #$20 : .as
-  jsr c7_str
+  jsl @c7f_str
   plx
   jsr thti_cat
   lda #$29
@@ -1030,7 +1030,7 @@ thti_c:
   jsr thti_ch
   phx
   ldx #!text_c7_th_ykey
-  jsr c7_str
+  jsl @c7f_str
   plx
   jsr thti_cat
   lda #$00
@@ -1505,7 +1505,7 @@ th_status:
   ldx #!text_c7_th_ph_check
 thst_t:
   .as : .xl
-  jsr c7_str
+  jsl @c7f_str
   ldx #$0000
   jsr th_cat
   lda @WIFI_BLK+WQ_ANS_STATUS
@@ -1627,7 +1627,7 @@ thp_ask:
   lda #TH_KLEN-1
   ldx #!thp_t
   phb
-  mvn $7e, $c7
+  mvn $7e, $c5
   plb
   sep #$20 : .as
   ldx #!text_c7_th_ask

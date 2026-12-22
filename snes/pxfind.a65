@@ -1,6 +1,6 @@
-.link page $c7
+.link page $c5
 #include "memmap.i65"
-.link page $c7
+.link page $c5
 
 #define PF_W        PX_VARS+104
 #define PF_W2       PX_VARS+106
@@ -8,7 +8,7 @@
 
 pf_str:
   .as : .xl
-  jsr c7_str
+  jsl @c7f_str
   rtl
 
 pf_init:
@@ -80,7 +80,7 @@ pfk_c:
   lda #$00
   sta @PF_FIELD+WQ_PX_Q_LEN-1
   ldx #!text_c7_pxprompt
-  jsr c7_str
+  jsl @c7f_str
   rep #$20 : .al
   lda print_src
   sta !FMX_PRE

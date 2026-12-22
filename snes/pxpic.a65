@@ -1,6 +1,6 @@
-.link page $c7
+.link page $c6
 #include "memmap.i65"
-.link page $c7
+.link page $c6
 #include "pxvars.i65"
 
 ; ---- the details' picture: OBJ sprites, as the browser's cover art (cover.a65) ----
