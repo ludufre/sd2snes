@@ -1,3 +1,5 @@
+; SPDX-License-Identifier: GPL-2.0-only
+; Projeto: AndinhoNFS - STormSMS (GPL-2.0-only)
 .a8
 .i16
 SmsAudio:

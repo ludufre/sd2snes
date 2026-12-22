@@ -10,7 +10,7 @@
 ;     por DMA (so no vblank).
 ;   - A cada segundo: confere a CRAM do SMS (padrao pela paridade que o programa publica), o ritmo de quadros do SMS
 ;     (58 a 61 por segundo) e o eco dos controles.
-;   - L+R+Select+X: volta ao menu (comando $81 do firmware em $2A00).
+;   - L+R+Select+X: volta ao menu; L+R+Start+Select: reinicia o jogo (comandos $81/$80 do firmware em $2A00).
 ; Tela: OK ou ERRO por teste com o codigo, voltas, total de erros e tempo.
 ;
 ; M3 (este painel + game.s): com a Z80 ainda parada, le pela janela os 16 bytes da ROM em 0040h; se
@@ -52,6 +52,7 @@ PARADO  = $28               ; segundos sem volta nova (16)
 CFGOK   = $2A
 TRBC    = $30               ; turbo: quadros ate a proxima troca de fase
 TRBP    = $31               ; turbo: fase (1 = apertado, 0 = solto)
+IGR     = $32               ; combo segurado desde o reset (16)
 ; ---- TURBO (como no NES): SNES X = turbo do botao 2 (A), SNES Y = turbo do botao 1 (B), nos dois controles.
 ; A fase troca a cada TURBO_HALF quadros: 2 -> 2 apertado + 2 solto = 15 toques/s a 60 quadros/s.  Mude so esta constante.
 TURBO_HALF = 2
@@ -96,6 +97,7 @@ Reset:
     inx
     cpx #$1000
     bne @z
+    inc IGR
     sep #$20
     ; video: modo 0, BG1 com mapa em $0800 palavras e tiles em $0000
     stz $2101
@@ -248,26 +250,43 @@ Controles:
     sta JOY1
     lda $421A
     sta JOY2
-    ; volta ao menu: L+R+Select+X
     lda JOY1
-    and #$2070
+    ldx #$0080
+    cmp #$3030
+    beq @cmb
+    inx
     cmp #$2070
-    bne @nm
+    beq @cmb
+    stz IGR
+    bra @nm
+@cmb:
+    lda IGR
+    bne @segurado
     sep #$20
     lda #$8F
     sta $2100
     stz $4200
-    lda #$81
+    stz $420C
+    txa
     sta $2A00
 @pr: bra @pr
+@segurado:
+.a16
+    stz JOY1
 @nm:
 .a16
     ; turbo: so ACRESCENTA o botao na fase apertada (o botao normal tem prioridade); L e R nao entram
+    lda JOY1
+    and #$0030
+    cmp #$0030
+    beq @tparado
     lda JOY1
     ora JOY2
     and #$4040              ; X (bit 6) ou Y (bit 14) em algum controle?
     beq @tparado
     sep #$20
+    lda $FFF3
+    beq @tapl
     dec TRBC
     bne @tfase
     lda #TURBO_HALF
@@ -278,6 +297,7 @@ Controles:
 @tfase:
     lda TRBP
     beq @tfim               ; fase solta
+@tapl:
     rep #$20
     lda JOY1                ; X (bit 6) -> A (bit 7), Y (bit 14) -> B (bit 15): um ASL leva os dois
     and #$4040
@@ -912,5 +932,6 @@ S_Erro:   .byte "ERRO ", 0
 
 .segment "VECTORS"          ; $FFE4
     .word Dummy, Dummy, Dummy, NmiG, 0, Dummy       ; nativo: COP BRK ABORT NMI - IRQ
-    .word 0, 0
+    .word 0
+    .byte $54, $01
     .word Dummy, 0, Dummy, Dummy, Reset, Dummy      ; emulacao: COP - ABORT NMI RESET IRQ
