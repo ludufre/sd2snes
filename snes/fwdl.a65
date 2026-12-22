@@ -822,8 +822,16 @@ fwi_ov:
 fwi_head:
   .as : .xl
   ldx #$0000
-  lda #FW_TXTLIM
-  jsr wf_raw
+fwi_headc:
+  .as : .xl
+  lda !$0000, y
+  beq fwi_heade
+  sta !WF_LINE, x
+  iny
+  inx
+  bra fwi_headc
+fwi_heade:
+  .as : .xl
   lda #$00
   jsr fw_putl0
   ldx #!text_wifi_fw_start
