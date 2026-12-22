@@ -736,6 +736,8 @@ mtext_px_hwt_title .byt "Hardware test", 0
 mtext_px_hwt_mem   .byt "Cartridge memory test", 0
 mtext_px_hwt_snes  .byt "SNES test (Voultar)", 0
 mdesc_px_hwt_snes  .byt "Super System Analyzer by Voultar (wiki.voultar.com). Tests the console itself, without the in-game hook.", 0
+mtext_c7_hwt_next  .byt "Run at next power-on", 0
+mdesc_c7_hwt_next  .byt "Starts the SNES test by itself, once, for a console with no picture. Holding R at power-on does the same. Log: /sd2snes/saves/VO/voultar-analyzer.srm", 0
 
 ; --- PCM player screen (snes/pcmplay.a65) ------------------------------------
 ; Whole lines, 40 columns (build_const.py WIDTH_LIMITS "text_pcm_").  The window

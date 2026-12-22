@@ -81,6 +81,8 @@ set_bank:
   rts           ; Jump to the routine which called the sub-routine issuing CMD_RESET
 
 coldboot:       ; Regular, cold-start init
+  jmp @hwt_pad
+hwt_pad_ret:
   sep #$20 : .as
   jsr killdma
   ; fork: the power-on screen (bootintro.a65, $C3, through bootgate.a65 in $C1). Gated on BOOT_INTRO, which

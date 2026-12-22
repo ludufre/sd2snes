@@ -898,7 +898,8 @@ fr_lent         .byt 0     ; 1 = the action was on an entry of the list (the bar
 hwt_tab         .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
                 .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
                 .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
-                .byt 0,0,0
+                .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                .byt 0,0,0,0,0,0,0,0,0,0
 menu_pretop     .byt 0
 th_rpstep       .byt 0
 th_rpa          .byt 0

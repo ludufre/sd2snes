@@ -439,6 +439,8 @@ TRANSLATIONS = {
     'mtext_px_hwt_mem': 'メモリーテスト',
     'mtext_px_hwt_snes': 'SNESテスト (Voultar)',
     'mdesc_px_hwt_snes': 'VoultarのSuper System Analyzer。フックなしで本体を検査',
+    'mtext_c7_hwt_next': '次の電源投入時に起動',
+    'mdesc_c7_hwt_next': '次回だけSNESテストを自動で起動。Rを押して電源を入れても同じ。/sd2snes/saves/VO/',
     'text_pcm_title': 'PCMプレーヤー',
     'text_pcm_prompt': 'A: 再生/一時停止   B: 閉じる',
     'text_pcm_prompt2': '<>: -5秒/+5秒   L/R: 前/次の曲',

@@ -117,6 +117,7 @@
 #define SNES_CMD_HWTEST_CHECK        (0x5c) /* the hardware test submenu's SNES test (snes/hwtest.a65): is HWTEST_ROM on the card?  The answer goes where a refused load leaves its popup (SRAM_CMD_ADDR = MCU_ERR_CODE): MENU_ERR_OK, or MENU_ERR_SUPPLFILE and the path (MCU_ERR_MSG).  Non-booting.  The menu parks $FF there first: an older firmware ACKs the command as unknown and leaves it, and the menu never sends HWTEST_BOOT then.  Lockstep with CMD_HWTEST_CHECK in snes/memmap.i65 */
 #define SNES_CMD_THEME_PV            (0x5e)
 #define SNES_CMD_HWTEST_BOOT         (0x5d) /* ...and its launch, through game_handshake like LOADROM: HWTEST_ROM loaded as a game of its own, not one of the user's (no Recents, no patch), and with what would change what it measures off for the session (LOAD_BARE_CFG, memory.h).  Lockstep with CMD_HWTEST_BOOT in snes/memmap.i65 */
+#define SNES_CMD_HWTEST_POWERON      (0x5f)
 #define HWTEST_ROM                   "/sd2snes/voultar-analyzer.sfc"
 #define BGA_OP_SPC                   1
 #define BGA_OP_RADIO                 2
@@ -169,6 +170,8 @@
 #define BOOT_INTRO_MAGIC             (0xb7)
 #define SNESCMD_BOOT_CLIP            (0x2be3) /* BOOT_CLIP_MAGIC = /sd2snes/intro.msu is on the card: the menu streams it (SNES_CMD_INTRO_MSU) right after the power-on screen, or alone when that screen is off (snes/introclip.a65). Same rule as BOOT_INTRO: written by main.c on every menu load (0 otherwise) before the console leaves reset, only on the first one since power-on and without autoboot; the menu clears it as it reads it. Lockstep with BOOT_CLIP in snes/memmap.i65 */
 #define BOOT_CLIP_MAGIC              (0xc1)
+#define SNESCMD_HWTEST_PAD           (0x2be5)
+#define HWTEST_PAD_MAGIC             (0xd3)
 #define SNESCMD_INGAME_HOOK          (0x2a10)
 #define SNESCMD_RESET_HOOK           (0x2a7d)
 #define SNESCMD_WRAM_CHEATS          (0x2ad8)

@@ -32,6 +32,7 @@
 #include "pcmplay.h"
 #include "module.h"
 #include "menucmd.h"
+#include "led.h"
 #include "menuovl.h"
 #include "menuaux.h"
 #include "fileman.h"
@@ -47,6 +48,7 @@ uint32_t msupack_rom;
 
 extern volatile cfg_t CFG;
 extern volatile mcu_status_t STM;
+extern volatile snes_status_t STS;
 extern snes_romprops_t romprops;
 
 /* Keeps a handler's 256-byte path buffer out of its caller's frame.  menucmd_dispatch
@@ -564,6 +566,117 @@ aborted:
 }
 
 
+#define HWTEST_STATE       (SRAM_SAVE_ADDR + 0x900)
+#define HWTEST_PHASES      (SRAM_SAVE_ADDR + 0xa0c)
+#define HWTEST_PHASE_COUNT 0x41
+#define HWTEST_POLL_MS     500
+#define HWTEST_QUIET_POLLS 240
+
+extern uint32_t samecount, save_failed, saveram_crc_old;
+volatile uint8_t hwtest_led;
+static uint8_t hwtest_auto, hwtest_watching;
+
+static void hwtest_led_off(void) {
+  if(!hwtest_led) return;
+  hwtest_led = 0;
+  rdyled(1);
+  readled(0);
+  writeled(0);
+}
+
+void hwtest_watch_begin(void) {
+  hwtest_watching = hwtest_auto;
+  hwtest_auto = 0;
+  hwtest_led_off();
+}
+
+void hwtest_watch(void) {
+  static tick_t last;
+  static uint32_t crc;
+  static uint8_t quiet;
+  uint8_t st[0x20];
+  uint8_t led = 0;
+  if(!hwtest_watching || (int)(getticks() - last) < MS_TO_TICKS(HWTEST_POLL_MS)) return;
+  last = getticks();
+  if(hwtest_watching == 1 || saveram_crc_old != crc) {
+    hwtest_watching = 2;
+    crc = saveram_crc_old;
+    quiet = 0;
+    hwtest_led_off();
+    return;
+  }
+  if(quiet < HWTEST_QUIET_POLLS) quiet++;
+  if(hwtest_led || quiet < 3) return;
+  if(quiet == HWTEST_QUIET_POLLS) led = HWTEST_LED_STOP;
+  else if(samecount > 5 && !save_failed) {
+    sram_readblock(st, HWTEST_STATE, sizeof(st));
+    if(st[0x1f] != 0xa5) return;
+    if(st[0x1c] == 3) led = HWTEST_LED_STOP;
+    else if(st[0x1c] == 4 && st[0x08] == 0x40) {
+      uint8_t ph[HWTEST_PHASE_COUNT];
+      sram_readblock(ph, HWTEST_PHASES, sizeof(ph));
+      if(memchr(ph, 3, sizeof(ph))) led = HWTEST_LED_STOP;
+      else if(st[0x06] == 0x39) led = HWTEST_LED_DONE;
+    }
+  }
+  if(led) printf("hwtest: %s\n", led == HWTEST_LED_DONE ? "done" : "stopped");
+  hwtest_led = led;
+}
+
+static void hwtest_log_archive(void) {
+  char log[64], old[64];
+  char *nn;
+  if(path_asset(log, sizeof(log) - 3, SAVE_BASEDIR, HWTEST_ROM, ".srm") < 0
+     || f_stat((const TCHAR*)log, NULL) != FR_OK) return;
+  strcpy(old, log);
+  nn = strrchr(old, '.');
+  strcpy(nn, "-00.srm");
+  for(uint8_t i = 1; i < 100; i++) {
+    nn[1] = '0' + i / 10;
+    nn[2] = '0' + i % 10;
+    FRESULT res = f_stat((const TCHAR*)old, NULL);
+    if(res == FR_OK) continue;
+    if(res == FR_NO_FILE) f_rename((TCHAR*)log, (TCHAR*)old);
+    return;
+  }
+}
+
+uint8_t hwtest_start(void) {
+  uint32_t filesize;
+  if(f_stat((const TCHAR*)HWTEST_ROM, NULL) != FR_OK) return HWTEST_NOT_RUN;
+  printf("hwtest: start\n");
+  netblk_loading(1);
+  assert_reset();
+  hwtest_log_archive();
+  strcpy((char*)file_lfn, HWTEST_ROM);
+  load_picks_reset(file_lfn);
+  load_bare = 1;
+  filesize = load_rom(file_lfn, SRAM_ROM_ADDR, LOADROM_WITH_SRAM | LOADROM_WITH_RESET | LOADROM_WITH_FPGA);
+  load_bare = 0;
+  if(filesize) {
+    hwtest_auto = 1;
+    return HWTEST_STARTED;
+  }
+  printf("hwtest: refused\n");
+  gameopt_restore();
+  netblk_loading(0);
+  file_res = FR_OK;
+  return HWTEST_REFUSED;
+}
+
+uint8_t hwtest_armed_start(void) {
+  char val[8];
+  if(!CFG.hwtest_next_boot) return HWTEST_NOT_RUN;
+  CFG.hwtest_next_boot = 0;
+  cfg_save();
+  if(!cfg_get_stringvalue(CFG_HWTEST_NEXT_BOOT, val, sizeof(val)) || strcmp(val, "false")) {
+    printf("hwtest: still armed on the card\n");
+    file_res = FR_OK;
+    return HWTEST_NOT_RUN;
+  }
+  return hwtest_start();
+}
+
 uint8_t menucmd_dispatch(uint8_t cmd, uint8_t *menu_reload) {
   switch(cmd) {
     case SNES_CMD_WIFI_SCAN:
@@ -649,6 +762,10 @@ uint8_t menucmd_dispatch(uint8_t cmd, uint8_t *menu_reload) {
       else
         snes_menu_errmsg(MENU_ERR_SUPPLFILE, HWTEST_ROM);
       return 0;
+    case SNES_CMD_HWTEST_POWERON:
+      STS.is_u16 = 0;
+      if(hwtest_start() != HWTEST_STARTED) *menu_reload = 1;
+      return cmd;
     case SNES_CMD_MSU_PROBE:
       msu_probe();
       return 0;

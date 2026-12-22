@@ -445,6 +445,8 @@ TRANSLATIONS = {
     'mtext_px_hwt_mem': 'Тест памяти картриджа',
     'mtext_px_hwt_snes': 'Тест SNES (Voultar)',
     'mdesc_px_hwt_snes': 'Super System Analyzer от Voultar (wiki.voultar.com). Проверяет саму консоль, без перехвата в игре.',
+    'mtext_c7_hwt_next': 'Запуск при включении',
+    'mdesc_c7_hwt_next': 'Один раз сам запускает тест SNES, если нет изображения. Или включите, удерживая R. Лог: /sd2snes/saves/VO/voultar-analyzer.srm',
     'text_pcm_title': 'Плеер PCM',
     'text_pcm_prompt': 'A: Пуск/Пауза   B: Закрыть',
     'text_pcm_prompt2': '<>: -5с/+5с   L/R: Пред./след. трек',

@@ -438,6 +438,8 @@ TRANSLATIONS = {
     'mtext_px_hwt_mem': '卡带内存测试',
     'mtext_px_hwt_snes': 'SNES测试 (Voultar)',
     'mdesc_px_hwt_snes': 'Voultar的Super System Analyzer (wiki.voultar.com)。检查主机本身，不使用游戏内钩子。',
+    'mtext_c7_hwt_next': '下次开机时运行',
+    'mdesc_c7_hwt_next': '下次开机自动运行一次SNES测试，适用于无画面的主机。按住R开机也可。记录：/sd2snes/saves/VO/',
     'text_pcm_title': 'PCM播放器',
     'text_pcm_prompt': 'A:播放/暂停  B:关闭',
     'text_pcm_prompt2': '<>:-5秒/+5秒  L/R:上/下一首',

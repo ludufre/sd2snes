@@ -37,6 +37,11 @@ kv_bsx_timesource:
 .word $0001, !text_custom : .byt ^text_custom
 .word $ffff
 
+kv_hwt_next:
+.word $0000, !text_off : .byt ^text_off
+.word $0001, !text_on : .byt ^text_on
+.word $ffff
+
 kv_onoff:
 .word $0000, !text_off : .byt ^text_off
 .word $0001, !text_on : .byt ^text_on

@@ -280,6 +280,7 @@ int main(void) {
       sram_writebyte(patch_copier_available() ? 0x01 : 0x00, 0xFF0726L); }
 
     /* load menu */
+    hwtest_watch_begin();
     sram_writelong(0x12345678, SRAM_SCRATCHPAD);
     fpga_dspx_reset(1);
     uart_putc('(');
@@ -306,6 +307,14 @@ int main(void) {
           cli_entrycheck();
           sleep_ms(10);
         }
+      }
+    }
+    if(firstboot) {
+      uint8_t hwt = hwtest_armed_start();
+      if(hwt == HWTEST_REFUSED) continue;
+      if(hwt == HWTEST_STARTED) {
+        firstboot = 0;
+        goto game_start;
       }
     }
     if(sfx_move) {
@@ -389,6 +398,8 @@ int main(void) {
        (SNES_CMD_INTRO_MSU, msu1_intro) */
     snescmd_writebyte((firstboot && !cfg_is_autoboot_enabled() && f_stat((const TCHAR*)INTRO_MSU_FILENAME, NULL) == FR_OK)
                       ? BOOT_CLIP_MAGIC : 0, SNESCMD_BOOT_CLIP);
+    snescmd_writebyte((firstboot && f_stat((const TCHAR*)HWTEST_ROM, NULL) == FR_OK)
+                      ? HWTEST_PAD_MAGIC : 0, SNESCMD_HWTEST_PAD);
     /* The menu publishes port 1's controller ID here every frame; an older menu never
        writes it, so it must not outlive the menu that wrote it. */
     sram_writebyte(0, SRAM_PAD1_ID_ADDR);
@@ -606,6 +617,7 @@ int main(void) {
     /* every way into a game passes here: a menu launch, autoboot, USB BOOT (from the menu, or
        from inside a game: the two loops below come back here with the game it loaded) */
     netblk_game(file_lfn);
+    hwtest_watch_begin();
 
     if(romprops.has_msu1) {
       int msu_out;
@@ -650,6 +662,7 @@ int main(void) {
       if(linkplay_poll()) usb_cmd = SNES_CMD_RESET_TO_MENU;
       /* Xeno Crisis on the Mk.III without an MSU-1 pack: answer the mixer's music packets */
       if(romprops.has_xc) xc_poll();
+      hwtest_watch();
 
 //        sleep_ms(250);
       /* NES in-game debug snapshot ("NDBG" @ PSRAM 0x400100): PC/regs do

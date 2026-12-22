@@ -1,15 +1,15 @@
 ; ======================================================================
 ;  hwtest.a65 -- Main menu > Hardware test (bank $C5).
 ;
-;  A submenu of two rows: the cartridge's memory test (snes/memtest.a65, as it always was) and
+;  A submenu of three rows: the cartridge's memory test (snes/memtest.a65, as it always was) and
 ;  the SNES test, which starts /sd2snes/voultar-analyzer.sfc (Super System Analyzer, by Voultar:
-;  wiki.voultar.com) as a game load of its own (src/menucmd.c, SNES_CMD_HWTEST_BOOT).
+;  wiki.voultar.com) as a game load of its own (src/menucmd.c, SNES_CMD_HWTEST_BOOT), at once or at the next power-on.
 .link page $c5
 #include "memmap.i65"
 ; memmap.i65 re-asserts '.link page $c0' on include; re-declare $c5 AFTER it.
 .link page $c5
 
-#define HWT_LEN     51          /* 4 + 2 x MENU_ENTRY_SIZE + 1: hwt_tab's size in data.a65 */
+#define HWT_LEN     74          /* 4 + 3 x MENU_ENTRY_SIZE + 1: hwt_tab's size in data.a65 */
 
 ; hwt_c5: from hwt_gate.  Any DBR in, DP = the frame of the show_menu whose row was picked; rtl.
 hwt_c5:
@@ -82,8 +82,17 @@ hwb_fix:
   lda !hwt_tab, y
   tax
   sep #$20 : .as
+  lda !hwt_tab+2, y
   phy
+  cmp #$c7
+  beq hwb_c7
   jsr px_str
+  bra hwb_str
+hwb_c7:
+  .as : .xl
+  jsl @c7f_str
+hwb_str:
+  .as : .xl
   ply
   rep #$20 : .al
   lda print_src
@@ -176,7 +185,7 @@ hwt_mt_title:
   rtl
 
 hwt_offs:
-  .byt 1, 5, 28, 38, 0
+  .byt 1, 5, 28, 38, 51, 61, 0
 
 hwt_tpl:
  .byt  1              ; listsel_step=1
@@ -205,6 +214,20 @@ hwt_tpl:
  .byt  0,0,0
  .word !mdesc_px_hwt_snes
  .byt  ^mdesc_px_hwt_snes
+ .byt  0,0,0
+ .byt  0,0,0
+ .byt  0,0,0
+
+ .byt  MTYPE_VALUE
+ .word !mtext_c7_hwt_next
+ .byt  ^mtext_c7_hwt_next
+ .word !kv_hwt_next
+ .byt  ^kv_hwt_next
+ .byt  OPTTYPE_KVBYTE
+ .word !CFG_HWTEST_NEXT_BOOT
+ .byt  ^CFG_HWTEST_NEXT_BOOT
+ .word !mdesc_c7_hwt_next
+ .byt  ^mdesc_c7_hwt_next
  .byt  0,0,0
  .byt  0,0,0
  .byt  0,0,0

@@ -7,6 +7,7 @@
 #include "led.h"
 #include "cli.h"
 #include "cfg.h"
+#include "menucmd.h"
 
 static uint16_t led_bright[16]={60000, 59920, 59871, 59794,
                                 59669, 59469, 59148, 58633,
@@ -155,6 +156,18 @@ void led_error() {
   static int led_error_count = 0, saved_error_count = 0;
   static int framecount = 0, pausecount = 0;
   static int last_file_res = 0;
+  static uint8_t hwt_frame = 0, hwt_step = 0;
+  if(hwtest_led) {
+    if(++hwt_frame >= 12) {
+      hwt_frame = 0;
+      if(++hwt_step >= 6) hwt_step = 0;
+      uint8_t done = hwtest_led == HWTEST_LED_DONE;
+      rdybright(done && hwt_step % 3 == 0 ? 15 : 0);
+      readbright(done && hwt_step % 3 == 1 ? 15 : 0);
+      writebright((done ? hwt_step % 3 == 2 : hwt_step & 1) ? 15 : 0);
+    }
+    return;
+  }
   if(file_res != last_file_res) {
     led_error_count = file_res;
     saved_error_count = led_error_count;

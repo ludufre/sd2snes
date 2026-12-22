@@ -1250,6 +1250,8 @@
 #define BOOT_CLIP_MAGIC             $c1
 #define APU_RETRY                   $002BE4 /* fork: APU_RETRY_MAGIC = the coldboot already reset the console once because the S-SMP did not answer at its IPL (apugate.a65 apu_cold_check): a second miss goes on without sound instead of resetting again. Cleared by the coldboot as soon as the IPL answers. Survives the console reset (FPGA BRAM, zero after the FPGA is configured). Written by the menu only. Lockstep with SNESCMD_APU_RETRY in src/snes.h */
 #define APU_RETRY_MAGIC             $5a
+#define HWTEST_PAD                  $002BE5
+#define HWTEST_PAD_MAGIC            $d3
 #define CMD_INTRO_MSU               $57 /* the firmware streams intro.msu through the MSU-1 data port (msu1_intro) until CMD_INTRO_END. Lockstep with src/snes.h */
 #define CMD_INTRO_END               $58
 /* An optional extension of the menu image, linked in after the build: a header at the
@@ -2632,6 +2634,7 @@
 #define CFG_CC_TIME_SECONDS             CFG_ADDR+$026A /* 0..59: the seconds added to the Competition Cart round of CFG_CC_TIME_LIMIT (default 0 = whole minutes). Edited by the "Competition Cart timer (sec)" entry right below the minutes' in the chip options menu (chiprows.i65, kv_cc_time_seconds in kvdata2.a65 $C2); smc_id ships M min S s to the dsp core as M+1 minutes and 60-S in dsp_feat[14:13],[7:4]. Lockstep with cfg_t.cc_time_seconds */
 #define CFG_CONSOLE_TURBO               CFG_ADDR+$026B
 #define CFG_POWER_ON_LAST_GAME          CFG_ADDR+$026D
+#define CFG_HWTEST_NEXT_BOOT            CFG_ADDR+$026E
 #define CFG_ENABLE_SS_THUMBS            CFG_ADDR+$026C /* 0/1: savestate thumbnails (default on): the firmware arms SS_THUMB_GATE from it at every game load and for the Saves screen. Settings > Savestates > Thumbnails (ssthumbm.a65). YAML EnableSsThumbs. Lockstep with cfg_t.enable_ss_thumbs */
 #define ONB_VERSION                     5              /* the first-boot tour's version: bump it when a release adds cards to the tour (tag them with it, +ONB_FD_SINCE), and the tour comes back once showing only them. Lockstep with snes/onboarding/onb_memmap.i65. */
 
@@ -2889,6 +2892,7 @@
 #define TPV_REOPEN_MAGIC            $A5
 #define TPV_REOPEN_SEL              $5A
 #define TPV_REFUSED                 2
+#define CMD_HWTEST_POWERON          $5f
 #define CMD_THEME_PV                $5e
 #define TPV_OP_PREVIEW              1
 #define TPV_OP_KEEP                 2

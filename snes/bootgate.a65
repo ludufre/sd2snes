@@ -74,3 +74,95 @@ ep_no:
   plp
   sec
   rts
+
+hwt_pad:
+  sep #$20 : .as
+  rep #$10 : .xl
+  lda @HWTEST_PAD
+  cmp #HWTEST_PAD_MAGIC
+  bne hwp_menu
+  lda #$00
+  sta @HWTEST_PAD
+  ldy #$0008
+hwp_press:
+  .as : .xl
+  lda #$01
+  sta $4016
+  stz $4016
+  ldx #$0010
+hwp_pbit:
+  .as : .xl
+  lda $4016
+  and #$01
+  cpx #$0005
+  bne hwp_pother
+  eor #$01
+hwp_pother:
+  .as : .xl
+  cmp #$00
+  bne hwp_menu
+  dex
+  bne hwp_pbit
+  ldx #$0400
+hwp_pwait:
+  .as : .xl
+  dex
+  bne hwp_pwait
+  dey
+  bne hwp_press
+  bra hwp_held
+hwp_menu:
+  .as : .xl
+  jmp @hwt_pad_ret
+hwp_held:
+  .as : .xl
+  stz $212c
+  stz $212d
+  stz $2131
+  stz $2121
+  stz $2122
+  lda #$40
+  sta $2122
+  lda #$0f
+  sta $2100
+  rep #$20 : .al
+  lda #$3800
+  tcd
+  sep #$20 : .as
+hwp_rel:
+  .as : .xl
+  ldy #$0010
+hwp_poll:
+  .as : .xl
+  rep #$20 : .al
+  tdc
+  dec
+  tcd
+  sep #$20 : .as
+  beq hwp_go
+  ldx #$0400
+hwp_rwait:
+  .as : .xl
+  dex
+  bne hwp_rwait
+  lda #$01
+  sta $4016
+  stz $4016
+  ldx #$0010
+hwp_rbit:
+  .as : .xl
+  lda $4016
+  and #$01
+  bne hwp_rel
+  dex
+  bne hwp_rbit
+  dey
+  bne hwp_poll
+hwp_go:
+  .as : .xl
+  lda @SNES_CMD
+  cmp #$55
+  bne hwp_go
+  lda #CMD_HWTEST_POWERON
+  sta @MCU_CMD
+  bra hwp_go

@@ -61,6 +61,7 @@ extern uint8_t load_bare;
 #define LOAD_BARE_CFG(c) do {                                                        \
     (c)->enable_ingame_hook = 0; (c)->enable_ingame_buttons = 0;                     \
     (c)->r213f_override = 0; (c)->onechip_transient_fixes = 0; (c)->ra_enable = 0;   \
+    (c)->enable_autosave = 1;                                                        \
   } while(0)
 /* The info screen: 1 = the game in `path` asks for the SDK and its stored answer is Y (it loads with
    the window open, without RetroAchievements). */

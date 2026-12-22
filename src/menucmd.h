@@ -19,6 +19,18 @@ void menucmd_fmv_gate(uint8_t cmd);
    which case the NACK has already been sent and the caller stays in the menu. */
 uint32_t menucmd_launch_rom(uint8_t cmd);
 
+#define HWTEST_NOT_RUN 0
+#define HWTEST_STARTED 1
+#define HWTEST_REFUSED 2
+uint8_t hwtest_start(void);
+uint8_t hwtest_armed_start(void);
+
+#define HWTEST_LED_DONE 1
+#define HWTEST_LED_STOP 2
+extern volatile uint8_t hwtest_led;
+void hwtest_watch_begin(void);
+void hwtest_watch(void);
+
 /* Every other command this fork added.  Returns 0 to stay in the menu loop,
    or `cmd` to leave it -- which only the handlers that ask for a menu reload
    do (*menu_reload = 1).  An unknown command is reported and returns 0. */

@@ -434,6 +434,8 @@ TRANSLATIONS = {
     'mtext_px_hwt_mem': 'Geheugentest van de cartridge',
     'mtext_px_hwt_snes': 'SNES-test (Voultar)',
     'mdesc_px_hwt_snes': 'Super System Analyzer van Voultar (wiki.voultar.com). Test de console zelf, zonder in-spel hook.',
+    'mtext_c7_hwt_next': 'Start bij inschakelen',
+    'mdesc_c7_hwt_next': 'Start de SNES-test één keer vanzelf, voor een console zonder beeld. Of zet aan met R ingedrukt. Log: /sd2snes/saves/VO/voultar-analyzer.srm',
 
     # --- PCM player screen (snes/pcmplay.a65) ---
     'text_pcm_title': 'PCM-speler',

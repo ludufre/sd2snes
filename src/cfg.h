@@ -106,6 +106,7 @@
 #define CFG_CONSOLE_TURBO                ("ConsoleTurbo")
 #define CFG_ENABLE_SS_THUMBS             ("EnableSsThumbs")
 #define CFG_POWER_ON_LAST_GAME           ("PowerOnLastGame")
+#define CFG_HWTEST_NEXT_BOOT             ("HwtestNextBoot")
 
 #define CFG_MENU_COMBO_MIN_BUTTONS       (3)
 
@@ -356,6 +357,7 @@ typedef struct __attribute__ ((__packed__)) _cfg_block {
   uint8_t  console_turbo;
   uint8_t  enable_ss_thumbs;
   uint8_t  power_on_last_game;
+  uint8_t  hwtest_next_boot;
 } cfg_t;
 
 int cfg_save(void);
