@@ -1,0 +1,126 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Projeto: AndinhoNFS - STormSMS (GPL-2.0-only)
+# M1b (sd2snes_smsmk2): restricoes do nucleo.  O CLK2 (96 MHz) sai da PERIOD do CLKIN da base (main.ucf).
+# Z80 nossa: multiciclo de 2 clk (com o caminho da instancia na casca).
+#   mc_s*  seletores decodificados da palavra na saida da ROM; mc_a*  saida da ALU, capturada com alu_cap.
+#   As hipoteses sao conferidas em todo passo da simulacao (dbg_atraso em z80u.v).
+INST "snes_sms/u_cpu/mc_*" TNM = "MC_DST";
+INST "snes_sms/u_cpu/alu_cap" TNM = "MC_EN";
+TIMEGRP "MC_SRC" = FFS RAMS BRAMS_PORTA BRAMS_PORTB EXCEPT "MC_EN";
+TIMESPEC "TS_MC" = FROM "MC_SRC" TO "MC_DST" 20.824 ns;
+# PSG (M1c): todos os registradores andam so no ce da Z80 (>= 26 clk entre dois); so a trava da escrita (wq_*) muda
+#   fora do ce, e ela so e lida no ce seguinte.  Multiciclo de 8 clk.  Conferencia: dbg_psg (sms_psg.v, SMS_DBG).
+INST "snes_sms/u_psg/*" TNM = FFS "PSG_FF";
+INST "snes_sms/u_psg/wq_*" TNM = FFS "PSG_WQ";
+TIMEGRP "PSG_CE" = "PSG_FF" EXCEPT "PSG_WQ";
+TIMESPEC "TS_PSG" = FROM "PSG_FF" TO "PSG_CE" 83.296 ns;
+# Tradutor (M3, sms_trad.v): o indice da janela so muda no $2025/$2026 ou numa leitura, e duas leituras do SNES ficam
+#   a >= 35 clk.  Multiciclo de 8 clk: indice, registradores do VDP que as vistas usam e estado do tradutor (t_*) ate o
+#   endereco da porta B da VRAM; e eles + porta B + CRAM ate t_tv/t_rg/t_mp/t_pk (sms_top.v; r4).  Conferencia: dbg_trad (sms_top.v, SMS_DBG).
+#   O mapa de sujos (sj_*) fica de fora: 1 clk.
+INST "snes_sms/r_ia_*" TNM = FFS "TRAD_SRC";
+INST "snes_sms/r_ib_*" TNM = FFS "TRAD_SRC";
+INST "snes_sms/u_vdp/r0_*" TNM = FFS "TRAD_SRC";
+INST "snes_sms/u_vdp/r1_*" TNM = FFS "TRAD_SRC";
+INST "snes_sms/u_vdp/r2_*" TNM = FFS "TRAD_SRC";
+INST "snes_sms/u_vdp/r5_*" TNM = FFS "TRAD_SRC";
+INST "snes_sms/u_vdp/r6_*" TNM = FFS "TRAD_SRC";
+INST "snes_sms/u_trad/t_*" TNM = FFS "TRAD_SRC";
+INST "snes_sms/u_vdp/Mram_cram*" TNM = RAMS "TRAD_SRC";
+INST "snes_sms/u_vdp/Mram_vram*" TNM = RAMS "TRAD_VR";   # RAMS inclui as BRAM; so a porta B chega a t_tv/t_pk
+INST "snes_sms/t_pk_*" TNM = FFS "TRAD_DST";
+INST "snes_sms/t_tv_*" TNM = FFS "TRAD_DST";
+INST "snes_sms/t_rg_*" TNM = FFS "TRAD_DST";
+INST "snes_sms/t_mp_*" TNM = FFS "TRAD_DST";
+TIMEGRP "TRAD_ORIG" = "TRAD_SRC" "TRAD_VR";
+TIMESPEC "TS_TRAD" = FROM "TRAD_ORIG" TO "TRAD_DST" 83.296 ns;
+TIMESPEC "TS_TRADA" = FROM "TRAD_SRC" TO "TRAD_VR" 83.296 ns;
+
+# SRAM U511: LOCs (do ucf.extra das variantes do NES Mk.II)
+NET "RAM_DATA[0]" IOSTANDARD = LVCMOS33;
+NET "RAM_DATA[0]" DRIVE = 8;
+NET "RAM_DATA[0]" LOC = P26;
+NET "RAM_DATA[1]" IOSTANDARD = LVCMOS33;
+NET "RAM_DATA[1]" DRIVE = 8;
+NET "RAM_DATA[1]" LOC = P22;
+NET "RAM_DATA[2]" IOSTANDARD = LVCMOS33;
+NET "RAM_DATA[2]" DRIVE = 8;
+NET "RAM_DATA[2]" LOC = P20;
+NET "RAM_DATA[3]" IOSTANDARD = LVCMOS33;
+NET "RAM_DATA[3]" DRIVE = 8;
+NET "RAM_DATA[3]" LOC = P19;
+NET "RAM_DATA[4]" IOSTANDARD = LVCMOS33;
+NET "RAM_DATA[4]" DRIVE = 8;
+NET "RAM_DATA[4]" LOC = P21;
+NET "RAM_DATA[5]" IOSTANDARD = LVCMOS33;
+NET "RAM_DATA[5]" DRIVE = 8;
+NET "RAM_DATA[5]" LOC = P24;
+NET "RAM_DATA[6]" IOSTANDARD = LVCMOS33;
+NET "RAM_DATA[6]" DRIVE = 8;
+NET "RAM_DATA[6]" LOC = P27;
+NET "RAM_DATA[7]" IOSTANDARD = LVCMOS33;
+NET "RAM_DATA[7]" DRIVE = 8;
+NET "RAM_DATA[7]" LOC = P29;
+NET "RAM_OE" IOSTANDARD = LVCMOS33;
+NET "RAM_OE" DRIVE = 8;
+NET "RAM_OE" LOC = P36;
+NET "RAM_WE" IOSTANDARD = LVCMOS33;
+NET "RAM_WE" DRIVE = 8;
+NET "RAM_WE" LOC = P50;
+NET "RAM_ADDR[0]" IOSTANDARD = LVCMOS33;
+NET "RAM_ADDR[0]" DRIVE = 8;
+NET "RAM_ADDR[0]" LOC = P28;
+NET "RAM_ADDR[1]" IOSTANDARD = LVCMOS33;
+NET "RAM_ADDR[1]" DRIVE = 8;
+NET "RAM_ADDR[1]" LOC = P31;
+NET "RAM_ADDR[2]" IOSTANDARD = LVCMOS33;
+NET "RAM_ADDR[2]" DRIVE = 8;
+NET "RAM_ADDR[2]" LOC = P33;
+NET "RAM_ADDR[3]" IOSTANDARD = LVCMOS33;
+NET "RAM_ADDR[3]" DRIVE = 8;
+NET "RAM_ADDR[3]" LOC = P35;
+NET "RAM_ADDR[4]" IOSTANDARD = LVCMOS33;
+NET "RAM_ADDR[4]" DRIVE = 8;
+NET "RAM_ADDR[4]" LOC = P37;
+NET "RAM_ADDR[5]" IOSTANDARD = LVCMOS33;
+NET "RAM_ADDR[5]" DRIVE = 8;
+NET "RAM_ADDR[5]" LOC = P40;
+NET "RAM_ADDR[6]" IOSTANDARD = LVCMOS33;
+NET "RAM_ADDR[6]" DRIVE = 8;
+NET "RAM_ADDR[6]" LOC = P43;
+NET "RAM_ADDR[7]" IOSTANDARD = LVCMOS33;
+NET "RAM_ADDR[7]" DRIVE = 8;
+NET "RAM_ADDR[7]" LOC = P45;
+NET "RAM_ADDR[8]" IOSTANDARD = LVCMOS33;
+NET "RAM_ADDR[8]" DRIVE = 8;
+NET "RAM_ADDR[8]" LOC = P44;
+NET "RAM_ADDR[9]" IOSTANDARD = LVCMOS33;
+NET "RAM_ADDR[9]" DRIVE = 8;
+NET "RAM_ADDR[9]" LOC = P42;
+NET "RAM_ADDR[10]" IOSTANDARD = LVCMOS33;
+NET "RAM_ADDR[10]" DRIVE = 8;
+NET "RAM_ADDR[10]" LOC = P34;
+NET "RAM_ADDR[11]" IOSTANDARD = LVCMOS33;
+NET "RAM_ADDR[11]" DRIVE = 8;
+NET "RAM_ADDR[11]" LOC = P39;
+NET "RAM_ADDR[12]" IOSTANDARD = LVCMOS33;
+NET "RAM_ADDR[12]" DRIVE = 8;
+NET "RAM_ADDR[12]" LOC = P48;
+NET "RAM_ADDR[13]" IOSTANDARD = LVCMOS33;
+NET "RAM_ADDR[13]" DRIVE = 8;
+NET "RAM_ADDR[13]" LOC = P46;
+NET "RAM_ADDR[14]" IOSTANDARD = LVCMOS33;
+NET "RAM_ADDR[14]" DRIVE = 8;
+NET "RAM_ADDR[14]" LOC = P51;
+NET "RAM_ADDR[15]" IOSTANDARD = LVCMOS33;
+NET "RAM_ADDR[15]" DRIVE = 8;
+NET "RAM_ADDR[15]" LOC = P58;
+NET "RAM_ADDR[16]" IOSTANDARD = LVCMOS33;
+NET "RAM_ADDR[16]" DRIVE = 8;
+NET "RAM_ADDR[16]" LOC = P57;
+NET "RAM_ADDR[17]" IOSTANDARD = LVCMOS33;
+NET "RAM_ADDR[17]" DRIVE = 8;
+NET "RAM_ADDR[17]" LOC = P61;
+NET "RAM_ADDR[18]" IOSTANDARD = LVCMOS33;
+NET "RAM_ADDR[18]" DRIVE = 8;
+NET "RAM_ADDR[18]" LOC = P52;

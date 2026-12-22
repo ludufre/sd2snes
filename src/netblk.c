@@ -444,7 +444,7 @@ static uint8_t lp_core_now(void) {
   const uint8_t *c = fpga_config;
   if(c == FPGA_BASE || c == FPGA_DSP || c == FPGA_ST0011 || c == FPGA_ST0018 || c == FPGA_BOOTLEG
 #ifdef CONFIG_MK2
-     || c == FPGA_BASEX || c == FPGA_BSX || c == FPGA_DSPX   /* the Mk.II has no sms / a26 core */
+     || c == FPGA_BASEX || c == FPGA_BSX || c == FPGA_DSPX   /* the Mk.II's sms and atari cores have no map */
 #else
      || c == FPGA_SMS || c == FPGA_A26
 #endif

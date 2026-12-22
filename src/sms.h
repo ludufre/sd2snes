@@ -21,11 +21,20 @@
 /* SNES-side player loaded as the booted LoROM image. Built from snes/sms/sms_snes.asm
    by the release build (asar) and shipped in the release zip -- same deal as nes_snes.bi3; the
    naming follows it (<system>_snes.<board extension> = the SNES-side half of that system). */
+#ifdef CONFIG_MK2
+/* Mk.II: STormSMS (AndinhoNFS, GPL-2.0-only), another core (verilog/sd2snes_smsmk2) and player
+   (snes/smsmk2).  sms_load_rom also leaves the player an 8-byte block inside its own image, staged
+   at PSRAM 0: "SMS1" and the size of the .sms (32 bits, little endian), from which it sets the
+   core's bank mask. */
+#define SMS_PLAYER_FILE ((const uint8_t*)"/sd2snes/sms_snes.bin")
+#define SMS_CFG_ADDR    0x007F00L
+#define SMS_CFG_MAGIC   0x31534D53UL
+#else
 #define SMS_PLAYER_FILE ((const uint8_t*)"/sd2snes/sms_snes.bi3")
+#endif
 /* where the FPGA Z80 fetches the .sms ROM (matches sms_inst SMS_ROM base) */
 #define SMS_ROM_PSRAM   0x300000
 
-#ifndef CONFIG_MK2
 /* set by sms_id() when the booted file is a .sms */
 extern uint8_t sms_active;
 
@@ -35,14 +44,5 @@ void sms_id(uint8_t *filename);
 uint8_t sms_update_file(uint8_t **filename_ref);
 /* stage the .sms ROM into PSRAM (call after fpga_pgm, before the SNES boots) */
 void sms_load_rom(void);
-#else
-/* The SMS core is mk3-only: load_rom aborts a .sms with the "needs mk3" popup long
-   before sms_id() would run, so on the mk2 the launch is a set of constants and every
-   "is this a .sms" test in the load path folds away at compile time. */
-#define sms_active                    0
-#define sms_id(filename)              ((void)0)
-#define sms_update_file(filename_ref) 1
-#define sms_load_rom()                ((void)0)
-#endif
 
 #endif

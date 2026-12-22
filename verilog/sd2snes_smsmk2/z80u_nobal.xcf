@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Projeto: AndinhoNFS - STormSMS (GPL-2.0-only)
+# M1c: sem balanceamento de registradores so na Z80 (o atributo no Verilog nao pegou com a hierarquia achatada).
+MODEL "z80u" register_balancing = no;
+MODEL "z80u_alu" register_balancing = no;
+# M3 r4: tambem no nosso nucleo (o XST partia t_pk e os registradores da janela, e os grupos do multiciclo nao pegavam).
+MODEL "sms_top" register_balancing = no;
+MODEL "sms_trad" register_balancing = no;
+MODEL "sms_vdp" register_balancing = no;
+MODEL "sms_mem" register_balancing = no;
+MODEL "sms_psg" register_balancing = no;

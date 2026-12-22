@@ -1037,22 +1037,6 @@ static uint32_t load_stage_consoles(load_ctx_t *c) {
     file_close();
     return 0;
   }
-#ifdef CONFIG_MK2
-  /* The SMS core is mk3-only (no Spartan-3 build; a .a26 and a .nes have mk2 cores of their
-     own, sd2snes_atari and sd2snes_nesmk2_*, and go through). The file IS listed in the
-     browser on mk2 so the user gets a clear "needs mk3" popup here instead of a .sms dying
-     later with a misleading missing-file popup for fpga_sms.bit / booting the header as a
-     SNES ROM. Abort before any detect/stage work touches state. */
-  {
-    char *mk2_ext = strrchr((char*)filename, '.');
-    if (mk2_ext && !strcasecmp(mk2_ext + 1, "sms")) {
-      file_close();
-      a26_romprops.has_a26 = 0;   /* returning before a26_id() would leave it stale */
-      return load_abort_missing(flags, MENU_ERR_NOHW,
-                                path_leaf((const char*)filename));
-    }
-  }
-#endif
 
   /* Atari 2600: capture the booted name at the TOP of the chain. a26_id() runs after
      the SGB/NES/SMS blocks below, and each of those may already have swapped
@@ -1167,6 +1151,10 @@ static uint32_t load_identify(load_ctx_t *c) {
   /* the player is a plain LoROM; force the SMS core + drop any chip the header faked */
   if (sms_active) {
     romprops.fpga_conf = FPGA_SMS;
+#ifdef CONFIG_MK2
+    romprops.fpga_features |= FEAT_DMA1 | FEAT_CMD_UNLOCK;
+    romprops.fpga_dspfeat = 0;
+#endif
     romprops.has_dspx = 0; romprops.has_gsu = 0; romprops.has_sa1 = 0;
     romprops.error = MENU_ERR_OK;
   }

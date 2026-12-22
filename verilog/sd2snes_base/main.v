@@ -89,7 +89,9 @@
 // it, but carry no protection chip: the BOOTLEG blocks of this file test BOOTLEG_CHIP.
 `ifdef BOOTLEG
  `ifndef NESMK2
+  `ifndef SMSMK2
   `define BOOTLEG_CHIP
+  `endif
  `endif
 `endif
 `ifdef NESMK2
@@ -633,6 +635,18 @@ a26_i2s snes_dac(
   .lrck_out(DAC_LRCK),
   .sclk_out()
 );
+`elsif SMSMK2
+// sd2snes_smsmk2 (Mk.II Master System, STormSMS): the PSG through a26_i2s, as in the NES cores.
+wire signed [15:0] sms_aud_sample;
+assign DAC_STATUS = 1'b0;
+a26_i2s snes_dac(
+  .clkin(CLK2),
+  .sample(sms_aud_sample),
+  .sdout(DAC_SDOUT),
+  .mclk_out(DAC_MCLK),
+  .lrck_out(DAC_LRCK),
+  .sclk_out()
+);
 `else
 dac snes_dac(
   .clkin(CLK2),
@@ -872,6 +886,35 @@ nes_top #(.FAM(`NESMK2_FAM), .CPU_SEL(1), .ILLEGAL(1)) snes_nes (
   .aud_mix(nes_aud_mix),
   .aud_sample(nes_aud_sample),
 
+  .sram_a(RAM_ADDR),
+  .sram_d(RAM_DATA),
+  .sram_oe_n(RAM_OE),
+  .sram_we_n(RAM_WE)
+);
+`elsif SMSMK2
+// sd2snes_smsmk2: the Master System in place of the copier (the ports of nes_top); ROM in PSRAM
+// through the DMA_* channel, WRAM and cartridge RAM in the U511 SRAM (RAM_* pins, LOCs in ucf.extra).
+sms_top snes_sms (
+  .clkin(CLK2),
+  .snes_sysclk(SNES_SYSCLK),
+  .reset(SNES_reset_strobe),
+  .enable(MCU_DMA_ACTIVE | dma_enable),
+  .reg_addr(MCU_DMA_ACTIVE ? MCU_DMA_ADDR : SNES_ADDR[3:0]),
+  .reg_data_in(MCU_DMA_ACTIVE ? MCU_DMA_DATA : DMA_SNES_DATA_IN),
+  .reg_data_out(DMA_SNES_DATA_OUT),
+  .reg_oe_falling(SNES_RD_start),
+  .reg_we_rising(MCU_DMA_ACTIVE ? MCU_DMA_WE : SNES_WR_end),
+  .loop_enable(DMA_LOOP_ENABLE),
+  .busy(DMA_BUSY),
+  .BUS_RDY(DMA_RDY),
+  .BUS_RRQ(DMA_RRQ),
+  .BUS_WRQ(DMA_WRQ),
+  .ROM_ADDR(DMA_ADDR),
+  .ROM_DATA_OUT(DMA_DOUT),
+  .ROM_DATA_IN(DMA_DINr),
+  .ROM_WORD_ENABLE(DMA_WORD),
+  .aud_mix(),
+  .aud_sample(sms_aud_sample),
   .sram_a(RAM_ADDR),
   .sram_d(RAM_DATA),
   .sram_oe_n(RAM_OE),

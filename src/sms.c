@@ -6,8 +6,8 @@
 
    sms.c: .sms launch via the FPGA_SMS core. See sms.h for the model.
 
-   mk3-only: on the mk2 (LPC1754, tight flash and no Spartan-3 build of the core)
-   nothing below is compiled; sms.h turns the launch into constants there.
+   The Mk.II boots another core and player (STormSMS, sms.h) through the same launch, plus the
+   8-byte block its player reads the ROM size from.
 */
 
 #include <string.h>
@@ -19,8 +19,6 @@
 #include "uart.h"
 #include "util.h"
 #include "scratch.h"
-
-#ifndef CONFIG_MK2
 
 uint8_t sms_active = 0;
 
@@ -60,7 +58,10 @@ uint8_t sms_update_file(uint8_t **filename_ref) {
 void sms_load_rom(void) {
   if (!sms_active) return;
   printf("SMS: staging %s -> PSRAM %06x\n", sms_rompath, SMS_ROM_PSRAM);
+#ifdef CONFIG_MK2
+  uint32_t b[2] = { SMS_CFG_MAGIC, load_sram_offload((uint8_t*)sms_rompath, SMS_ROM_PSRAM, 0) };
+  sram_writeblock(b, SMS_CFG_ADDR, sizeof(b));
+#else
   load_sram_offload((uint8_t*)sms_rompath, SMS_ROM_PSRAM, 0);
+#endif
 }
-
-#endif /* !CONFIG_MK2 */

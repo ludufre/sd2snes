@@ -27,6 +27,7 @@ utils/derle
 # assembly sources (a case-insensitive filesystem would match them by *.s)
 !src/xc_soc/*.S
 !snes/atari/*.s
+!snes/smsmk2/*.s
 *.txt
 # the CJK fonts' licenses ship with them
 !snes/fonts/*.txt
@@ -81,6 +82,7 @@ utils/derle
 *.swn
 *.swo
 *.xcf
+!verilog/sd2snes_smsmk2/*.xcf
 *.piklab
 *.cof
 *.bak
