@@ -1186,7 +1186,9 @@ int usbint_handler_cmd(void) {
     }
 
     // send response.  also triggers data interrupt.
-    server_info.data_ready = (server_state == USBINT_SERVER_STATE_HANDLE_DAT) || (server_state == USBINT_SERVER_STATE_HANDLE_STREAM);
+    int push = (server_info.flags & USBINT_SERVER_FLAGS_NORESP) && server_state == USBINT_SERVER_STATE_HANDLE_DAT;
+    if (push) server_state = USBINT_SERVER_STATE_HANDLE_DATPUSH;
+    server_info.data_ready = push || (server_state == USBINT_SERVER_STATE_HANDLE_DAT) || (server_state == USBINT_SERVER_STATE_HANDLE_STREAM);
     //__DMB2();
     DBG_USBHW printf("send_block: \n");
     DBG_USBHW uart_trace((void*)send_buffer[send_buffer_index], 0, USB_BLOCK_SIZE);
@@ -1194,9 +1196,8 @@ int usbint_handler_cmd(void) {
         usbint_send_block(USB_BLOCK_SIZE);
     }
     // NOTE: STREAM should accept the response to avoid the hack below
-    else if (server_state == USBINT_SERVER_STATE_HANDLE_DAT) {
+    else if (push) {
         // send the first data beat to trigger the interrupt
-        server_state = USBINT_SERVER_STATE_HANDLE_DATPUSH;
         usbint_handler_dat();
         if (server_state == USBINT_SERVER_STATE_HANDLE_DATPUSH) server_state = USBINT_SERVER_STATE_HANDLE_DAT;
     }
