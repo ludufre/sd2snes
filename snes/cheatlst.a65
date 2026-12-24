@@ -722,16 +722,9 @@ cch_toggle:
   lda #$0000
   sta @MCU_PARAM+2
   sep #$20 : .as
-  sta @SNES_CMD
   lda #CMD_TOGGLE_CHT
-  sta @MCU_CMD
-cch_ack:
+  jsr asx_cmd
   .as : .xl
-  lda @SNES_CMD
-  cmp #$55
-  bne cch_ack
-  lda #$00
-  sta @MCU_CMD
   lda cm_sel
   sta cll_r
   jsr cll_row

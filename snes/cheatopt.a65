@@ -66,17 +66,9 @@ co_send:
   sta @CE_RESULT
   pla
   sta @CE_OP
-  lda #$00
-  sta @SNES_CMD
   lda #CMD_CHEAT_EDIT
-  sta @MCU_CMD
-cos_ack:
+  jsr asx_cmd
   .as : .xl
-  lda @SNES_CMD
-  cmp #$55
-  bne cos_ack
-  lda #$00
-  sta @MCU_CMD
   stz isr_done
 cos_frame:
   .as : .xl

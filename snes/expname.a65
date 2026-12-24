@@ -16,18 +16,17 @@ xn_choose:
   sta @EXPORT_NAME+EXN_FLAGS
   lda #$ff
   sta @EXPORT_RESULT
-  lda #$00
-  sta @SNES_CMD
   lda #CMD_EXPORT_CHECK
-  sta @MCU_CMD
-xnc_w:
+  jsr asx_cmd
   .as : .xl
-  lda @SNES_CMD
-  cmp #$55
-  bne xnc_w
   lda #$00
-  sta @MCU_CMD
   sta @EXPORT_RESULT
+  bcs xnc_ack
+  lda #$04
+  sta @SFX_MAILBOX
+  jmp xnc_no
+xnc_ack:
+  .as : .xl
   lda @pat_row_idx
   sta @MCU_PARAM+7
   lda @EXPORT_NAME+EXN_FLAGS
