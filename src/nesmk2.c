@@ -211,6 +211,7 @@ void nes_id(nes_romprops_t *props, uint8_t *filename) {
   if(file_readblock(h, 0, sizeof(nes_header_t)) < sizeof(nes_header_t) || file_res) why = "iNES header";
   else why = nm_check(props, file_handle.fsize);
   props->has_battery = (h->flags6 >> 1) & 1;       /* the PRG-RAM battery: nesave.c, <stem>.srm */
+  if(props->mapper_id == 16 || props->mapper_id == 159) props->has_battery = 1;
   props->is_nes20 = ((h->flags7 & 0x0C) == 0x08);
   if(why) {
     if(why != nm_msg) strlcpy_nul(nm_msg, why, sizeof(nm_msg));
