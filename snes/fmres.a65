@@ -908,6 +908,8 @@ lock_targets:
   .word !kv_language : .byt ^kv_language                      ; the main menu's Language
   .word !kv_patch_hdrmode : .byt ^kv_patch_hdrmode            ; a patch's header mode
   .word !kv_hwt_next : .byt ^kv_hwt_next
+  .word !as_h_gate-1 : .byt ^as_h_gate
+  .word !px_h_open-1 : .byt ^px_h_open
   .word !patch_create_rom-1 : .byt ^patch_create_rom        ; a patched ROM to the card
   .word !set_selected_spc_as_bgm-1 : .byt ^set_selected_spc_as_bgm
   .word !set_selected_as_autoboot_rom-1 : .byt ^set_selected_as_autoboot_rom
