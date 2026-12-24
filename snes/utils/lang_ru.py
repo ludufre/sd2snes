@@ -140,6 +140,7 @@ TRANSLATIONS = {
     'mtext_cfg_tour_218': 'С версии 2.18',
     'mtext_cfg_tour_219': 'С версии 2.19',
     'mtext_cfg_tour_30': 'С версии 3.0',
+    'mtext_cfg_tour_31': 'С версии 3.1',
     'mtext_bsx_timesource': 'Часы BS-X',
     'mtext_bsx_time': 'Своё время',
     'mtext_scic_enable': 'Включить SuperCIC',

@@ -151,7 +151,7 @@ onb_link_url      .byt 3, "sd2snes.ludufre.com/link/", 0
 
 ; ===========================================================================
 ; onb_feat_table -- the ONB_NUM_CARDS cards in tour order (the base tour, "and more"
-; last, then the 2.17, 2.18, 2.19 and 3.0 sections: each its separator and the release's cards), then the items of
+; last, then the 2.17, 2.18, 2.19, 3.0 and 3.1 sections: each its separator and the release's cards), then the items of
 ; the "and more" card (from ONB_MORE_FIRST). ONB_FEAT_STRIDE=16 bytes each;
 ; layout in onb_memmap.i65). name/text point at the localized strtab rows in
 ; onb_const_lang_b.a65 ($C0); +0 = the parent CFG byte that must be on; +10 = the ONB_FF_*
@@ -318,21 +318,59 @@ onb_feat_table:
   .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
   .word 0, 5, onb_f79_name, onb_f79_text, 0, ONB_FF_URL   ; 79 3.0: the sd2snes+ Link: its page's QR code and address
   .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
-  .word 0, 1, onb_f80_name, onb_f80_text, 0, 0   ; 80 and more: the PPU is cleared before every game
+  .word 0, 6, onb_f80_name, onb_f80_text, 0, ONB_FF_SECTION   ; 80 3.1: what's new (Settings > tour: section 5)
+  .byt ONB_PAL_AMBER, ONB_OPT_INFO : .word 0
+  .word 0, 6, onb_f81_name, onb_f81_text, 0, 0   ; 81 3.1: background audio, a .spc or the radio playing on in the menu (the menu music picture)
+  .byt ONB_PAL_AMBER, ONB_OPT_INFO : .word 0
+  .word 0, 6, onb_f82_name, onb_f82_text, 0, 0   ; 82 3.1: the NES's three palettes (L+R+Left+Y), more mappers (the other consoles' picture)
   .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
-  .word 0, 1, onb_f81_name, onb_f81_text, 0, 0   ; 81 and more: bus timing compat
+  .word 0, 6, onb_f83_name, onb_f83_text, 0, 0
+  .byt ONB_PAL_AMBER, ONB_OPT_INFO : .word 0
+  .word 0, 6, onb_f84_name, onb_f84_text, 0, 0
+  .byt ONB_PAL_CYAN, ONB_OPT_ONOFF : .word !CFG_ENABLE_SS_THUMBS
+  .word 0, 6, onb_f85_name, onb_f85_text, 0, 0
+  .byt ONB_PAL_AMBER, ONB_OPT_INFO : .word 0
+  .word 0, 6, onb_f86_name, onb_f86_text, 0, 0
   .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
-  .word 0, 1, onb_f82_name, onb_f82_text, 0, 0   ; 82 and more: hardware model
+  .word 0, 6, onb_f87_name, onb_f87_text, 0, 0
+  .byt ONB_PAL_CYAN, ONB_OPT_ONOFF : .word !CFG_CONSOLE_TURBO
+  .word 0, 6, onb_f88_name, onb_f88_text, 0, 0
   .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
-  .word 0, 1, onb_f83_name, onb_f83_text, 0, 0   ; 83 and more: BS-X
+  .word 0, 6, onb_f89_name, onb_f89_text, 0, 0
   .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
-  .word 0, 1, onb_f84_name, onb_f84_text, 0, 0   ; 84 and more: delete
+  .word !CFG_ENABLE_RST_TO_MENU, 6, onb_f90_name, onb_f90_text, 0, 0
+  .byt ONB_PAL_CYAN, ONB_OPT_ONOFF : .word !CFG_POWER_ON_LAST_GAME
+  .word 0, 6, onb_f91_name, onb_f91_text, 0, 0
   .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
-  .word 0, 1, onb_f85_name, onb_f85_text, 0, 0   ; 85 and more: missing BIOS
+  .word 0, 6, onb_f92_name, onb_f92_text, 0, 0
   .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
-  .word 0, 1, onb_f86_name, onb_f86_text, 0, 0   ; 86 and more: clock and date
+  .word 0, 6, onb_f93_name, onb_f93_text, 0, 0
   .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
-  .word 0, 1, onb_f87_name, onb_f87_text, 0, 0   ; 87 and more: option descriptions
+  .word 0, 6, onb_f94_name, onb_f94_text, 0, 0
+  .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
+  .word 0, 6, onb_f95_name, onb_f95_text, 0, 0
+  .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
+  .word 0, 6, onb_f96_name, onb_f96_text, 0, ONB_FF_MK2ONLY
+  .byt ONB_PAL_AMBER, ONB_OPT_INFO : .word 0
+  .word 0, 6, onb_f97_name, onb_f97_text, 0, 0
+  .byt ONB_PAL_CYAN, ONB_OPT_INFO : .word 0
+  .word 0, 6, onb_f98_name, onb_f98_text, 0, ONB_FF_MK2ONLY
+  .byt ONB_PAL_AMBER, ONB_OPT_INFO : .word 0
+  .word 0, 1, onb_f99_name, onb_f99_text, 0, 0   ; 83 and more: the PPU is cleared before every game
+  .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
+  .word 0, 1, onb_f100_name, onb_f100_text, 0, 0   ; 84 and more: bus timing compat
+  .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
+  .word 0, 1, onb_f101_name, onb_f101_text, 0, 0   ; 85 and more: hardware model
+  .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
+  .word 0, 1, onb_f102_name, onb_f102_text, 0, 0   ; 86 and more: BS-X
+  .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
+  .word 0, 1, onb_f103_name, onb_f103_text, 0, 0   ; 87 and more: delete
+  .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
+  .word 0, 1, onb_f104_name, onb_f104_text, 0, 0   ; 88 and more: missing BIOS
+  .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
+  .word 0, 1, onb_f105_name, onb_f105_text, 0, 0   ; 89 and more: clock and date
+  .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
+  .word 0, 1, onb_f106_name, onb_f106_text, 0, 0   ; 90 and more: option descriptions
   .byt ONB_PAL_GREEN, ONB_OPT_INFO : .word 0
 
 ; the bar colour: the menu's hdma_bar_color_src ("normal", then "highlight"), the

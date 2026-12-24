@@ -140,6 +140,7 @@ TRANSLATIONS = {
     'mtext_cfg_tour_218': 'De la 2.18 en adelante',
     'mtext_cfg_tour_219': 'De la 2.19 en adelante',
     'mtext_cfg_tour_30': 'De la 3.0 en adelante',
+    'mtext_cfg_tour_31': 'De la 3.1 en adelante',
     'mtext_bsx_timesource': 'Reloj BS-X',
     'mtext_bsx_time': 'Hora personalizada',
     'mtext_scic_enable': 'Activar SuperCIC',

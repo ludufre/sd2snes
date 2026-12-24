@@ -141,6 +141,7 @@ TRANSLATIONS = {
     'mtext_cfg_tour_218': 'Dalla 2.18 in poi',
     'mtext_cfg_tour_219': 'Dalla 2.19 in poi',
     'mtext_cfg_tour_30': 'Dalla 3.0 in poi',
+    'mtext_cfg_tour_31': 'Dalla 3.1 in poi',
     'mtext_bsx_timesource': 'Orologio BS-X',
     'mtext_bsx_time': 'Ora personalizzata',
     'mtext_scic_enable': 'Attiva SuperCIC',

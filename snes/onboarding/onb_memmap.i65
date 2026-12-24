@@ -54,6 +54,9 @@
 #define CFG_BRIGHTNESS_LIMIT        CFG_ADDR+$009D
 #define CFG_ENABLE_RST_TO_MENU      CFG_ADDR+$009F  /* 0 off / 1 menu / 2 folder / 3 rom / 4 by duration */
 #define CFG_ENABLE_INGAME_SAVESTATE CFG_ADDR+$00A3  /* bool */
+#define CFG_ENABLE_SS_THUMBS        CFG_ADDR+$026C  /* bool */
+#define CFG_CONSOLE_TURBO           CFG_ADDR+$026B  /* bool */
+#define CFG_POWER_ON_LAST_GAME      CFG_ADDR+$026D
 #define CFG_SHOW_COVERS             CFG_ADDR+$00B6  /* 0=off 1=large 2=small */
 #define CFG_LANGUAGE                CFG_ADDR+$00B7  /* 0 EN 1 PT 2 ES 3 DE 4 FR 5 IT 6 RU 7 NL 8 JA 9 ZH */
 #define CFG_ENABLE_MENU_MUSIC       CFG_ADDR+$00B9  /* bool */
@@ -106,7 +109,7 @@
 #define ONB_FONT_BUF_BG1            $7F1000 /* BG1's 8 KB: byte 32c + r */
 #define ONB_FONT_K1                 $7F3000 /* the remap mask of the fill: hi &= (lo & K1) ^ K2 */
 #define ONB_FONT_K2                 $7F3001
-#define ONB_VERSION                 5       /* this tour's version; lockstep with snes/memmap.i65.
+#define ONB_VERSION                 6       /* this tour's version; lockstep with snes/memmap.i65.
                                                A release that adds cards bumps it and tags the new
                                                cards with it (+ONB_FD_SINCE): the gate shows the tour
                                                again and only those cards are walked, on a
@@ -216,7 +219,7 @@
      +13 byte  option kind             (ONB_OPT_*)
      +14 word  cfg field offset        (low16 of the CFG addr; bank $FF implied)
    =========================================================================== */
-#define ONB_NUM_FEATURES  87    /* 79 cards + the 8 items of the "and more" card */
+#define ONB_NUM_FEATURES  106    /* 82 cards + the 8 items of the "and more" card */
 #define ONB_FEAT_STRIDE   16
 #define ONB_FD_DEP        0
 #define ONB_FD_DEP2       8       /* a second parent CFG byte (0 = none) */

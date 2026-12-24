@@ -141,6 +141,7 @@ TRANSLATIONS = {
     'mtext_cfg_tour_218': 'Vanaf 2.18',
     'mtext_cfg_tour_219': 'Vanaf 2.19',
     'mtext_cfg_tour_30': 'Vanaf 3.0',
+    'mtext_cfg_tour_31': 'Vanaf 3.1',
     'mtext_bsx_timesource': 'BS-X tijd',
     'mtext_bsx_time': 'Aangepaste tijd',
     'mtext_scic_enable': 'SuperCIC inschakelen',
