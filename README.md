@@ -68,6 +68,7 @@ Not sure which one you have? [Find out here](https://sd2snes.ludufre.com/help/?l
 | **Famicom Disk System** | Experimental, missing the extra sound channel | Experimental |
 | **Master System** | Experimental, no Codemasters games | Experimental |
 | **Atari 2600** | Experimental, no 32 KB games | Experimental, no *Decathlon* or *Robot Tank* |
+| **MP3 and WAV player** (SNESAMP) | No | Yes |
 
 *Experimental* means that some games still freeze or show glitches, and the menu warns you before they start. Master System games do not save to the card yet. Check a game in the [compatibility list](https://sd2snes.ludufre.com/gamesdb/compatibility), or see the [NES mappers](docs/reference.md#nes-mappers) of each board.
 
@@ -86,6 +87,7 @@ This is the short list. The site shows [every feature in detail](https://sd2snes
 - **Saves screen:** every save and savestate slot, with its date.
 - **Game options:** settings for one game only.
 - **Players** for `.spc`, `.pcm` and `.nsf` music.
+- **SNESAMP**, a player for the MP3 and WAV files of a folder (Mk.III only): titles from the files' tags, seek, shuffle, repeat and a spectrum display. The cartridge decodes the music and plays it through its own sound output. Open a file, or **Main menu > Music player** in its folder.
 - **SNES Mouse** support, parental lock and a cartridge memory test.
 
 ### During the game
@@ -157,6 +159,7 @@ Questions, translations and people to play with are on [Discord](https://discord
 - Sufami Turbo support: written for this fork. The cartridge memory map was taken from the board database of [ares](https://github.com/ares-emulator/ares) (ISC, © 2004-2025 ares team, Near et al), board BANDAI-PT-923, cross-checked against [MAME](https://github.com/mamedev/mame) (`sns_rom_sufami`, BSD-3-Clause, © Fabio Priuli) and the fullsnes hardware notes. No code from either project is used: both are reference documentation for a map the hardware defines.
 - Z80 CPU core used by the Mk.III Master System core: [TV80](https://github.com/hutch31/tv80) by Guy Hutchison, based on the T80 core by Daniel Wallner, vendored in `verilog/sd2snes_sms/tv80/`.
 - NES core (Mk.III): the CPU, PPU, APU and memory mapper in `verilog/sd2snes_nes/` (`cpu.v`, `ppu.v`, `apu.v`, `mmu.v`, `nes.v`, `compat.v`) come from [fpganes](https://github.com/strigeus/fpganes) by Ludvig Strigeus (GPL-2.0), adapted to the sd2snes; each file keeps its notice.
+- SNESAMP: the player ROM (`bin/snesamp.bin`) comes from [snesamp](https://github.com/lucaslealdev/snesamp/tree/sd2snes) (GPL-2.0). The MP3 decoder in `src/mad/` is derived from [libmad](https://www.underbit.com/products/mad/) (© 2000-2004 Underbit Technologies, Inc., GPL), changed to work in 15 KB of RAM.
 - Game Boy Color core: built on the Super Game Boy core of the original sd2snes project ([@RedGuyyyy](https://github.com/RedGuyyyy)), extended to the Color hardware from the [Pan Docs](https://gbdev.io/pandocs/), with [SameBoy](https://github.com/LIJI32/SameBoy) (MIT, © Lior Halphon), gambatte and [ares](https://github.com/ares-emulator/ares) as behavioural references; the OAM DMA bus-conflict rules follow SameBoy's model. The boot ROM shipped as `cgb_boot.bin` is SameBoy's, under the same MIT licence (`cgb_boot.LICENSE` on the card).
 - Fixes and features brought over from the official firmware v1.12.0 (SA-1 accuracy and MSU-1 on the Mk.II's SA-1 core, `$213F` and the region patch, the reset hook, the clock's day of the week and others): ikari_01 ([@mrehkopf](https://github.com/mrehkopf)), adapted here.
 - USB fixes from [mrehkopf/sd2snes#316](https://github.com/mrehkopf/sd2snes/pull/316): [@JamesDunne](https://github.com/JamesDunne).
