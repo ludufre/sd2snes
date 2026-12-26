@@ -1014,6 +1014,7 @@
 #define MENU_ERR_NOHW               $05 /* file type needs hardware this unit lacks (mk3-only cores on mk2) */
 #define MENU_ERR_EXPCANCEL          $06 /* the user backed out of the experimental-core warning (no popup) */
 #define MENU_ERR_OVL                $07 /* card overlay (ovl1/ovl2.*) present but refused: line 1 is MCU_ERR_TPL (snes/ovlwarn.a65) */
+#define MENU_ERR_NOMUSIC            $08 /* CMD_SNESAMP: no MP3 or WAV file in the folder */
 #define MCU_ERR_TPL                 $FF1010 /* the card-overlay popup's localized line 1, copied here by ovlwtext.a65 ($FF1010..$FF103F, inside MCU_ERR_MSG, after the 9-byte name). Reserved in src/memmap.h next to SRAM_PARAM_ADDR. */
 #define ST_MCU_ADDR                 $FF1100
 #define ST_SNES_ADDR                $FF1110
@@ -1141,6 +1142,7 @@
 #define CMD_BGAUDIO                 $5b /* background audio (src/bgaudio.h): MCU_PARAM+8 = BGA_OP_*; BGA_OP_SPC: +0..7 as for CMD_LOADSPC, +9..10 = the seconds played.  Wait for the $55.  Lockstep with SNES_CMD_BGAUDIO in src/snes.h */
 #define CMD_HWTEST_CHECK            $5c /* the hardware test submenu's SNES test (hwtest.a65): is /sd2snes/voultar-analyzer.sfc on the card?  Park $FF in MCU_ERR_CODE, send, wait for the $55: MENU_ERR_OK = there, MENU_ERR_SUPPLFILE = missing (MCU_ERR_MSG names it, show_error_msg), $FF still = an older firmware.  Lockstep with SNES_CMD_HWTEST_CHECK in src/snes.h */
 #define CMD_HWTEST_BOOT             $5d /* ...and its launch, through game_handshake like CMD_LOADROM, only after CMD_HWTEST_CHECK said MENU_ERR_OK.  Lockstep with SNES_CMD_HWTEST_BOOT in src/snes.h */
+#define CMD_SNESAMP                 $60 /* SNESAMP, the music player (snesamp.a65), through game_handshake like CMD_LOADROM: MCU_PARAM set like LOADROM, or +4..7 = 0 for the folder without a file to start with.  Lockstep with SNES_CMD_SNESAMP in src/snes.h */
 #define BGA_OP_SPC                  1
 #define BGA_OP_RADIO                2
 #define CMD_RADIO                   $54 /* internet radio (src/radio.h): MCU_PARAM+0 = RADIO_OP_START / RADIO_OP_STOP; the menu has put WIFI_OP_RADIO_* in WIFI_BLK first. Lockstep with SNES_CMD_RADIO in src/snes.h */
@@ -2752,6 +2754,7 @@
 #define DIRENT_SHOWN                $02 /* browser dir table: after an entry's path NUL, this mark and the name to SHOW (the menu font's codes, NUL), when the path does not print as it is (scan_dir, src/fontname.h). Read by dirent_showx (diricon.a65). Lockstep with DIRENT_SHOWN in src/filetypes.h */
 #define TYPE_TEXT                   $0C /* a text file (.txt .md .nfo .diz .yml .yaml .cfg .ini .log .json .csv .xml .htm .html outside the card's own data): A opens the file manager's viewer. Listed with the .pcm request, like the .nsf. Lockstep com filetypes.h */
 #define TYPE_NSF                    $0B /* .nsf (NES music): played by the menu NSF player (snes/nsfplay.a65). Lockstep com filetypes.h */
+#define TYPE_AUDIO                  $0E /* .mp3, .wav: played by SNESAMP (snes/snesamp.a65), Mk.III and Pro only. Listed with the .pcm request. Lockstep com filetypes.h */
 #define TYPE_SUBDIR                 $40
 #define TYPE_PARENT                 $80
 

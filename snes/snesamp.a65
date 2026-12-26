@@ -1,0 +1,76 @@
+; ======================================================================
+;  snesamp.a65 -- starting SNESAMP, the music player for MP3 and WAV files (bank $C1).
+;
+;  A ROM of its own (/sd2snes/snesamp.bin) started like a game (src/menucmd.c, SNES_CMD_SNESAMP): the
+;  firmware lists the folder's music for it and decodes what it asks for.  Mk.III and Pro only.
+.link page $c1
+#include "memmap.i65"
+; memmap.i65 re-asserts '.link page $c0' on include; re-declare $c1 AFTER it.
+.link page $c1
+
+; snesamp_play: A on an .mp3 or .wav (select_pcm, pcmplay.a65): the browser's folder, starting with
+; the selected file.  .as/.xl, DB $00, DP 0.
+snesamp_play:
+  .as : .xl
+  rep #$20 : .al
+  jsr media_sel_offset
+  tay
+  lda [dirstart_addr], y
+  sta @MCU_PARAM+4
+  sep #$20 : .as
+  iny
+  iny
+  lda [dirstart_addr], y
+  sta @MCU_PARAM+6
+  lda #$00
+  sta @MCU_PARAM+7
+  bra snesamp_go
+
+; snesamp_folder: the main menu's row: the browser's folder, from its first file.  Any DBR/DP; rtl.
+snesamp_folder:
+  php
+  phb
+  phd
+  rep #$30 : .al : .xl
+  pea $0000
+  pld
+  sep #$20 : .as
+  lda #$00
+  pha
+  plb
+  lda @ST_IS_MK2            ; no core for it there: the row is drawn disabled
+  beq snesamp_folder_go
+  lda #$04                  ; error blip
+  sta @SFX_MAILBOX
+  bra snesamp_folder_out
+snesamp_folder_go:
+  .as : .xl
+  lda #$00
+  sta @MCU_PARAM+4          ; no file
+  sta @MCU_PARAM+5
+  sta @MCU_PARAM+6
+  sta @MCU_PARAM+7
+  jsr snesamp_go
+snesamp_folder_out:
+  .as : .xl
+  pld
+  plb
+  plp
+  rtl
+
+snesamp_go:
+  .as : .xl
+  lda #<FILESEL_CWD
+  sta @MCU_PARAM
+  lda #>FILESEL_CWD
+  sta @MCU_PARAM+1
+  lda #^FILESEL_CWD
+  sta @MCU_PARAM+2
+  lda #$00
+  sta @MCU_PARAM+3
+  lda #CMD_SNESAMP
+  jsl @ui_call_gh           ; boots; back here only when the load was refused (its popup shown)
+  sep #$20 : .as
+  rep #$10 : .xl
+  jsl @ui_call_listrepaint
+  rts
