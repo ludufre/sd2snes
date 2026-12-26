@@ -1073,10 +1073,12 @@ psram_crload psram_crload(
   .ADDR(PSRAM_CR_ADDR)
 );
 
+// The chips take turns by address bit 1, as in every other core: what one core writes
+// to the PSRAM, another reads after the FPGA is reconfigured.
 wire ROM_CHIP;
-assign ROM_CHIP   = (SD_DMA_TO_ROM) ? MCU_ADDR[23]   : SPEC_BUSY ? SPEC_ADDRr[23]   : CTX_HIT ? CTX_ROM_ADDRr[23]   : DMA_HIT ? DMA_ROM_ADDRr[23]   : MCU_HIT ? ROM_ADDRr[23]   : MAPPED_SNES_ADDR[23];
+assign ROM_CHIP   = (SD_DMA_TO_ROM) ? MCU_ADDR[1]   : SPEC_BUSY ? SPEC_ADDRr[1]   : CTX_HIT ? CTX_ROM_ADDRr[1]   : DMA_HIT ? DMA_ROM_ADDRr[1]   : MCU_HIT ? ROM_ADDRr[1]   : MAPPED_SNES_ADDR[1];
 assign ROM_ADDR   = PSRAM_CR_ACTIVE ? PSRAM_CR_ADDR
-                  : (SD_DMA_TO_ROM) ? MCU_ADDR[22:1] : SPEC_BUSY ? SPEC_ADDRr[22:1] : CTX_HIT ? CTX_ROM_ADDRr[22:1] : DMA_HIT ? DMA_ROM_ADDRr[22:1] : MCU_HIT ? ROM_ADDRr[22:1] : MAPPED_SNES_ADDR[22:1];
+                  : (SD_DMA_TO_ROM) ? MCU_ADDR[23:2] : SPEC_BUSY ? SPEC_ADDRr[23:2] : CTX_HIT ? CTX_ROM_ADDRr[23:2] : DMA_HIT ? DMA_ROM_ADDRr[23:2] : MCU_HIT ? ROM_ADDRr[23:2] : MAPPED_SNES_ADDR[23:2];
 assign ROM_ADDR0  = (SD_DMA_TO_ROM) ? MCU_ADDR[0]    : SPEC_BUSY ? SPEC_ADDRr[0]    : CTX_HIT ? CTX_ROM_ADDRr[0]    : DMA_HIT ? DMA_ROM_ADDRr[0]    : MCU_HIT ? ROM_ADDRr[0]    : MAPPED_SNES_ADDR[0];
 
 
