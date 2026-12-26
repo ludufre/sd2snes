@@ -26,6 +26,7 @@
 #include "memory.h"
 #include "sufami.h"
 #include "bootleg.h"
+#include "snesamp.h"
 
 extern cfg_t CFG;
 
@@ -573,6 +574,21 @@ void smc_id(snes_romprops_t* props, uint32_t file_offset) {
   if(props->mapper_id == 1 && !props->fpga_conf && smc_needs_bslorom(header->name)) {
     props->fpga_features |= FEAT_BSLOROM;
   }
+
+#ifdef CONFIG_SNESAMP
+  /* The music player's own ROM: 64 KB HiROM with a mark in its header block. It asks for
+     tracks through the MSU-1 registers. */
+  if(!smc_src_active && props->mapper_id == 0 && !props->offset && !props->fpga_conf
+     && SMC_FSIZE() == SNESAMP_ROM_SIZE) {
+    uint8_t mark[5];
+    smc_readblock(mark, SNESAMP_HEADER_ADDR, sizeof(mark), file_offset);
+    if(!memcmp(mark, "SAMP", 4) && mark[4] == SNESAMP_VERSION) {
+      props->has_snesamp = 1;
+      props->fpga_conf = FPGA_SNESAMP;
+      props->fpga_features |= FEAT_MSU1;
+    }
+  }
+#endif
   smc_id_tail(props, score_idx);
 }
 

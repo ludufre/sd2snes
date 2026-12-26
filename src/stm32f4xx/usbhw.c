@@ -252,6 +252,16 @@ void USB_DisableIRQ() {
   NVIC_DisableIRQ(OTG_FS_IRQn);
 }
 
+/* As on the LPC175x (lpc175x/usbhw.c); there is no watchdog here */
+uint32_t USB_Hold(void) {
+  uint32_t irq = NVIC_GetEnableIRQ(OTG_FS_IRQn);
+  NVIC_DisableIRQ(OTG_FS_IRQn);
+  return irq;
+}
+void USB_Release(uint32_t irq) {
+  if (irq) NVIC_EnableIRQ(OTG_FS_IRQn);
+}
+
 /* As on the LPC175x (lpc175x/usbhw.c): the tick of the last SOF seen, 0 = none yet.  Polled by
    the caller (usbinterface.c usbint_host_check): DSTS holds the frame number of the last SOF,
    and the tick is taken when it moves. */

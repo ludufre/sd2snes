@@ -172,18 +172,20 @@ static SNES_FTYPE browser_file_type(const char *fn, SNES_FTYPE type, uint8_t in_
 }
 
 /* Does the browser list an entry of this type, with the types the menu asked for?
-   .nsf and the text files ride on the .pcm request: the menu's type list already runs past
+   .nsf, .mp3/.wav and the text files ride on the .pcm request: the menu's type list already runs past
    MCU_PARAM (filesel_request_filelist), and a menu that plays .pcm is a menu that knows the
    player screens.  An older one shows the .nsf inert (unknown type, A blips). */
 static uint8_t type_shown(SNES_FTYPE type, const SNES_FTYPE *filetypes) {
   if(!is_requested_filetype(type, filetypes) && type != TYPE_FILE && type != TYPE_DATA
-     && !((type == TYPE_NSF || type == TYPE_TEXT) && is_requested_filetype(TYPE_PCM, filetypes)))
+     && !((type == TYPE_NSF || type == TYPE_TEXT || type == TYPE_AUDIO)
+          && is_requested_filetype(TYPE_PCM, filetypes)))
     return 0;
   switch(type) {
     case TYPE_ROM:
     case TYPE_SPC:
     case TYPE_PCM:    /* .pcm (MSU-1 track) -- listed like a .spc, played by the menu PCM player */
     case TYPE_NSF:    /* .nsf (NES music) -- listed like a .spc, played by the menu NSF player */
+    case TYPE_AUDIO:  /* .mp3/.wav -- listed like a .spc, played by SNESAMP */
     case TYPE_TEXT:   /* a text file -- the file manager's viewer */
     case TYPE_SKIN:   /* theme files (.thm/.skin) are listed like ROMs */
     case TYPE_NES:    /* .nes (core NES; mk2: sd2snes_nesmk2_*) -- listado como ROM */
@@ -505,6 +507,11 @@ SNES_FTYPE filetype_by_ext(const char *name) {
   if(!strcasecmp(ext+1, "NSF")) {
     return TYPE_NSF;   /* the menu NSF player (src/modules/nsfplay/) */
   }
+#ifdef CONFIG_SNESAMP
+  if(!strcasecmp(ext+1, "MP3") || !strcasecmp(ext+1, "WAV")) {
+    return TYPE_AUDIO; /* SNESAMP (snesamp.c) */
+  }
+#endif
   if(!strcasecmp(ext+1, "CHT")) {
     return TYPE_CHT;
   }

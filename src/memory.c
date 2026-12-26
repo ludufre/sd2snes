@@ -77,6 +77,7 @@ memory.c: RAM operations
 #include "patch.h"
 #include "patch_copier.h"
 #include "xc.h"
+#include "snesamp.h"
 
 #include <string.h>
 #include "util.h"
@@ -354,7 +355,7 @@ FPGA_FILE_DEF(nesmk2_k1b) FPGA_FILE_DEF(nesmk2_k1c) FPGA_FILE_DEF(nesmk2_k1e) FP
 FPGA_FILE_DEF(nesmk2_m3v) FPGA_FILE_DEF(nesmk2_k1d) FPGA_FILE_DEF(nesmk2_m5)  FPGA_FILE_DEF(nesmk2_m1x)
 FPGA_FILE_DEF(nesmk2_k1f) FPGA_FILE_DEF(nesmk2_k1g) FPGA_FILE_DEF(nesmk2_ck2) FPGA_FILE_DEF(nesmk2_m3x)
 FPGA_FILE_DEF(nesmk2_m1w) FPGA_FILE_DEF(gsulp)      FPGA_FILE_DEF(fds)
-FPGA_FILE_DEF(nes_fds)
+FPGA_FILE_DEF(nes_fds)   FPGA_FILE_DEF(snesamp)
 
 /* Does a file exist on the SD card? (lfname=NULL like main.c:stage_patch_from_entry) */
 int file_exists(const char *path) {
@@ -1573,6 +1574,9 @@ uint32_t load_rom(uint8_t* filename, uint32_t base_addr, uint8_t flags) {
   if(!load_stage_consoles(&c)) return 0;
 
   if(!load_identify(&c)) return 0;
+#ifdef CONFIG_SNESAMP
+  if(romprops.has_snesamp) SNESAMP_CFG(&CFG);
+#endif
 
   c.fpga_features_preload = romprops.fpga_features | FEAT_CMD_UNLOCK | FEAT_2100_LIMIT_NONE;
   if(c.is_menu) {
@@ -1680,6 +1684,10 @@ uint32_t load_rom(uint8_t* filename, uint32_t base_addr, uint8_t flags) {
 
   printf("check MSU...");
   romprops.has_msu1 = 0;
+#ifdef CONFIG_SNESAMP
+  /* the music player: its own loop serves the MSU-1 registers */
+  if(!romprops.has_snesamp)
+#endif
 #ifdef CONFIG_MK2
   /* The Spartan-3 SPC7110 core has no audio DAC, so MSU-1 is not offered for that
      chip on the Mk.II.  The check must be SKIPPED, not undone afterwards: msu1_check()
@@ -1876,6 +1884,9 @@ void init(uint8_t *filename) {
     if(linkplay_on) xc_ram_clear();
     xc_run(romprops.has_msu1);
   }
+#ifdef CONFIG_SNESAMP
+  if(romprops.has_snesamp) snesamp_prepare(filename);
+#endif
 }
 
 void deassert_reset() {

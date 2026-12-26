@@ -69,7 +69,7 @@ extern const uint8_t fpga_file_cx4[], fpga_file_obc1[], fpga_file_col20[], fpga_
                      fpga_file_nesmk2_k2b[], fpga_file_nesmk2_m3v[], fpga_file_nesmk2_k1d[],
                      fpga_file_nesmk2_m5[], fpga_file_nesmk2_m1x[], fpga_file_nesmk2_k1f[],
                      fpga_file_nesmk2_k1g[], fpga_file_nesmk2_ck2[], fpga_file_nesmk2_m3x[],
-                     fpga_file_nesmk2_m1w[], fpga_file_fds[], fpga_file_nes_fds[];
+                     fpga_file_nesmk2_m1w[], fpga_file_fds[], fpga_file_nes_fds[], fpga_file_snesamp[];
 #define FPGA_CX4 FPGA_FILE(cx4)
 #define FPGA_OBC1 FPGA_FILE(obc1)
 #define FPGA_COL20 FPGA_FILE(col20)
@@ -106,6 +106,9 @@ extern const uint8_t fpga_file_cx4[], fpga_file_obc1[], fpga_file_col20[], fpga_
    (card overlay 7, fdsmk2.h).  The mk2's FDS is another core, FPGA_FDS below. */
 #define FPGA_NES_FDS FPGA_FILE(nes_fds)
 #define FPGA_SPC7110 FPGA_FILE(spc7110)
+/* The music player (verilog/sd2snes_snesamp): plays the samples the MCU sends -- mk3-only:
+   only fpga_snesamp.bi3 exists.  See snesamp.h. */
+#define FPGA_SNESAMP FPGA_FILE(snesamp)
 #define FPGA_SMS FPGA_FILE(sms)
 /* Atari 2600 core of the mk3 (verilog/sd2snes_a26): only fpga_a26.bi3 exists.  The mk2
    runs a different core, FPGA_ATARI below. */
