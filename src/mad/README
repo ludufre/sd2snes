@@ -1,0 +1,45 @@
+MP3 decoder for SNESAMP
+=======================
+
+A decoder for MPEG-1, 2 and 2.5 Layer III, small enough for the RAM of the
+Mk.III's LPC1756. The arithmetic is libmad's 0.15.1b (GPLv2 or later, see the
+file headers), the flow and the memory use are not:
+
+ * It decodes one granule (576 samples) at a time in place: the frequency
+   lines, the IMDCT output and the subband samples share one buffer. libmad
+   keeps the subband samples and the PCM of a whole frame.
+ * It synthesizes 32 samples of both channels at a time and gives them to a
+   callback.
+ * It reads the file right into the bit reservoir, so there is no input buffer.
+ * Lengths from the file are checked against the data that is there.
+ * The table of x^(4/3) has 256 entries instead of 8207 (32 KB). The rest is
+   computed (III_power43 in layer3.c), with the same values.
+ * M/S stereo is also done for channels with different block types.
+
+mp3_t (2.3 KB) and mp3_work_t (13 KB) are the only memory it needs, plus about
+1.1 KB of stack. The output is the same as libmad's, bit by bit.
+
+Seeking goes to any place in the file and finds the next frame there. With the
+encoder's header (Xing, VBRI) or a constant bit rate it is right to a few tenths
+of a second. Without the header, a variable bit rate is taken from what was
+played so far.
+
+A callback gets the frequency lines before the IMDCT, for a spectrum display
+(../snesamp_bars.c).
+
+Not supported: free format bit rates, CRC checks (the CRC is skipped), files of
+a single frame, and a change of the sample rate within a file.
+
+mp3.c, mp3.h     sd2snes interface: header, frame search, reservoir
+layer3.c, .h     from libmad: side info, Huffman, stereo, IMDCT
+synth.c, .h      from libmad: polyphase synthesis
+bit.c, huffman.c from libmad, only trimmed
+fixed.h          from libmad, with MAD_F_MLN for Thumb-2 (which has no RSC)
+
+test/ has two programs and a test for the PC (make -C src/mad/test):
+mp3dec file.mp3 out.pcm    decodes a file
+player folder [seed [n]]   runs ../snesamp.c against a model of the cartridge
+                           with n random requests, half of them seeks;
+                           mkfiles.py makes a folder
+listtest.py                checks the list that ../snesamp.c makes for the menu:
+                           order, titles, lengths, long lists (needs lame)

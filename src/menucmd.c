@@ -37,6 +37,7 @@
 #include "menuaux.h"
 #include "fileman.h"
 #include "gameopt.h"
+#include "snesamp.h"
 #include "ovl.h"      /* a patched list launch needs ovl2 (menucmd_launch_rom) */
 #include "msupack.h"  /* the MSU-1 pack the patch query listed and LOADROM picks */
 #include "util.h"
@@ -501,6 +502,20 @@ uint32_t menucmd_launch_rom(uint8_t cmd) {
       goto aborted;
     }
     load_bare = 1;
+#ifdef CONFIG_SNESAMP
+  } else if(cmd == SNES_CMD_SNESAMP) {
+    /* the music player: never in Recents either; its ROM lists the folder in init() */
+    strcpy((char*)file_lfn, SNESAMP_ROM);
+    if(f_stat((const TCHAR*)file_lfn, NULL) != FR_OK) {
+      load_abort_missing(LOADROM_WAIT_SNES, MENU_ERR_SUPPLFILE, path_leaf(SNESAMP_ROM));
+      goto aborted;
+    }
+    char *silent = snesamp_request();
+    if(silent) {
+      load_abort_missing(LOADROM_WAIT_SNES, MENU_ERR_NOMUSIC, silent);
+      goto aborted;
+    }
+#endif
   } else {
     if(cmd == SNES_CMD_LOAD_AUTOBOOT) {
       cfg_get_autoboot_rom(file_lfn);

@@ -10,7 +10,9 @@
  *          menu commands and so can never overlap:
  *            - gameinfo_load (gameinfo.c): the meta struct + the info path buffers;
  *            - a game load (load_rom): the .sms / .a26 ROM path, written by sms_id /
- *              a26_id and read back by sms_load_rom / a26_load_rom later in the same load.
+ *              a26_id and read back by sms_load_rom / a26_load_rom later in the same load;
+ *              or the folder and file SNESAMP was asked to play (snesamp.c), written just
+ *              before the load of its ROM and read at the end of it.
  *          Nothing that runs inside either owner may use the FRAME.
  *
  *   LEAF   a self-contained helper that does not call another LEAF user: load_cover,

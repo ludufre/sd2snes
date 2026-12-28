@@ -57,6 +57,7 @@ typedef enum {
                            Delete. Lockstep com TYPE_DATA em snes/memmap.i65 */
   TYPE_TEXT    =  12,   /* a text file the file manager's viewer opens (is_text_ext); lockstep com TYPE_TEXT em snes/memmap.i65 */
   TYPE_NSF     =  11,   /* .nsf (NES music) -- played by the menu NSF player (src/modules/nsfplay/); lockstep com TYPE_NSF em snes/memmap.i65 */
+  TYPE_AUDIO   =  14,   /* .mp3/.wav -- played by SNESAMP (src/snesamp.c); lockstep with TYPE_AUDIO in snes/memmap.i65 */
 #ifdef CONFIG_FDS
   TYPE_FDS     =  13,   /* .fds (Famicom Disk System, Mk.II: fdsmk2.h), firmware-internal only: listed to the
                            menu as TYPE_NES (browser_file_type), so snes/memmap.i65 has no such type */

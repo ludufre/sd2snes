@@ -9,6 +9,9 @@ CONFIG_MK2 = n
 CONFIG_MK3 = y
 CONFIG_MK3_STM32 = y
 
+# SNESAMP, the MP3/WAV player (snesamp.c, mad/)
+CONFIG_SNESAMP = y
+
 CONFIG_LD_SCRIPT     = stm32f401.ld
 CONFIG_OPENOCD_CFG   = lpc175x.cfg
 CONFIG_FLASH_START   = 0x08000000

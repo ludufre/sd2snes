@@ -2580,6 +2580,35 @@ FRESULT f_open (
 
 
 /*-----------------------------------------------------------------------*/
+/* sd2snes: Open a File Found by f_readdir                               */
+/*-----------------------------------------------------------------------*/
+/* f_open() reads the directory from the start to find the file, which takes
+   long in a large one. For reading only. */
+
+FRESULT f_open_clust (
+	FIL* fp,			/* Pointer to the blank file object */
+	DWORD clust,		/* fclust of its FILINFO */
+	DWORD size			/* fsize of its FILINFO */
+)
+{
+	FATFS* fs = FatFs[0];
+
+
+	if (!fp) return FR_INVALID_OBJECT;
+	mem_set(fp, 0, sizeof *fp);
+	if (!fs) return FR_NOT_ENABLED;
+	fp->flag = FA_READ;
+	fp->sclust = clust;
+	fp->fsize = size;
+	fp->fs = fs;
+	fp->id = fs->id;
+	return validate(fp);
+}
+
+
+
+
+/*-----------------------------------------------------------------------*/
 /* Read File                                                             */
 /*-----------------------------------------------------------------------*/
 

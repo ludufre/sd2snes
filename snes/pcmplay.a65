@@ -116,6 +116,12 @@ select_pcm:
   bra select_pcm_done
 select_pcm_ntext:
   .as : .xl
+  cmp #TYPE_AUDIO
+  bne select_pcm_naudio
+  jsr snesamp_play            ; .mp3, .wav: a program of its own (snesamp.a65)
+  bra select_pcm_done
+select_pcm_naudio:
+  .as : .xl
   cmp #TYPE_NSF
   bne select_pcm_pcm
   jsr nsf_screen

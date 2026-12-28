@@ -99,6 +99,8 @@ di_on:
   beq di_pcm
   cmp #TYPE_NSF         ; .nsf: the same music icon as a .pcm
   beq di_pcm
+  cmp #TYPE_AUDIO       ; .mp3, .wav: likewise
+  beq di_pcm
   cmp #TYPE_SKIN
   beq di_theme
   cmp #TYPE_FILE

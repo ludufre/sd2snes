@@ -25,6 +25,7 @@
 #include "sdnative.h"
 #include "crc.h"
 #include "smc.h"
+#include "snesamp.h"
 #include "msu1.h"
 #include "xc.h"
 #include "rtc.h"
@@ -491,6 +492,9 @@ int main(void) {
         case SNES_CMD_LOADFAVORITE:
         case SNES_CMD_LOAD_AUTOBOOT:
         case SNES_CMD_HWTEST_BOOT:
+#ifdef CONFIG_SNESAMP
+        case SNES_CMD_SNESAMP:
+#endif
           netblk_loading(1);       /* a host sees a game coming, not the menu (netblk.h, STATE) */
           filesize = menucmd_launch_rom(cmd);
           if(!filesize) {          /* aborted: NACK sent, stay in the menu loop */
@@ -618,6 +622,14 @@ int main(void) {
        from inside a game: the two loops below come back here with the game it loaded) */
     netblk_game(file_lfn);
     hwtest_watch_begin();
+
+#ifdef CONFIG_SNESAMP
+    if(romprops.has_snesamp) {
+      while(!snesamp_loop());
+      prepare_reset();
+      continue;
+    }
+#endif
 
     if(romprops.has_msu1) {
       int msu_out;

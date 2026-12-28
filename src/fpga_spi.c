@@ -796,6 +796,38 @@ void fpga_set_chipfeat(uint16_t feat) {
   fpga_cmd16(FPGA_CMD_CHIPFEAT, feat);
 }
 
+#ifdef CONFIG_SNESAMP
+/* 16 bit stereo samples, left first */
+void pcm_write(const int16_t *samples, unsigned int frames) {
+  FPGA_SELECT();
+  FPGA_TX_BYTE(FPGA_CMD_PCMWRITE);
+  FPGA_TX_BLOCK((void*)samples, frames * 4);
+  FPGA_DESELECT();
+}
+
+/* in Hz; also applies to what is in the FIFO already */
+void pcm_set_rate(uint16_t rate) {
+  fpga_cmd16(FPGA_CMD_PCMRATE, rate);
+}
+
+void pcm_get_status(pcm_status_t *status) {
+  uint8_t hi;
+
+  FPGA_SELECT();
+  FPGA_TX_BYTE(FPGA_CMD_PCMSTATUS);
+  hi = FPGA_RX_BYTE();
+  status->silent = hi >> 7;
+  status->level = ((hi & 0x1f) << 8) | FPGA_RX_BYTE();
+  status->underruns = FPGA_RX_BYTE();
+  status->dropped = FPGA_RX_BYTE();
+  status->played = 0;
+  for(uint8_t i = 0; i < 4; i++) {
+    status->played = (status->played << 8) | FPGA_RX_BYTE();
+  }
+  FPGA_DESELECT();
+}
+#endif
+
 uint8_t fpga_read_config(uint8_t group, uint8_t index) {
   uint8_t data;
   FPGA_SELECT();

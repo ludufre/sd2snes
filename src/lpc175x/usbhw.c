@@ -222,6 +222,22 @@ void USB_DisableIRQ() {
 }
 
 /*
+ *  The interrupt off for as long as it takes, whatever the watchdog below thinks of that:
+ *  the music player (snesamp.c) borrows the RAM that has a USB buffer in it. USB_Release()
+ *  gets what USB_Hold() returned: a PUT that waits for its command keeps the interrupt off.
+ */
+uint32_t USB_Hold(void) {
+  uint32_t irq = NVIC_GetEnableIRQ(USB_IRQn);
+  usbwd_on = 0;
+  NVIC_DisableIRQ(USB_IRQn);
+  return irq;
+}
+void USB_Release(uint32_t irq) {
+  usbwd_on = 1;
+  if (irq) NVIC_EnableIRQ(USB_IRQn);
+}
+
+/*
  *  USB Reset Function
  *   Called automatically on USB Reset
  *    Return Value:    None

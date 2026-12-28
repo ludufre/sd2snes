@@ -100,6 +100,7 @@ void smc_id_clear(snes_romprops_t* props) {
   props->has_combo = 0;
   props->has_sufami = 0;
   props->has_xc = 0;
+  props->has_snesamp = 0;
   props->bsx_baseunit = 0;
   props->srambase = 0;
   props->sramsize_bytes = 0;

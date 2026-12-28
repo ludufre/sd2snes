@@ -307,6 +307,8 @@ dirent_is_file
   beq dirent_type_pal2
   cmp #TYPE_NSF ; .nsf (NES music) -> palette 2, same as an .spc
   beq dirent_type_pal2
+  cmp #TYPE_AUDIO ; .mp3, .wav -> the same
+  beq dirent_type_pal2
   cmp #TYPE_PCM ; .pcm (MSU-1 track) -> palette 2, same as an .spc
   bne +
 dirent_type_pal2
@@ -607,6 +609,8 @@ select_item:
   beq sel_is_pcm
   cmp #TYPE_NSF
   beq sel_is_pcm        ; .nsf: select_pcm hands it to the NSF player
+  cmp #TYPE_AUDIO
+  beq sel_is_pcm        ; .mp3, .wav: select_pcm hands it to SNESAMP (snesamp.a65)
   cmp #TYPE_TEXT
   beq sel_is_pcm        ; a text file: select_pcm hands it to the viewer (fileman.a65)
   cmp #TYPE_SKIN
@@ -1389,6 +1393,8 @@ open_context_menu:
   cmp #TYPE_PCM         ; only unlinks the file (sidecar sweep is gated on ROM/NES)
   beq ctx_is_delonly
   cmp #TYPE_NSF
+  beq ctx_is_delonly
+  cmp #TYPE_AUDIO
   beq ctx_is_delonly
   cmp #TYPE_TEXT
   beq ctx_is_delonly
@@ -2193,6 +2199,9 @@ err_tpl:
   beq err_tpl_c2
   ldx #!text_err_nohw
   cmp #MENU_ERR_NOHW
+  beq err_tpl_c2
+  ldx #!text_err_nomusic
+  cmp #MENU_ERR_NOMUSIC
   beq err_tpl_c2
   ldx #!text_err_generic
 err_tpl_c2:
@@ -3712,6 +3721,8 @@ fnl_sf_loop:
   cmp #TYPE_PCM
   beq fnl_sf_check
   cmp #TYPE_NSF
+  beq fnl_sf_check
+  cmp #TYPE_AUDIO         ; back from SNESAMP: the track it played last
   beq fnl_sf_check
   cmp #TYPE_NES
   beq fnl_sf_check

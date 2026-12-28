@@ -764,11 +764,13 @@ mq_len          .word 0    ;   its length in bytes, 0 = row 0 shows something el
 mq_off          .word 0    ;   the first byte shown
 mq_wait         .word 0    ;   frames until it moves (or starts over)
 
-; the main menu with the Link row (link.a65 link_mm_c4): 4 + 9 x 23 + 1 = 212 B, room for 10 rows
-; (an invitation, Recents, Favorites, Link, Search ROMs, Friends, System Information, Hardware test,
-; Settings, Language).  In low WRAM on purpose: the game info screen, opened from the Recents with the
+; the main menu with the Link row (link.a65 link_mm_c4): 4 + 11 x 23 + 1 = 258 B, room for 11 rows
+; (an invitation, Recents, Favorites, Link, Search ROMs, Friends, System Information, Music player,
+; Hardware test, Settings, Language).  In low WRAM on purpose: the game info screen, opened from the Recents with the
 ; main menu still open under them, runs setup_gfx, which zeroes $7E8000-$7EFFFF.
 mm_tab
+  .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+  .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
   .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
   .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
   .byt 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0

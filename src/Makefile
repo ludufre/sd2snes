@@ -105,6 +105,13 @@ SRC += module.c fileman.c
 # Sufami Turbo Slot B autosave.  Linked into every config.
 SRC += sufami.c
 
+# SNESAMP, the player for MP3 and WAV files (needs the snesamp core: Mk.III and Pro).  The
+# decoder under mad/ is derived from libmad (GPL); its inner loops keep the plain -Os code.
+ifeq ($(strip $(CONFIG_SNESAMP)),y)
+SNESAMP_MAD = mad/mp3.c mad/layer3.c mad/synth.c mad/bit.c mad/huffman.c
+SRC += snesamp.c snesamp_tag.c snesamp_bars.c $(SNESAMP_MAD)
+endif
+
 # Xeno Crisis: the soft CPU image loader and the service of the xc cores.  Every config.
 SRC += xc.c
 
@@ -245,7 +252,7 @@ SIZE_CFLAGS = -fno-move-loop-invariants -fno-tree-loop-im -fno-thread-jumps -fno
   -fno-schedule-insns2 -fno-tree-dominator-opts -fno-optimize-sibling-calls -fno-tree-copy-prop \
   --param max-inline-insns-auto=5
 HOT_SRC = fpga_spi.c memory.c psram_io.c msu1.c usbinterface.c ff.c crc32.c patch.c patch_copier.c \
-  sort.c qoa.c $(CONFIG_ARCH)/sdnative.c $(CONFIG_ARCH)/spi.c $(CONFIG_ARCH)/usbhw.c
+  sort.c qoa.c snesamp.c snesamp_bars.c $(SNESAMP_MAD) $(CONFIG_ARCH)/sdnative.c $(CONFIG_ARCH)/spi.c $(CONFIG_ARCH)/usbhw.c
 CFLAGS += $(SIZE_CFLAGS)
 
 #---------------- Assembler Options ----------------

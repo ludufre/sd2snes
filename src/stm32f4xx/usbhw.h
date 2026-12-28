@@ -125,6 +125,8 @@ extern void  USB_Init       (void);
 extern void  USB_Connect    (uint32_t  con);
 extern void  USB_EnableIRQ  (void);
 extern void  USB_DisableIRQ (void);
+extern uint32_t USB_Hold    (void);
+extern void  USB_Release    (uint32_t irq);
 extern void  USB_Reset      (uint16_t max_size);
 extern void  USB_Suspend    (void);
 extern void  USB_Resume     (void);

@@ -63,6 +63,12 @@ extern uint8_t load_bare;
     (c)->r213f_override = 0; (c)->onechip_transient_fixes = 0; (c)->ra_enable = 0;   \
     (c)->enable_autosave = 1;                                                        \
   } while(0)
+/* The music player's ROM (snesamp.h) keeps the in-game hook, the way back to the menu, and goes
+   without the rest that would patch it or write to its screen and memory. */
+#define SNESAMP_CFG(c) do {                                                          \
+    (c)->enable_ingame_savestate = 0; (c)->enable_cheat_overlay = 0;                 \
+    (c)->r213f_override = 0; (c)->onechip_transient_fixes = 0; (c)->ra_enable = 0;   \
+  } while(0)
 /* The info screen: 1 = the game in `path` asks for the SDK and its stored answer is Y (it loads with
    the window open, without RetroAchievements). */
 int sdk_file_allowed(const uint8_t *path);

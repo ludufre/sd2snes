@@ -233,6 +233,20 @@ menu_enttab_mm:
  .byt  0,0,0
 
  .byt  MTYPE_FUNC
+ .word !mtext_mm_snesamp
+ .byt  ^mtext_mm_snesamp
+ .word !snesamp_folder-1
+ .byt  ^(snesamp_folder-1)
+ .byt  0
+ .byt  0,0,0
+ .word !mdesc_mm_snesamp
+ .byt  ^mdesc_mm_snesamp
+ .byt  0,0,0
+ .word !mfunc_isenabled_gbc-1
+ .byt  ^(mfunc_isenabled_gbc-1)
+ .byt  0,0,0
+
+ .byt  MTYPE_FUNC
  .word !mtext_mm_hwtest
  .byt  ^mtext_mm_hwtest
  .word !hwt_gate-1

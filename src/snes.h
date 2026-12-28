@@ -118,6 +118,7 @@
 #define SNES_CMD_THEME_PV            (0x5e)
 #define SNES_CMD_HWTEST_BOOT         (0x5d) /* ...and its launch, through game_handshake like LOADROM: HWTEST_ROM loaded as a game of its own, not one of the user's (no Recents, no patch), and with what would change what it measures off for the session (LOAD_BARE_CFG, memory.h).  Lockstep with CMD_HWTEST_BOOT in snes/memmap.i65 */
 #define SNES_CMD_HWTEST_POWERON      (0x5f)
+#define SNES_CMD_SNESAMP             (0x60) /* play the music of a folder with SNESAMP (snesamp.h), through game_handshake like LOADROM: MCU_PARAM as for LOADROM, or +4..7 = 0 for a folder without a file to start with (MENU_ERR_NOMUSIC if it has none).  Mk.III and Pro only.  Lockstep with CMD_SNESAMP in snes/memmap.i65 */
 #define HWTEST_ROM                   "/sd2snes/voultar-analyzer.sfc"
 #define BGA_OP_SPC                   1
 #define BGA_OP_RADIO                 2
@@ -151,6 +152,7 @@
 #define MENU_ERR_NOHW      (0x5) /* file type needs hardware this unit lacks (mk3-only cores on mk2) */
 #define MENU_ERR_EXPCANCEL (0x6) /* the user backed out of the experimental-core warning (no popup) */
 #define MENU_ERR_OVL       (0x7) /* a card overlay (ovl1/ovl2.*) is present but refused: corrupt or from another firmware build */
+#define MENU_ERR_NOMUSIC   (0x8) /* no music in the folder (SNES_CMD_SNESAMP) */
 
 #define SNES_RELEASE_RESET_DELAY_US (2)
 #define SNES_RESET_PULSELEN_MS (5)

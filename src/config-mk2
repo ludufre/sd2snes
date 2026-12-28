@@ -9,6 +9,9 @@ CONFIG_MK2 = y
 CONFIG_MK3 = n
 CONFIG_MK3_STM32 = n
 
+# SNESAMP, the MP3/WAV player (snesamp.c, mad/): needs an FPGA core and flash this one has not
+CONFIG_SNESAMP = n
+
 CONFIG_LD_SCRIPT     = lpc1754.ld
 CONFIG_OPENOCD_CFG   = lpc175x.cfg
 CONFIG_FLASH_START   = 0x0
